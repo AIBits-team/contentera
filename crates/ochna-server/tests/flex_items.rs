@@ -1015,6 +1015,10 @@ async fn concurrent_updates_of_one_flex_item_do_not_collide_in_the_log() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(versions, (1..=65).collect::<Vec<i32>>(), "create + 64 updates");
+    assert_eq!(
+        versions,
+        (1..=65).collect::<Vec<i32>>(),
+        "create + 64 updates"
+    );
     env.cleanup().await;
 }

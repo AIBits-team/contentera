@@ -88,10 +88,7 @@ async fn toggling_indexed_needs_confirmation_to_add_but_not_to_drop() {
 
     // a rename carries the index along
     let (s, b) = c
-        .patch(
-            "/schema/collections/ev/fields/n",
-            json!({"name": "count"}),
-        )
+        .patch("/schema/collections/ev/fields/n", json!({"name": "count"}))
         .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     assert!(index_exists(&pool, "c_ev_count_key").await);
@@ -143,8 +140,14 @@ async fn indexed_is_refused_where_it_makes_no_sense() {
             json!({"name": "a", "type": "string", "unique": true, "indexed": true}),
             "unique already has an index",
         ),
-        (json!({"name": "a", "type": "text", "indexed": true}), "text"),
-        (json!({"name": "a", "type": "json", "indexed": true}), "json"),
+        (
+            json!({"name": "a", "type": "text", "indexed": true}),
+            "text",
+        ),
+        (
+            json!({"name": "a", "type": "json", "indexed": true}),
+            "json",
+        ),
     ] {
         let (s, b) = c
             .post(
@@ -168,11 +171,8 @@ async fn indexed_is_refused_where_it_makes_no_sense() {
 #[tokio::test(flavor = "multi_thread")]
 async fn index_suggestions_follow_usage_and_skip_indexed_fields() {
     let env = Env::new().await;
-    env.collection(
-        "author",
-        json!([{"name": "name", "type": "string"}]),
-    )
-    .await;
+    env.collection("author", json!([{"name": "name", "type": "string"}]))
+        .await;
     env.collection(
         "post",
         json!([
@@ -216,14 +216,26 @@ async fn index_suggestions_follow_usage_and_skip_indexed_fields() {
             )
         })
         .collect();
-    assert!(found.contains(&("post".into(), "views".into())), "{found:?}");
-    assert!(found.contains(&("post".into(), "title".into())), "{found:?}");
+    assert!(
+        found.contains(&("post".into(), "views".into())),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&("post".into(), "title".into())),
+        "{found:?}"
+    );
     assert!(
         found.contains(&("post".into(), "author_id".into())),
         "relation key even when unused: {found:?}"
     );
-    assert!(!found.contains(&("post".into(), "cat".into())), "already indexed");
-    assert!(!found.contains(&("post".into(), "note".into())), "text is not indexable");
+    assert!(
+        !found.contains(&("post".into(), "cat".into())),
+        "already indexed"
+    );
+    assert!(
+        !found.contains(&("post".into(), "note".into())),
+        "text is not indexable"
+    );
     let views = b["data"]
         .as_array()
         .unwrap()

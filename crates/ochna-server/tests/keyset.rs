@@ -111,7 +111,11 @@ async fn rest_walk_equals_unpaged_for_every_sort() {
         for limit in [1u32, 4, 7, 23, 50] {
             let (walked, pages) = walk_rest(&env.admin, sort, "", limit).await;
             assert_eq!(walked, all, "sort {sort:?} limit {limit}");
-            assert_eq!(pages as u32, 23u32.div_ceil(limit), "sort {sort:?} limit {limit}");
+            assert_eq!(
+                pages as u32,
+                23u32.div_ceil(limit),
+                "sort {sort:?} limit {limit}"
+            );
         }
     }
     env.cleanup().await;
@@ -176,7 +180,11 @@ async fn rest_insert_between_pages_does_not_repeat_or_skip_older_rows() {
         .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let rest = ids_of(&b);
-    assert_eq!(rest.len(), 13, "the 13 rows after the cursor, none repeated");
+    assert_eq!(
+        rest.len(),
+        13,
+        "the 13 rows after the cursor, none repeated"
+    );
     assert!(rest.iter().all(|id| !first.contains(id)));
     env.cleanup().await;
 }
@@ -209,9 +217,15 @@ async fn rest_meta_and_cursor_errors() {
 
     // a cursor belongs to its sort order
     for (uri, why) in [
-        (format!("/items/ev?sort=-n&after={}", enc(&cur)), "other sort"),
+        (
+            format!("/items/ev?sort=-n&after={}", enc(&cur)),
+            "other sort",
+        ),
         (format!("/items/ev?after={}", enc(&cur)), "default sort"),
-        (format!("/items/ev?sort=n&offset=3&after={}", enc(&cur)), "offset"),
+        (
+            format!("/items/ev?sort=n&offset=3&after={}", enc(&cur)),
+            "offset",
+        ),
         ("/items/ev?sort=n&after=%21%21%21".to_string(), "not base64"),
         (
             format!("/items/ev?sort=n&after={}", enc("eyJvIjpbXX0")),
@@ -288,7 +302,10 @@ async fn graphql_walk_matches_rest() {
     for _ in 0..20 {
         let (s, b) = env
             .admin
-            .post("/graphql", json!({"query": q, "variables": {"after": after}}))
+            .post(
+                "/graphql",
+                json!({"query": q, "variables": {"after": after}}),
+            )
             .await;
         assert_eq!(s, StatusCode::OK, "{b}");
         assert!(b.get("errors").is_none(), "{b}");

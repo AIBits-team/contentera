@@ -1176,6 +1176,164 @@ mod tests {
         );
     }
 
+    // ----- keyset pagination -----
+
+    #[test]
+    fn keyset_ascending_non_null_key_has_a_sargable_bound_and_tie_break() {
+        let c = compile_read(
+            json!({"sort": [{"field": "title"}], "limit": 10, "cursor": true,
+                   "after": ["m", "00000000-0000-0000-0000-000000000001"]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        // limit + 1 rows are fetched, the extra one only proves another page
+        let n = c.binds.len();
+        assert_eq!(c.binds[n - 2], Bind::I64(11), "limit + 1: {:?}", c.binds);
+        assert_eq!(c.binds[n - 1], Bind::I64(0), "no offset");
+        assert!(
+            c.sql.contains(
+                "(\"c_post\".\"title\" >= $5 AND ((\"c_post\".\"title\" > $1) OR \
+                 (\"c_post\".\"title\" = $2 AND \"c_post\".\"id\" > $3)))"
+            ),
+            "{}",
+            c.sql
+        );
+        assert!(
+            c.sql
+                .contains("ORDER BY \"c_post\".\"title\" ASC, \"c_post\".\"id\" ASC"),
+            "{}",
+            c.sql
+        );
+        let spec = c.cursor.unwrap();
+        assert_eq!(spec.limit, 10);
+        assert_eq!(spec.keys, ["title", "id"]);
+        assert_eq!(placeholders(&c.sql), c.binds.len());
+    }
+
+    #[test]
+    fn keyset_descending_and_nullable_keys() {
+        // descending: strictly smaller, bound flips to <=
+        let c = compile_read(
+            json!({"sort": [{"field": "title", "desc": true}], "cursor": true,
+                   "after": ["m", "00000000-0000-0000-0000-000000000001"]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        assert!(c.sql.contains("\"title\" <= $5"), "{}", c.sql);
+        assert!(c.sql.contains("\"title\" < $1"), "{}", c.sql);
+        // the tie-break on id stays ascending
+        assert!(c.sql.contains("\"c_post\".\"id\" > $3"), "{}", c.sql);
+
+        // nullable ascending: NULL sorts last, so NULLs are still "after"
+        let c = compile_read(
+            json!({"sort": [{"field": "views"}], "cursor": true,
+                   "after": [5, "00000000-0000-0000-0000-000000000001"]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        assert!(c.sql.contains("(\"c_post\".\"views\" > $"), "{}", c.sql);
+        assert!(c.sql.contains("\"views\" IS NULL"), "{}", c.sql);
+        // no sargable bound on a nullable first key
+        assert!(!c.sql.contains("\"views\" >= $"), "{}", c.sql);
+
+        // a cursor positioned on a NULL key (ascending: the last group)
+        let c = compile_read(
+            json!({"sort": [{"field": "views"}], "cursor": true,
+                   "after": [null, "00000000-0000-0000-0000-000000000001"]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        assert!(c.sql.contains("FALSE"), "{}", c.sql);
+        assert!(c.sql.contains("\"views\" IS NULL AND"), "{}", c.sql);
+
+        // descending: NULL is first, everything non-null follows it
+        let c = compile_read(
+            json!({"sort": [{"field": "views", "desc": true}], "cursor": true,
+                   "after": [null, "00000000-0000-0000-0000-000000000001"]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        assert!(c.sql.contains("\"views\" IS NOT NULL"), "{}", c.sql);
+    }
+
+    #[test]
+    fn keyset_adds_unselected_order_keys_and_strips_them_again() {
+        let c = compile_read(
+            json!({"fields": ["title"], "sort": [{"field": "views"}], "cursor": true}),
+            &Scope::default(),
+        )
+        .unwrap();
+        let spec = c.cursor.unwrap();
+        assert_eq!(spec.keys, ["views", "id"]);
+        assert!(spec.strip.contains(&"views".to_string()), "{spec:?}");
+        assert!(spec.strip.contains(&"id".to_string()), "{spec:?}");
+        // without `cursor` nothing changes
+        let c = compile_read(
+            json!({"fields": ["title"], "sort": [{"field": "views"}]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        assert!(c.cursor.is_none());
+        assert_eq!(
+            c.binds[c.binds.len() - 2],
+            Bind::I64(i64::from(crate::ir::DEFAULT_LIMIT)),
+            "no extra row without a cursor"
+        );
+    }
+
+    #[test]
+    fn keyset_count_query_ignores_the_cursor_position() {
+        let plain = compile_read(
+            json!({"filter": {"title": {"_eq": "x"}}, "total_count": true}),
+            &Scope::default(),
+        )
+        .unwrap();
+        let paged = compile_read(
+            json!({"filter": {"title": {"_eq": "x"}}, "total_count": true, "cursor": true,
+                   "sort": [{"field": "views"}],
+                   "after": [5, "00000000-0000-0000-0000-000000000001"]}),
+            &Scope::default(),
+        )
+        .unwrap();
+        assert_eq!(plain.count.unwrap().sql, paged.count.unwrap().sql);
+    }
+
+    #[test]
+    fn keyset_errors_are_typed() {
+        let code = |v: Json| compile_read(v, &Scope::default()).unwrap_err().code();
+        let id = "00000000-0000-0000-0000-000000000001";
+        // wrong number of values for the sort
+        assert_eq!(
+            code(json!({"sort": [{"field": "title"}], "after": ["m"]})),
+            "invalid_operation"
+        );
+        // after + offset
+        assert_eq!(
+            code(json!({"sort": [{"field": "title"}], "offset": 5, "after": ["m", id]})),
+            "invalid_operation"
+        );
+        // null for a NOT NULL key
+        assert_eq!(
+            code(json!({"sort": [{"field": "title"}], "after": [null, id]})),
+            "invalid_value"
+        );
+        // json cannot be ordered
+        assert_eq!(
+            code(json!({"sort": [{"field": "meta"}], "after": [{"a": 1}, id]})),
+            "invalid_operation"
+        );
+        // a value of the wrong type
+        assert_eq!(
+            code(json!({"sort": [{"field": "views"}], "after": ["abc", id]})),
+            "invalid_value"
+        );
+        // limit is still checked
+        assert_eq!(
+            code(json!({"limit": 1001, "cursor": true})),
+            "limit_exceeded"
+        );
+    }
+
     #[test]
     fn field_selection() {
         let c = compile_read(
