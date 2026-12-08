@@ -30,7 +30,10 @@ collections:
   implicit `id` tie-break and PostgreSQL's NULL placement, and fetches `limit + 1` rows: the extra row says that a next
   page exists. For a first key that is `NOT NULL`, or nullable but sorted descending, the predicate also carries the
   redundant range `k >= v` (`<=` descending), which lets PostgreSQL seek in an index on `k` instead of scanning from the
-  start. (A nullable ascending key has no such range, because NULL sorts after everything; documented.)
+  start. A nullable key sorted ascending cannot carry that range in one statement (NULL sorts after everything), so the
+  compiler reads the non-NULL values (with the range) and the NULL group as two `UNION ALL` branches, each with its own
+  `ORDER BY ... LIMIT`, and the outer query merges at most `2 * limit` rows. An `EXPLAIN (ANALYZE)` test on 30 000 rows
+  (`crates/ochna-query/tests/keyset_plan.rs`) asserts that all four key shapes examine a bounded number of rows.
 - Adapters hand clients an opaque cursor string, `base64url({"o": ["views-", "id+"], "v": [...]})`:
   the sort it belongs to plus the values. A cursor of another sort is refused with `invalid_operation`, so a client cannot
   silently page in the wrong order. Cursors are **not signed**: they contain only values of fields the caller sorted by
@@ -55,6 +58,13 @@ agent through a change set) decides.
 
 **Concurrent flex revisions.** The flex write path takes `pg_advisory_xact_lock` on `collection:id` (keys sorted, so bulk
 writes cannot deadlock) in the transaction that records the revision, before the version is computed.
+
+**Count-only reads and flex overload (found by the benchmark).** A read with `limit 0` and `total_count` (the shape of the
+post-write permission checks, one per check) no longer runs the row statement; it is one `count(*)`. And the flex store
+treated any pool acquire timeout as "the flex database is down" and flipped the collection to `flex_unavailable`; with 64
+concurrent bulk writers over a pool of 10 that made every flex request fail until the next health probe. A timeout while
+the pool is at its maximum size is now overload (`503`, the client retries) and the availability flag and the probe leave
+it alone; a timeout with a pool below its maximum (connections refused) is still an outage.
 
 **Benchmark harness.** `crates/ochna-bench` (not shipped; `publish = false`) starts the server binary as a child process,
 creates fresh databases, seeds, drives REST/GraphQL/SOAP over HTTP/1.1 keep-alive connections, and reports throughput,
