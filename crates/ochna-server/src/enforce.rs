@@ -93,9 +93,8 @@ impl Backend {
     fn note_failure(&self, e: &sqlx::Error) {
         if let Backend::Flex(f) = self
             && ochna_db::is_unavailable(e)
-            && !f.is_overload(e)
         {
-            f.set_available(false);
+            f.note_unavailable();
         }
     }
 

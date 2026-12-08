@@ -108,6 +108,8 @@ struct Inner {
     /// Whether the flex database is believed reachable (see
     /// [`FlexStore::is_available`]).
     available: AtomicBool,
+    /// A reachability check started by [`FlexStore::note_unavailable`] is running.
+    checking: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -132,6 +134,7 @@ impl FlexStore {
                 cache: Cache::new(registry_ttl),
                 inference_lock_timeout_ms: AtomicU64::new(5000),
                 available: AtomicBool::new(true),
+                checking: AtomicBool::new(false),
             }),
         }
     }
@@ -145,18 +148,39 @@ impl FlexStore {
         self.inner.available.load(Ordering::Relaxed)
     }
 
-    /// `e` is a connection timeout of a pool that is full: every connection it
-    /// may open is open and busy, so the request only waited in the queue. That
-    /// is overload, not an unreachable database, and must not make the store
-    /// fail every other request at once (a database that is down shows as a
-    /// timeout of a pool that is *not* full, or as an I/O error).
-    pub fn is_overload(&self, e: &sqlx::Error) -> bool {
-        matches!(e, sqlx::Error::PoolTimedOut) && self.pool_is_full()
+    /// A request failed with a connection-class error (`ochna_db::is_unavailable`). That alone does
+    /// not say the database is down: a pool whose connections are all busy times out the requests
+    /// that queue behind them (overload), and cancelled requests close connections. So this opens a
+    /// fresh connection outside the pool (at most one check at a time) and only when that fails too
+    /// marks the store unavailable, so later requests fail at once until the health probe sees the
+    /// database answer. Overload stays a plain `503` for the requests that timed out.
+    pub fn note_unavailable(&self) {
+        if self.inner.checking.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let store = self.clone();
+        tokio::spawn(async move {
+            if !store.reachable().await {
+                store.set_available(false);
+            }
+            store.inner.checking.store(false, Ordering::Relaxed);
+        });
     }
 
-    fn pool_is_full(&self) -> bool {
-        let pool = &self.inner.pool;
-        pool.size() >= pool.options().get_max_connections()
+    /// Whether a new connection to the database can be opened and answers `SELECT 1` within 1.5 s
+    /// ("too many connections" counts as reachable: the server is up, it is the load that refuses).
+    async fn reachable(&self) -> bool {
+        let opts = (*self.inner.pool.connect_options()).clone();
+        let attempt = async {
+            let mut c = <PgConnection as sqlx::Connection>::connect_with(&opts).await?;
+            sqlx::query("SELECT 1").execute(&mut c).await?;
+            Ok::<_, sqlx::Error>(())
+        };
+        match tokio::time::timeout(Duration::from_millis(1500), attempt).await {
+            Ok(Ok(())) => true,
+            Ok(Err(sqlx::Error::Database(e))) => e.code().is_some_and(|c| c == "53300"),
+            _ => false,
+        }
     }
 
     pub fn set_available(&self, available: bool) {
@@ -177,21 +201,10 @@ impl FlexStore {
             loop {
                 tokio::time::sleep(interval).await;
                 let Some(inner) = weak.upgrade() else { return };
-                let probe = tokio::time::timeout(
-                    Duration::from_millis(1500),
-                    sqlx::query("SELECT 1").execute(&inner.pool),
-                )
-                .await;
-                let ok = matches!(probe, Ok(Ok(_)));
                 let store = FlexStore { inner };
-                // a probe that only waited in the queue of a full pool says
-                // nothing about the database
-                if !ok
-                    && matches!(probe, Err(_) | Ok(Err(sqlx::Error::PoolTimedOut)))
-                    && store.pool_is_full()
-                {
-                    continue;
-                }
+                // the pool may merely be busy (overload): only a fresh connection that fails too
+                // counts as down
+                let ok = store.reachable().await;
                 // a failed probe never overrides a bring-up that is still running
                 if ok != store.is_available() {
                     store.set_available(ok);
