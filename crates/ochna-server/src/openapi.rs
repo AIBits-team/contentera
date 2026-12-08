@@ -181,7 +181,8 @@ fn item_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
         { "name": "sort", "in": "query", "description": "comma separated, leading `-` = descending", "schema": { "type": "string" } },
         { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 1000, "default": 100 } },
         { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } },
-        { "name": "meta", "in": "query", "description": "`total_count` adds meta.total_count", "schema": { "type": "string" } },
+        { "name": "meta", "in": "query", "description": "comma separated: `total_count` adds meta.total_count; `next_cursor` adds meta.next_cursor (null on the last page)", "schema": { "type": "string" } },
+        { "name": "after", "in": "query", "description": "keyset pagination (typed collections): the meta.next_cursor of the previous page, requested with the same filter and sort; replaces offset", "schema": { "type": "string" } },
     ]);
     let bulk_target = json!({
         "type": "object",
@@ -208,7 +209,10 @@ fn item_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
                         "type": "object",
                         "properties": {
                             "data": { "type": "array", "items": item },
-                            "meta": { "type": "object", "properties": { "total_count": { "type": "integer" } } },
+                            "meta": { "type": "object", "properties": {
+                                "total_count": { "type": "integer" },
+                                "next_cursor": { "type": ["string", "null"] },
+                            } },
                         },
                         "required": ["data"],
                     })) },

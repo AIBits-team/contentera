@@ -74,6 +74,8 @@ POST /schema/collections
 - Values are validated and canonicalised by the same code as typed collections; decimals come back as exact strings (`"9.50"`),
   timestamps as RFC 3339 UTC with microseconds, uuids as text.
 - `null` is the absence of a value; a `nullable: false` field always has one (default applied on create).
+- Keyset pagination (`after`, `meta=next_cursor`) and `indexed` fields are typed-collection features: a flex collection answers
+  `not_supported` to `after` (use `offset`) and indexes every attribute already.
 - Neither mode promises an order for results without an explicit `sort`; flex breaks ties in a sort by ascending id, typed ties
   have no defined order (the parity test therefore sorts on a unique key wherever it compares row order).
 - A write is one transaction of the flex database; the **post-write scope check** (row filter and `validation` of the permission)

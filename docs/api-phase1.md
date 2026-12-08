@@ -104,10 +104,35 @@ Query parameters (all optional):
 | `sort` | comma separated, leading `-` = descending: `-created_at,title` (rows are tie-broken by `id`) |
 | `limit` | 0..1000, default 100 (`400 limit_exceeded` above) |
 | `offset` | default 0 |
-| `meta` | `total_count` (or `*`; anything else is `400 invalid_request`) adds `meta.total_count`: rows matching filter and permission, ignoring limit/offset |
+| `after` | keyset pagination (typed collections): the `meta.next_cursor` of the previous page, sent with the same `filter` and `sort`. Replaces `offset` (both is `400`), see below |
+| `meta` | comma separated: `total_count` (or `*`) adds `meta.total_count`: rows matching filter and permission, ignoring limit/offset; `next_cursor` adds `meta.next_cursor` (anything else is `400 invalid_request`) |
 
-`200 {"data": [item, ...], "meta"?: {"total_count": 42}}`. Requesting (or filtering/sorting on) a field the role may not
+`200 {"data": [item, ...], "meta"?: {"total_count": 42, "next_cursor": "..."}}`. Requesting (or filtering/sorting on) a field the role may not
 read is `403 field_not_allowed`.
+
+**Keyset pagination.** `offset` makes the database walk and discard every skipped row, so page 10 000 of a large collection is
+slow ([performance.md](performance.md)). To read a collection page after page, ask for `meta=next_cursor` and send the value
+back as `after` with the same `filter` and `sort` (the cursor names its sort; one of another sort is `400 invalid_operation`):
+
+```bash
+curl -sG localhost:8080/items/article --data-urlencode 'sort=-views' --data-urlencode 'limit=100' \
+     --data-urlencode 'meta=next_cursor' -H "authorization: Bearer $T"
+# {"data":[...100 rows...],"meta":{"next_cursor":"eyJvIjpbInZpZXdzLSIsImlkKyJdLCJ2IjpbNDIsIi4uLiJdfQ"}}
+curl -sG localhost:8080/items/article --data-urlencode 'sort=-views' --data-urlencode 'limit=100' \
+     --data-urlencode 'meta=next_cursor' --data-urlencode 'after=eyJvIjpbInZpZXdzLSIsImlkKyJdLCJ2IjpbNDIsIi4uLiJdfQ' \
+     -H "authorization: Bearer $T"
+```
+
+`meta.next_cursor` is `null` on the last page. A page continues strictly after the last row of the page before in the order
+`sort` + `id`, so rows inserted or deleted between two requests are never repeated or skipped (a row whose sort key changes can
+move). The cursor is opaque, not signed and holds only sort-key values; row filters and field permissions apply on every page
+as always. Flex collections answer `501 not_supported` (use `offset`). The GraphQL page type has `next_cursor` and the list
+field an `after` argument; SOAP has the `after` and `nextCursor` elements.
+
+**Indexes.** A field created or patched with `"indexed": true` gets a btree index (not on `text`, `json`, `unique` fields or flex
+collections; building it on a filled table is a `rewrite` plan that needs `confirm`). `GET /schema/index-suggestions`
+(administrators) lists the fields reads filtered or sorted by most on big collections, and relation keys, with the `PATCH`
+that adds the index; the counters are per node and in memory.
 
 ### `POST /items/{collection}`
 

@@ -56,7 +56,7 @@ ignored: dispatch is by element name.
 
 | Operation | Request elements | Response elements | REST equivalent |
 | --------- | ---------------- | ----------------- | --------------- |
-| `list_c` | `fields`? (`field`*), `filter`?, `sort`* (`field`, `desc`?), `limit`?, `offset`?, `totalCount`? | `item`*, `totalCount`? | `GET /items/c` |
+| `list_c` | `fields`? (`field`*), `filter`?, `sort`* (`field`, `desc`?), `limit`?, `offset`?, `totalCount`?, `after`?, `nextCursor`? | `item`*, `totalCount`?, `nextCursor`? | `GET /items/c` |
 | `get_c` | `id`, `fields`? | `item` | `GET /items/c/{id}` |
 | `create_c` | `item`+ (1 to 1000, all or none) | `item`+ | `POST /items/c` |
 | `update_c` | `id`, `data` | `item` | `PATCH /items/c/{id}` |

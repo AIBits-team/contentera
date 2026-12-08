@@ -113,6 +113,17 @@ more is `limit_exceeded`), `offset` defaults to 0, a negative number is `invalid
 the number of rows matching the filter and the caller's permission, ignoring `limit` and `offset`; the
 count query only runs when the field is selected.
 
+For long lists use keyset pagination instead of a large `offset` ([performance.md](performance.md)): select `next_cursor` on
+the page, pass it as `after` (same `filter` and `sort`, no `offset`) to get the next page; it is `null` on the last page.
+Top-level list queries of typed collections only; a cursor of another sort is `invalid_operation`.
+
+```graphql
+{ article_list(sort: [{field: views, direction: DESC}], limit: 100, after: "<next_cursor of the page before>") {
+    items { id views }
+    next_cursor
+} }
+```
+
 ## Relations
 
 Ochna's schema has no relation concept yet (REST answers `501 not_supported` for relations), so the adapter
