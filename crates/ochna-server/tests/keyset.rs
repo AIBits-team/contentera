@@ -137,7 +137,7 @@ async fn rest_walk_with_filter_and_without_the_sort_key_in_fields() {
     let mut after: Option<String> = None;
     let mut seen = 0;
     loop {
-        let mut uri = format!("/items/ev?limit=4&meta=next_cursor&fields=title&sort=-n,title");
+        let mut uri = "/items/ev?limit=4&meta=next_cursor&fields=title&sort=-n,title".to_string();
         if let Some(a) = &after {
             uri.push_str(&format!("&after={}", enc(a)));
         }

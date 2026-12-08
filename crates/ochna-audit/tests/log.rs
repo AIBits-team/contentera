@@ -440,7 +440,7 @@ async fn revision_statements_do_not_keep_a_plan_made_for_an_empty_table() {
         let mut tx = one.begin().await.unwrap();
         let key = format!("warm-{i}");
         audit
-            .latest_data(&mut tx, "article", &[key.clone()])
+            .latest_data(&mut tx, "article", std::slice::from_ref(&key))
             .await
             .unwrap();
         let (a, r) = update(actor, &key, "x");
@@ -465,7 +465,7 @@ async fn revision_statements_do_not_keep_a_plan_made_for_an_empty_table() {
         // the counter holds what this session has not reported yet, so compare two readings
         let before = sequential_scans(&mut tx).await;
         audit
-            .latest_data(&mut tx, "article", &[key.clone()])
+            .latest_data(&mut tx, "article", std::slice::from_ref(&key))
             .await
             .unwrap();
         let (a, r) = update(actor, &key, "y");

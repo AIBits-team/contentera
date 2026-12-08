@@ -139,7 +139,7 @@ impl NewArticle {
             views: (r >> 8) as i64 % 100_000,
             rating: format!("{}.{:02}", (r >> 16) % 5, (r >> 24) % 100),
             published_at: timestamp((r >> 4) % 94_608_000),
-            visibility: if public_only || (r >> 40) % 10 != 0 {
+            visibility: if public_only || !(r >> 40).is_multiple_of(10) {
                 "public"
             } else {
                 "private"

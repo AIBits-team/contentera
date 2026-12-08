@@ -500,7 +500,7 @@ pub fn build(ctx: &Arc<Ctx>, store: Store, clients: &[usize]) -> Vec<Scenario> {
                 let t = 1_767_225_600 - rng.below(n) as i64; // 2026-01-01 minus up to n seconds
                 let after = data::make_cursor(
                     &[("created_at", true)],
-                    &[json!(format!("{}", ts(t))), json!(NIL)],
+                    &[json!(ts(t).to_string()), json!(NIL)],
                 );
                 data::list(
                     Proto::Rest,
