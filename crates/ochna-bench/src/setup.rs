@@ -114,6 +114,13 @@ fn article_fields(store: Store) -> Value {
         json!({"name": "body", "type": "text"}),
     ];
     fields.push(json!({"name": store.fk(), "type": "uuid"}));
+    if store == Store::Typed {
+        // The same values as `category` and `views`, but with a secondary index
+        // (`indexed`), to measure what an index buys; flex collections index
+        // every attribute already.
+        fields.push(json!({"name": "category_ix", "type": "string", "indexed": true}));
+        fields.push(json!({"name": "views_ix", "type": "integer", "indexed": true}));
+    }
     Value::Array(fields)
 }
 
@@ -247,14 +254,15 @@ pub async fn seed_typed(
     sqlx::query(sql(format!(
         "WITH a AS (SELECT array_agg(id) ids FROM c_author)
          INSERT INTO c_article (title, slug, category, views, rating, published_at, visibility, body,
-                                author_id, created_at, updated_at)
+                                author_id, created_at, updated_at, category_ix, views_ix)
          SELECT 'Post ' || g || ' about topic ' || (g % 997), 'slug-' || g, 'cat-' || (g % {CATEGORIES}),
                 floor(random() * 100000)::int, round((random() * 5)::numeric, 2),
                 timestamptz '2026-01-01' - random() * interval '3 years',
                 CASE WHEN g % 10 = 0 THEN 'private' ELSE 'public' END, '{BODY}',
                 a.ids[1 + (g % cardinality(a.ids))],
                 timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second',
-                timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second'
+                timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second',
+                'cat-' || (g % {CATEGORIES}), floor(random() * 100000)::int
          FROM generate_series(1, {n}) g, a"
     )))
     .execute(&mut c)

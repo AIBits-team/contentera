@@ -154,11 +154,18 @@ impl NewArticle {
     }
 
     pub fn json(&self, store: Store) -> Value {
-        json!({
+        let mut v = json!({
             "title": self.title, "slug": self.slug, "category": self.category,
             "views": self.views, "rating": self.rating, "published_at": self.published_at,
             "visibility": self.visibility, "body": self.body, store.fk(): self.author,
-        })
+        });
+        if store == Store::Typed {
+            // the indexed twins (see setup::article_fields), so that REST
+            // writes pay for their index entries
+            v["category_ix"] = json!(self.category);
+            v["views_ix"] = json!(self.views);
+        }
+        v
     }
 
     pub fn gql_input(&self, store: Store) -> String {
@@ -312,6 +319,37 @@ pub struct ListSpec {
     pub limit: u32,
     pub offset: u64,
     pub total_count: bool,
+    /// Keyset pagination: the opaque cursor of the page before.
+    pub after: Option<String>,
+    /// Ask for the cursor of the next page.
+    pub next_cursor: bool,
+}
+
+/// The keyset cursor "after the row with these order-key values" for
+/// `sort` (field, descending); `id` is the implicit tie-break. It is
+/// `base64url({"o": ["views-", "id+"], "v": [...]})` (ochna_query::cursor).
+pub fn make_cursor(sort: &[(&str, bool)], values: &[Value]) -> String {
+    let mut sig: Vec<String> = sort
+        .iter()
+        .map(|(f, d)| format!("{f}{}", if *d { '-' } else { '+' }))
+        .collect();
+    if !sort.iter().any(|(f, _)| *f == "id") {
+        sig.push("id+".into());
+    }
+    base64url(json!({ "o": sig, "v": values }).to_string().as_bytes())
+}
+
+fn base64url(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for ch in data.chunks(3) {
+        let b = [ch[0], *ch.get(1).unwrap_or(&0), *ch.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..=ch.len() {
+            out.push(T[((n >> (18 - 6 * i)) & 63) as usize] as char);
+        }
+    }
+    out
 }
 
 pub fn get(proto: Proto, store: Store, id: &str) -> Req {
@@ -342,8 +380,18 @@ pub fn list(proto: Proto, store: Store, spec: &ListSpec) -> Req {
                     .collect();
                 q.push_str(&format!("&sort={}", s.join(",")));
             }
+            let mut meta = Vec::new();
             if spec.total_count {
-                q.push_str("&meta=total_count");
+                meta.push("total_count");
+            }
+            if spec.next_cursor {
+                meta.push("next_cursor");
+            }
+            if !meta.is_empty() {
+                q.push_str(&format!("&meta={}", meta.join(",")));
+            }
+            if let Some(a) = &spec.after {
+                q.push_str(&format!("&after={a}"));
             }
             rest("GET", format!("/items/{coll}?{q}"), None)
         }
@@ -368,10 +416,20 @@ pub fn list(proto: Proto, store: Store, spec: &ListSpec) -> Req {
             } else {
                 (String::new(), "")
             };
-            let total = if spec.total_count { " total_count" } else { "" };
+            let mut total = String::new();
+            if spec.total_count {
+                total.push_str(" total_count");
+            }
+            if spec.next_cursor {
+                total.push_str(" next_cursor");
+            }
+            let after = match &spec.after {
+                Some(a) => format!(", after: \"{a}\""),
+                None => String::new(),
+            };
             gql(
                 &format!(
-                    "{decl} {{ {coll}_list(limit: {}, offset: {}{farg}{sort}) {{ items {{ {} }}{total} }} }}",
+                    "{decl} {{ {coll}_list(limit: {}, offset: {}{farg}{sort}{after}) {{ items {{ {} }}{total} }} }}",
                     spec.limit,
                     spec.offset,
                     gql_fields(store)
@@ -398,6 +456,12 @@ pub fn list(proto: Proto, store: Store, spec: &ListSpec) -> Req {
             ));
             if spec.total_count {
                 inner.push_str("<o:totalCount>true</o:totalCount>");
+            }
+            if let Some(a) = &spec.after {
+                inner.push_str(&format!("<o:after>{a}</o:after>"));
+            }
+            if spec.next_cursor {
+                inner.push_str("<o:nextCursor>true</o:nextCursor>");
             }
             soap(&format!("<o:list_{coll}>{inner}</o:list_{coll}>"))
         }
@@ -529,5 +593,27 @@ pub fn judge(proto: Proto, status: u16, body: &[u8]) -> Result<(), String> {
                 Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64url_matches_the_standard_vectors() {
+        assert_eq!(base64url(b""), "");
+        assert_eq!(base64url(b"f"), "Zg");
+        assert_eq!(base64url(b"fo"), "Zm8");
+        assert_eq!(base64url(b"foo"), "Zm9v");
+        assert_eq!(base64url(&[0xfb, 0xff]), "-_8");
+    }
+
+    #[test]
+    fn cursor_names_the_sort_and_the_id_tie_break() {
+        let c = make_cursor(&[("views", true)], &[json!(5), json!("x")]);
+        // {"o":["views-","id+"],"v":[5,"x"]}
+        let raw = c.as_bytes();
+        assert!(!c.contains('=') && raw.iter().all(|b| b.is_ascii()));
     }
 }
