@@ -53,6 +53,16 @@ pub struct Compiled {
     pub count_only: bool,
 }
 
+/// The condition of a keyset read.
+struct Keyset {
+    /// Rows after the cursor position.
+    pred: String,
+    /// Only for a nullable key sorted ascending and a cursor on a value: the
+    /// whole NULL group, which comes after `pred`'s rows and is read by a
+    /// second branch (a single `OR` could not be sought in an index).
+    null_group: Option<String>,
+}
+
 /// Keyset pagination bookkeeping of a compiled read: the statement fetched
 /// `limit + 1` rows, the extra one only says that another page exists.
 #[derive(Debug, Clone, PartialEq)]
@@ -436,19 +446,24 @@ impl<'a> Cx<'a> {
             .collect();
 
         // Keyset pagination: only rows after the cursor position.
+        let and_where = |pred: &str| {
+            if where_text.is_empty() {
+                format!(" WHERE {pred}")
+            } else {
+                format!("{where_text} AND {pred}")
+            }
+        };
         let mut main_where = where_text.clone();
+        let mut null_where = None;
         if let Some(after) = &op.after {
             if offset != 0 {
                 return Err(QueryError::InvalidOperation(
                     "'after' (keyset pagination) cannot be combined with 'offset'".into(),
                 ));
             }
-            let pred = self.keyset(&keys, after, &mut sql)?;
-            main_where = if where_text.is_empty() {
-                format!(" WHERE {pred}")
-            } else {
-                format!("{where_text} AND {pred}")
-            };
+            let ks = self.keyset(&keys, after, &mut sql)?;
+            main_where = and_where(&ks.pred);
+            null_where = ks.null_group.map(|g| and_where(&g));
         }
 
         // With a cursor one extra row is fetched: it only tells that there
@@ -470,12 +485,44 @@ impl<'a> Cx<'a> {
         }
         let limit = sql.bind(Bind::I64(fetch));
         let offset = sql.bind(Bind::I64(offset));
-        let text = format!(
-            "SELECT {} AS \"row\" FROM {}{main_where} ORDER BY {} LIMIT {limit} OFFSET {offset}",
-            self.row_expr(&select_cols),
-            self.table,
-            order.join(", ")
-        );
+        let row = self.row_expr(&select_cols);
+        let text = match null_where {
+            None => format!(
+                "SELECT {row} AS \"row\" FROM {}{main_where} ORDER BY {} LIMIT {limit} OFFSET {offset}",
+                self.table,
+                order.join(", ")
+            ),
+            // The values after the cursor, then the NULL group (which sorts
+            // last): each branch seeks in its own index range and stops after
+            // `limit` rows, and the page is the first rows of their union. One
+            // statement, one snapshot.
+            Some(null_where) => {
+                let keycols: String = keys
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (c, _))| format!(", {} AS \"o{i}\"", self.qcol(c)))
+                    .collect();
+                let outer: String = keys
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, desc))| {
+                        format!(", \"o{i}\" {}", if *desc { "DESC" } else { "ASC" })
+                    })
+                    .collect();
+                let branch = |w: &str, g: u8| {
+                    format!(
+                        "(SELECT {row} AS \"row\"{keycols}, {g} AS \"g\" FROM {}{w} ORDER BY {} LIMIT {limit})",
+                        self.table,
+                        order.join(", ")
+                    )
+                };
+                format!(
+                    "SELECT \"row\" FROM ({} UNION ALL {}) \"u\" ORDER BY \"g\"{outer} LIMIT {limit} OFFSET {offset}",
+                    branch(&main_where, 0),
+                    branch(&null_where, 1)
+                )
+            }
+        };
         let count = op.total_count.then(|| CountQuery {
             sql: format!("SELECT count(*) FROM {}{where_text}", self.table),
             binds: where_binds,
@@ -505,8 +552,10 @@ impl<'a> Cx<'a> {
     /// index scan on `k1` at the cursor instead of filtering from the first
     /// row: the OR alone is only a filter (measured: 1.2 s instead of 0.1 ms
     /// on 1M rows). It is also valid for a nullable key sorted descending
-    /// (NULL rows are before the cursor); a nullable ascending key has none.
-    fn keyset(&self, keys: &[(Col<'a>, bool)], after: &[Json], sql: &mut Sql) -> Result<String> {
+    /// (NULL rows are before the cursor). A nullable key sorted ascending has
+    /// no single range (NULL rows come last), so the read is split in two
+    /// branches, see [`Keyset::null_group`].
+    fn keyset(&self, keys: &[(Col<'a>, bool)], after: &[Json], sql: &mut Sql) -> Result<Keyset> {
         if after.len() != keys.len() {
             return Err(QueryError::InvalidOperation(format!(
                 "the cursor has {} values but the sort has {} order keys; \
@@ -524,9 +573,14 @@ impl<'a> Cx<'a> {
             }
             Ok(sql.bind(coerce(c.ty, c.name, v, Mode::Filter)?))
         };
+        let (first, desc0) = &keys[0];
+        let v0 = &after[0];
+        // nullable, ascending, positioned on a value: the NULL group follows
+        // all the values and is read by a branch of its own
+        let split = first.nullable && !*desc0 && !v0.is_null();
         let mut terms: Vec<String> = Vec::new();
         let mut equal: Vec<String> = Vec::new();
-        for ((c, desc), v) in keys.iter().zip(after) {
+        for (i, ((c, desc), v)) in keys.iter().zip(after).enumerate() {
             let q = self.qcol(c);
             if v.is_null() && !c.nullable {
                 return Err(QueryError::invalid_value(c.name, "cursor value is null"));
@@ -546,6 +600,7 @@ impl<'a> Cx<'a> {
                 let p = bound(c, v, sql)?;
                 let later = match (*desc, c.nullable) {
                     (false, false) => format!("{q} > {p}"),
+                    (false, true) if i == 0 && split => format!("{q} > {p}"),
                     (false, true) => format!("({q} > {p} OR {q} IS NULL)"),
                     (true, _) => format!("{q} < {p}"),
                 };
@@ -558,17 +613,21 @@ impl<'a> Cx<'a> {
             equal.push(same);
         }
         let any = terms.join(" OR ");
-        let (first, desc0) = &keys[0];
-        let v0 = &after[0];
-        // Ascending, NULL rows come after every value, so a nullable key has no
-        // single range; descending they come first and the range is exact.
-        if !v0.is_null() && (!first.nullable || *desc0) {
+        // Descending, NULL rows come first and the range is exact; ascending
+        // and nullable the range covers the values only (`split`).
+        if !v0.is_null() {
             let p = bound(first, v0, sql)?;
             let q = self.qcol(first);
             let op = if *desc0 { "<=" } else { ">=" };
-            return Ok(format!("({q} {op} {p} AND ({any}))"));
+            return Ok(Keyset {
+                pred: format!("({q} {op} {p} AND ({any}))"),
+                null_group: split.then(|| format!("{q} IS NULL")),
+            });
         }
-        Ok(format!("({any})"))
+        Ok(Keyset {
+            pred: format!("({any})"),
+            null_group: None,
+        })
     }
 
     // ----- writes -----
@@ -1243,10 +1302,18 @@ mod tests {
             &Scope::default(),
         )
         .unwrap();
+        // read as two branches: the values after the cursor (with a range an
+        // index can seek to) and then the NULL group
+        assert!(c.sql.contains("UNION ALL"), "{}", c.sql);
+        assert!(c.sql.contains("(\"c_post\".\"views\" >= $"), "{}", c.sql);
         assert!(c.sql.contains("(\"c_post\".\"views\" > $"), "{}", c.sql);
-        assert!(c.sql.contains("\"views\" IS NULL"), "{}", c.sql);
-        // no sargable bound on a nullable first key
-        assert!(!c.sql.contains("\"views\" >= $"), "{}", c.sql);
+        assert!(c.sql.contains("\"c_post\".\"views\" IS NULL"), "{}", c.sql);
+        assert!(
+            c.sql.contains("ORDER BY \"g\", \"o0\" ASC, \"o1\" ASC"),
+            "{}",
+            c.sql
+        );
+        assert_eq!(placeholders(&c.sql), c.binds.len());
 
         // a cursor positioned on a NULL key (ascending: the last group)
         let c = compile_read(
@@ -1257,6 +1324,8 @@ mod tests {
         .unwrap();
         assert!(c.sql.contains("FALSE"), "{}", c.sql);
         assert!(c.sql.contains("\"views\" IS NULL AND"), "{}", c.sql);
+        // inside the NULL group there is nothing after it: one branch
+        assert!(!c.sql.contains("UNION ALL"), "{}", c.sql);
 
         // descending: NULL is first, everything non-null follows it
         let c = compile_read(
@@ -1269,7 +1338,7 @@ mod tests {
     }
 
     #[test]
-    fn keyset_nullable_descending_key_keeps_the_sargable_bound() {
+    fn keyset_nullable_descending_key_keeps_the_sargable_bound_and_needs_one_branch() {
         // NULL sorts first descending, so rows after a non-null cursor value
         // are all `<=` it: the range lets PostgreSQL seek in the index
         // (without it the OR is a filter and the scan starts at the top).
@@ -1280,15 +1349,15 @@ mod tests {
         )
         .unwrap();
         assert!(c.sql.contains("(\"c_post\".\"views\" <= $"), "{}", c.sql);
-        // ascending and nullable: NULLs come after everything, no single range
+        assert!(!c.sql.contains("UNION ALL"), "{}", c.sql);
+        // a NOT NULL key never needs the second branch
         let c = compile_read(
-            json!({"sort": [{"field": "views"}], "cursor": true,
-                   "after": [5, "00000000-0000-0000-0000-000000000001"]}),
+            json!({"sort": [{"field": "title"}], "cursor": true,
+                   "after": ["m", "00000000-0000-0000-0000-000000000001"]}),
             &Scope::default(),
         )
         .unwrap();
-        assert!(!c.sql.contains("\"views\" >= $"), "{}", c.sql);
-        assert!(!c.sql.contains("\"views\" <= $"), "{}", c.sql);
+        assert!(!c.sql.contains("UNION ALL"), "{}", c.sql);
     }
 
     #[test]
