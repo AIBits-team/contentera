@@ -718,6 +718,25 @@ pub fn build(ctx: &Arc<Ctx>, store: Store, clients: &[usize]) -> Vec<Scenario> {
             data::update_many_rest(store, &keys, rng.below(100_000) as i64)
         }),
     );
+    // the same, but every request takes one of 200 windows of 100 ids of the pool (two concurrent requests rarely share a key at 8 clients): the random variant
+    // above overlaps with a concurrent request in about two cases in five (100 keys out of a pool of
+    // 20 000) and measures row (typed) and advisory (flex) lock waits as much as the update itself
+    let c = ctx.clone();
+    add(
+        "bulk_update_100_window",
+        "write",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            let ids = &c.ids[s];
+            let w = rng.below((ids.len() / 100).max(1) as u64) as usize;
+            let keys: Vec<String> = ids.iter().skip(w * 100).take(100).cloned().collect();
+            data::update_many_rest(store, &keys, rng.below(100_000) as i64)
+        }),
+    );
     out
 }
 
