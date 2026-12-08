@@ -353,8 +353,7 @@ async fn generated_schema_validates_the_requests_clients_send() {
                 limit: Some(10),
                 offset: 2,
                 total_count: true,
-                after: None,
-                next_cursor: false,
+                ..Default::default()
             },
         ),
         list("thing", ListArgs::default()),
@@ -362,6 +361,7 @@ async fn generated_schema_validates_the_requests_clients_send() {
             collection: "thing".into(),
             id,
             fields: Some(vec!["label".into()]),
+            version: Default::default(),
         },
         Call::Create {
             collection: "thing".into(),
@@ -371,6 +371,7 @@ async fn generated_schema_validates_the_requests_clients_send() {
             collection: "thing".into(),
             id,
             patch: rec(json!({"note": null, "qty": 2})),
+            expected_draft_version: None,
         },
         Call::Delete {
             collection: "thing".into(),
@@ -540,6 +541,7 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
                 collection: "thing".into(),
                 id,
                 fields: None,
+                version: Default::default(),
             },
             v,
         )
@@ -560,6 +562,7 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
                 collection: "thing".into(),
                 id,
                 fields: Some(vec!["label".into(), "qty".into()]),
+                version: Default::default(),
             },
             v,
         )
@@ -579,6 +582,7 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
                 collection: "thing".into(),
                 id,
                 patch: rec(json!({"qty": 8, "note": null})),
+                expected_draft_version: None,
             },
             v,
         )
@@ -1034,6 +1038,7 @@ async fn lists_filters_sorting_and_paging_agree_with_rest() {
                 collection: "thing".into(),
                 id: Uuid::new_v4(),
                 fields: None,
+                version: Default::default(),
             },
             404,
             "not_found",
@@ -1235,6 +1240,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: foil_draft,
             fields: None,
+            version: Default::default(),
         },
     )
     .await;
@@ -1244,7 +1250,8 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             Call::Get {
                 collection: "article".into(),
                 id: foil_draft,
-                fields: None
+                fields: None,
+                version: Default::default(),
             }
         )
         .await,
@@ -1272,6 +1279,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: mine,
             patch: rec(json!({"title": "mine v2"})),
+            expected_draft_version: None,
         },
     )
     .await;
@@ -1281,6 +1289,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: foil_draft,
             patch: rec(json!({"title": "stolen"})),
+            expected_draft_version: None,
         },
         404,
         "not_found",
@@ -1292,6 +1301,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: mine,
             patch: rec(json!({"owner": me})),
+            expected_draft_version: None,
         },
         403,
         "field_not_allowed",
@@ -1303,6 +1313,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: mine,
             patch: rec(json!({"views": 1})),
+            expected_draft_version: None,
         },
         403,
         "field_not_allowed",
@@ -1314,6 +1325,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: mine,
             patch: rec(json!({"status": "published"})),
+            expected_draft_version: None,
         },
         400,
         "validation_failed",
@@ -1325,6 +1337,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: mine,
             patch: rec(json!({"id": mine.to_string()})),
+            expected_draft_version: None,
         },
         400,
         "invalid_value",
@@ -1336,6 +1349,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             collection: "article".into(),
             id: mine,
             patch: rec(json!({"nope": "x"})),
+            expected_draft_version: None,
         },
         422,
         "unknown_field",
@@ -1576,7 +1590,8 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
             &Call::Get {
                 collection: "article".into(),
                 id: draft,
-                fields: None
+                fields: None,
+                version: Default::default(),
             }
         )
         .await,
@@ -1589,6 +1604,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
             collection: "article".into(),
             id: published,
             fields: None,
+            version: Default::default(),
         },
     )
     .await;
@@ -1612,6 +1628,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
             collection: "article".into(),
             id: published,
             fields: Some(vec!["title".into(), "status".into()]),
+            version: Default::default(),
         },
     ] {
         assert_eq!(
@@ -1627,6 +1644,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
             collection: "article".into(),
             id: published,
             patch: rec(json!({"title": "x"})),
+            expected_draft_version: None,
         },
         Call::Delete {
             collection: "article".into(),
@@ -1657,6 +1675,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
             collection: "article".into(),
             id: published,
             fields: None,
+            version: Default::default(),
         },
         article_create(json!([{"title": "x"}])),
         Call::Delete {
@@ -1761,6 +1780,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
             collection: "article".into(),
             id,
             patch: rec(json!({"owner": elsewhere})),
+            expected_draft_version: None,
         };
         assert_eq!(agree(&env, &s, &moved).await, failed(403, "forbidden"));
         let moved_bulk = Call::BulkUpdate {
@@ -1776,6 +1796,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
                 collection: "article".into(),
                 id,
                 fields: None,
+                version: Default::default(),
             },
         )
         .await;
@@ -2634,7 +2655,9 @@ async fn soap_workflow_operations_exist_only_for_opted_in_collections_and_agree_
     let publish = Call::Workflow {
         collection: "post".into(),
         id,
-        op: ochna_query::WorkflowOp::Publish,
+        op: ochna_query::WorkflowOp::Publish {
+            expected_draft_version: None,
+        },
     };
 
     // drafts are hidden from the public in SOAP as in REST

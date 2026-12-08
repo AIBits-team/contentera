@@ -376,8 +376,7 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
                 limit: Some(10),
                 offset: 0,
                 total_count: true,
-                after: None,
-                next_cursor: false,
+                ..Default::default()
             },
         };
         let wire = Wire(admin.clone());
@@ -396,6 +395,7 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
             collection: "pflex".into(),
             id,
             fields: None,
+            version: Default::default(),
         };
         parity::run(&wire, &wire, &snap, &get, v)
             .await
@@ -410,6 +410,7 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
                 collection: "pflex".into(),
                 id,
                 patch: rec(json!({"views": 99, "body": null})),
+                expected_draft_version: None,
             },
             v,
         )
@@ -499,6 +500,7 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
                     )
                 ),
                 Ok(Reply::Deleted(n)) => format!("deleted {n}"),
+                Ok(Reply::Draft(_)) => "draft".to_string(),
                 Err(f) => format!(
                     "fault {} {} {}",
                     f.status,
@@ -547,13 +549,18 @@ async fn openapi_describes_flex_collections_like_typed_ones() {
     }
     let schemas = &doc["components"]["schemas"];
     // the component schemas of both collections are identical but for the name
+    // and the declared storage mode (`x-ochna-mode`)
+    assert_eq!(schemas["ptyped"]["x-ochna-mode"], "typed");
+    assert_eq!(schemas["pflex"]["x-ochna-mode"], "flex");
     for suffix in ["", "Create", "Update"] {
-        let t = schemas[format!("ptyped{suffix}")]
-            .to_string()
-            .replace("ptyped", "X");
-        let f = schemas[format!("pflex{suffix}")]
-            .to_string()
-            .replace("pflex", "X");
+        let strip = |mut v: Value, from: &str| {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("x-ochna-mode");
+            }
+            v.to_string().replace(from, "X")
+        };
+        let t = strip(schemas[format!("ptyped{suffix}")].clone(), "ptyped");
+        let f = strip(schemas[format!("pflex{suffix}")].clone(), "pflex");
         assert_ne!(t, "null", "ptyped{suffix}");
         assert_eq!(t, f, "schema {suffix}");
     }

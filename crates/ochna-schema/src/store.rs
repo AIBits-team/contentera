@@ -200,7 +200,7 @@ pub async fn touch_collection(
 ) -> Result<()> {
     sqlx::query(
         "UPDATE ochna_collections SET updated_version = $2, description = $3, agent_hint = $4, \
-                workflow = $5 \
+                workflow = $5, mode = $6 \
          WHERE id = $1",
     )
     .bind(def.id)
@@ -208,6 +208,7 @@ pub async fn touch_collection(
     .bind(&def.description)
     .bind(&def.agent_hint)
     .bind(def.workflow.as_str())
+    .bind(def.mode.as_str())
     .execute(conn)
     .await?;
     Ok(())

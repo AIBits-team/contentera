@@ -262,8 +262,8 @@ where
 }
 
 /// `PATCH /schema/collections/{name}`: collection metadata (annotations, any
-/// collection) and the settings of a flex collection. Neither needs DDL, so
-/// this is always an `instant` change.
+/// collection) and the settings of a flex collection, which need no DDL
+/// (`instant`), and the promotion of a flex collection to typed (`mode`).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PatchCollectionBody {
@@ -277,6 +277,10 @@ struct PatchCollectionBody {
     /// exist become `published`) or off (`none`; drops the managed fields, a
     /// `destructive` change that needs `confirm`).
     workflow: Option<WorkflowMode>,
+    /// `typed` promotes a flex collection to a typed one (ADR-018): a
+    /// `rewrite` change that needs `confirm`. Nothing else can be changed in
+    /// the same request, and a collection cannot go the other way.
+    mode: Option<CollectionMode>,
     #[serde(default)]
     confirm: bool,
 }
@@ -297,9 +301,10 @@ async fn update_collection(
         && body.description.is_none()
         && body.agent_hint.is_none()
         && body.workflow.is_none()
+        && body.mode.is_none()
     {
         return Err(Error::validation(
-            "nothing to change: give description, agent_hint, workflow, infer_attributes and/or max_attributes",
+            "nothing to change: give description, agent_hint, workflow, mode, infer_attributes and/or max_attributes",
         )
         .into());
     }
@@ -309,6 +314,7 @@ async fn update_collection(
         infer_attributes: body.infer_attributes,
         max_attributes: body.max_attributes,
         workflow: body.workflow,
+        mode: body.mode,
     };
     let report = st
         .schema

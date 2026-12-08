@@ -2,7 +2,7 @@
 //! XML. [`Call`] is the SOAP counterpart of a REST request: the server turns
 //! it into calls on the enforcement point and a [`Reply`] back into XML.
 
-use ochna_query::{Filter, Record, SortSpec, Target, WorkflowOp};
+use ochna_query::{Filter, ItemVersion, Record, SortSpec, Target, WorkflowOp};
 use uuid::Uuid;
 
 /// What kind of permission an operation needs.
@@ -13,6 +13,8 @@ pub enum Access {
     Update,
     Delete,
     Publish,
+    /// `update` or `publish`: pending draft versions (ADR-017).
+    Draft,
 }
 
 /// Arguments of a list request (the same as `GET /items/{collection}`).
@@ -29,6 +31,8 @@ pub struct ListArgs {
     pub after: Option<String>,
     /// Ask for `nextCursor` in the response.
     pub next_cursor: bool,
+    /// `draft` shows pending draft versions (ADR-017).
+    pub version: ItemVersion,
 }
 
 /// A decoded request.
@@ -42,6 +46,7 @@ pub enum Call {
         collection: String,
         id: Uuid,
         fields: Option<Vec<String>>,
+        version: ItemVersion,
     },
     Create {
         collection: String,
@@ -51,6 +56,9 @@ pub enum Call {
         collection: String,
         id: Uuid,
         patch: Record,
+        /// Saving a draft version only if the item's pending version is
+        /// still this (`0`: none) (ADR-017).
+        expected_draft_version: Option<i64>,
     },
     Delete {
         collection: String,
@@ -72,6 +80,17 @@ pub enum Call {
         id: Uuid,
         op: WorkflowOp,
     },
+    /// What is pending on an item (ADR-017).
+    Draft {
+        collection: String,
+        id: Uuid,
+    },
+    /// Drop the pending version of an item (ADR-017).
+    Discard {
+        collection: String,
+        id: Uuid,
+        expected_draft_version: Option<i64>,
+    },
 }
 
 impl Call {
@@ -84,7 +103,9 @@ impl Call {
             | Call::Delete { collection, .. }
             | Call::BulkUpdate { collection, .. }
             | Call::BulkDelete { collection, .. }
-            | Call::Workflow { collection, .. } => collection,
+            | Call::Workflow { collection, .. }
+            | Call::Draft { collection, .. }
+            | Call::Discard { collection, .. } => collection,
         }
     }
 
@@ -98,8 +119,10 @@ impl Call {
             Call::Delete { .. } => Verb::Delete,
             Call::BulkUpdate { .. } => Verb::BulkUpdate,
             Call::BulkDelete { .. } => Verb::BulkDelete,
+            Call::Draft { .. } => Verb::Draft,
+            Call::Discard { .. } => Verb::Discard,
             Call::Workflow { op, .. } => match op {
-                WorkflowOp::Publish => Verb::Publish,
+                WorkflowOp::Publish { .. } => Verb::Publish,
                 WorkflowOp::Unpublish { .. } => Verb::Unpublish,
                 WorkflowOp::Schedule { .. } => Verb::Schedule,
             },
@@ -121,4 +144,6 @@ pub enum Reply {
     },
     /// Number of rows removed (delete, bulk delete).
     Deleted(u64),
+    /// What is pending on an item (`draft_<collection>`).
+    Draft(Record),
 }

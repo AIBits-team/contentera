@@ -87,6 +87,7 @@ impl Backend for ServerBackend {
             total_count: p.total_count,
             after: p.after,
             cursor: p.cursor,
+            version: p.version,
         };
         match self.enforcer.read(who, collection, params).await {
             Ok(o) => Ok(o),
@@ -114,6 +115,53 @@ impl Backend for ServerBackend {
         patch: Record,
     ) -> Result<Vec<Record>, GqlError> {
         match self.enforcer.update(who, collection, target, patch).await {
+            Ok(r) => Ok(r),
+            Err(e) => Err(gql_error(e).await),
+        }
+    }
+
+    async fn update_with(
+        &self,
+        who: &Accountability,
+        collection: &str,
+        target: Target,
+        patch: Record,
+        expected_draft_version: Option<i64>,
+    ) -> Result<Vec<Record>, GqlError> {
+        match self
+            .enforcer
+            .update_with(who, collection, target, patch, expected_draft_version)
+            .await
+        {
+            Ok(r) => Ok(r.rows),
+            Err(e) => Err(gql_error(e).await),
+        }
+    }
+
+    async fn draft_info(
+        &self,
+        who: &Accountability,
+        collection: &str,
+        id: uuid::Uuid,
+    ) -> Result<Record, GqlError> {
+        match self.enforcer.draft_info(who, collection, id).await {
+            Ok(r) => Ok(r),
+            Err(e) => Err(gql_error(e).await),
+        }
+    }
+
+    async fn discard_draft(
+        &self,
+        who: &Accountability,
+        collection: &str,
+        id: uuid::Uuid,
+        expected_draft_version: Option<i64>,
+    ) -> Result<Record, GqlError> {
+        match self
+            .enforcer
+            .discard_draft(who, collection, id, expected_draft_version)
+            .await
+        {
             Ok(r) => Ok(r),
             Err(e) => Err(gql_error(e).await),
         }
