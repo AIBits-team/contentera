@@ -17,6 +17,8 @@ const DEFAULT_TEST_URL: &str = "postgres://postgres@127.0.0.1:5433/ochna_test";
 struct Db {
     admin: PgPool,
     name: String,
+    /// URL of the test database itself.
+    url: String,
     pool: PgPool,
 }
 
@@ -34,13 +36,19 @@ impl Db {
             .await
             .unwrap();
         let base = url.rsplit_once('/').map(|(b, _)| b).unwrap_or(&url);
+        let url = format!("{base}/{name}");
         let pool = PgPoolOptions::new()
             .max_connections(4)
-            .connect(&format!("{base}/{name}"))
+            .connect(&url)
             .await
             .unwrap();
         migrate(&pool).await.expect("migrate");
-        Db { admin, name, pool }
+        Db {
+            admin,
+            name,
+            url,
+            pool,
+        }
     }
 
     async fn cleanup(self) {
@@ -399,4 +407,87 @@ async fn activity_filters_and_paging() {
             .is_err()
     );
     db.cleanup().await;
+}
+
+/// A named prepared statement switches to a generic plan after five calls. When those calls ran
+/// on an empty `ochna_revisions` (a site that has just started), the generic plan is a sequential
+/// scan, and it stayed one while the table grew (25 to 55 ms per write at 150 to 300 thousand
+/// revisions) until an autovacuum analysed the table. The two statements that read the table must
+/// be planned afresh. `pg_stat_xact_user_tables` counts the scans of this session, so the assertion
+/// is exact, not a timing.
+#[tokio::test]
+async fn revision_statements_do_not_keep_a_plan_made_for_an_empty_table() {
+    let db = Db::new().await;
+    // the analyse that would repair the plan must not run during the test
+    sqlx::query("ALTER TABLE ochna_revisions SET (autovacuum_enabled = false)")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    // a table the planner knows to be empty (autovacuum analysed it)
+    sqlx::query("ANALYZE ochna_revisions")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    // one connection, so that every call reuses the statements it prepared
+    let one = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&db.url)
+        .await
+        .unwrap();
+    let audit = AuditService::new(one.clone());
+    let actor = Actor::user(Uuid::new_v4());
+    for i in 0..8 {
+        let mut tx = one.begin().await.unwrap();
+        let key = format!("warm-{i}");
+        audit
+            .latest_data(&mut tx, "article", &[key.clone()])
+            .await
+            .unwrap();
+        let (a, r) = update(actor, &key, "x");
+        audit.record(&mut tx, a, r).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    // the table grows (as it does under a burst of creates) with no statistics yet
+    for sql in [
+        "INSERT INTO ochna_activity (id, actor_kind, actor_id, action, collection, item_key, summary) \
+         SELECT 1000000000 + g, 'user', gen_random_uuid(), 'item.update', 'article', md5(g::text), '{}' \
+         FROM generate_series(1, 200000) g",
+        "INSERT INTO ochna_revisions (activity_id, collection, item_key, version, data) \
+         SELECT 1000000000 + g, 'article', md5(g::text), 1, '{}' FROM generate_series(1, 200000) g",
+    ] {
+        sqlx::query(sql).execute(&db.pool).await.unwrap();
+    }
+
+    for i in 0..3 {
+        let mut tx = one.begin().await.unwrap();
+        let key = format!("warm-{i}");
+        // the counter holds what this session has not reported yet, so compare two readings
+        let before = sequential_scans(&mut tx).await;
+        audit
+            .latest_data(&mut tx, "article", &[key.clone()])
+            .await
+            .unwrap();
+        let (a, r) = update(actor, &key, "y");
+        audit.record(&mut tx, a, r).await.unwrap();
+        let after = sequential_scans(&mut tx).await;
+        assert_eq!(
+            after, before,
+            "a write scanned ochna_revisions sequentially"
+        );
+        tx.commit().await.unwrap();
+    }
+    one.close().await;
+    db.cleanup().await;
+}
+
+/// Sequential scans of `ochna_revisions` this session has made and not yet reported.
+async fn sequential_scans(tx: &mut sqlx::PgConnection) -> i64 {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COALESCE(max(seq_scan), 0)::bigint FROM pg_stat_xact_user_tables \
+         WHERE relname = 'ochna_revisions'",
+    )
+    .fetch_one(tx)
+    .await
+    .unwrap()
 }

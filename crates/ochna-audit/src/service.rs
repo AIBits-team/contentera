@@ -148,6 +148,8 @@ impl AuditService {
                       item_key text, data jsonb, delta jsonb) \
                  RETURNING id, activity_id, version",
             )
+            // not a named prepared statement: see `latest_data`
+            .persistent(false)
             .bind(Value::Array(revision_rows))
             .fetch_all(&mut *conn)
             .await?;
@@ -189,6 +191,12 @@ impl AuditService {
              WHERE collection = $1 AND item_key = ANY($2) \
              ORDER BY item_key, version DESC",
         )
+        // Planned afresh on every call (an unnamed statement is planned with its parameters).
+        // A named statement keeps its generic plan after five calls; when the first calls
+        // ran on an empty `ochna_revisions` (a new site), that plan is a sequential scan and
+        // stays one while the table grows, until an autovacuum analyses it: 25 to 55 ms per
+        // write at 150 to 300 thousand revisions instead of 1 ms.
+        .persistent(false)
         .bind(collection)
         .bind(keys)
         .fetch_all(&mut *conn)
