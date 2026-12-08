@@ -41,6 +41,8 @@ use crate::backend::{Backend, GqlError, ReadParams};
 pub(crate) struct Page {
     pub rows: Vec<Arc<Record>>,
     pub total: Option<u64>,
+    /// Keyset cursor of the next page (top-level lists only).
+    pub next_cursor: Option<String>,
 }
 
 /// Everything of a list request that is the same for all parents.
@@ -253,6 +255,7 @@ impl RelLoader {
                     limit: Some(MAX_LIMIT),
                     offset,
                     total_count: false,
+                    ..Default::default()
                 };
                 let out = match self.backend.read(&self.who, &collection, params).await {
                     Ok(o) => o,
@@ -309,6 +312,7 @@ impl RelLoader {
                     Ok(RelValue::Many(Arc::new(Page {
                         rows,
                         total: Some(total as u64),
+                        next_cursor: None,
                     }))),
                 )
             })

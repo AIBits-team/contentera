@@ -50,7 +50,16 @@ pub fn decode(
             check_children(
                 op,
                 name,
-                &["fields", "filter", "sort", "limit", "offset", "totalCount"],
+                &[
+                    "fields",
+                    "filter",
+                    "sort",
+                    "limit",
+                    "offset",
+                    "totalCount",
+                    "after",
+                    "nextCursor",
+                ],
                 &["sort"],
             )?;
             let mut args = ListArgs {
@@ -76,6 +85,12 @@ pub fn decode(
             }
             if let Some(e) = op.child(TNS, "totalCount") {
                 args.total_count = boolean(e, "totalCount")?;
+            }
+            if let Some(e) = op.child(TNS, "after") {
+                args.after = Some(e.trimmed().to_string());
+            }
+            if let Some(e) = op.child(TNS, "nextCursor") {
+                args.next_cursor = boolean(e, "nextCursor")?;
             }
             Ok(Call::List { collection, args })
         }

@@ -263,6 +263,12 @@ impl CollectionDef {
                     f.name
                 )));
             }
+            if let Some(f) = self.fields.iter().find(|f| f.indexed) {
+                return Err(Error::validation(format!(
+                    "field '{}': flex collections index every attribute already; 'indexed' only applies to typed collections",
+                    f.name
+                )));
+            }
         }
         if self.fields.len() > self.max_fields() {
             return Err(Error::validation(match self.mode {

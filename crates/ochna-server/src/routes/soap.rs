@@ -179,6 +179,7 @@ async fn execute(enforcer: &Enforcer, who: &Accountability, call: Call) -> Resul
     let rows = |rows: Vec<_>| Reply::Rows {
         rows,
         total_count: None,
+        next_cursor: None,
     };
     Ok(match call {
         Call::List {
@@ -191,8 +192,22 @@ async fn execute(enforcer: &Enforcer, who: &Accountability, call: Call) -> Resul
                     limit,
                     offset,
                     total_count,
+                    after,
+                    next_cursor,
                 },
         } => {
+            let after_values = match after.as_deref().filter(|a| !a.is_empty()) {
+                Some(token) => {
+                    if offset > 0 {
+                        return Err(ochna_query::QueryError::InvalidOperation(
+                            "'after' cannot be combined with 'offset'".into(),
+                        )
+                        .into());
+                    }
+                    Some(ochna_query::cursor::decode(token, &sort)?)
+                }
+                None => None,
+            };
             let out = enforcer
                 .read(
                     who,
@@ -200,16 +215,19 @@ async fn execute(enforcer: &Enforcer, who: &Accountability, call: Call) -> Resul
                     ReadParams {
                         fields,
                         filter,
-                        sort,
+                        sort: sort.clone(),
                         limit,
                         offset,
                         total_count,
+                        after: after_values,
+                        cursor: next_cursor,
                     },
                 )
                 .await?;
             Reply::Rows {
                 rows: out.rows,
                 total_count: out.total_count,
+                next_cursor: out.next.map(|v| ochna_query::cursor::encode(&sort, &v)),
             }
         }
         Call::Get {

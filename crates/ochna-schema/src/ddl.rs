@@ -61,6 +61,7 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
             from,
             to,
             unique,
+            indexed,
         } => {
             let mut v = vec![
                 Table::alter()
@@ -68,7 +69,9 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
                     .rename_column(Alias::new(from.as_str()), Alias::new(to.as_str()))
                     .to_string(PostgresQueryBuilder),
             ];
-            if *unique {
+            // Unique and plain indexes share one naming scheme (a column never
+            // has both).
+            if *unique || *indexed {
                 v.push(format!(
                     "ALTER INDEX {} RENAME TO {}",
                     quote_ident(&index_name(table, from, "key")),
@@ -332,6 +335,7 @@ mod tests {
             from: "a".into(),
             to: "b".into(),
             unique: true,
+            indexed: false,
         };
         assert_eq!(
             sql(&ren),

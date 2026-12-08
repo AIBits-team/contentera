@@ -61,6 +61,16 @@ pub struct ReadOp {
     /// Also return the number of rows matching the filter (ignoring limit/offset).
     #[serde(default)]
     pub total_count: bool,
+    /// Keyset pagination: continue after the row whose order-key values are
+    /// these (one per sort key, then the `id` tie-break unless `id` is itself a
+    /// sort key). Adapters turn an opaque cursor string into this with
+    /// [`crate::cursor::decode`]. Must not be combined with an `offset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Vec<Json>>,
+    /// Also return [`Output::next`], the `after` values of the following page
+    /// (`None` when this page is the last one).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cursor: bool,
 }
 
 impl ReadOp {
@@ -73,6 +83,8 @@ impl ReadOp {
             limit: DEFAULT_LIMIT,
             offset: 0,
             total_count: false,
+            after: None,
+            cursor: false,
         }
     }
 }
@@ -263,7 +275,7 @@ impl Scope {
 }
 
 /// Result of executing an operation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Output {
     /// Rows read, created, updated or deleted (as they were returned by
     /// RETURNING for writes), in a stable order.
@@ -272,6 +284,10 @@ pub struct Output {
     /// reads with `total_count: true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_count: Option<u64>,
+    /// For a read with `cursor: true`: the order-key values to pass as `after`
+    /// to get the next page; `None` when there is no further page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<Vec<Json>>,
 }
 
 #[cfg(test)]

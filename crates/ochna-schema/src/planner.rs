@@ -60,6 +60,9 @@ pub enum Operation {
         /// The column has a unique index whose name is derived from the column
         /// name and must be renamed with it.
         unique: bool,
+        /// The same for a plain index (`indexed` field).
+        #[serde(default)]
+        indexed: bool,
     },
     AlterColumnType {
         table: String,
@@ -358,6 +361,16 @@ fn diff_typed(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Resul
                     OpClass::Instant,
                 );
             }
+            for f in new.fields.iter().filter(|f| f.indexed) {
+                plan.push(
+                    Operation::AddIndex {
+                        table: table.clone(),
+                        column: f.name.clone(),
+                        unique: false,
+                    },
+                    OpClass::Instant,
+                );
+            }
             if new.has_workflow() {
                 plan.push(status_index(&table), OpClass::Instant);
             }
@@ -481,6 +494,7 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                     from: of.name.clone(),
                     to: nf.name.clone(),
                     unique: of.unique,
+                    indexed: of.indexed,
                 },
                 OpClass::Instant,
             );
@@ -554,6 +568,26 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                 OpClass::Instant,
             );
         }
+        if !of.indexed && nf.indexed {
+            plan.push(
+                Operation::AddIndex {
+                    table: table.clone(),
+                    column: col.clone(),
+                    unique: false,
+                },
+                // Reads every row and blocks writes to the table while it builds.
+                OpClass::Rewrite,
+            );
+        } else if of.indexed && !nf.indexed {
+            plan.push(
+                Operation::DropIndex {
+                    table: table.clone(),
+                    column: col.clone(),
+                    unique: false,
+                },
+                OpClass::Instant,
+            );
+        }
         if of.description != nf.description || of.agent_hint != nf.agent_hint {
             plan.push(
                 Operation::SetAnnotations {
@@ -598,6 +632,18 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                     unique: true,
                 },
                 class,
+            );
+        }
+        if f.indexed {
+            // The new column is all NULL (or the default), but the index still
+            // reads every row of an existing table.
+            plan.push(
+                Operation::AddIndex {
+                    table: table.clone(),
+                    column: f.name.clone(),
+                    unique: false,
+                },
+                OpClass::Rewrite,
             );
         }
     }

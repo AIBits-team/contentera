@@ -26,6 +26,7 @@ use crate::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/schema", get(get_schema))
+        .route("/schema/index-suggestions", get(index_suggestions))
         .route("/schema/collections", post(create_collection))
         .route(
             "/schema/collections/{name}",
@@ -113,6 +114,41 @@ async fn get_schema(_who: AppAccess, State(st): State<AppState>) -> Response {
         snapshot: &snapshot,
     };
     Json(body).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SuggestionsQuery {
+    /// Fewest filter + sort uses a field needs (default 20).
+    min_uses: Option<u64>,
+    /// Fewest rows a collection needs (default 10000).
+    min_rows: Option<i64>,
+}
+
+/// Fields that would benefit from an index (administrators only). See
+/// [`crate::usage`].
+async fn index_suggestions(
+    _who: Admin,
+    State(st): State<AppState>,
+    ApiQuery(q): ApiQuery<SuggestionsQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (min_uses, min_rows) = (q.min_uses.unwrap_or(20), q.min_rows.unwrap_or(10_000));
+    let snapshot = st.schema.snapshot();
+    let enforcer = st.enforcer();
+    let usage = enforcer.usage();
+    let data = usage
+        .suggestions(st.schema.pool(), &snapshot, min_uses, min_rows)
+        .await
+        .map_err(|e| ApiError::internal(format!("index suggestions: {e}")))?;
+    Ok(Json(serde_json::json!({
+        "data": data,
+        "meta": {
+            "min_uses": min_uses,
+            "min_rows": min_rows,
+            "counting_since": usage.since_rfc3339(),
+            "note": "usage counters are kept in memory by this node and restart with it",
+        },
+    })))
 }
 
 #[derive(Deserialize)]
@@ -338,6 +374,7 @@ struct PatchFieldBody {
     field_type: Option<FieldType>,
     nullable: Option<bool>,
     unique: Option<bool>,
+    indexed: Option<bool>,
     #[serde(default, deserialize_with = "double_option")]
     default: Option<Option<Value>>,
     #[serde(default, deserialize_with = "double_option_text")]
@@ -364,6 +401,7 @@ async fn update_field(
         field_type: body.field_type,
         nullable: body.nullable,
         unique: body.unique,
+        indexed: body.indexed,
         default: body.default,
         description: body.description,
         agent_hint: body.agent_hint,

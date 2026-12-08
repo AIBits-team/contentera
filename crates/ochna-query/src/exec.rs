@@ -50,7 +50,7 @@ pub async fn execute_in(
 /// the other on `conn`; they see one snapshot when `conn` is inside a
 /// `REPEATABLE READ` (or stricter) transaction.
 pub async fn run_in(conn: &mut PgConnection, c: &Compiled) -> Result<Output> {
-    let rows = decode(bind_all(&c.sql, &c.binds).fetch_all(&mut *conn).await?)?;
+    let (rows, next) = finish(bind_all(&c.sql, &c.binds).fetch_all(&mut *conn).await?, c)?;
     let total_count = match (c.kind, &c.count) {
         (OpKind::Read, Some(count)) => {
             let total: i64 = bind_all(&count.sql, &count.binds)
@@ -61,7 +61,11 @@ pub async fn run_in(conn: &mut PgConnection, c: &Compiled) -> Result<Output> {
         }
         _ => None,
     };
-    Ok(Output { rows, total_count })
+    Ok(Output {
+        rows,
+        total_count,
+        next,
+    })
 }
 
 /// Run an already compiled statement.
@@ -78,16 +82,20 @@ pub async fn run(pool: &PgPool, c: &Compiled) -> Result<Output> {
                 .await?
                 .try_get(0)?;
             tx.commit().await?;
+            let (rows, next) = finish(rows, c)?;
             Ok(Output {
-                rows: decode(rows)?,
+                rows,
                 total_count: Some(u64::try_from(total).unwrap_or(0)),
+                next,
             })
         }
         _ => {
             let rows = bind_all(&c.sql, &c.binds).fetch_all(pool).await?;
+            let (rows, next) = finish(rows, c)?;
             Ok(Output {
-                rows: decode(rows)?,
+                rows,
                 total_count: None,
+                next,
             })
         }
     }
@@ -121,6 +129,33 @@ pub fn bind_all<'q>(sql: &str, binds: &'q [Bind]) -> PgQuery<'q> {
         };
     }
     q
+}
+
+/// Decode the rows; for a keyset read cut the extra row, build the next
+/// cursor from the last kept row and drop the keys selected only for it.
+fn finish(rows: Vec<PgRow>, c: &Compiled) -> Result<(Vec<Record>, Option<Vec<serde_json::Value>>)> {
+    let mut rows = decode(rows)?;
+    let Some(spec) = &c.cursor else {
+        return Ok((rows, None));
+    };
+    let mut next = None;
+    if rows.len() > spec.limit {
+        rows.truncate(spec.limit);
+        next = rows.last().map(|last| {
+            spec.keys
+                .iter()
+                .map(|k| last.get(k).cloned().unwrap_or(serde_json::Value::Null))
+                .collect()
+        });
+    }
+    if !spec.strip.is_empty() {
+        for r in &mut rows {
+            for k in &spec.strip {
+                r.remove(k);
+            }
+        }
+    }
+    Ok((rows, next))
 }
 
 fn decode(rows: Vec<PgRow>) -> Result<Vec<Record>> {

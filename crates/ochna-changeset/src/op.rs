@@ -123,6 +123,8 @@ pub struct FieldPatchJson {
     pub nullable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unique: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexed: Option<bool>,
     #[serde(
         default,
         deserialize_with = "double_option",
@@ -192,6 +194,7 @@ impl From<&FieldPatchJson> for FieldPatch {
             field_type: p.field_type,
             nullable: p.nullable,
             unique: p.unique,
+            indexed: p.indexed,
             default: p.default.clone(),
             description: p.description.clone(),
             agent_hint: p.agent_hint.clone(),

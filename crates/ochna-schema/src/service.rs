@@ -96,6 +96,7 @@ pub struct FieldPatch {
     pub field_type: Option<FieldType>,
     pub nullable: Option<bool>,
     pub unique: Option<bool>,
+    pub indexed: Option<bool>,
     pub default: Option<Option<Value>>,
     /// `Some(None)` clears the description, `None` leaves it alone.
     pub description: Option<Option<String>>,
@@ -721,6 +722,9 @@ fn apply_patch(f: &mut FieldDef, patch: &FieldPatch) {
     }
     if let Some(u) = patch.unique {
         f.unique = u;
+    }
+    if let Some(i) = patch.indexed {
+        f.indexed = i;
     }
     if let Some(d) = &patch.default {
         f.default = d.clone().filter(|v| !v.is_null());

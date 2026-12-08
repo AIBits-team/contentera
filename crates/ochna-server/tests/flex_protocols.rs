@@ -376,6 +376,8 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
                 limit: Some(10),
                 offset: 0,
                 total_count: true,
+                after: None,
+                next_cursor: false,
             },
         };
         let wire = Wire(admin.clone());
@@ -383,7 +385,9 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
         let report = parity::run(&wire, &wire, &snap, &list, v).await;
         report.compare().unwrap_or_else(|e| panic!("{v:?}: {e}"));
         match &report.soap {
-            Outcome::Rows { rows, total_count } => {
+            Outcome::Rows {
+                rows, total_count, ..
+            } => {
                 assert!(!rows.is_empty() && total_count.is_some());
             }
             other => panic!("{other:?}"),
@@ -484,7 +488,9 @@ async fn soap_serves_flex_collections_and_agrees_with_rest() {
         ];
         for (i, call) in calls.iter().enumerate() {
             let line = match soap(&env, &alice, call, SoapVersion::V12).await {
-                Ok(Reply::Rows { rows, total_count }) => format!(
+                Ok(Reply::Rows {
+                    rows, total_count, ..
+                }) => format!(
                     "rows {} total {total_count:?}",
                     norm(
                         &Value::Array(rows.into_iter().map(Value::Object).collect()),

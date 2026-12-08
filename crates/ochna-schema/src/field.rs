@@ -110,6 +110,12 @@ pub struct FieldDef {
     pub nullable: bool,
     #[serde(default)]
     pub unique: bool,
+    /// A plain (non unique) btree index on the column, for filters and sorts
+    /// on large collections. Not combinable with `unique` (which already has
+    /// an index); not for `text` and `json` fields. See
+    /// `GET /schema/index-suggestions`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub indexed: bool,
     /// Constant default value. `None` / JSON `null` means "no default".
     #[serde(default)]
     pub default: Option<Value>,
@@ -131,6 +137,7 @@ impl FieldDef {
             field_type,
             nullable: true,
             unique: false,
+            indexed: false,
             default: None,
             description: None,
             agent_hint: None,
@@ -163,6 +170,11 @@ impl FieldDef {
         self
     }
 
+    pub fn indexed(mut self) -> Self {
+        self.indexed = true;
+        self
+    }
+
     pub fn with_default(mut self, v: Value) -> Self {
         self.default = Some(v);
         self
@@ -177,6 +189,20 @@ impl FieldDef {
         if let Some(d) = &self.default {
             validate_default(self.field_type, d)
                 .map_err(|e| Error::validation(format!("field '{}': {e}", self.name)))?;
+        }
+        if self.indexed {
+            if self.unique {
+                return Err(Error::validation(format!(
+                    "field '{}': a unique field already has an index; drop 'indexed'",
+                    self.name
+                )));
+            }
+            if matches!(self.field_type, FieldType::Text | FieldType::Json) {
+                return Err(Error::validation(format!(
+                    "field '{}': {} fields cannot be indexed (values may be too large for an index entry); use a string field",
+                    self.name, self.field_type
+                )));
+            }
         }
         Ok(())
     }

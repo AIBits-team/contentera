@@ -304,6 +304,12 @@ impl<'a> Cx<'a> {
                 "limit must be at most {MAX_LIMIT}"
             )));
         }
+        if op.after.is_some() || op.cursor {
+            return Err(QueryError::NotSupported(
+                "keyset pagination (after / next_cursor) is not available on flex collections yet; use offset"
+                    .into(),
+            ));
+        }
         let offset = i64::try_from(op.offset)
             .map_err(|_| QueryError::LimitExceeded("offset is too large".into()))?;
         if op.sort.len() > MAX_SORT_KEYS {

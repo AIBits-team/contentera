@@ -15,6 +15,7 @@ members = [
     "crates/ochna-audit",
     "crates/ochna-chaos",
     "crates/ochna-omni",
+    "crates/ochna-bench",
     "conformance",
 ]
 

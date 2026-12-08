@@ -555,10 +555,13 @@ fn write_operations(w: &mut Writer, c: &CollectionDef) {
         element(w, "limit", "xs:unsignedInt", Some("0"), None, false);
         element(w, "offset", "xs:unsignedLong", Some("0"), None, false);
         element(w, "totalCount", "xs:boolean", Some("0"), None, false);
+        element(w, "after", "xs:string", Some("0"), None, false);
+        element(w, "nextCursor", "xs:boolean", Some("0"), None, false);
     });
     wrapper(w, &response_name(Verb::List, n), |w| {
         element(w, "item", &record, Some("0"), Some("unbounded"), false);
         element(w, "totalCount", "xs:unsignedLong", Some("0"), None, false);
+        element(w, "nextCursor", "xs:string", Some("0"), None, false);
     });
 
     // get

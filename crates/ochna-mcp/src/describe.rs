@@ -134,6 +134,9 @@ pub fn collection_detail(c: &CollectionDef, readable: &Option<Vec<String>>) -> V
         fm.insert("type".into(), json!(f.field_type.as_str()));
         fm.insert("nullable".into(), json!(f.nullable));
         fm.insert("unique".into(), json!(f.unique));
+        if f.indexed {
+            fm.insert("indexed".into(), json!(true));
+        }
         if let Some(d) = f
             .default
             .as_ref()

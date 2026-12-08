@@ -60,6 +60,7 @@ pub enum Outcome {
     Rows {
         rows: Vec<Record>,
         total_count: Option<u64>,
+        next_cursor: Option<String>,
     },
     /// A delete that succeeded.
     Deleted,
@@ -248,8 +249,18 @@ fn list_query(a: &ListArgs) -> String {
     if a.offset > 0 {
         q.push(format!("offset={}", a.offset));
     }
+    let mut meta = Vec::new();
     if a.total_count {
-        q.push("meta=total_count".into());
+        meta.push("total_count");
+    }
+    if a.next_cursor {
+        meta.push("next_cursor");
+    }
+    if !meta.is_empty() {
+        q.push(format!("meta={}", meta.join(",")));
+    }
+    if let Some(after) = &a.after {
+        q.push(format!("after={}", percent(after)));
     }
     if q.is_empty() {
         String::new()
@@ -281,6 +292,7 @@ pub fn rest_outcome(call: &Call, reply: &HttpReply) -> Outcome {
     Outcome::Rows {
         rows,
         total_count: body["meta"]["total_count"].as_u64(),
+        next_cursor: body["meta"]["next_cursor"].as_str().map(str::to_string),
     }
 }
 
@@ -306,7 +318,15 @@ pub fn soap_request(snapshot: &SchemaSnapshot, call: &Call, version: SoapVersion
 /// Read a SOAP response to `call` as an [`Outcome`].
 pub fn soap_outcome(snapshot: &SchemaSnapshot, call: &Call, reply: &HttpReply) -> Outcome {
     match parse_response(snapshot, call.collection(), &reply.body) {
-        Ok(Reply::Rows { rows, total_count }) => Outcome::Rows { rows, total_count },
+        Ok(Reply::Rows {
+            rows,
+            total_count,
+            next_cursor,
+        }) => Outcome::Rows {
+            rows,
+            total_count,
+            next_cursor,
+        },
         Ok(Reply::Deleted(_)) => Outcome::Deleted,
         Err(f) => Outcome::Failed {
             status: f.status,
@@ -333,6 +353,8 @@ mod tests {
                 limit: Some(5),
                 offset: 10,
                 total_count: true,
+                after: None,
+                next_cursor: false,
             },
         });
         assert_eq!(list.method, "GET");

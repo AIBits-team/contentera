@@ -83,6 +83,10 @@ pub struct ReadParams {
     pub limit: Option<u32>,
     pub offset: u64,
     pub total_count: bool,
+    /// Keyset pagination: the decoded `after` cursor.
+    pub after: Option<Vec<serde_json::Value>>,
+    /// Also compute the next cursor (`Output::next`).
+    pub cursor: bool,
 }
 
 /// The operations the adapter performs, all of them through the enforcement

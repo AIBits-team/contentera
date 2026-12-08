@@ -45,6 +45,20 @@ pub struct Compiled {
     pub binds: Vec<Bind>,
     /// For reads with `total_count`: a `SELECT count(*)` over the same filter.
     pub count: Option<CountQuery>,
+    /// For reads with `cursor`: how to cut the extra row and build the next cursor.
+    pub cursor: Option<CursorSpec>,
+}
+
+/// Keyset pagination bookkeeping of a compiled read: the statement fetched
+/// `limit + 1` rows, the extra one only says that another page exists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CursorSpec {
+    pub limit: usize,
+    /// The order keys, in order; the next cursor holds their values in the last row.
+    pub keys: Vec<String>,
+    /// Keys added to the selection only to build the cursor (the caller did
+    /// not select them): removed from the rows again.
+    pub strip: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -401,26 +415,60 @@ impl<'a> Cx<'a> {
             .unwrap_or_default();
         let where_binds = sql.binds.clone();
 
-        let mut order = Vec::new();
+        // The order keys: the sort keys, then `id` as the deterministic
+        // tie-break (so that pagination is stable) unless it is already one.
+        let mut keys: Vec<(Col<'a>, bool)> = Vec::new();
         for s in &op.sort {
             let c = self.col(&s.field)?;
             self.check_readable(&c)?;
-            order.push(format!(
-                "{} {}",
-                self.qcol(&c),
-                if s.desc { "DESC" } else { "ASC" }
-            ));
+            keys.push((c, s.desc));
         }
-        // Deterministic order, so that pagination is stable.
-        if !op.sort.iter().any(|s| s.field == "id") {
-            order.push(format!("{}.\"id\" ASC", self.table));
+        if !keys.iter().any(|(c, _)| c.name == "id") {
+            keys.push((self.col("id")?, false));
+        }
+        let order: Vec<String> = keys
+            .iter()
+            .map(|(c, desc)| format!("{} {}", self.qcol(c), if *desc { "DESC" } else { "ASC" }))
+            .collect();
+
+        // Keyset pagination: only rows after the cursor position.
+        let mut main_where = where_text.clone();
+        if let Some(after) = &op.after {
+            if offset != 0 {
+                return Err(QueryError::InvalidOperation(
+                    "'after' (keyset pagination) cannot be combined with 'offset'".into(),
+                ));
+            }
+            let pred = self.keyset(&keys, after, &mut sql)?;
+            main_where = if where_text.is_empty() {
+                format!(" WHERE {pred}")
+            } else {
+                format!("{where_text} AND {pred}")
+            };
         }
 
-        let limit = sql.bind(Bind::I64(i64::from(op.limit)));
+        // With a cursor one extra row is fetched: it only tells that there
+        // is a next page.
+        let fetch = if op.cursor {
+            i64::from(op.limit) + 1
+        } else {
+            i64::from(op.limit)
+        };
+        let mut select_cols = cols.clone();
+        let mut strip = Vec::new();
+        if op.cursor {
+            for (c, _) in &keys {
+                if !select_cols.iter().any(|x| x.name == c.name) {
+                    select_cols.push(*c);
+                    strip.push(c.name.to_string());
+                }
+            }
+        }
+        let limit = sql.bind(Bind::I64(fetch));
         let offset = sql.bind(Bind::I64(offset));
         let text = format!(
-            "SELECT {} AS \"row\" FROM {}{where_text} ORDER BY {} LIMIT {limit} OFFSET {offset}",
-            self.row_expr(&cols),
+            "SELECT {} AS \"row\" FROM {}{main_where} ORDER BY {} LIMIT {limit} OFFSET {offset}",
+            self.row_expr(&select_cols),
             self.table,
             order.join(", ")
         );
@@ -428,12 +476,90 @@ impl<'a> Cx<'a> {
             sql: format!("SELECT count(*) FROM {}{where_text}", self.table),
             binds: where_binds,
         });
+        let cursor = op.cursor.then(|| CursorSpec {
+            limit: op.limit as usize,
+            keys: keys.iter().map(|(c, _)| c.name.to_string()).collect(),
+            strip,
+        });
         Ok(Compiled {
             kind: OpKind::Read,
             sql: text,
             binds: sql.binds,
             count,
+            cursor,
         })
+    }
+
+    /// The condition "this row comes after the row whose order-key values are
+    /// `after`", for the order `keys` (PostgreSQL ordering: NULLs sort last
+    /// ascending and first descending).
+    ///
+    /// Written as `k1 after v1 OR (k1 = v1 AND k2 after v2) OR ...`. For a
+    /// non-nullable first key a redundant range (`k1 >= v1`, or `<=` for
+    /// descending) is ANDed in front, which is what lets PostgreSQL start an
+    /// index scan on `k1` at the cursor instead of filtering from the first
+    /// row: the OR alone is only a filter.
+    fn keyset(&self, keys: &[(Col<'a>, bool)], after: &[Json], sql: &mut Sql) -> Result<String> {
+        if after.len() != keys.len() {
+            return Err(QueryError::InvalidOperation(format!(
+                "the cursor has {} values but the sort has {} order keys; \
+                 use the cursor of the same sort",
+                after.len(),
+                keys.len()
+            )));
+        }
+        let bound = |c: &Col, v: &Json, sql: &mut Sql| -> Result<String> {
+            if c.ty == FieldType::Json {
+                return Err(QueryError::InvalidOperation(format!(
+                    "cannot page by keyset on json field '{}'",
+                    c.name
+                )));
+            }
+            Ok(sql.bind(coerce(c.ty, c.name, v, Mode::Filter)?))
+        };
+        let mut terms: Vec<String> = Vec::new();
+        let mut equal: Vec<String> = Vec::new();
+        for ((c, desc), v) in keys.iter().zip(after) {
+            let q = self.qcol(c);
+            if v.is_null() && !c.nullable {
+                return Err(QueryError::invalid_value(c.name, "cursor value is null"));
+            }
+            // "after v" for this key alone.
+            let (later, same) = if v.is_null() {
+                // NULL is the last value ascending, the first one descending.
+                (
+                    if *desc {
+                        format!("{q} IS NOT NULL")
+                    } else {
+                        "FALSE".to_string()
+                    },
+                    format!("{q} IS NULL"),
+                )
+            } else {
+                let p = bound(c, v, sql)?;
+                let later = match (*desc, c.nullable) {
+                    (false, false) => format!("{q} > {p}"),
+                    (false, true) => format!("({q} > {p} OR {q} IS NULL)"),
+                    (true, _) => format!("{q} < {p}"),
+                };
+                let p2 = bound(c, v, sql)?;
+                (later, format!("{q} = {p2}"))
+            };
+            let mut conj = equal.clone();
+            conj.push(later);
+            terms.push(format!("({})", conj.join(" AND ")));
+            equal.push(same);
+        }
+        let any = terms.join(" OR ");
+        let (first, desc0) = &keys[0];
+        let v0 = &after[0];
+        if !first.nullable && !v0.is_null() {
+            let p = bound(first, v0, sql)?;
+            let q = self.qcol(first);
+            let op = if *desc0 { "<=" } else { ">=" };
+            return Ok(format!("({q} {op} {p} AND ({any}))"));
+        }
+        Ok(format!("({any})"))
     }
 
     // ----- writes -----
@@ -544,6 +670,7 @@ impl<'a> Cx<'a> {
             sql: text,
             binds: sql.binds,
             count: None,
+            cursor: None,
         })
     }
 
@@ -608,6 +735,7 @@ impl<'a> Cx<'a> {
             sql: text,
             binds: sql.binds,
             count: None,
+            cursor: None,
         })
     }
 
@@ -630,6 +758,7 @@ impl<'a> Cx<'a> {
             sql: text,
             binds: sql.binds,
             count: None,
+            cursor: None,
         })
     }
 }

@@ -353,6 +353,8 @@ async fn generated_schema_validates_the_requests_clients_send() {
                 limit: Some(10),
                 offset: 2,
                 total_count: true,
+                after: None,
+                next_cursor: false,
             },
         ),
         list("thing", ListArgs::default()),
@@ -455,6 +457,7 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
         let Reply::Rows {
             rows: created,
             total_count: None,
+            ..
         } = made
         else {
             panic!()
@@ -546,7 +549,8 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
             got,
             Reply::Rows {
                 rows: vec![row.clone()],
-                total_count: None
+                total_count: None,
+                next_cursor: None
             }
         );
         let Reply::Rows { rows: few, .. } = soap(
@@ -641,7 +645,8 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
             nothing,
             Reply::Rows {
                 rows: vec![],
-                total_count: None
+                total_count: None,
+                next_cursor: None
             }
         );
 
@@ -1106,7 +1111,9 @@ impl<'a> Actor<'a> {
             }
         }
         let mut v = match out {
-            Outcome::Rows { rows, total_count } => {
+            Outcome::Rows {
+                rows, total_count, ..
+            } => {
                 json!({"rows": bare(rows), "total_count": total_count})
             }
             Outcome::Deleted => json!("deleted"),

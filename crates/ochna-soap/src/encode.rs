@@ -66,7 +66,11 @@ pub fn response_envelope(
     envelope(version, |w| {
         w.open(&response_name(verb, collection), &[("xmlns", TNS)]);
         match reply {
-            Reply::Rows { rows, total_count } => {
+            Reply::Rows {
+                rows,
+                total_count,
+                next_cursor,
+            } => {
                 for row in rows {
                     match c {
                         Some(c) => write_record(w, c, "item", row),
@@ -77,6 +81,9 @@ pub fn response_envelope(
                 }
                 if let Some(n) = total_count {
                     w.leaf("totalCount", &[], &n.to_string());
+                }
+                if let Some(c) = next_cursor {
+                    w.leaf("nextCursor", &[], c);
                 }
             }
             Reply::Deleted(n) => {
@@ -136,6 +143,12 @@ fn write_operation(w: &mut Writer, c: &CollectionDef, call: &Call) {
             }
             if args.total_count {
                 w.leaf("totalCount", &[], "true");
+            }
+            if let Some(a) = &args.after {
+                w.leaf("after", &[], a);
+            }
+            if args.next_cursor {
+                w.leaf("nextCursor", &[], "true");
             }
         }
         Call::Get { id, fields, .. } => {
@@ -500,6 +513,17 @@ mod tests {
                 limit: Some(25),
                 offset: 50,
                 total_count: true,
+                after: None,
+                next_cursor: false,
+            },
+        });
+        round_trip(Call::List {
+            collection: col(),
+            args: ListArgs {
+                limit: Some(10),
+                after: Some("eyJvIjpbImlkKyJdLCJ2IjpbIngiXX0".into()),
+                next_cursor: true,
+                ..ListArgs::default()
             },
         });
     }
@@ -513,6 +537,7 @@ mod tests {
                 "body": null, "meta": {"a": 1}
             }))],
             total_count: Some(9),
+            next_cursor: None,
         };
         let xml = response_envelope(&snap, Verb::List, "article", &reply, SoapVersion::V11);
         let env = parse_envelope(xml.as_bytes(), &Limits::default()).unwrap();

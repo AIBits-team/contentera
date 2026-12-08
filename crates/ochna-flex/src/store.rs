@@ -909,6 +909,7 @@ impl FlexStore {
         Ok(Output {
             rows,
             total_count: None,
+            ..Default::default()
         })
     }
 }
@@ -1124,7 +1125,11 @@ async fn run_read(
         }
         None => None,
     };
-    Ok(Output { rows, total_count })
+    Ok(Output {
+        rows,
+        total_count,
+        ..Default::default()
+    })
 }
 
 /// Rows of `SELECT e.id, created_at, updated_at, e.doc` to records. Without a

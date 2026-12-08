@@ -13,13 +13,14 @@
 
 pub mod coerce;
 pub mod compile;
+pub mod cursor;
 pub mod error;
 pub mod exec;
 pub mod filter;
 pub mod ir;
 
 pub use coerce::Bind;
-pub use compile::{Compiled, CountQuery, OpKind, check_operator_for, compile};
+pub use compile::{Compiled, CountQuery, CursorSpec, OpKind, check_operator_for, compile};
 pub use error::{QueryError, Result};
 pub use exec::{bind_all, execute, execute_in, run, run_in};
 pub use filter::{

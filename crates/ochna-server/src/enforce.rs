@@ -52,6 +52,10 @@ pub struct ReadParams {
     pub limit: Option<u32>,
     pub offset: u64,
     pub total_count: bool,
+    /// Keyset pagination (typed collections): the `after` values of the IR.
+    pub after: Option<Vec<Value>>,
+    /// Also compute the next page's `after` values (`Output::next`).
+    pub cursor: bool,
 }
 
 #[derive(Clone)]
@@ -61,6 +65,8 @@ pub struct Enforcer {
     audit: AuditService,
     /// The flex store, when the server has a flex database configured.
     flex: Option<FlexStore>,
+    /// Which fields reads filter and sort by (index suggestions).
+    usage: crate::usage::UsageTracker,
 }
 
 /// Where a collection's items live.
@@ -145,7 +151,13 @@ impl Enforcer {
             auth,
             audit,
             flex: None,
+            usage: crate::usage::UsageTracker::global(),
         }
+    }
+
+    /// The field usage counters behind `GET /schema/index-suggestions`.
+    pub fn usage(&self) -> &crate::usage::UsageTracker {
+        &self.usage
     }
 
     /// Serve flex collections from this store.
@@ -202,6 +214,13 @@ impl Enforcer {
                 None => visible,
             });
         }
+        if matches!(cx.backend, Backend::Typed(_)) {
+            self.usage.record(
+                collection,
+                [p.filter.as_ref(), cx.scope.filter.as_ref()],
+                &p.sort,
+            );
+        }
         let mut op = ReadOp::new(collection);
         op.fields = p
             .fields
@@ -213,6 +232,8 @@ impl Enforcer {
         }
         op.offset = p.offset;
         op.total_count = p.total_count;
+        op.after = p.after;
+        op.cursor = p.cursor;
         cx.backend
             .run(&cx.snapshot, Operation::Read(op), cx.scope, cx.vars)
             .await

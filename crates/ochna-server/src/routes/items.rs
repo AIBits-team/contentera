@@ -56,6 +56,8 @@ struct ListQuery {
     limit: Option<u32>,
     offset: Option<u64>,
     meta: Option<String>,
+    /// Keyset pagination: the `meta.next_cursor` of the previous page.
+    after: Option<String>,
 }
 
 fn parse_fields(raw: &str) -> Option<Vec<String>> {
@@ -96,34 +98,64 @@ async fn list_items(
     ApiQuery(q): ApiQuery<ListQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let mut total_count = false;
+    let mut next_cursor = false;
     for part in q.meta.as_deref().unwrap_or("").split(',').map(str::trim) {
         match part {
             "" => {}
             "total_count" | "*" => total_count = true,
+            "next_cursor" => next_cursor = true,
             other => {
                 return Err(ApiError::BadRequest(format!(
-                    "unknown meta value '{other}' (expected total_count)"
+                    "unknown meta value '{other}' (expected total_count or next_cursor)"
                 )));
             }
         }
     }
+    let sort = q
+        .sort
+        .as_deref()
+        .map(parse_sort)
+        .transpose()?
+        .unwrap_or_default();
+    let after = match q.after.as_deref().filter(|a| !a.is_empty()) {
+        Some(token) => {
+            if q.offset.is_some_and(|o| o > 0) {
+                return Err(QueryError::InvalidOperation(
+                    "'after' cannot be combined with 'offset'".into(),
+                )
+                .into());
+            }
+            Some(ochna_query::cursor::decode(token, &sort)?)
+        }
+        None => None,
+    };
     let params = ReadParams {
         fields: q.fields.as_deref().and_then(parse_fields),
         filter: q.filter.as_deref().map(parse_filter_param).transpose()?,
-        sort: q
-            .sort
-            .as_deref()
-            .map(parse_sort)
-            .transpose()?
-            .unwrap_or_default(),
+        sort: sort.clone(),
         limit: q.limit,
         offset: q.offset.unwrap_or(0),
         total_count,
+        after,
+        cursor: next_cursor,
     };
     let out = st.enforcer().read(&who, &collection, params).await?;
     let mut body = json!({ "data": out.rows });
+    let mut meta = serde_json::Map::new();
     if let Some(n) = out.total_count {
-        body["meta"] = json!({ "total_count": n });
+        meta.insert("total_count".into(), json!(n));
+    }
+    if next_cursor {
+        meta.insert(
+            "next_cursor".into(),
+            match &out.next {
+                Some(values) => json!(ochna_query::cursor::encode(&sort, values)),
+                None => Value::Null,
+            },
+        );
+    }
+    if !meta.is_empty() {
+        body["meta"] = Value::Object(meta);
     }
     Ok(Json(body))
 }

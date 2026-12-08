@@ -797,6 +797,10 @@ fn inverse_of_update_field(collection: &str, old: &FieldDef, patch: &FieldPatchJ
             .unique
             .filter(|u| *u != old.unique)
             .map(|_| old.unique),
+        indexed: patch
+            .indexed
+            .filter(|i| *i != old.indexed)
+            .map(|_| old.indexed),
         // A type change may drop the default; put it back explicitly.
         default: (patch.default.is_some() || type_changed).then(|| old.default.clone()),
         description: patch.description.as_ref().map(|_| old.description.clone()),

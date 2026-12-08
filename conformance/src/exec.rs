@@ -213,7 +213,9 @@ fn from_soap(op: &Op, o: SoapOutcome) -> Raw {
             }
         }
         SoapOutcome::Deleted => ok(Json::Null),
-        SoapOutcome::Rows { rows, total_count } => {
+        SoapOutcome::Rows {
+            rows, total_count, ..
+        } => {
             let rows: Vec<Map<String, Json>> = rows;
             match op {
                 Op::List(_) => Raw::Ok {
@@ -281,6 +283,8 @@ pub fn to_call(op: &Op) -> Result<Call, String> {
                 limit: l.limit,
                 offset: l.offset.unwrap_or(0),
                 total_count: l.total_count,
+                after: None,
+                next_cursor: false,
             },
         },
         Op::Get {

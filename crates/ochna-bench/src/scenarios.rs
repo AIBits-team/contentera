@@ -1,0 +1,507 @@
+//! The scenario catalogue.
+
+use std::sync::Arc;
+
+use serde_json::json;
+
+use crate::{
+    data::{self, CATEGORIES, ListSpec, NewArticle, Proto, Req, Rng, Store},
+    setup::{Ctx, Principal, idx},
+};
+
+pub type Gen = Arc<dyn Fn(&mut Rng) -> Req + Send + Sync>;
+
+pub struct Scenario {
+    pub name: String,
+    pub group: &'static str,
+    pub store: Store,
+    pub proto: Proto,
+    pub principal: Principal,
+    pub maker: Gen,
+    /// Client counts to run at.
+    pub clients: Vec<usize>,
+    /// Creates rows (cleaned up afterwards).
+    pub write: bool,
+    /// Stop after this many requests (writes).
+    pub max_ops: Option<u64>,
+    /// Items one request carries (bulk operations), for items/s.
+    pub items_per_op: u32,
+}
+
+fn pick<'a>(v: &'a [String], rng: &mut Rng) -> &'a str {
+    &v[rng.below(v.len() as u64) as usize]
+}
+
+fn new_article(rng: &mut Rng, authors: &[String], public_only: bool) -> NewArticle {
+    let author = pick(authors, rng).to_string();
+    NewArticle::random(rng, &author, public_only, "w-")
+}
+
+fn cat(rng: &mut Rng) -> String {
+    format!("cat-{}", rng.below(CATEGORIES))
+}
+
+/// Build the scenarios of one store. `clients` is the full list of client
+/// counts (read scenarios run at all of them).
+pub fn build(ctx: &Arc<Ctx>, store: Store, clients: &[usize]) -> Vec<Scenario> {
+    let mut out = Vec::new();
+    let n = ctx.n;
+    let s = idx(store);
+    let all_clients = clients.to_vec();
+    let perm_clients: Vec<usize> = clients.iter().copied().filter(|c| *c <= 8).collect();
+
+    let mut add = |name: &str,
+                   group: &'static str,
+                   proto: Proto,
+                   principal: Principal,
+                   clients: &Vec<usize>,
+                   write: bool,
+                   max_ops: Option<u64>,
+                   maker: Gen| {
+        out.push(Scenario {
+            name: name.to_string(),
+            group,
+            store,
+            proto,
+            principal,
+            maker,
+            clients: clients.clone(),
+            write,
+            max_ops,
+            items_per_op: if name.contains("_100") { 100 } else { 1 },
+        });
+    };
+
+    // ---- point reads and pages over the three protocols ----
+    for proto in [Proto::Rest, Proto::Graphql, Proto::Soap] {
+        let c = ctx.clone();
+        add(
+            "get_by_id",
+            "read",
+            proto,
+            Principal::Admin,
+            &all_clients,
+            false,
+            None,
+            Arc::new(move |rng| data::get(proto, store, pick(&c.ids[s], rng))),
+        );
+        add(
+            "list_first_page_50",
+            "read",
+            proto,
+            Principal::Admin,
+            &all_clients,
+            false,
+            None,
+            Arc::new(move |_| {
+                data::list(
+                    proto,
+                    store,
+                    &ListSpec {
+                        limit: 50,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        add(
+            "filter_category_eq",
+            "read",
+            proto,
+            Principal::Admin,
+            &all_clients,
+            false,
+            None,
+            Arc::new(move |rng| {
+                data::list(
+                    proto,
+                    store,
+                    &ListSpec {
+                        filter: Some(json!({"category": {"_eq": cat(rng)}})),
+                        limit: 50,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+    }
+
+    // ---- pagination (REST) ----
+    add(
+        "list_deep_offset",
+        "paging",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    limit: 50,
+                    offset: n / 2 + rng.below(1000),
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    add(
+        "list_with_total_count",
+        "paging",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |_| {
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    limit: 50,
+                    total_count: true,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    {
+        // Keyset by hand with the existing filter language: slug > last, sort slug
+        // (`_gt` is not available on uuid, so `id` cannot be used).
+        add(
+            "list_keyset_by_slug_manual",
+            "paging",
+            Proto::Rest,
+            Principal::Admin,
+            &all_clients,
+            false,
+            None,
+            Arc::new(move |rng| {
+                data::list(
+                    Proto::Rest,
+                    store,
+                    &ListSpec {
+                        filter: Some(
+                            json!({"slug": {"_gt": format!("slug-{}", 1 + rng.below(n))}}),
+                        ),
+                        sort: vec![("slug", false)],
+                        limit: 50,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+    }
+
+    // ---- filters and sorts, indexed and not (REST) ----
+    add(
+        "filter_slug_eq_unique_idx",
+        "filter",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    filter: Some(json!({"slug": {"_eq": format!("slug-{}", 1 + rng.below(n))}})),
+                    limit: 50,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    add(
+        "filter_views_between",
+        "filter",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            let lo = rng.below(99_000) as i64;
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    filter: Some(json!({"views": {"_between": [lo, lo + 100]}})),
+                    limit: 50,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    add(
+        "filter_title_icontains",
+        "filter",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    filter: Some(
+                        json!({"title": {"_icontains": format!("about topic {}", rng.below(997))}}),
+                    ),
+                    limit: 50,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    add(
+        "filter_category_count",
+        "filter",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    filter: Some(json!({"category": {"_eq": cat(rng)}})),
+                    limit: 50,
+                    total_count: true,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    for (name, field, desc) in [
+        ("sort_created_at_desc", "created_at", true),
+        ("sort_views_desc", "views", true),
+        ("sort_slug_asc_unique_idx", "slug", false),
+    ] {
+        add(
+            name,
+            "sort",
+            Proto::Rest,
+            Principal::Admin,
+            &all_clients,
+            false,
+            None,
+            Arc::new(move |_| {
+                data::list(
+                    Proto::Rest,
+                    store,
+                    &ListSpec {
+                        sort: vec![(field, desc)],
+                        limit: 50,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+    }
+    add(
+        "filter_category_sort_views",
+        "sort",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            data::list(
+                Proto::Rest,
+                store,
+                &ListSpec {
+                    filter: Some(json!({"category": {"_eq": cat(rng)}})),
+                    sort: vec![("views", true)],
+                    limit: 20,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+
+    // ---- relation expansion (GraphQL) ----
+    add(
+        "expand_many_to_one_50",
+        "expand",
+        Proto::Graphql,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |_| data::expand_m2o(store, 50)),
+    );
+    add(
+        "expand_one_to_many_20x5",
+        "expand",
+        Proto::Graphql,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |_| data::expand_o2m(store, 20, 5)),
+    );
+
+    // ---- permission overhead (REST): admin rows above, two roles here ----
+    for principal in [Principal::Open, Principal::Scoped] {
+        let c = ctx.clone();
+        add(
+            "get_by_id",
+            "perm",
+            Proto::Rest,
+            principal,
+            &perm_clients,
+            false,
+            None,
+            Arc::new(move |rng| data::get(Proto::Rest, store, pick(&c.public_ids[s], rng))),
+        );
+        add(
+            "list_first_page_50",
+            "perm",
+            Proto::Rest,
+            principal,
+            &perm_clients,
+            false,
+            None,
+            Arc::new(move |_| {
+                data::list(
+                    Proto::Rest,
+                    store,
+                    &ListSpec {
+                        limit: 50,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        add(
+            "filter_category_eq",
+            "perm",
+            Proto::Rest,
+            principal,
+            &perm_clients,
+            false,
+            None,
+            Arc::new(move |rng| {
+                data::list(
+                    Proto::Rest,
+                    store,
+                    &ListSpec {
+                        filter: Some(json!({"category": {"_eq": cat(rng)}})),
+                        limit: 50,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        let c = ctx.clone();
+        add(
+            "create",
+            "perm",
+            Proto::Rest,
+            principal,
+            &perm_clients,
+            true,
+            Some(10_000),
+            Arc::new(move |rng| {
+                let a = new_article(rng, &c.author_ids[s], true);
+                data::create(Proto::Rest, store, &a)
+            }),
+        );
+        let c = ctx.clone();
+        add(
+            "update",
+            "perm",
+            Proto::Rest,
+            principal,
+            &perm_clients,
+            false,
+            None,
+            Arc::new(move |rng| {
+                data::update(
+                    Proto::Rest,
+                    store,
+                    pick(&c.public_ids[s], rng),
+                    rng.below(100_000) as i64,
+                    &format!("upd {}", rng.below(1_000_000)),
+                )
+            }),
+        );
+    }
+
+    // ---- writes (admin), three protocols ----
+    for proto in [Proto::Rest, Proto::Graphql, Proto::Soap] {
+        let c = ctx.clone();
+        add(
+            "create",
+            "write",
+            proto,
+            Principal::Admin,
+            &all_clients,
+            true,
+            Some(20_000),
+            Arc::new(move |rng| {
+                let a = new_article(rng, &c.author_ids[s], false);
+                data::create(proto, store, &a)
+            }),
+        );
+        let c = ctx.clone();
+        add(
+            "update",
+            "write",
+            proto,
+            Principal::Admin,
+            &all_clients,
+            false,
+            None,
+            Arc::new(move |rng| {
+                data::update(
+                    proto,
+                    store,
+                    pick(&c.ids[s], rng),
+                    rng.below(100_000) as i64,
+                    &format!("upd {}", rng.below(1_000_000)),
+                )
+            }),
+        );
+        let c = ctx.clone();
+        add(
+            "bulk_create_100",
+            "write",
+            proto,
+            Principal::Admin,
+            &all_clients,
+            true,
+            Some(300),
+            Arc::new(move |rng| {
+                let items: Vec<NewArticle> = (0..100)
+                    .map(|_| new_article(rng, &c.author_ids[s], false))
+                    .collect();
+                data::create_many(proto, store, &items)
+            }),
+        );
+    }
+    let c = ctx.clone();
+    add(
+        "bulk_update_100_keys",
+        "write",
+        Proto::Rest,
+        Principal::Admin,
+        &all_clients,
+        false,
+        None,
+        Arc::new(move |rng| {
+            let keys: Vec<String> = (0..100).map(|_| pick(&c.ids[s], rng).to_string()).collect();
+            data::update_many_rest(store, &keys, rng.below(100_000) as i64)
+        }),
+    );
+    out
+}

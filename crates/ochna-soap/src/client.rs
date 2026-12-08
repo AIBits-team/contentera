@@ -48,18 +48,24 @@ pub fn parse_response(
     let c = snapshot.collection(collection).unwrap_or(&empty);
     let mut rows = Vec::new();
     let mut total_count = None;
+    let mut next_cursor = None;
     let mut deleted = None;
     for child in &content.children {
         match child.local.as_str() {
             "item" => rows.push(read_record(c, child)?),
             "totalCount" => total_count = child.trimmed().parse().ok(),
+            "nextCursor" => next_cursor = Some(child.trimmed().to_string()),
             "deleted" => deleted = child.trimmed().parse().ok(),
             _ => {}
         }
     }
     Ok(match deleted {
         Some(n) => Reply::Deleted(n),
-        None => Reply::Rows { rows, total_count },
+        None => Reply::Rows {
+            rows,
+            total_count,
+            next_cursor,
+        },
     })
 }
 

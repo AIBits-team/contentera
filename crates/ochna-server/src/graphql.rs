@@ -85,6 +85,8 @@ impl Backend for ServerBackend {
             limit: p.limit,
             offset: p.offset,
             total_count: p.total_count,
+            after: p.after,
+            cursor: p.cursor,
         };
         match self.enforcer.read(who, collection, params).await {
             Ok(o) => Ok(o),

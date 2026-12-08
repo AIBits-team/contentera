@@ -1,0 +1,19 @@
+[package]
+name = "ochna-bench"
+description = "Benchmark harness: starts a real ochna-server against a fresh PostgreSQL database and measures REST, GraphQL and SOAP (docs/performance.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "ochna-bench"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["process", "io-util", "fs"] }
+
+[lints]
+workspace = true

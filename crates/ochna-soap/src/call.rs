@@ -25,6 +25,10 @@ pub struct ListArgs {
     pub limit: Option<u32>,
     pub offset: u64,
     pub total_count: bool,
+    /// Keyset pagination: the `nextCursor` of the previous page (replaces `offset`).
+    pub after: Option<String>,
+    /// Ask for `nextCursor` in the response.
+    pub next_cursor: bool,
 }
 
 /// A decoded request.
@@ -111,6 +115,9 @@ pub enum Reply {
     Rows {
         rows: Vec<Record>,
         total_count: Option<u64>,
+        /// For a list that asked for it: the cursor of the next page, `None`
+        /// on the last page.
+        next_cursor: Option<String>,
     },
     /// Number of rows removed (delete, bulk delete).
     Deleted(u64),

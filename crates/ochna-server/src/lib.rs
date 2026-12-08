@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod openapi;
 pub mod routes;
 pub mod state;
+pub mod usage;
 
 use std::time::Duration;
 

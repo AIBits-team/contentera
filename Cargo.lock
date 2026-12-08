@@ -1659,6 +1659,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ochna-bench"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "ochna-changeset"
 version = "0.0.1"
 dependencies = [
@@ -1808,6 +1817,7 @@ dependencies = [
 name = "ochna-query"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "ochna-core",
  "ochna-db",

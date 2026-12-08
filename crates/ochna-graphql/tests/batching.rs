@@ -100,6 +100,7 @@ impl Backend for Mock {
         Ok(Output {
             rows,
             total_count: None,
+            ..Default::default()
         })
     }
 

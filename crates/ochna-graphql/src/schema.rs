@@ -361,6 +361,21 @@ fn register_collection(
                 .description(
                     "Rows matching the filter and the caller's permission, ignoring limit and offset.",
                 ),
+            )
+            .field(
+                Field::new("next_cursor", TypeRef::named(TypeRef::STRING), |ctx| {
+                    FieldFuture::new(async move {
+                        let page = ctx.parent_value.try_downcast_ref::<Arc<Page>>()?;
+                        Ok(page
+                            .next_cursor
+                            .as_ref()
+                            .map(|c| FieldValue::value(Value::from(c.clone()))))
+                    })
+                })
+                .description(
+                    "Pass it as `after` to get the next page by keyset (no offset scan); null on the last \
+                     page. Only filled by the top-level list queries of typed collections.",
+                ),
             ),
     );
 
@@ -514,18 +529,20 @@ fn fields_for<'a>(
 }
 
 /// The children of every `items` node of a page field, plus whether
-/// `total_count` was selected.
-fn page_selection<'a>(field: SelectionField<'a>) -> (Vec<SelectionField<'a>>, bool) {
+/// `total_count` and `next_cursor` were selected.
+fn page_selection<'a>(field: SelectionField<'a>) -> (Vec<SelectionField<'a>>, bool, bool) {
     let mut children = Vec::new();
     let mut total = false;
+    let mut cursor = false;
     for c in field.selection_set() {
         match c.name() {
             "items" => children.extend(c.selection_set()),
             "total_count" => total = true,
+            "next_cursor" => cursor = true,
             _ => {}
         }
     }
-    (children, total)
+    (children, total, cursor)
 }
 
 // ------------------------------------------------------------------ queries
@@ -592,9 +609,26 @@ fn list_field(plan: &Arc<Plan>, coll: &CollectionDef, n: &CollectionNames) -> Fi
         let cname = cname.clone();
         FieldFuture::new(async move {
             let rc = ctx.data::<RequestCtx>()?;
-            let (children, total_count) = page_selection(ctx.field());
+            let (children, total_count, cursor) = page_selection(ctx.field());
             let fields = fields_for(&plan, &cname, children.into_iter());
             let (limit, offset) = page_args(&ctx.args)?;
+            let sort = sort_arg(&ctx.args)?;
+            let after = match ctx.args.get("after").filter(|v| !v.is_null()) {
+                None => None,
+                Some(v) => {
+                    if offset > 0 {
+                        return Err(GqlError::invalid_value(
+                            "after",
+                            "'after' cannot be combined with 'offset'",
+                        )
+                        .into());
+                    }
+                    let token = v
+                        .string()
+                        .map_err(|e| GqlError::invalid_value("after", e.message))?;
+                    Some(ochna_query::cursor::decode(token, &sort).map_err(GqlError::from)?)
+                }
+            };
             let out = rc
                 .backend
                 .read(
@@ -603,16 +637,21 @@ fn list_field(plan: &Arc<Plan>, coll: &CollectionDef, n: &CollectionNames) -> Fi
                     ReadParams {
                         fields: Some(fields),
                         filter: filter_arg(&ctx.args)?,
-                        sort: sort_arg(&ctx.args)?,
+                        sort: sort.clone(),
                         limit,
                         offset,
                         total_count,
+                        after,
+                        cursor,
                     },
                 )
                 .await?;
             Ok(Some(FieldValue::owned_any(Arc::new(Page {
                 rows: out.rows.into_iter().map(Arc::new).collect(),
                 total: out.total_count,
+                next_cursor: out
+                    .next
+                    .map(|values| ochna_query::cursor::encode(&sort, &values)),
             }))))
         })
     })
@@ -620,7 +659,12 @@ fn list_field(plan: &Arc<Plan>, coll: &CollectionDef, n: &CollectionNames) -> Fi
         "A page of `{}` items matching `filter`, ordered by `sort` (ties by id).",
         coll.name
     ));
-    list_args(f, n)
+    list_args(f, n).argument(
+        InputValue::new("after", TypeRef::named(TypeRef::STRING)).description(
+            "Keyset pagination: the `next_cursor` of the previous page (same filter and sort). \
+             Replaces `offset`; typed collections only.",
+        ),
+    )
 }
 
 // --------------------------------------------------------------- relations
@@ -696,7 +740,7 @@ fn o2m_field(plan: &Arc<Plan>, rel: &OneToMany, source: &CollectionNames) -> Fie
                     ochna_query::Filter::from_json(f).map_err(GqlError::from)?;
                 }
                 let sort = sort_arg(&ctx.args)?;
-                let (children, _) = page_selection(ctx.field());
+                let (children, _, _) = page_selection(ctx.field());
                 let mut fields = fields_for(&plan, &rel.source, children.into_iter());
                 if !fields.contains(&rel.fk) {
                     fields.push(rel.fk.clone());

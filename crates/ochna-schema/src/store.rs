@@ -24,6 +24,7 @@ fn field_from_row(row: &sqlx::postgres::PgRow) -> Result<FieldDef> {
         field_type: FieldType::parse(&ty)?,
         nullable: row.try_get("nullable")?,
         unique: row.try_get("is_unique")?,
+        indexed: row.try_get("is_indexed")?,
         default: default.map(Value::from),
         description: row.try_get("description")?,
         agent_hint: row.try_get("agent_hint")?,
@@ -96,7 +97,7 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
     }
 
     let field_rows = sqlx::query(
-        "SELECT collection_id, id, name, field_type, nullable, is_unique, default_value, \
+        "SELECT collection_id, id, name, field_type, nullable, is_unique, is_indexed, default_value, \
                 description, agent_hint \
          FROM ochna_fields ORDER BY collection_id, position",
     )
@@ -126,7 +127,7 @@ pub async fn load_collection(conn: &mut PgConnection, name: &str) -> Result<Opti
     let mut def = collection_from_row(&row)?;
     let id = def.id;
     let rows = sqlx::query(
-        "SELECT id, name, field_type, nullable, is_unique, default_value, description, agent_hint \
+        "SELECT id, name, field_type, nullable, is_unique, is_indexed, default_value, description, agent_hint \
          FROM ochna_fields WHERE collection_id = $1 ORDER BY position",
     )
     .bind(id)
@@ -259,13 +260,13 @@ pub async fn sync_fields(
         sqlx::query(
             "INSERT INTO ochna_fields \
                (id, collection_id, name, position, field_type, nullable, is_unique, default_value, \
-                description, agent_hint) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+                description, agent_hint, is_indexed) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
              ON CONFLICT (id) DO UPDATE SET \
                name = EXCLUDED.name, position = EXCLUDED.position, field_type = EXCLUDED.field_type, \
                nullable = EXCLUDED.nullable, is_unique = EXCLUDED.is_unique, \
                default_value = EXCLUDED.default_value, description = EXCLUDED.description, \
-               agent_hint = EXCLUDED.agent_hint",
+               agent_hint = EXCLUDED.agent_hint, is_indexed = EXCLUDED.is_indexed",
         )
         .bind(f.id)
         .bind(collection_id)
@@ -277,6 +278,7 @@ pub async fn sync_fields(
         .bind(default)
         .bind(&f.description)
         .bind(&f.agent_hint)
+        .bind(f.indexed)
         .execute(&mut *conn)
         .await?;
     }
