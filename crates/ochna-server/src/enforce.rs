@@ -377,6 +377,24 @@ impl Enforcer {
             // connection between the two commits can lose a log entry.
             Backend::Flex(_) => {
                 let mut log = self.audit.pool().begin().await.map_err(db_error)?;
+                if action != Action::Create {
+                    // The row lock that orders writers of one item is in the
+                    // flex database and is gone once the flex write commits,
+                    // while this log transaction is still open. Without a lock
+                    // here two writers compute the same revision version and
+                    // one fails on the unique constraint. Keys are locked in
+                    // sorted order, so bulk writes cannot deadlock.
+                    let keys: Vec<String> =
+                        ids.iter().map(|id| format!("{collection}:{id}")).collect();
+                    sqlx::query(
+                        "SELECT count(*) FROM (SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) \
+                         FROM (SELECT DISTINCT k FROM unnest($1::text[]) k ORDER BY k) s) t",
+                    )
+                    .bind(&keys)
+                    .execute(&mut *log)
+                    .await
+                    .map_err(db_error)?;
+                }
                 record_items(&self.audit, &mut log, w).await?;
                 tx.commit().await.map_err(db_error)?;
                 log.commit().await.map_err(db_error)?;

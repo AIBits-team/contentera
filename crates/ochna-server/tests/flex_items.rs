@@ -980,3 +980,41 @@ async fn permissions_apply_to_inferred_attributes_too() {
     assert!(b["data"][0].get("shape").is_none(), "{b}");
     env.cleanup().await;
 }
+
+/// Concurrent updates of one flex item all succeed and get distinct revision
+/// versions (the row lock is in the flex database, the log in the main one).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_updates_of_one_flex_item_do_not_collide_in_the_log() {
+    let env = Env::with_flex().await;
+    note_collection(&env).await;
+    let (s, b) = env
+        .admin
+        .post("/items/note", json!({"title": "n", "views": 0}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["data"]["id"].as_str().unwrap().to_string();
+
+    let mut tasks = Vec::new();
+    for i in 0..64 {
+        let c = env.admin.clone();
+        let uri = format!("/items/note/{id}");
+        tasks.push(tokio::spawn(async move {
+            c.patch(&uri, json!({"views": i + 1})).await
+        }));
+    }
+    for t in tasks {
+        let (s, b) = t.await.unwrap();
+        assert_eq!(s, StatusCode::OK, "{b}");
+    }
+
+    let pool = env.db.pool(2).await;
+    let versions: Vec<i32> = sqlx::query_scalar(
+        "SELECT version FROM ochna_revisions WHERE collection = 'note' AND item_key = $1 ORDER BY version",
+    )
+    .bind(&id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(versions, (1..=65).collect::<Vec<i32>>(), "create + 64 updates");
+    env.cleanup().await;
+}
