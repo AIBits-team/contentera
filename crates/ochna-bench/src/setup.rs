@@ -102,7 +102,7 @@ pub async fn login(c: &mut Conn, email: &str, password: &str) -> Result<String, 
         .ok_or_else(|| format!("login answer without a token: {v}"))
 }
 
-fn article_fields(store: Store) -> Value {
+fn article_fields(store: Store, fk_index: bool) -> Value {
     let mut fields = vec![
         json!({"name": "title", "type": "string", "nullable": false}),
         json!({"name": "slug", "type": "string", "unique": store == Store::Typed}),
@@ -113,7 +113,12 @@ fn article_fields(store: Store) -> Value {
         json!({"name": "visibility", "type": "string", "nullable": false, "default": "public"}),
         json!({"name": "body", "type": "text"}),
     ];
-    fields.push(json!({"name": store.fk(), "type": "uuid"}));
+    let mut fk = json!({"name": store.fk(), "type": "uuid"});
+    if fk_index && store == Store::Typed {
+        // the relation's foreign key, which one-to-many expansion filters by
+        fk["indexed"] = json!(true);
+    }
+    fields.push(fk);
     if store == Store::Typed {
         // The same values as `category` and `views`, but with a secondary index
         // (`indexed`), to measure what an index buys; flex collections index
@@ -124,7 +129,12 @@ fn article_fields(store: Store) -> Value {
     Value::Array(fields)
 }
 
-pub async fn create_collections(c: &mut Conn, token: &str, store: Store) -> Result<(), String> {
+pub async fn create_collections(
+    c: &mut Conn,
+    token: &str,
+    store: Store,
+    fk_index: bool,
+) -> Result<(), String> {
     let mut author = json!({
         "name": store.author(),
         "fields": [
@@ -133,7 +143,7 @@ pub async fn create_collections(c: &mut Conn, token: &str, store: Store) -> Resu
             {"name": "country", "type": "string"},
         ],
     });
-    let mut article = json!({ "name": store.article(), "fields": article_fields(store) });
+    let mut article = json!({ "name": store.article(), "fields": article_fields(store, fk_index) });
     if store == Store::Flex {
         for v in [&mut author, &mut article] {
             v["mode"] = json!("flex");

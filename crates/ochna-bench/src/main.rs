@@ -51,6 +51,7 @@ ochna-bench: benchmark of a real ochna-server process (docs/performance.md)
   --json PATH        write the results as JSON
   --md PATH          write the results as Markdown tables
   --workdir DIR      logs (default /tmp/ochna-bench)
+  --fk-index         create the typed article's relation field `author_id` with `indexed: true`
   --keep             do not drop the databases at the end (their names are printed)
   --port N           first port to listen on (default 18090)
   --quiet-pct P      before each run wait (at most 90 s) until the whole machine uses less than P % CPU
@@ -75,6 +76,7 @@ struct Args {
     port: u16,
     quiet_pct: f64,
     keep: bool,
+    fk_index: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -102,6 +104,7 @@ fn parse_args() -> Result<Args, String> {
         port: 18090,
         quiet_pct: 20.0,
         keep: false,
+        fk_index: false,
     };
     let mut i = 0;
     while i < raw.len() {
@@ -112,6 +115,11 @@ fn parse_args() -> Result<Args, String> {
         }
         if flag == "--keep" {
             a.keep = true;
+            i += 1;
+            continue;
+        }
+        if flag == "--fk-index" {
+            a.fk_index = true;
             i += 1;
             continue;
         }
@@ -289,7 +297,7 @@ async fn measure(
     let (email, password) = setup::admin_login_args();
     let admin = setup::login(&mut c, email, password).await?;
     for &s in &args.stores {
-        setup::create_collections(&mut c, &admin, s).await?;
+        setup::create_collections(&mut c, &admin, s, args.fk_index).await?;
     }
     let (open, scoped) = setup::create_principals(&mut c, &admin, &args.stores).await?;
 
