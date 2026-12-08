@@ -95,6 +95,9 @@ pub(crate) struct ReadPlan {
     pub binds: Vec<Bind>,
     pub count: Option<(String, Vec<Bind>)>,
     pub out: Vec<OutField>,
+    /// Only the count is wanted (`limit: 0` with `total_count`, as the
+    /// post-write checks ask): the row statement is not run.
+    pub count_only: bool,
 }
 
 pub(crate) struct Cx<'a> {
@@ -398,6 +401,7 @@ impl<'a> Cx<'a> {
         Ok(ReadPlan {
             sql: text,
             binds: sql.binds,
+            count_only: count.is_some() && op.limit == 0,
             count,
             out,
         })

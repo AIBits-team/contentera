@@ -802,7 +802,11 @@ impl FlexStore {
             vars: &vars,
         };
         let plan = cx.read(&op)?;
-        if plan.count.is_some() || !meta.projection {
+        if plan.count_only {
+            // one statement, nothing to keep consistent
+            let mut conn = self.inner.pool.acquire().await?;
+            run_read(&mut conn, &meta, &plan).await
+        } else if plan.count.is_some() || !meta.projection {
             // Rows (assembled from several tables) and count from one snapshot.
             let mut tx = self
                 .inner
@@ -1111,10 +1115,14 @@ async fn run_read(
     meta: &CollectionMeta,
     plan: &ReadPlan,
 ) -> Result<Output> {
-    let rows = bind_all(&plan.sql, &plan.binds)
-        .fetch_all(&mut *conn)
-        .await?;
-    let rows = decode_rows(conn, meta, &plan.out, rows).await?;
+    let rows = if plan.count_only {
+        Vec::new()
+    } else {
+        let rows = bind_all(&plan.sql, &plan.binds)
+            .fetch_all(&mut *conn)
+            .await?;
+        decode_rows(conn, meta, &plan.out, rows).await?
+    };
     let total_count = match &plan.count {
         Some((sql, binds)) => {
             let n: i64 = bind_all(sql, binds)

@@ -50,7 +50,11 @@ pub async fn execute_in(
 /// the other on `conn`; they see one snapshot when `conn` is inside a
 /// `REPEATABLE READ` (or stricter) transaction.
 pub async fn run_in(conn: &mut PgConnection, c: &Compiled) -> Result<Output> {
-    let (rows, next) = finish(bind_all(&c.sql, &c.binds).fetch_all(&mut *conn).await?, c)?;
+    let (rows, next) = if c.count_only {
+        (Vec::new(), None)
+    } else {
+        finish(bind_all(&c.sql, &c.binds).fetch_all(&mut *conn).await?, c)?
+    };
     let total_count = match (c.kind, &c.count) {
         (OpKind::Read, Some(count)) => {
             let total: i64 = bind_all(&count.sql, &count.binds)
@@ -70,6 +74,18 @@ pub async fn run_in(conn: &mut PgConnection, c: &Compiled) -> Result<Output> {
 
 /// Run an already compiled statement.
 pub async fn run(pool: &PgPool, c: &Compiled) -> Result<Output> {
+    if let (OpKind::Read, Some(count), true) = (c.kind, &c.count, c.count_only) {
+        // one statement: no rows are wanted, so no transaction is needed either
+        let total: i64 = bind_all(&count.sql, &count.binds)
+            .fetch_one(pool)
+            .await?
+            .try_get(0)?;
+        return Ok(Output {
+            rows: Vec::new(),
+            total_count: Some(u64::try_from(total).unwrap_or(0)),
+            next: None,
+        });
+    }
     match (c.kind, &c.count) {
         (OpKind::Read, Some(count)) => {
             // Rows and count from one snapshot of the data.

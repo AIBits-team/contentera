@@ -47,6 +47,10 @@ pub struct Compiled {
     pub count: Option<CountQuery>,
     /// For reads with `cursor`: how to cut the extra row and build the next cursor.
     pub cursor: Option<CursorSpec>,
+    /// A read that only wants its `count` (`limit: 0` with `total_count`, as
+    /// the enforcement point's post-write checks ask): the row statement is
+    /// not run at all.
+    pub count_only: bool,
 }
 
 /// Keyset pagination bookkeeping of a compiled read: the statement fetched
@@ -485,6 +489,7 @@ impl<'a> Cx<'a> {
             kind: OpKind::Read,
             sql: text,
             binds: sql.binds,
+            count_only: count.is_some() && op.limit == 0 && !op.cursor,
             count,
             cursor,
         })
@@ -675,6 +680,7 @@ impl<'a> Cx<'a> {
             binds: sql.binds,
             count: None,
             cursor: None,
+            count_only: false,
         })
     }
 
@@ -740,6 +746,7 @@ impl<'a> Cx<'a> {
             binds: sql.binds,
             count: None,
             cursor: None,
+            count_only: false,
         })
     }
 
@@ -763,6 +770,7 @@ impl<'a> Cx<'a> {
             binds: sql.binds,
             count: None,
             cursor: None,
+            count_only: false,
         })
     }
 }
@@ -1281,6 +1289,19 @@ mod tests {
         .unwrap();
         assert!(!c.sql.contains("\"views\" >= $"), "{}", c.sql);
         assert!(!c.sql.contains("\"views\" <= $"), "{}", c.sql);
+    }
+
+    #[test]
+    fn only_a_zero_limit_count_skips_the_row_statement() {
+        let c = |v: Json| compile_read(v, &Scope::default()).unwrap();
+        // what the post-write checks ask: the count of `limit: 0`
+        assert!(c(json!({"limit": 0, "total_count": true})).count_only);
+        // rows wanted, or no count wanted: both statements / the row one only
+        assert!(!c(json!({"limit": 1, "total_count": true})).count_only);
+        assert!(!c(json!({"limit": 0})).count_only);
+        assert!(!c(json!({"total_count": true})).count_only);
+        // a cursor needs its extra row even with a zero limit
+        assert!(!c(json!({"limit": 0, "total_count": true, "cursor": true})).count_only);
     }
 
     #[test]
