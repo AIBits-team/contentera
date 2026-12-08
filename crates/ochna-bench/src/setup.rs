@@ -272,7 +272,7 @@ pub async fn seed_typed(
          SELECT 'Post ' || g || ' about topic ' || (g % 997), 'slug-' || g, 'cat-' || (g % {CATEGORIES}),
                 floor(random() * 100000)::int, round((random() * 5)::numeric, 2),
                 timestamptz '2026-01-01' - random() * interval '3 years',
-                CASE WHEN g % 10 = 0 THEN 'private' ELSE 'public' END, '{BODY}',
+                CASE WHEN (g / 100) % 10 = 0 THEN 'private' ELSE 'public' END, '{BODY}',
                 a.ids[1 + (g % cardinality(a.ids))],
                 timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second',
                 timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second',
@@ -372,7 +372,7 @@ pub async fn seed_flex(
                 let items: Vec<Value> = (lo..=hi)
                     .map(|i| {
                         let r = rng.next();
-                        vis.push(i % 10 != 0);
+                        vis.push((i / 100) % 10 != 0);
                         json!({
                             "title": format!("Post {i} about topic {}", i % 997),
                             "slug": format!("slug-{i}"),
@@ -380,7 +380,7 @@ pub async fn seed_flex(
                             "views": (r >> 8) % 100_000,
                             "rating": format!("{}.{:02}", (r >> 16) % 5, (r >> 24) % 100),
                             "published_at": timestamp((r >> 4) % 94_608_000),
-                            "visibility": if i % 10 != 0 { "public" } else { "private" },
+                            "visibility": if (i / 100) % 10 != 0 { "public" } else { "private" },
                             "body": BODY,
                             Store::Flex.fk(): author_ids[(i as usize) % author_ids.len()],
                         })
