@@ -51,6 +51,7 @@ ochna-bench: benchmark of a real ochna-server process (docs/performance.md)
   --json PATH        write the results as JSON
   --md PATH          write the results as Markdown tables
   --workdir DIR      logs (default /tmp/ochna-bench)
+  --keep             do not drop the databases at the end (their names are printed)
   --port N           first port to listen on (default 18090)
   --quiet-pct P      before each run wait (at most 90 s) until the whole machine uses less than P % CPU
                      (it is shared with other tenants); runs that started while busy are marked NOISY (default 20)
@@ -73,6 +74,7 @@ struct Args {
     workdir: PathBuf,
     port: u16,
     quiet_pct: f64,
+    keep: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -99,6 +101,7 @@ fn parse_args() -> Result<Args, String> {
         workdir: PathBuf::from("/tmp/ochna-bench"),
         port: 18090,
         quiet_pct: 20.0,
+        keep: false,
     };
     let mut i = 0;
     while i < raw.len() {
@@ -106,6 +109,11 @@ fn parse_args() -> Result<Args, String> {
         if flag == "-h" || flag == "--help" {
             print!("{USAGE}");
             std::process::exit(0);
+        }
+        if flag == "--keep" {
+            a.keep = true;
+            i += 1;
+            continue;
         }
         i += 1;
         let v = raw
@@ -228,7 +236,11 @@ async fn run_scale(
     let tag = format!("{}_{scale}", std::process::id());
     let dbs = Databases::create(&args.pg_url, &tag).await?;
     let result = run_scale_inner(args, scale, k, &dbs, rows, facts).await;
-    dbs.drop_all().await;
+    if args.keep {
+        eprintln!("kept databases: {}  and  {}", dbs.main_url, dbs.flex_url);
+    } else {
+        dbs.drop_all().await;
+    }
     result
 }
 

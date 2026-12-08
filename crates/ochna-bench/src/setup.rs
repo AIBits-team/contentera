@@ -253,8 +253,8 @@ pub async fn seed_typed(
                 timestamptz '2026-01-01' - random() * interval '3 years',
                 CASE WHEN g % 10 = 0 THEN 'private' ELSE 'public' END, '{BODY}',
                 a.ids[1 + (g % cardinality(a.ids))],
-                timestamptz '2026-01-01' - ((g * 7919) % {n}) * interval '1 second',
-                timestamptz '2026-01-01' - ((g * 7919) % {n}) * interval '1 second'
+                timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second',
+                timestamptz '2026-01-01' - ((g::bigint * 7919) % {n}) * interval '1 second'
          FROM generate_series(1, {n}) g, a"
     )))
     .execute(&mut c)
