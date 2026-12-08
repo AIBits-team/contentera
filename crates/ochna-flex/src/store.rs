@@ -145,6 +145,20 @@ impl FlexStore {
         self.inner.available.load(Ordering::Relaxed)
     }
 
+    /// `e` is a connection timeout of a pool that is full: every connection it
+    /// may open is open and busy, so the request only waited in the queue. That
+    /// is overload, not an unreachable database, and must not make the store
+    /// fail every other request at once (a database that is down shows as a
+    /// timeout of a pool that is *not* full, or as an I/O error).
+    pub fn is_overload(&self, e: &sqlx::Error) -> bool {
+        matches!(e, sqlx::Error::PoolTimedOut) && self.pool_is_full()
+    }
+
+    fn pool_is_full(&self) -> bool {
+        let pool = &self.inner.pool;
+        pool.size() >= pool.options().get_max_connections()
+    }
+
     pub fn set_available(&self, available: bool) {
         let was = self.inner.available.swap(available, Ordering::Relaxed);
         if was && !available {
@@ -170,6 +184,14 @@ impl FlexStore {
                 .await;
                 let ok = matches!(probe, Ok(Ok(_)));
                 let store = FlexStore { inner };
+                // a probe that only waited in the queue of a full pool says
+                // nothing about the database
+                if !ok
+                    && matches!(probe, Err(_) | Ok(Err(sqlx::Error::PoolTimedOut)))
+                    && store.pool_is_full()
+                {
+                    continue;
+                }
                 // a failed probe never overrides a bring-up that is still running
                 if ok != store.is_available() {
                     store.set_available(ok);
