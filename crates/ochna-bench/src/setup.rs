@@ -192,6 +192,10 @@ pub async fn create_principals(
                 );
                 let mut writable = all.to_vec();
                 writable.push("body");
+                if *s == Store::Typed {
+                    // the indexed twins REST creates fill in (data::NewArticle::json)
+                    writable.extend(["category_ix", "views_ix"]);
+                }
                 perms.push(json!({
                     "collection": a, "action": "create", "fields": writable, "filter": null,
                     "validation": {"views": {"_gte": 0}}, "presets": {"visibility": "public"},
