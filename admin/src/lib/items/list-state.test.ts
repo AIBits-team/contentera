@@ -22,6 +22,7 @@ import {
   type ListQuery
 } from './list-state';
 import { formatCell } from './format';
+import { matchesAst, parseFilter } from '../mock/query';
 
 const collection: Collection = {
   name: 'article',
@@ -33,7 +34,7 @@ const collection: Collection = {
     default: null
   }))
 };
-const base: ListQuery = { page: 1, size: 25, sort: [], q: '', filter: null };
+const base: ListQuery = { status: null, page: 1, size: 25, sort: [], q: '', filter: null };
 
 describe('sorting', () => {
   it('parses and formats the sort parameter', () => {
@@ -93,6 +94,7 @@ describe('paging', () => {
 describe('URL state', () => {
   it('round-trips and omits defaults', () => {
     const q: ListQuery = {
+      status: 'archived',
       page: 3,
       size: 50,
       sort: parseSort('-views'),
@@ -109,12 +111,43 @@ describe('URL state', () => {
   });
 
   it('survives garbage', () => {
-    const q = parseListQuery(new URLSearchParams('page=-1&size=7&filter=%7Bbad&sort=%20'));
+    const q = parseListQuery(new URLSearchParams('status=invalid&page=-1&size=7&filter=%7Bbad&sort=%20'));
     expect(q).toEqual({ ...base, size: DEFAULT_PAGE_SIZE });
   });
 });
 
 describe('buildListOptions', () => {
+  it('combines a workflow status with search and advanced filters', () => {
+    const workflow: Collection = { ...collection, workflow: 'draft_publish' };
+    const q: ListQuery = { ...base, status: 'draft', q: 'hello', filter: { b: 1 } };
+    expect(buildListOptions(q, workflow, null).filter).toEqual({
+      _and: [{ a: { _icontains: 'hello' } }, { b: 1 }, { status: { _eq: 'draft' } }]
+    });
+    expect(buildListOptions({ ...base, status: 'scheduled' }, workflow, null).filter).toEqual({
+      _or: [{ publish_at: { _nnull: true } }, { unpublish_at: { _nnull: true } }]
+    });
+    expect(buildListOptions({ ...base, status: 'archived' }, collection, null).filter).toBeNull();
+    expect(buildListOptions(base, workflow, null).filter).toBeNull();
+    expect(defaultColumns(workflow)).toContain('status');
+    expect(sanitizeColumns(['a'], workflow)).toEqual(['a']);
+  });
+
+  it('matches either kind of pending schedule and skips unscheduled items', () => {
+    const workflow: Collection = { ...collection, workflow: 'draft_publish' };
+    const options = buildListOptions({ ...base, status: 'scheduled' }, workflow, null);
+    const ast = parseFilter(options.filter);
+    const date = '2027-01-01T00:00:00Z';
+    const rows = [
+      { id: 'publish', publish_at: date, unpublish_at: null },
+      { id: 'withdraw', publish_at: null, unpublish_at: date },
+      { id: 'both', publish_at: date, unpublish_at: date },
+      { id: 'neither', publish_at: null, unpublish_at: null }
+    ];
+    const types = { publish_at: 'timestamp', unpublish_at: 'timestamp' };
+    expect(rows.filter((row) => matchesAst(row, ast, types, { userId: null, roleId: null })).map((row) => row.id))
+      .toEqual(['publish', 'withdraw', 'both']);
+  });
+
   it('builds paging, sort and fields', () => {
     const o = buildListOptions({ ...base, page: 3, size: 10, sort: parseSort('-a') }, collection, ['a', 'b']);
     expect(o).toEqual({

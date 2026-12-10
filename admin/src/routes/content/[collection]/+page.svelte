@@ -10,6 +10,8 @@
   import { formatCell } from '#lib/items/format.ts';
   import {
     PAGE_SIZES,
+    STATUS_FILTERS,
+    parseStatus,
     allColumns,
     buildListOptions,
     clampPage,
@@ -31,6 +33,8 @@
   /** Changes only when the fields really change (the schema object is replaced on every poll). */
   const schemaKey = $derived(collection ? collection.fields.map((f) => `${f.name}:${f.type}`).join(',') : '');
   const query = $derived(parseListQuery(page.url.searchParams));
+  const hasWorkflow = $derived(collection?.workflow === 'draft_publish');
+  const statusActive = $derived(hasWorkflow && query.status !== null);
   const columnDefs = $derived(allColumns(collection));
   const typeOf = $derived(new Map(columnDefs.map((c) => [c.name, c.type])));
   const fields = $derived(filterFields(collection));
@@ -266,6 +270,18 @@
       Filter{filterActive ? ' (active)' : ''}
     </button>
 
+    {#if hasWorkflow}
+      <label class="size">
+        <span>Workflow status</span>
+        <select value={query.status ?? ''} onchange={(e) => go({ status: parseStatus(e.currentTarget.value) })}>
+          <option value="">All statuses</option>
+          {#each STATUS_FILTERS as status (status)}
+            <option value={status}>{status[0].toUpperCase() + status.slice(1)}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+
     <details class="columns">
       <summary>Columns</summary>
       <div class="menu">
@@ -326,7 +342,7 @@
   {#if error}
     <div class="banner err" role="alert" data-testid="list-error">
       <p>{forbidden ? 'Your role may not read this collection, or the request was refused: ' : ''}{error}</p>
-      {#if query.sort.length || query.q || filterActive}
+      {#if query.sort.length || query.q || filterActive || statusActive}
         <button type="button" onclick={() => goto(page.url.pathname)}>Reset view</button>
       {/if}
     </div>
@@ -384,7 +400,7 @@
                 Loading…
               {:else if error}
                 No items could be loaded.
-              {:else if filterActive || query.q}
+              {:else if filterActive || query.q || statusActive}
                 No items match. <button type="button" class="link" onclick={() => goto(page.url.pathname)}>Reset search and filter</button>
               {:else}
                 No items yet. <a href="/content/{name}/new">Create the first one</a>.

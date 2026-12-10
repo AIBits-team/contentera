@@ -80,7 +80,6 @@ page.on('console', (m) => {
 page.on('dialog', (d) => d.accept());
 
 const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
-const path = () => new URL(page.url()).pathname;
 const search = () => new URL(page.url()).search;
 const rows = () => page.getByTestId('item-row');
 
@@ -380,11 +379,28 @@ await step('workflow settings preview destructive and rewrite changes before app
   expect(await workflow.isChecked(), 'workflow should be enabled');
 });
 
+await step('workflow list shows visible drafts and filters by status', async () => {
+  const notes = page.getByRole('region', { name: 'notes', exact: true });
+  await notes.getByRole('link', { name: 'Browse items' }).click();
+  await page.getByTestId('new-item').click();
+  await page.getByLabel(/^title/).fill('Draft note');
+  await page.getByTestId('save-item').click();
+  await page.waitForURL(/\/content\/notes\/[0-9a-f-]{36}$/);
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'notes' }).click();
+  await rows().getByText('draft', { exact: true }).waitFor();
+  const status = page.getByLabel('Workflow status');
+  await status.selectOption('scheduled');
+  await page.getByText('No items match.', { exact: false }).waitFor();
+  expect(new URL(page.url()).searchParams.get('status') === 'scheduled', 'status should be in the URL');
+  await status.selectOption('draft');
+  await rows().getByText('Draft note').waitFor();
+});
+
 await step('an expired access token is refreshed transparently', async () => {
   await page.getByRole('button', { name: 'Expire access token' }).click();
   await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).click();
+  await page.waitForURL(/\/content\/articles$/);
   await rows().first().waitFor();
-  expect(path() === '/content/articles', path());
 });
 
 await step('responsive: the sidebar collapses behind a menu button on a narrow screen', async () => {

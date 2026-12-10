@@ -101,7 +101,15 @@ export function rangeLabel(page: number, size: number, total: number, shown: num
 
 /* -------------------------------------------------------- URL state */
 
+export const STATUS_FILTERS = ['draft', 'published', 'archived', 'scheduled'] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
+
+export function parseStatus(value: string | null): StatusFilter | null {
+  return STATUS_FILTERS.find((status) => status === value) ?? null;
+}
+
 export interface ListQuery {
+  status: StatusFilter | null;
   page: number;
   size: number;
   sort: SortKey[];
@@ -121,6 +129,7 @@ export function parseListQuery(params: Pick<URLSearchParams, 'get'>): ListQuery 
   const f = params.get('filter');
   const parsed = f ? parseFilterJson(f) : null;
   return {
+    status: parseStatus(params.get('status')),
     page: posInt(params.get('page'), 1),
     size: (PAGE_SIZES as readonly number[]).includes(size) ? size : DEFAULT_PAGE_SIZE,
     sort: parseSort(params.get('sort')),
@@ -132,12 +141,21 @@ export function parseListQuery(params: Pick<URLSearchParams, 'get'>): ListQuery 
 /** Serialise, omitting defaults so URLs stay short. */
 export function listQueryToParams(q: ListQuery): URLSearchParams {
   const p = new URLSearchParams();
+  if (q.status) p.set('status', q.status);
   if (q.page > 1) p.set('page', String(q.page));
   if (q.size !== DEFAULT_PAGE_SIZE) p.set('size', String(q.size));
   if (q.sort.length) p.set('sort', formatSort(q.sort));
   if (q.q.trim()) p.set('q', q.q.trim());
   if (q.filter && Object.keys(q.filter).length > 0) p.set('filter', JSON.stringify(q.filter));
   return p;
+}
+
+function workflowFilter(status: StatusFilter | null, collection: Collection | undefined): Filter | null {
+  if (!status || collection?.workflow !== 'draft_publish') return null;
+  if (status === 'scheduled') {
+    return { _or: [{ publish_at: { _nnull: true } }, { unpublish_at: { _nnull: true } }] };
+  }
+  return { status: { _eq: status } };
 }
 
 /**
@@ -154,7 +172,7 @@ export function buildListOptions(
   const fields = columns ? ['id', ...columns.filter((c) => c !== 'id')] : ['*'];
   return {
     fields,
-    filter: combineFilters(searchFilter(q.q, searchableFields(collection).filter((f) => !unreadable.includes(f))), q.filter),
+    filter: combineFilters(searchFilter(q.q, searchableFields(collection).filter((f) => !unreadable.includes(f))), q.filter, workflowFilter(q.status, collection)),
     sort: effectiveSort(q.sort),
     limit: q.size,
     offset: offsetFor(q.page, q.size),
@@ -183,6 +201,7 @@ export function allColumns(collection: Collection | undefined): ColumnDef[] {
 /** First few user fields plus the creation time. */
 export function defaultColumns(collection: Collection | undefined, max = 5): string[] {
   const own = collection?.fields.slice(0, max).map((f) => f.name) ?? [];
+  if (collection?.workflow === 'draft_publish' && !own.includes('status')) own.push('status');
   return [...own, 'created_at'];
 }
 
