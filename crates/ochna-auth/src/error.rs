@@ -141,9 +141,9 @@ pub(crate) fn unique_violation(err: &sqlx::Error) -> Option<String> {
     }
 }
 
-/// Foreign key violation (23503).
+/// Foreign key violation (23503) or an explicit RESTRICT violation (23001).
 pub(crate) fn is_fk_violation(err: &sqlx::Error) -> bool {
-    matches!(err, sqlx::Error::Database(db) if db.code().as_deref() == Some("23503"))
+    matches!(err, sqlx::Error::Database(db) if matches!(db.code().as_deref(), Some("23503" | "23001")))
 }
 
 #[cfg(test)]
