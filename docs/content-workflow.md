@@ -235,15 +235,11 @@ GraphQL uses the same codes in `extensions.code`. SOAP faults carry the same cod
 
 ## Admin UI work this needs
 
-The collection builder and role editor support workflow setup. The remaining admin work starts with the item editor.
+The collection builder and role editor support workflow setup. The item editor supports review and publication. Change-set summaries are the next admin task.
 
 1. **Permission matrix (implemented).** Administrators can grant, filter and revoke Publish for workflow collections. The column checkbox applies to those collections.
 2. **Collection builder (implemented).** Select **Draft / publish workflow** when creating a collection. To change an existing collection, open **Data model**, toggle its workflow, review the migration and confirm. Enabling preserves existing items as published. Disabling removes workflow fields, schedules and pending drafts. The item form omits managed fields from writes.
 3. **Content list (implemented).** Workflow collections include `status` in the default columns. **All statuses** shows every item the caller may read. Choose Draft, Published, Archived or Scheduled alongside text search and field filters. Scheduled includes either a pending publish or a pending unpublish.
-4. **Item editor**: a "pending changes" banner when `GET /items/{c}/{id}/draft` finds a version, a preview of
-   `?version=draft`, Publish / Discard for it (sending its `version` as `expected_draft_version` and handling
-   `version_conflict`), a status badge, Publish / Unpublish / Archive buttons shown to callers with `publish`, a
-   "Schedule" date picker (`publish_at`, `unpublish_at`) and the managed fields excluded from the create/update body.
-   The revisions panel will show `item.publish` / `item.unpublish` / `item.schedule` entries.
+4. **Item editor (implemented).** Open a workflow item to see its status and recent revision actions. The editor checks `GET /items/{c}/{id}/publish` for the caller’s publish permission on this row (204 if allowed). Publishers can publish, unpublish or archive the item. Typed collections also support scheduling in local time, previewing pending field changes and discarding drafts. Saving, publishing and discarding send the displayed draft version. A conflict requires reloading before retrying. Recent revisions use `?summary=true`, which returns only the revision ID, action and timestamp.
 5. **Change sets screen**: render `publish` operations (they now apply) and the `workflow` of schema operations.
 6. **Mock mode**: mirror the endpoints above in the in-memory mock.

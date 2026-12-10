@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError, api, describeError, type Item } from '#lib/api/index.ts';
+  import WorkflowEditor from '#lib/components/WorkflowEditor.svelte';
   import ItemForm from '#lib/components/ItemForm.svelte';
   import { flash } from '#lib/stores/flash.ts';
   import { live } from '#lib/stores/live.svelte.ts';
@@ -22,6 +23,7 @@
   async function load(collectionName: string, itemId: string) {
     const mine = ++seq;
     loading = true;
+    item = null;
     justSaved = false;
     error = null;
     notFound = false;
@@ -67,6 +69,11 @@
 {:else if error}
   <p class="banner err" role="alert">{error}</p>
 {:else if item && collection}
+  {#if collection.workflow === 'draft_publish'}
+    {#key JSON.stringify([name, id, collection.mode])}
+      <WorkflowEditor {collection} {item} onback={() => goto(`/content/${name}`)} />
+    {/key}
+  {:else}
   {#if justSaved}<p class="banner ok" role="status" data-testid="saved">Saved.</p>{/if}
   {#key item.updated_at}
     <ItemForm
@@ -81,6 +88,7 @@
       oncancel={() => goto(`/content/${name}`)}
     />
   {/key}
+  {/if}
 {:else if live.schema && !collection}
   <p class="banner err" role="alert">There is no collection called <code>{name}</code>.</p>
 {/if}

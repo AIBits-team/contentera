@@ -88,6 +88,29 @@ describe('schema endpoints', () => {
     expect((await admin.listItems('notes')).data[0]).not.toHaveProperty('status');
   });
 
+  it('reviews pending versions, refuses stale publications and preserves the published item until approval', async () => {
+    await admin.createCollection({ name: 'notes', workflow: 'draft_publish', fields });
+    const { id } = await admin.createItem('notes', { title: 'Original' });
+    expect(await admin.canPublish('notes', id)).toBe(true);
+    expect(await editor.canPublish('notes', id)).toBe(false);
+    await admin.transitionItem('notes', id, 'publish', 0);
+    await admin.updateItem('notes', id, { title: 'First edit' }, 0);
+    const first = await admin.draftInfo('notes', id);
+    expect(first?.changed_fields).toEqual(['title']);
+    await admin.updateItem('notes', id, { title: 'Second edit' }, first!.version);
+    await expect(admin.transitionItem('notes', id, 'publish', first!.version)).rejects.toMatchObject({ code: 'version_conflict' });
+    expect((await admin.getItem('notes', id)).title).toBe('Original');
+    expect((await admin.getItem('notes', id, 'draft')).title).toBe('Second edit');
+    const current = await admin.draftInfo('notes', id);
+    await admin.transitionItem('notes', id, 'publish', current!.version);
+    expect((await admin.getItem('notes', id)).title).toBe('Second edit');
+    expect(await admin.draftInfo('notes', id)).toBeNull();
+    await admin.scheduleItem('notes', id, { unpublish_at: '2099-01-01T00:00:00Z' });
+    await admin.transitionItem('notes', id, 'archive');
+    expect((await admin.getItem('notes', id)).status).toBe('archived');
+    expect((await admin.itemRevisions('notes', id)).map((r) => r.action)).toContain('item.schedule');
+  });
+
   it('validates names and rejects duplicates', async () => {
     expect(await code(admin.createCollection({ name: 'Bad', fields }))).toBe('422 validation_error');
     expect(await code(admin.createCollection({ name: 'articles', fields }))).toBe('409 conflict');

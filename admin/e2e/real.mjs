@@ -457,6 +457,42 @@ await step('bulk delete from the table uses DELETE /items/{c} with keys', async 
   await waitRange(/of 28/);
 });
 
+await step('workflow editor publishes, previews, detects conflicts, discards, schedules and archives', async () => {
+  const token = await adminToken();
+  const created = await curl('POST', '/schema/collections', { token, body: {
+    name: 'editor_posts', workflow: 'draft_publish', fields: [{ name: 'title', type: 'string' }]
+  } });
+  expect(created.status === 201, 'create workflow collection');
+  const row = await curl('POST', '/items/editor_posts', { token, body: { title: 'First title' } });
+  const uri = `/items/editor_posts/${row.body.data.id}`;
+  await page.goto(`${origin}/content/editor_posts/${row.body.data.id}`);
+  async function confirmAction(label) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await page.getByRole('dialog').getByTestId('confirm-dialog-confirm').click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  }
+  await confirmAction('Publish');
+  await page.getByLabel(/^title/).fill('Pending title');
+  await page.getByTestId('save-item').click();
+  await page.getByText('Pending changes', { exact: true }).waitFor();
+  await page.getByText('Preview pending changes', { exact: true }).click();
+  await page.getByText('"Pending title"', { exact: true }).waitFor();
+  expect((await curl('GET', uri, { token: await adminToken() })).body.data.title === 'First title', 'published title must stay live');
+  await curl('PATCH', uri, { token: await adminToken(), body: { title: 'Another edit' } });
+  await confirmAction('Publish');
+  await page.getByRole('button', { name: 'Reload item' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-field=title] input')?.value === 'Another edit');
+  await confirmAction('Discard pending changes');
+  await page.getByText('Schedule', { exact: true }).click();
+  await page.getByLabel('Unpublish at', { exact: true }).fill('2099-01-01T12:00');
+  await page.getByRole('button', { name: 'Save schedule' }).click();
+  await page.getByText('Schedule saved.').waitFor();
+  await confirmAction('Archive');
+  await page.getByText('archived', { exact: true }).waitFor();
+  await page.getByText('Recent revisions', { exact: true }).click();
+  await page.getByText(/item\.schedule ·/).waitFor();
+});
+
 /* ------------------------------------------------ roles, permissions, a restricted user */
 
 const editorEmail = 'editor.real@example.com';

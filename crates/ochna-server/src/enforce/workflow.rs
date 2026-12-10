@@ -153,6 +153,30 @@ impl Enforcer {
         Ok(cx)
     }
 
+    /// Check the direct publish permission and its row filter without changing the item.
+    pub async fn check_publish(
+        &self,
+        who: &Accountability,
+        collection: &str,
+        id: Uuid,
+    ) -> Result<(), ApiError> {
+        let cx = self.prepare_workflow(
+            self.schema.snapshot(),
+            who,
+            collection,
+            &WorkflowOp::Publish {
+                expected_draft_version: None,
+            },
+            true,
+        )?;
+        let mut tx = cx.backend.begin().await?;
+        if current_row(&mut tx, &cx, collection, id).await?.is_empty() {
+            return Err(not_found_item());
+        }
+        tx.commit().await.map_err(db_error)?;
+        Ok(())
+    }
+
     /// For flex collections (which have no draft versions): rows the step
     /// would not change stay untouched, and so are not logged.
     fn with_precondition(cx: &mut Ctx, op: &WorkflowOp) -> Result<(), ApiError> {

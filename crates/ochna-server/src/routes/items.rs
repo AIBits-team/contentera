@@ -44,7 +44,10 @@ pub fn routes() -> Router<AppState> {
         // Content workflow (ADR-013): collections with `workflow: draft_publish`.
         .route("/items/{collection}/publish", post(publish_many))
         .route("/items/{collection}/unpublish", post(unpublish_many))
-        .route("/items/{collection}/{id}/publish", post(publish_item))
+        .route(
+            "/items/{collection}/{id}/publish",
+            get(check_publish).post(publish_item),
+        )
         .route("/items/{collection}/{id}/unpublish", post(unpublish_item))
         .route(
             "/items/{collection}/{id}/schedule",
@@ -394,6 +397,17 @@ async fn one_item(
         .await?;
     let row = rows.into_iter().next().ok_or_else(not_found_item)?;
     Ok(Json(json!({ "data": row })))
+}
+
+async fn check_publish(
+    Auth(who): Auth,
+    State(st): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    st.enforcer()
+        .check_publish(&who, &collection, parse_uuid(&id, "item")?)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn publish_item(

@@ -526,6 +526,19 @@ async fn the_publish_permission_filter_limits_what_can_be_published() {
         )
         .await;
     let (_, c) = w.env.user("limited", Some(&role)).await;
+    assert_eq!(
+        w.writer.get(&format!("/items/post/{a}/publish")).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        c.get(&format!("/items/post/{b}/publish")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        c.get(&format!("/items/post/{a}/publish")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(w.status(&a).await, "draft");
     // sees (publish filter) only item a among the drafts
     let (_, l) = c.get("/items/post").await;
     assert_eq!(titles(&l), ["a"]);

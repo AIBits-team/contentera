@@ -88,6 +88,9 @@ interface MockState {
   nodeId: string;
   collections: Collection[];
   items: Record<string, Item[]>;
+  drafts: Map<string, { version: number; patch: Record<string, unknown> }>;
+  revisions: Map<string, { id: number; at: string; action: string }[]>;
+  revisionId: number;
   roles: MockRole[];
   permissions: Record<string, Permission[]>;
   users: MockAccount[];
@@ -147,6 +150,7 @@ function freshState(opts: MockOptions = {}): MockState {
     nodeId: 'mock-node-1',
     collections: seed.collections,
     items: seed.items,
+    drafts: new Map(), revisions: new Map(), revisionId: 0,
     roles: seed.roles,
     permissions: seed.permissions,
     users: seed.users,
@@ -624,6 +628,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
         col.fields = enable ? [...col.fields, ...managed.map((f) => ({ ...f, id: uuid() }))] :
           col.fields.filter((f) => !isWorkflowField(f.name));
         for (const row of state.items[col.name] ?? []) {
+          if (!enable) state.drafts.delete(row.id);
           for (const f of managed) {
             if (enable) row[f.name] = f.name === 'status' ? 'published' : null;
             else delete row[f.name];
@@ -642,6 +647,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       status: 200,
       apply: () => {
         state.collections = state.collections.filter((c) => c !== col);
+        for (const row of state.items[col.name] ?? []) state.drafts.delete(row.id);
         delete state.items[col.name];
         return null;
       }
@@ -923,8 +929,94 @@ function createItems(p: Principal, c: Collection, body: unknown): Response {
   }
 }
 
+function recordRevision(id: string, action: string) {
+  const revision = { id: ++state.revisionId, at: nowIso(), action };
+  state.revisions.set(id, [revision, ...(state.revisions.get(id) ?? [])]);
+  return revision.id;
+}
+
+function checkDraftVersion(id: string, query: URLSearchParams) {
+  const expected = query.get('expected_draft_version');
+  if (expected !== null && Number(expected) !== (state.drafts.get(id)?.version ?? 0)) {
+    fail(409, 'version_conflict', 'The pending draft version changed');
+  }
+}
+
+function requireDraftAccess(p: Principal, c: Collection, item: Item) {
+  if (c.mode === 'flex') fail(501, 'not_supported', 'Flex has no pending versions');
+  if (p.kind === 'user' && p.admin) return;
+  const scopes = rolePermissions(p).filter((perm) => perm.collection === c.name && ['update', 'publish'].includes(perm.action));
+  if (!scopes.length) fail(403, 'forbidden', 'Draft access requires update or publish');
+  if (!scopes.some((s) => visibleRows(p, c, s).includes(item))) fail(404, 'not_found', 'item not found');
+}
+
+function handleWorkflow(method: string, path: string, query: URLSearchParams, body: unknown, p: Principal): Response | null {
+  const match = /^\/items\/([^/]+)\/([^/]+)\/(draft|publish|unpublish|schedule|revisions)$/.exec(path);
+  if (!match) return null;
+  const [, name, id, op] = match;
+  const discard = op === 'draft' && method === 'DELETE';
+  const scope = discard ? null : scopeFor(p, name, op === 'draft' || op === 'revisions' ? 'read' : 'publish');
+  if (discard && !(p.kind === 'user' && p.admin) && !rolePermissions(p).some((perm) =>
+    perm.collection === name && (perm.action === 'update' || perm.action === 'publish'))) {
+    return fail(p.kind === 'anonymous' ? 401 : 403, p.kind === 'anonymous' ? 'unauthenticated' : 'forbidden', 'Draft access requires update or publish');
+  }
+  const c = collectionOf(name);
+  const item = (scope ? visibleRows(p, c, scope) : state.items[name]).find((r) => r.id === id);
+  if (!item) return fail(404, 'not_found', 'item not found');
+  if (op === 'revisions' && method === 'GET') return data(200, (state.revisions.get(id) ?? []).slice(0, 20));
+  if (c.workflow !== 'draft_publish') return fail(422, 'workflow_not_enabled', 'Enable the collection workflow first');
+  const pending = state.drafts.get(id);
+  if (op === 'draft') {
+    requireDraftAccess(p, c, item);
+    if (method === 'DELETE') checkDraftVersion(id, query);
+    if (!pending) return method === 'DELETE' ? data(200, readBack(p, c, item)) : fail(404, 'not_found', 'No pending draft');
+    if (method === 'GET') return data(200, { version: pending.version,
+      changed_fields: Object.keys(pending.patch).filter((f) => allowedFields(scopeFor(p, name, 'read'), c).includes(f)) });
+    if (method !== 'DELETE') return null;
+    state.drafts.delete(id);
+    item.publish_at = null;
+    recordRevision(id, 'item.draft_discard');
+  } else if (op === 'publish' && method === 'GET') {
+    return noContent();
+  } else if (op === 'publish' && method === 'POST') {
+    checkDraftVersion(id, query);
+    if (item.status !== 'published' || pending) {
+      const merged = { ...item, ...pending?.patch };
+      checkUnique(c, [merged], [id]);
+      Object.assign(item, merged, { status: 'published', published_at: nowIso(), publish_at: null });
+      state.drafts.delete(id);
+      recordRevision(id, 'item.publish');
+    }
+  } else if (op === 'unpublish' && method === 'POST') {
+    if (item.status === 'published') {
+      const merged = { ...item, ...pending?.patch };
+      checkUnique(c, [merged], [id]);
+      Object.assign(item, merged, { status: query.get('to') === 'archived' ? 'archived' : 'draft', unpublish_at: null });
+      state.drafts.delete(id);
+      recordRevision(id, 'item.unpublish');
+    }
+  } else if (op === 'schedule' && method === 'PUT') {
+    if (c.mode === 'flex') return fail(501, 'not_supported', 'Flex does not support scheduling');
+    const dates = bodyObject(body);
+    if (!Object.keys(dates).length) return fail(400, 'invalid_operation', 'Give at least one schedule field');
+    for (const key of Object.keys(dates)) {
+      if (!['publish_at', 'unpublish_at'].includes(key)) return fail(400, 'invalid_request', 'Unknown schedule field');
+      const value = dates[key];
+      if (value !== null && (typeof value !== 'string' || !(Date.parse(value) > Date.now()))) invalidValue(key, 'Choose a future date');
+    }
+    const next = { ...item, ...dates };
+    if (next.publish_at && item.status === 'published' && !pending) return fail(409, 'invalid_state', 'There is no pending draft to publish');
+    if (next.publish_at && next.unpublish_at && Date.parse(String(next.unpublish_at)) <= Date.parse(String(next.publish_at))) {
+      invalidValue('unpublish_at', 'Unpublish time must follow publish time');
+    }
+    Object.assign(item, dates);
+    recordRevision(id, 'item.schedule');
+  } else return null;
+  return data(200, readBack(p, c, item));
+}
+
 function getItem(p: Principal, c: Collection, id: string, query: URLSearchParams): Response {
-  for (const k of query.keys()) if (k !== 'fields') fail(400, 'invalid_request', `unknown query parameter '${k}'`);
+  for (const k of query.keys()) if (k !== 'fields' && k !== 'version') fail(400, 'invalid_request', `unknown query parameter '${k}'`);
   const scope = scopeFor(p, c.name, 'read');
   const item = visibleRows(p, c, scope).find((r) => r.id === id);
   if (!item) return fail(404, 'not_found', 'item not found');
@@ -937,6 +1029,10 @@ function getItem(p: Principal, c: Collection, id: string, query: URLSearchParams
       if (!readable.includes(f)) fail(403, 'field_not_allowed', `field '${f}' is not allowed`, { field: f });
     }
   }
+  if (query.get('version') === 'draft') {
+    requireDraftAccess(p, c, item);
+    return data(200, project({ ...item, ...state.drafts.get(id)?.patch }, fields));
+  }
   return data(200, project(item, fields));
 }
 
@@ -946,12 +1042,17 @@ function applyUpdate(p: Principal, c: Collection, scope: Scope, targets: Item[],
   if (!isObj(patch) || Object.keys(patch).length === 0) fail(400, 'invalid_operation', 'a patch needs at least one field');
   try {
     const prepared = targets.map((t) => ({ t, row: prepareWrite(c, scope, patch, ctx, t) }));
-    const merged = prepared.map(({ t, row }) => ({ ...t, ...row, updated_at: nowIso() }) as Item);
+    const merged = prepared.map(({ t, row }) => ({ ...t, ...state.drafts.get(t.id)?.patch, ...row, updated_at: nowIso() }) as Item);
     checkUnique(c, merged, targets.map((t) => t.id));
     checkWritten(scope, types, merged, ctx);
     merged.forEach((m, i) => {
-      const list = state.items[c.name];
-      list[list.indexOf(targets[i])] = m;
+      if (c.workflow === 'draft_publish' && c.mode !== 'flex' && targets[i].status === 'published') {
+        state.drafts.set(m.id, { version: recordRevision(m.id, 'item.draft'),
+          patch: { ...state.drafts.get(m.id)?.patch, ...prepared[i].row } });
+      } else {
+        const list = state.items[c.name];
+        list[list.indexOf(targets[i])] = m;
+      }
     });
     return merged;
   } catch (e) {
@@ -1008,6 +1109,7 @@ function handleItems(method: string, path: string, query: URLSearchParams, body:
       const b = bodyObject(body);
       const s = scopeFor(p, name, 'delete');
       const targets = bulkTargets(p, c, s, b);
+      for (const row of targets) state.drafts.delete(row.id);
       state.items[c.name] = state.items[c.name].filter((r) => !targets.includes(r));
       return noContent();
     }
@@ -1019,12 +1121,14 @@ function handleItems(method: string, path: string, query: URLSearchParams, body:
     const s = scopeFor(p, name, 'update');
     const target = visibleRows(p, c, s).find((r) => r.id === id);
     if (!target) return fail(404, 'not_found', 'item not found');
+    checkDraftVersion(id, query);
     return data(200, readBack(p, c, applyUpdate(p, c, s, [target], body)[0]));
   }
   if (method === 'DELETE') {
     const s = scopeFor(p, name, 'delete');
     const target = visibleRows(p, c, s).find((r) => r.id === id);
     if (!target) return fail(404, 'not_found', 'item not found');
+    state.drafts.delete(target.id);
     state.items[c.name] = state.items[c.name].filter((r) => r !== target);
     return noContent();
   }
@@ -1659,6 +1763,7 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
 
   const res =
     handleSchema(method, path, query, body, p) ??
+    handleWorkflow(method, path, query, body, p) ??
     handleItems(method, path, query, body, p) ??
     handleUsers(method, path, query, body, p) ??
     (path.startsWith('/roles') ? (requireAdmin(p), handleRoles(method, path, body)) : null) ??

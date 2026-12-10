@@ -175,6 +175,10 @@ function data<T>(body: unknown): T {
 
 const enc = encodeURIComponent;
 
+function versionQuery(version?: number): Record<string, string> | undefined {
+  return version === undefined ? undefined : { expected_draft_version: String(version) };
+}
+
 export class OchnaClient {
   readonly tokens: TokenStore;
   private readonly baseUrl: string;
@@ -378,18 +382,52 @@ export class OchnaClient {
     return { data: rows, total };
   }
 
-  async getItem(collection: string, id: string): Promise<Item> {
-    return data<Item>((await this.request('GET', `/items/${enc(collection)}/${enc(id)}`)).body);
+  async getItem(collection: string, id: string, version?: 'draft'): Promise<Item> {
+    return data<Item>((await this.request('GET', `/items/${enc(collection)}/${enc(id)}`, { query: version ? { version } : undefined })).body);
   }
 
   async createItem(collection: string, values: Record<string, unknown>): Promise<Item> {
     return data<Item>((await this.request('POST', `/items/${enc(collection)}`, { body: values })).body);
   }
 
-  async updateItem(collection: string, id: string, values: Record<string, unknown>): Promise<Item> {
+  async updateItem(collection: string, id: string, values: Record<string, unknown>, expectedVersion?: number): Promise<Item> {
     return data<Item>(
-      (await this.request('PATCH', `/items/${enc(collection)}/${enc(id)}`, { body: values })).body
+      (await this.request('PATCH', `/items/${enc(collection)}/${enc(id)}`, { body: values, query: versionQuery(expectedVersion) })).body
     );
+  }
+
+  async draftInfo(collection: string, id: string): Promise<{ version: number; changed_fields: string[] } | null> {
+    try {
+      return data((await this.request('GET', `/items/${enc(collection)}/${enc(id)}/draft`)).body);
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return null;
+      throw e;
+    }
+  }
+
+  async canPublish(collection: string, id: string): Promise<boolean> {
+    try {
+      await this.request('GET', `/items/${enc(collection)}/${enc(id)}/publish`);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return false;
+      throw e;
+    }
+  }
+
+  async transitionItem(collection: string, id: string, action: 'publish' | 'unpublish' | 'archive' | 'discard', version?: number) {
+    const path = `/items/${enc(collection)}/${enc(id)}`;
+    if (action === 'discard') return this.request('DELETE', `${path}/draft`, { query: versionQuery(version) });
+    if (action === 'publish') return this.request('POST', `${path}/publish`, { query: versionQuery(version) });
+    return this.request('POST', `${path}/unpublish`, { query: action === 'archive' ? { to: 'archived' } : undefined });
+  }
+
+  async scheduleItem(collection: string, id: string, dates: { publish_at?: string | null; unpublish_at?: string | null }) {
+    await this.request('PUT', `/items/${enc(collection)}/${enc(id)}/schedule`, { body: dates });
+  }
+
+  async itemRevisions(collection: string, id: string): Promise<{ id: number; action: string; at: string }[]> {
+    return data((await this.request('GET', `/items/${enc(collection)}/${enc(id)}/revisions`, { query: { limit: '20', summary: 'true' } })).body);
   }
 
   async deleteItem(collection: string, id: string): Promise<void> {

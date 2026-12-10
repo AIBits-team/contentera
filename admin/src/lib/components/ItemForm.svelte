@@ -20,11 +20,14 @@
     item?: Item | null;
     /** Called with the saved item (after create or update). */
     onsaved: (item: Item, mode: 'create' | 'update') => void;
+    expectedVersion?: number;
+    onediting?: (editing: boolean) => void;
+    onconflict?: () => void;
     ondeleted?: () => void;
     oncancel: () => void;
   }
 
-  let { collection, item = null, onsaved, ondeleted, oncancel }: Props = $props();
+  let { collection, item = null, expectedVersion, onediting, onconflict, onsaved, ondeleted, oncancel }: Props = $props();
 
   const uid = $props.id();
   const mode = $derived(item ? 'update' : 'create');
@@ -41,6 +44,8 @@
   let deleteError = $state<string | null>(null);
 
   const dirty = $derived(isDirty(initial, values));
+
+  $effect(() => onediting?.(dirty || busy || deleting));
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -60,10 +65,11 @@
     busy = true;
     try {
       const result = item
-        ? await api.updateItem(collection.name, item.id, payload)
+        ? await api.updateItem(collection.name, item.id, payload, expectedVersion)
         : await api.createItem(collection.name, payload);
       onsaved(result, mode);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'version_conflict') onconflict?.();
       const mapped = mapServerErrors(e, fields);
       errors = mapped.fields;
       general = mapped.general;

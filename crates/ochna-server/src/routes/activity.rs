@@ -170,6 +170,8 @@ async fn get_revision(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RevisionsQuery {
+    #[serde(default)]
+    summary: bool,
     limit: Option<i64>,
     offset: Option<i64>,
     meta: Option<String>,
@@ -221,9 +223,56 @@ async fn item_revisions(
         .list_revisions(&collection, &id.to_string(), page)
         .await
         .map_err(read_error)?;
+    if q.summary {
+        let summaries: Vec<_> = rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "id": r.id, "at": r.at, "action": r.action,
+                })
+            })
+            .collect();
+        return Ok(envelope(summaries, total));
+    }
     if let Some(keys) = &readable {
+        let is_draft = |r: &Revision| {
+            matches!(
+                r.action.as_str(),
+                ochna_audit::actions::ITEM_DRAFT | ochna_audit::actions::ITEM_DRAFT_DISCARD
+            )
+        };
+        let can_read_draft = if rows.iter().any(is_draft) {
+            match st
+                .enforcer()
+                .get_version(
+                    &who,
+                    &collection,
+                    id,
+                    Some(vec![]),
+                    ochna_query::ItemVersion::Draft,
+                )
+                .await
+            {
+                Ok(_) => true,
+                Err(
+                    ApiError::Unauthenticated
+                    | ApiError::Http {
+                        code: "forbidden" | "not_found" | "workflow_not_enabled" | "not_supported",
+                        ..
+                    },
+                ) => false,
+                Err(e) => return Err(e),
+            }
+        } else {
+            false
+        };
         for r in &mut rows {
-            restrict(r, keys);
+            if is_draft(r) && !can_read_draft {
+                r.data = None;
+                r.delta = None;
+            } else {
+                restrict(r, keys);
+            }
         }
     }
     Ok(envelope(rows, total))

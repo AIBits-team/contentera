@@ -250,6 +250,24 @@ async fn editing_a_published_item_saves_a_draft_that_readers_never_see() {
     // and the revisions: draft saves show what they changed, the publish of
     // the draft shows what went live
     let (_, b) = v.env.admin.get(&format!("{uri}/revisions")).await;
+    let (status, history) = v.viewer.get(&format!("{uri}/revisions")).await;
+    assert_eq!(status, StatusCode::OK);
+    let hidden = history["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["action"] == "item.draft")
+        .unwrap();
+    assert!(hidden["data"].is_null() && hidden["delta"].is_null());
+    let (status, summary) = v.viewer.get(&format!("{uri}/revisions?summary=true")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        summary["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("data").is_none() && r.get("delta").is_none())
+    );
     let revs = b["data"].as_array().unwrap();
     assert_eq!(revs.len(), 5, "{b}");
     let by =

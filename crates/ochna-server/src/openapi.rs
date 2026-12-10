@@ -375,6 +375,12 @@ fn workflow_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
         format!("/items/{name}/{{id}}/publish"),
         json!({
             "parameters": [id_param],
+            "get": {
+                "operationId": format!("check_publish_{name}"),
+                "summary": "Check whether the caller may publish this item",
+                "tags": tag,
+                "responses": errors(json!({ "204": { "description": "Allowed" } })),
+            },
             "post": {
                 "operationId": format!("publish_{name}"),
                 "summary": format!("Publish one {name} item"),
@@ -557,6 +563,11 @@ fn versions_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
 
 /// `GET /items/{name}/{id}/revisions`.
 fn revision_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
+    let mut params = paging_params();
+    params.as_array_mut().unwrap().push(json!({
+        "name": "summary", "in": "query", "schema": { "type": "boolean" },
+        "description": "Return only id, action and timestamp"
+    }));
     let name = &c.name;
     paths.insert(
         format!("/items/{name}/{{id}}/revisions"),
@@ -567,9 +578,14 @@ fn revision_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
                 "summary": format!("Revisions of one {name} item, newest first"),
                 "description": "Needs read permission on the item (administrators also see revisions of deleted items). Data and delta are limited to the fields the caller may read.",
                 "tags": [name],
-                "parameters": paging_params(),
+                "parameters": params,
                 "responses": {
-                    "200": { "description": "revisions", "content": json_content(list_of(schema_ref("Revision"))) },
+                    "200": { "description": "revisions or their summaries", "content": json_content(list_of(json!({
+                        "anyOf": [schema_ref("Revision"), {
+                            "type": "object", "required": ["id", "action", "at"], "additionalProperties": false,
+                            "properties": { "id": { "type": "integer" }, "action": { "type": "string" }, "at": { "type": "string", "format": "date-time" } }
+                        }]
+                    }))) },
                     "400": error_response("invalid query"),
                     "401": error_response("authentication required"),
                     "403": error_response("forbidden"),
@@ -1372,7 +1388,7 @@ mod tests {
         c.fields.extend(workflow::fields());
         let doc = build(&SchemaSnapshot::new(1, [c]));
         for (p, ops) in [
-            ("/items/post/{id}/publish", &["post"][..]),
+            ("/items/post/{id}/publish", &["get", "post"][..]),
             ("/items/post/{id}/unpublish", &["post"]),
             ("/items/post/{id}/schedule", &["put", "delete"]),
             ("/items/post/publish", &["post"]),
