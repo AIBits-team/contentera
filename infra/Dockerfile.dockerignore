@@ -1,8 +1,17 @@
 # Used automatically by BuildKit for infra/Dockerfile (build context = repo root).
-# Allow-list: the server build only needs the workspace manifests and crates/.
+# Include only source files needed by the server and admin builds.
 *
 !Cargo.toml
 !Cargo.lock
 !crates/
 !conformance/
 **/target
+
+!admin/
+admin/*
+!admin/src/
+!admin/static/
+!admin/package.json
+!admin/pnpm-lock.yaml
+!admin/tsconfig.json
+!admin/vite.config.ts

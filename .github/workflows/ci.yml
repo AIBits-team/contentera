@@ -192,7 +192,7 @@ jobs:
           retention-days: 7
 
   docker:
-    name: docker image (build only)
+    name: packaged first install
     runs-on: ubuntu-latest
     steps:
       - name: Check out (SHA-256 repository)
@@ -219,6 +219,24 @@ jobs:
           context: .
           file: infra/Dockerfile
           push: false
-          tags: contentera-server:ci
+          load: true
+          tags: contentera-server:dev
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Boot packaged admin, API and PostgreSQL
+        run: docker compose -f infra/docker-compose.yml --profile app up -d --no-build --wait
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: admin/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish in the admin and read through REST
+        working-directory: admin
+        run: |
+          pnpm install --frozen-lockfile
+          node e2e/first-install.mjs
+      - name: Compose logs
+        if: failure()
+        run: docker compose -f infra/docker-compose.yml --profile app logs --tail=100

@@ -12,8 +12,7 @@
 # Profiles:
 #   (none)  postgres: the only backing service the server uses today.
 #   app     the Contentera server built from infra/Dockerfile (not needed when running
-#           the server with `cargo run` on the host). The admin UI is NOT included: it
-#           is a static site you run separately (`pnpm dev` in admin/, see docs/quickstart.md).
+#           the server on the host). Includes the admin on port 8081.
 #   bus     NATS JetStream and Valkey (plus nats-box, a shell with the `nats` CLI). The server does not connect to them yet (they are
 #           planned for the split deployment, ADR-004); start them only if you are
 #           working on that.
@@ -115,6 +114,7 @@ services:
       CONTENTERA_CORS_ORIGINS: ${CONTENTERA_CORS_ORIGINS:-http://localhost:5173}
     ports:
       - "127.0.0.1:${CONTENTERA_HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}:8081"
 
 volumes:
   contentera-pgdata:

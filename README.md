@@ -35,24 +35,30 @@ production, and no releases exist yet.
 - **Local tooling.** docker compose for PostgreSQL, a no-Docker PostgreSQL script, `just`
   recipes, a server container image, and CI with PostgreSQL 16.
 
-Not built yet: hybrid collections (designed, [ADR-018](https://github.com/AIBits-team/contentera-plan/blob/main/adr/018-flex-unique-promotion-and-relations.md)), relations with integrity (foreign keys), single-attribute promotion, file storage, plugins, serving the admin from the server binary, and release packaging. See the
+Not built yet: hybrid collections (designed, [ADR-018](https://github.com/AIBits-team/contentera-plan/blob/main/adr/018-flex-unique-promotion-and-relations.md)), relations with integrity (foreign keys), single-attribute promotion, file storage, plugins, and release packaging. See the
 [roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md) for the plan and the current state.
 
 ## Quickstart
 
-The full walkthrough, from a fresh checkout to an API with public read access, the admin and
-the SDK, is in **[docs/quickstart.md](https://github.com/AIBits-team/contentera-plan/blob/main/quickstart.md)**. The short version, with Docker:
+Install Git and Docker with Compose, then run:
 
 ```sh
-just dev-up                    # PostgreSQL 16 in docker (or: just dev-pg-start, no Docker)
-just run                       # the server on http://localhost:8080, development mode
-curl localhost:8080/health     # {"status":"ok"}
-just admin-mock                # the admin UI with an in-memory backend, no server needed
+git clone https://github.com/AIBits-team/contentera.git
+cd contentera
+docker compose -f infra/docker-compose.yml --profile app up -d --build --wait
 ```
 
-`just run` uses `CONTENTERA_DEV_INSECURE=1` (random signing key, any CORS origin) and creates the
-administrator `admin@example.com` / `change-me-please-123`. Do not use development mode in
-production; every setting is documented in [docs/configuration.md](https://github.com/AIBits-team/contentera-plan/blob/main/configuration.md).
+The first run downloads dependencies and compiles the server. The local stack binds to loopback and keeps PostgreSQL data in a named volume.
+
+1. Open [the admin](http://localhost:8081) and sign in with `admin@example.com` and `change-me-please-123`. These are local development credentials.
+2. Under **Data model → New collection**, name the collection `articles`, name the first string field `title`, and select **Draft / publish workflow**. Click **Preview migration**, then **Apply migration**.
+3. Open **articles** in the sidebar, create an item titled `Hello Contentera`, and click **Publish** in its editor. Confirm publication.
+4. Under **Roles & permissions**, open **Permissions** for **Public**. Enable **read** on **articles** and save. This grants anonymous readers access to published articles.
+5. Open [the articles API](http://localhost:8080/items/articles) or run `curl http://localhost:8080/items/articles`. The returned item should have title `Hello Contentera` and status `published`.
+
+Stop the stack with `docker compose -f infra/docker-compose.yml --profile app down`. Repeat the start command to use the same data. To change occupied host ports, set `CONTENTERA_HTTP_PORT` (API), `CONTENTERA_ADMIN_PORT` (admin), or `CONTENTERA_PG_PORT` (PostgreSQL) before starting.
+
+### Development from source
 
 Prerequisites: a Rust toolchain via [rustup](https://rustup.rs) (the repository's
 `rust-toolchain.toml` selects stable with rustfmt and clippy), PostgreSQL 16 (Docker with
