@@ -1,8 +1,8 @@
 # Contributing to Contentera
 
 Contentera is pre-alpha and the design is still moving. Before starting non-trivial work,
-open an issue or discussion so we can check it fits the [roadmap](docs/roadmap.md) and
-the [ADRs](docs/adr/README.md).
+open an issue or discussion so we can check it fits the [roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md) and
+the [ADRs](https://github.com/AIBits-team/contentera-plan/blob/main/adr/README.md).
 
 > TODO: add a code of conduct and security-reporting policy before accepting external
 > contributions. TODO: decide whether contributions need a sign-off (for example DCO) or
@@ -30,7 +30,7 @@ just run          # the server on http://localhost:8080 (development mode)
 just admin-dev    # the admin against it, or `just admin-mock` for no server at all
 ```
 
-[docs/quickstart.md](docs/quickstart.md) walks through a full first run.
+[docs/quickstart.md](https://github.com/AIBits-team/contentera-plan/blob/main/quickstart.md) walks through a full first run.
 
 Run `just lint` and `just test` before pushing. CI (`.github/workflows/ci.yml`) runs:
 `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest` against a PostgreSQL 16
@@ -69,7 +69,7 @@ commits focused; reference issues in the footer (`Refs #123`). TODO: confirm sco
 
 - **ADR** (architecture decision record): for a decision that is hard to reverse or that
   affects several components, such as storage, protocols, deployment model or security
-  model. Copy [docs/adr/template.md](docs/adr/template.md) to the next number, fill in
+  model. Copy [docs/adr/template.md](https://github.com/AIBits-team/contentera-plan/blob/main/adr/template.md) to the next number, fill in
   Status, Context, Decision, Consequences and Alternatives considered, and open a pull
   request. New ADRs start as `Proposed`; the status changes to `Accepted` when the PR is
   approved and merged. Never rewrite an accepted ADR: add a new one that supersedes it

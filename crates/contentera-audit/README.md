@@ -1,6 +1,6 @@
 # contentera-audit
 
-Revisions and the append-only activity log of Contentera ([ADR-009](../../docs/adr/009-revisions-and-activity-log.md)).
+Revisions and the append-only activity log of Contentera ([ADR-009](https://github.com/AIBits-team/contentera-plan/blob/main/adr/009-revisions-and-activity-log.md)).
 
 ## Tables
 

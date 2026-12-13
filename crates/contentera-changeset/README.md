@@ -1,7 +1,7 @@
 # contentera-changeset
 
-Change sets for Contentera ([ADR-012](../../docs/adr/012-change-sets.md), user and agent guide:
-[docs/change-sets.md](../../docs/change-sets.md)).
+Change sets for Contentera ([ADR-012](https://github.com/AIBits-team/contentera-plan/blob/main/adr/012-change-sets.md), user and agent guide:
+[docs/change-sets.md](https://github.com/AIBits-team/contentera-plan/blob/main/change-sets.md)).
 
 Every agent write becomes a change set: a list of operations (schema, item, permission, publish)
 that is proposed, planned by a rolled-back dry run with the author's permissions, decided by a pure

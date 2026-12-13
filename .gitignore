@@ -1,1 +1,4 @@
 /target
+
+# Local checkout of the private documentation repository
+/docs/

@@ -1,7 +1,7 @@
 # contentera-soap
 
-The SOAP protocol adapter of Contentera ([ADR-007](../../docs/adr/007-soap-adapter.md), user documentation in
-[docs/soap.md](../../docs/soap.md)). It turns the live schema into a **WSDL 1.1 + XSD** (document/literal, wrapped,
+The SOAP protocol adapter of Contentera ([ADR-007](https://github.com/AIBits-team/contentera-plan/blob/main/adr/007-soap-adapter.md), user documentation in
+[docs/soap.md](https://github.com/AIBits-team/contentera-plan/blob/main/soap.md)). It turns the live schema into a **WSDL 1.1 + XSD** (document/literal, wrapped,
 SOAP 1.1 and 1.2 bindings) and decodes SOAP envelopes into the same operations REST uses. The crate is pure: no HTTP
 server, no database. `contentera-server` mounts it (`src/routes/soap.rs`) and runs every decoded call through the single
 enforcement point, so SOAP has no authorisation logic of its own.
@@ -30,7 +30,7 @@ GET /soap?wsdl  ->  SoapService::wsdl(snapshot, endpoint)   (cached per schema v
 | `fault` | `Fault` (REST code, message, status, details) to a 1.1 or 1.2 fault envelope and back. |
 | `client` | `parse_response`: decode a response envelope into a `Reply` or `Fault`. |
 | `service` | `SoapService`: configuration plus the per-schema-version WSDL cache. |
-| `config` | `SoapConfig` and `Limits` from `CONTENTERA_SOAP_*` ([docs/configuration.md](../../docs/configuration.md#soap-adapter)). |
+| `config` | `SoapConfig` and `Limits` from `CONTENTERA_SOAP_*` ([docs/configuration.md](https://github.com/AIBits-team/contentera-plan/blob/main/configuration.md#soap-adapter)). |
 | `parity` | Cross-protocol comparison helper, below. |
 
 ## Parity helper
@@ -80,4 +80,4 @@ operator conditions are `xs:all`. Java/.NET generators were not tried.
 No WS-Security (rejected with a fault, Bearer only), no WS-Addressing, MTOM or non-HTTP transports; WSDL lists every
 collection regardless of the caller's permissions; `json` fields travel as JSON text; no relations yet; SOAPAction is
 ignored; errors that REST reports at JSON level (malformed body, wrong JSON type) surface as `invalid_request` /
-`invalid_value`. Details in [docs/soap.md](../../docs/soap.md#known-limits).
+`invalid_value`. Details in [docs/soap.md](https://github.com/AIBits-team/contentera-plan/blob/main/soap.md#known-limits).

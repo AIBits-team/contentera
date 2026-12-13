@@ -1,7 +1,7 @@
 # contentera-graphql
 
-The GraphQL protocol adapter of Contentera ([ADR-006](../../docs/adr/006-graphql-adapter.md)). User
-documentation (curl, filters, errors, limits) is in [docs/graphql.md](../../docs/graphql.md); this file is for
+The GraphQL protocol adapter of Contentera ([ADR-006](https://github.com/AIBits-team/contentera-plan/blob/main/adr/006-graphql-adapter.md)). User
+documentation (curl, filters, errors, limits) is in [docs/graphql.md](https://github.com/AIBits-team/contentera-plan/blob/main/graphql.md); this file is for
 people working on the crate or embedding it.
 
 ## What it is

@@ -1,7 +1,7 @@
 # contentera-mcp
 
-The MCP (Model Context Protocol) adapter of Contentera ([ADR-011](../../docs/adr/011-mcp-server.md), user guide in
-[docs/mcp.md](../../docs/mcp.md)). `contentera-server` mounts it at `/mcp`.
+The MCP (Model Context Protocol) adapter of Contentera ([ADR-011](https://github.com/AIBits-team/contentera-plan/blob/main/adr/011-mcp-server.md), user guide in
+[docs/mcp.md](https://github.com/AIBits-team/contentera-plan/blob/main/mcp.md)). `contentera-server` mounts it at `/mcp`.
 
 - Built on the official Rust SDK [`rmcp`](https://crates.io/crates/rmcp) 3.x: Streamable HTTP, **stateless**
   (`NeverSessionManager`, JSON responses), protocol revision `2026-07-28` plus `initialize`-based older revisions.

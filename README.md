@@ -4,7 +4,7 @@ Contentera is an open-source headless CMS written in Rust. Content models are de
 runtime, with typed PostgreSQL tables or Flex attribute storage. REST, GraphQL and SOAP
 share one permission enforcement point. The admin interface is a Svelte 5 + SvelteKit single-page app.
 
-**Status: pre-alpha, Phase 1 of the [roadmap](docs/roadmap.md) in progress.** The core works
+**Status: pre-alpha, Phase 1 of the [roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md) in progress.** The core works
 end to end and you can run it locally, but the API is not stable, nothing is hardened for
 production, and no releases exist yet.
 
@@ -24,24 +24,24 @@ production, and no releases exist yet.
   row filters, validation and presets. A **Public** role governs anonymous access.
 - **Content workflow.** Opt-in draft / published / archived status per collection, drafts hidden from read-only callers,
   a `publish` permission and scheduled publish and unpublish, the same in REST, GraphQL and SOAP
-  ([docs/content-workflow.md](docs/content-workflow.md)).
+  ([docs/content-workflow.md](https://github.com/AIBits-team/contentera-plan/blob/main/content-workflow.md)).
 - **Admin UI.** Content browser and editor, collection builder with plan review, roles and
   permission matrix, users and API tokens, plus a mock mode that needs no server.
 - **Omnichannel publishing.** Publish one approved, scheduled post to Telegram, a Facebook Page and Mastodon
   (`/omni`): encrypted channel credentials, per-channel rate limits and back-off, retries that do not duplicate, results
   recorded. Tested against local servers that follow each platform's API; not yet run against the real platforms
-  ([docs/omni.md](docs/omni.md), [runbook](docs/omni-runbook.md)). Off until `CONTENTERA_OMNI_SECRET_KEY` is set.
+  ([docs/omni.md](https://github.com/AIBits-team/contentera-plan/blob/main/omni.md), [runbook](https://github.com/AIBits-team/contentera-plan/blob/main/omni-runbook.md)). Off until `CONTENTERA_OMNI_SECRET_KEY` is set.
 - **JavaScript/TypeScript SDK** with generated types (`sdks/js`, not published yet).
 - **Local tooling.** docker compose for PostgreSQL, a no-Docker PostgreSQL script, `just`
   recipes, a server container image, and CI with PostgreSQL 16.
 
-Not built yet: hybrid collections (designed, [ADR-018](docs/adr/018-flex-unique-promotion-and-relations.md)), relations with integrity (foreign keys), single-attribute promotion, file storage, plugins, serving the admin from the server binary, and release packaging. See the
-[roadmap](docs/roadmap.md) for the plan and the current state.
+Not built yet: hybrid collections (designed, [ADR-018](https://github.com/AIBits-team/contentera-plan/blob/main/adr/018-flex-unique-promotion-and-relations.md)), relations with integrity (foreign keys), single-attribute promotion, file storage, plugins, serving the admin from the server binary, and release packaging. See the
+[roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md) for the plan and the current state.
 
 ## Quickstart
 
 The full walkthrough, from a fresh checkout to an API with public read access, the admin and
-the SDK, is in **[docs/quickstart.md](docs/quickstart.md)**. The short version, with Docker:
+the SDK, is in **[docs/quickstart.md](https://github.com/AIBits-team/contentera-plan/blob/main/quickstart.md)**. The short version, with Docker:
 
 ```sh
 just dev-up                    # PostgreSQL 16 in docker (or: just dev-pg-start, no Docker)
@@ -52,7 +52,7 @@ just admin-mock                # the admin UI with an in-memory backend, no serv
 
 `just run` uses `CONTENTERA_DEV_INSECURE=1` (random signing key, any CORS origin) and creates the
 administrator `admin@example.com` / `change-me-please-123`. Do not use development mode in
-production; every setting is documented in [docs/configuration.md](docs/configuration.md).
+production; every setting is documented in [docs/configuration.md](https://github.com/AIBits-team/contentera-plan/blob/main/configuration.md).
 
 Prerequisites: a Rust toolchain via [rustup](https://rustup.rs) (the repository's
 `rust-toolchain.toml` selects stable with rustfmt and clippy), PostgreSQL 16 (Docker with
@@ -91,13 +91,15 @@ are part of the design (ADR-004) and the compose file, but the server does not u
 
 ## Documentation
 
-- [Quickstart](docs/quickstart.md)
-- [Configuration reference](docs/configuration.md)
-- [Architecture overview](docs/architecture-overview.md)
-- HTTP API: [schema endpoints](docs/api-phase0.md), [auth, items, administration, OpenAPI](docs/api-phase1.md)
-- [Resilience and the chaos suite](docs/resilience.md)
-- [Roadmap](docs/roadmap.md)
-- [Architecture decision records](docs/adr/README.md)
+The documentation links below require access to the private [contentera-plan repository](https://github.com/AIBits-team/contentera-plan). Contributors can check it out locally with `git clone https://github.com/AIBits-team/contentera-plan.git docs`.
+
+- [Quickstart](https://github.com/AIBits-team/contentera-plan/blob/main/quickstart.md)
+- [Configuration reference](https://github.com/AIBits-team/contentera-plan/blob/main/configuration.md)
+- [Architecture overview](https://github.com/AIBits-team/contentera-plan/blob/main/architecture-overview.md)
+- HTTP API: [schema endpoints](https://github.com/AIBits-team/contentera-plan/blob/main/api-phase0.md), [auth, items, administration, OpenAPI](https://github.com/AIBits-team/contentera-plan/blob/main/api-phase1.md)
+- [Resilience and the chaos suite](https://github.com/AIBits-team/contentera-plan/blob/main/resilience.md)
+- [Roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md)
+- [Architecture decision records](https://github.com/AIBits-team/contentera-plan/blob/main/adr/README.md)
 - [Admin UI](admin/README.md) and [JavaScript SDK](sdks/js/README.md)
 
 ## Contributing

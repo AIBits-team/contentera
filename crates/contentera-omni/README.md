@@ -1,7 +1,7 @@
 # contentera-omni
 
-Omnichannel publishing engine of Contentera ([ADR-014](../../docs/adr/014-omni-publishing.md), usage in
-[docs/omni.md](../../docs/omni.md), manual run with real accounts in [docs/omni-runbook.md](../../docs/omni-runbook.md)).
+Omnichannel publishing engine of Contentera ([ADR-014](https://github.com/AIBits-team/contentera-plan/blob/main/adr/014-omni-publishing.md), usage in
+[docs/omni.md](https://github.com/AIBits-team/contentera-plan/blob/main/omni.md), manual run with real accounts in [docs/omni-runbook.md](https://github.com/AIBits-team/contentera-plan/blob/main/omni-runbook.md)).
 
 - `Omni` (`service.rs`): channels, posts, approvals, deliveries; every change writes the activity log in the same transaction.
 - `worker.rs`: claim (`FOR UPDATE SKIP LOCKED`), publish, record, retry/back-off, lease recovery, `LISTEN/NOTIFY` wake-up.

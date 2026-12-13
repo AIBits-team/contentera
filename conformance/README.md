@@ -1,6 +1,6 @@
 # contentera-conformance: do the three protocols agree?
 
-This is the Phase 2 exit gate of the [roadmap](../docs/roadmap.md): *the three protocols agree on a conformance suite*.
+This is the Phase 2 exit gate of the [roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md): *the three protocols agree on a conformance suite*.
 
 One protocol-neutral **scenario** (a fixture plus logical operations) is played through **REST**, **GraphQL** and **SOAP**
 (1.1 and 1.2) against a real in-process `contentera-server` node and PostgreSQL. Each play gets its own freshly created
