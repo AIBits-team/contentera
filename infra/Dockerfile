@@ -1,30 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# Contentera server image (the `contentera-server` binary only).
-#
-# Build from the REPOSITORY ROOT (the build context must contain Cargo.toml, Cargo.lock
-# and crates/):
-#   docker build -f infra/Dockerfile -t contentera-server:dev .
-#
-# Run (see docs/quickstart.md and docs/configuration.md):
-#   docker run --rm -p 8080:8080 \
-#     -e DATABASE_URL=postgres://contentera:contentera@host.docker.internal:5432/contentera \
-#     -e CONTENTERA_JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')" \
-#     contentera-server:dev
-#
-# The admin SPA is NOT part of this image: the server does not embed or serve it (it is
-# a static site in admin/, built with `pnpm build` and served by any web server; see
-# docs/quickstart.md). That keeps this build Rust-only.
-#
-# Stages:
-#   1. builder : release build of `contentera-server` with BuildKit cache mounts for the cargo
-#                registry and the target directory (dependencies are not rebuilt when
-#                only the workspace sources change, on the same builder).
-#   2. runtime : debian slim, non-root user, tini as PID 1, HEALTHCHECK on /health.
-#
-# The database is reached with plain TCP: the workspace builds sqlx WITHOUT TLS support, so
-# `sslmode=require` is refused. No OpenSSL or other native libraries are needed at runtime.
-
+# Build from the repository root. The runtime serves the API and the static admin.
 # 1.94 is the workspace `rust-version` (and the highest MSRV among the dependencies).
 # rust-toolchain.toml is deliberately not copied: it says "stable" and would make rustup
 # download another toolchain inside the build.
@@ -34,6 +10,13 @@ ARG DEBIAN_RELEASE=bookworm
 # ---------------------------------------------------------------------------
 # 1. Build
 # ---------------------------------------------------------------------------
+FROM node:22-bookworm-slim AS admin
+WORKDIR /admin
+COPY admin/package.json admin/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
+COPY admin/ ./
+RUN VITE_CONTENTERA_URL=/api pnpm build
+
 FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
@@ -61,8 +44,9 @@ RUN apt-get update \
 COPY --from=builder /contentera-server /usr/local/bin/contentera-server
 
 # Inside a container the server must listen on all interfaces (its default is 127.0.0.1:8080).
-ENV CONTENTERA_BIND=0.0.0.0:8080
-EXPOSE 8080
+COPY --from=admin /admin/build/ /opt/contentera/admin/
+ENV CONTENTERA_BIND=0.0.0.0:8080 CONTENTERA_ADMIN_BIND=0.0.0.0:8081 CONTENTERA_ADMIN_DIR=/opt/contentera/admin
+EXPOSE 8080 8081
 
 # Numeric ids so orchestrators can verify "runs as non-root" (matches the useradd above).
 USER 10001:10001

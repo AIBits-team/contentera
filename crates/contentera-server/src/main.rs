@@ -1,7 +1,10 @@
 //! `contentera-server` binary. Configuration is entirely environment based, see
 //! `contentera_core::config` and `contentera_server::config`.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, path::PathBuf};
+
+use axum::Router;
+use tower_http::services::{ServeDir, ServeFile};
 
 use contentera_core::Config;
 use contentera_server::{Node, ServerOptions};
@@ -32,24 +35,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.trim().parse::<u64>().ok())
         .map(std::time::Duration::from_secs)
         .unwrap_or(contentera_server::DEFAULT_SHUTDOWN_GRACE);
-    let (stop_tx, mut stop_for_server) = tokio::sync::watch::channel(false);
+    let (stop_tx, stop_for_server) = tokio::sync::watch::channel(false);
     let mut stop_for_deadline = stop_for_server.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
         let _ = stop_tx.send(true);
     });
-    let serve = axum::serve(
-        listener,
-        node.router
-            .clone()
-            .into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        let _ = stop_for_server.wait_for(|stop| *stop).await;
-        info!("shutdown requested: finishing the requests in flight");
-    });
+    let admin = if let Some(dir) = std::env::var_os("CONTENTERA_ADMIN_DIR") {
+        let dir = PathBuf::from(dir);
+        let index = dir.join("index.html");
+        std::fs::File::open(&index)?;
+        let bind =
+            std::env::var("CONTENTERA_ADMIN_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
+        let listener = tokio::net::TcpListener::bind(&bind).await?;
+        let app = Router::new()
+            .nest("/api", node.router.clone())
+            .nest_service("/_app", ServeDir::new(dir.join("_app")))
+            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));
+        info!(%bind, "Contentera admin listening");
+        Some((listener, app))
+    } else {
+        None
+    };
+    let serve = |listener, router: Router| {
+        let mut stop = stop_for_server.clone();
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = stop.wait_for(|stop| *stop).await;
+        })
+        .into_future()
+    };
+    let servers = async {
+        let api = serve(listener, node.router.clone());
+        if let Some((listener, router)) = admin {
+            tokio::try_join!(api, serve(listener, router))?;
+        } else {
+            api.await?;
+        }
+        Ok::<(), std::io::Error>(())
+    };
     let finished = contentera_server::with_shutdown_deadline(
-        serve.into_future(),
+        servers,
         async move {
             let _ = stop_for_deadline.wait_for(|stop| *stop).await;
         },
