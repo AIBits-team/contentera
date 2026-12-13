@@ -52,7 +52,7 @@ jobs:
 
   chaos:
     name: chaos suite (3 nodes, fault injection)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Check out (SHA-256 repository)
