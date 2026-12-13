@@ -5,7 +5,7 @@
 //! scenario id>` runs a subset (the report is then not written), and
 //! `CONFORMANCE_JOBS=<n>` sets how many runs share the database server (default 3).
 
-use ochna_conformance::{catalog, report, run, scenario::Proto};
+use contentera_conformance::{catalog, report, run, scenario::Proto};
 
 /// `CONFORMANCE_TRACE=<scenario id>`: print what every protocol answered, step by step.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -1,5 +1,5 @@
 /**
- * In-memory fake of the Ochna backend (docs/api-phase0.md + docs/api-phase1.md), exposed as a
+ * In-memory fake of the Contentera backend (docs/api-phase0.md + docs/api-phase1.md), exposed as a
  * fetch-compatible function so the real API client runs unchanged against it.
  *
  * It implements the contract, not the storage: authentication (login, refresh rotation and
@@ -279,7 +279,7 @@ function authenticate(headers: Headers): Principal {
   if (!m) return fail(401, 'token_invalid', 'invalid credentials');
   const token = m[1];
 
-  if (token.startsWith('ochna_pat_')) {
+  if (token.startsWith('contentera_pat_')) {
     const t = state.tokens.find((x) => x.secret === token);
     if (!t || t.revoked_at) return fail(401, 'token_invalid', 'invalid token');
     if (t.expires_at && Date.parse(t.expires_at) <= Date.now()) return fail(401, 'token_expired', 'token expired');
@@ -289,7 +289,7 @@ function authenticate(headers: Headers): Principal {
     return principalFor(user, 'api_token');
   }
 
-  if (token.startsWith('ochna_agt_')) {
+  if (token.startsWith('contentera_agt_')) {
     // Simplified: the mock acts as the owner (owner's role, no permission
     // intersection) and is admin only when owner and cap role are both admin.
     const t = state.agentTokens.find((x) => x.secret === token);
@@ -337,7 +337,7 @@ function issueTokens(user: MockAccount, sessionId?: string) {
     state.sessions.set(session.id, session);
   }
   const access = `mock.${randomToken(32)}`;
-  const refresh = `ochna_rt_${randomToken(32)}`;
+  const refresh = `contentera_rt_${randomToken(32)}`;
   state.access.set(access, { userId: user.id, sessionId: session.id, expires: Date.now() + config.accessTtlMs });
   state.refresh.set(refresh, { sessionId: session.id, used: false, expires: Date.now() + REFRESH_TTL_MS });
   return { access_token: access, refresh_token: refresh, expires_in: Math.round(config.accessTtlMs / 1000) };
@@ -1418,7 +1418,7 @@ function handleTokens(method: string, path: string, query: URLSearchParams, body
         expires_at: expires ? new Date(Date.parse(expires)).toISOString() : null,
         last_used_at: null,
         revoked_at: null,
-        secret: `ochna_pat_${random}`
+        secret: `contentera_pat_${random}`
       };
       state.tokens.push(token);
       return data(201, { ...publicToken(token), token: token.secret });
@@ -1583,7 +1583,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
         expires_at: new Date(expires ? Date.parse(expires) : Date.now() + AGENT_TOKEN_TTL_MS).toISOString(),
         last_used_at: null,
         revoked_at: null,
-        secret: `ochna_agt_${random}`
+        secret: `contentera_agt_${random}`
       };
       state.agentTokens.push(token);
       return data(201, { ...publicAgentToken(token), token: token.secret });
@@ -1681,7 +1681,7 @@ function handleMcp(method: string, path: string, body: unknown, p: Principal): R
   };
   switch (b.method) {
     case 'initialize':
-      return answer(rpcResult(id, { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'ochna-mock', version: '0' } }));
+      return answer(rpcResult(id, { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'contentera-mock', version: '0' } }));
     case 'tools/list':
       return answer(rpcResult(id, { tools: MCP_TOOLS }));
     case 'tools/call': {
@@ -1714,7 +1714,7 @@ function handleMcp(method: string, path: string, body: unknown, p: Principal): R
               next_step: out.applied
                 ? 'Applied: the change is live. A person can undo it.'
                 : out.set.status === 'proposed'
-                  ? `Not applied yet: a person must approve change set ${out.set.id} in Ochna before anything changes. Tell the user, and check back with get_change_set.`
+                  ? `Not applied yet: a person must approve change set ${out.set.id} in Contentera before anything changes. Tell the user, and check back with get_change_set.`
                   : 'Refused: nothing was changed. Fix the problems in decision.reasons and propose again.',
               plan: out.plan,
               change_set: { id: out.set.id, title: out.set.title, status: out.set.status, risk: out.set.risk }

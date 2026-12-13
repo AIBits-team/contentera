@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use ochna_schema::{CollectionDef, FieldType, SchemaSnapshot};
+use contentera_schema::{CollectionDef, FieldType, SchemaSnapshot};
 use serde_json::{Map, Value as Json};
 
 /// What [`Normaliser`] does, for the report.
@@ -224,7 +224,7 @@ fn typed(ty: Option<FieldType>, v: &Json) -> Json {
 
 #[cfg(test)]
 mod tests {
-    use ochna_schema::FieldDef;
+    use contentera_schema::FieldDef;
     use serde_json::json;
 
     use super::*;

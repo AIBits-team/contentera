@@ -10,7 +10,7 @@
 sparse content) to Phase 2 and said it would be a separate service. The product owner confirmed
 the direction ("I still want EAV model for flexibility, as a service") and asked for a socket to
 the database for the fastest changes. This ADR records the storage engine built in the first Flex
-slice (`crates/ochna-flex`), what was measured, and what is deliberately not decided yet.
+slice (`crates/contentera-flex`), what was measured, and what is deliberately not decided yet.
 
 Constraints that shaped it:
 
@@ -24,11 +24,11 @@ Constraints that shaped it:
 
 ### 1. A separate database, a library crate first
 
-Flex tables live in **their own PostgreSQL database** (`OCHNA_FLEX_DATABASE_URL`), all prefixed
-`flex_`, created by the migrations embedded in `ochna-flex`. The crate is a library exposing
-`FlexStore`, whose `execute` / `execute_in` take exactly what `ochna_query::execute` takes
+Flex tables live in **their own PostgreSQL database** (`CONTENTERA_FLEX_DATABASE_URL`), all prefixed
+`flex_`, created by the migrations embedded in `contentera-flex`. The crate is a library exposing
+`FlexStore`, whose `execute` / `execute_in` take exactly what `contentera_query::execute` takes
 (`Operation`, `Scope`, `VarContext`) and return the same `Output`, plus a management API for
-collections and attributes. The gRPC service (`ochna.flex.v1`) is a thin layer on that API and is a
+collections and attributes. The gRPC service (`contentera.flex.v1`) is a thin layer on that API and is a
 later slice. Pointing Flex at the main database is not supported: both use sqlx's
 `_sqlx_migrations` table with unrelated version histories.
 
@@ -58,9 +58,9 @@ flex_v_<type>             entity_id -> flex_entities ON DELETE CASCADE,
   create, update, and when the flag is turned on, with a default backfill).
 - Value rows refer to the attribute's **stable integer id**, never its name: a rename is a registry
   update plus a projection key rename, no value row is touched.
-- Field types are the existing `ochna_schema::FieldType` set (`string`, `text`, `integer`, `bigint`,
+- Field types are the existing `contentera_schema::FieldType` set (`string`, `text`, `integer`, `bigint`,
   `boolean`, `decimal`, `timestamp`, `uuid`, `json`), and values are coerced by the same
-  `ochna_query::coerce` code as typed collections, so a value valid in one store is valid in the other.
+  `contentera_query::coerce` code as typed collections, so a value valid in one store is valid in the other.
 
 ### 3. Indexing
 
@@ -122,7 +122,7 @@ _and _or _not     AND / OR / NOT of the above; two-valued, so NOT is exact
 id, created_at, updated_at   plain predicates on flex_entities
 ```
 
-The operator/type compatibility rule is the typed compiler's own (`ochna_query::check_operator_for`,
+The operator/type compatibility rule is the typed compiler's own (`contentera_query::check_operator_for`,
 exposed by this slice), so the same filter is accepted or refused with the same error code in both
 stores. The same rule for NULLs holds: `_neq`, `_nin` and `_not` include entities without a value.
 
@@ -147,7 +147,7 @@ stores. The same rule for NULLs holds: `_neq`, `_nin` and `_not` include entitie
 Parity is tested, not asserted: the same dataset is loaded into a typed collection and a Flex
 collection (with and without projection) and 100+ filters (every operator on every type, nesting,
 NULLs, and the refused combinations with their error codes), 24 sort definitions each in five
-page windows, and single-attribute sorts of every type are compared (`crates/ochna-flex/tests/parity.rs`).
+page windows, and single-attribute sorts of every type are compared (`crates/contentera-flex/tests/parity.rs`).
 
 ### 6. Projection
 
@@ -176,7 +176,7 @@ The projection is also what makes change events cheap to emit (section 9).
   compares its `schema_version` with its cached registry (reloading on mismatch); a registry change
   takes `FOR UPDATE` on the same row. A retype can therefore never interleave with a write that still
   believes in the old type (tested with writers running during a retype: nothing ends up in the wrong
-  table). Reads may use a cached registry for at most `OCHNA_FLEX_REGISTRY_TTL_MS` (default 5 s), cleared
+  table). Reads may use a cached registry for at most `CONTENTERA_FLEX_REGISTRY_TTL_MS` (default 5 s), cleared
   immediately by `LISTEN/NOTIFY` (`ochna_flex_registry`) when `FlexStore::listen` runs, so a read on
   another node can briefly use an old definition.
 - A caller who runs several writes in **one transaction** (`execute_in`) holds the collection lock
@@ -190,7 +190,7 @@ The projection is also what makes change events cheap to emit (section 9).
 
 ### 8. Connectivity
 
-`ochna_flex::connect` takes `OCHNA_FLEX_DATABASE_URL`. What `sqlx 0.9` (`PgConnectOptions`) accepts,
+`contentera_flex::connect` takes `CONTENTERA_FLEX_DATABASE_URL`. What `sqlx 0.9` (`PgConnectOptions`) accepts,
 verified by tests against a real server and a real `AF_UNIX` socket:
 
 | URL | Meaning |
@@ -199,7 +199,7 @@ verified by tests against a real server and a real `AF_UNIX` socket:
 | `postgres://u@%2Fvar%2Frun%2Fpostgresql:5432/flex` | socket directory percent-encoded in the host |
 | `postgres://u@localhost/flex?host=/var/run/postgresql&port=5432` | socket directory in `host=` (a leading `/` selects the socket) |
 | `postgres:///flex?host=/dir&port=5432&user=u&password=p` | no authority, user and password as parameters |
-| `postgres:flex?host=/dir&user=u` | libpq form; `ochna_db::normalize_database_url` adds the missing `//` |
+| `postgres:flex?host=/dir&user=u` | libpq form; `contentera_db::normalize_database_url` adds the missing `//` |
 
 Pitfalls found while testing: the socket file is `<dir>/.s.PGSQL.<port>`, so the URL must carry the
 server's port even for a socket (a wrong port is a "No such file or directory"); `postgres://u@/db?host=...`
@@ -222,7 +222,7 @@ to the server's own socket when it is on the same machine.
 
 Implemented: registry changes `NOTIFY ochna_flex_registry` (collection name) in the changing
 transaction, so notifications are delivered only after commit. **Not implemented, designed:** entity
-change events. Two options, not exclusive: (a) `pg_notify('ochna_flex_changes', {collection, op, ids})`
+change events. Two options, not exclusive: (a) `pg_notify('contentera_flex_changes', {collection, op, ids})`
 from the write transaction (8000-byte payload limit: ids capped, consumers re-read by id; at-most-once,
 lost if nobody listens); (b) logical replication of `flex_entities`, whose `doc` column already carries
 the whole entity as JSON, which gives an ordered, durable stream including deletes. (b) needs
@@ -233,7 +233,7 @@ arrive.
 
 ## Measurements
 
-`cargo run --release -p ochna-flex --example flex_bench` (source: `crates/ochna-flex/examples/flex_bench.rs`).
+`cargo run --release -p contentera-flex --example flex_bench` (source: `crates/contentera-flex/examples/flex_bench.rs`).
 Setup: PostgreSQL 16.15 (default settings except `fsync=off`, shared buffers default), one
 Firecracker microVM shared with other builds, so **numbers are noisy** (repeating a run moved single
 cells by up to about 30-60 %, a couple of times more); one client, one connection, TCP loopback, 10
@@ -334,7 +334,7 @@ Details and user-facing behaviour are in [docs/flex.md](../flex.md); the decisio
   The planner marks every operation of a flex collection `flex` (registry only, no SQL, reported as such in dry runs) and keeps the
   typed classification (`instant` / `rewrite` / `destructive`, so type changes and drops still need `confirm`).
 - **The main registry stays the source of truth for declared fields.** Each declared field is mirrored as an attribute
-  (`define` / `alter` / `retire`) by a hook (`ochna_schema::FlexHook`, implemented by `ochna-server::flex`) that runs **inside the registry
+  (`define` / `alter` / `retire`) by a hook (`contentera_schema::FlexHook`, implemented by `contentera-server::flex`) that runs **inside the registry
   transaction**, after the registry rows and before the commit: a flex refusal rolls the registry change back. The flex side
   commits first, so a failed registry commit leaves it ahead; startup reconciliation creates what is missing (non-destructively).
   Cross-node propagation is the unchanged schema `NOTIFY`/snapshot mechanism plus the flex registry's own notification.
@@ -342,7 +342,7 @@ Details and user-facing behaviour are in [docs/flex.md](../flex.md); the decisio
   (`Typed(main pool)` or `Flex(FlexStore)`); permission resolution, `Scope` construction, the post-write checks (`execute_in` on
   a transaction of the backend's own pool) and the error mapping are shared. The adapters needed no change. The check that a flex
   write is rolled back when it leaves the scope is the same code path as for typed.
-- **Configuration.** `OCHNA_FLEX_DATABASE_URL` opens the flex pool at startup; unset means flex is off (no pool, creating a
+- **Configuration.** `CONTENTERA_FLEX_DATABASE_URL` opens the flex pool at startup; unset means flex is off (no pool, creating a
   flex collection is `422 flex_not_configured`, existing flex collections answer `503 flex_unavailable` on that node).
 - **Parity** with typed collections is tested end to end (REST permission matrix, GraphQL, SOAP, OpenAPI). It found one
   difference, fixed in the engine: an unknown field written by a role with a `writable_fields` list was `field_not_allowed` in flex and
@@ -359,7 +359,7 @@ Details and user-facing behaviour are in [docs/flex.md](../flex.md); the decisio
   collection's fields are mirrored as attributes (`define_attribute` / `alter_attribute` / `retire_attribute`,
   idempotent), the main registry staying the source of truth; for `hybrid` the typed table holds the core
   fields and `flex_entities` rows with the **same id** hold the extras.
-- **REST `/items` on flex collections.** *Done in slice 2 (see above).* The original design: `Enforcer` called `ochna_query::execute`/`execute_in` against
+- **REST `/items` on flex collections.** *Done in slice 2 (see above).* The original design: `Enforcer` called `contentera_query::execute`/`execute_in` against
   `SchemaService::pool()`; it needs a small backend choice per collection (typed pool vs `FlexStore`), with
   `execute_in` on a transaction of the flex pool for flex collections. `check_written` (the post-write
   row-filter and validation counts) already works through `execute_in`, so the checks carry over. Not done in
@@ -370,7 +370,7 @@ Details and user-facing behaviour are in [docs/flex.md](../flex.md); the decisio
 - **Promoting a flex attribute to a typed column** (*done for a whole collection in [ADR-018](018-flex-unique-promotion-and-relations.md)*): add the column, copy values in batches by id, switch the
   field's storage mode in the registry, retire the attribute. The attribute registry and the id-keyed value
   rows make the copy a straightforward `INSERT ... SELECT`.
-- gRPC `ochna.flex.v1`; entity change events (section 9); unique constraints on attributes (*done in ADR-018 with a partial unique
+- gRPC `contentera.flex.v1`; entity change events (section 9); unique constraints on attributes (*done in ADR-018 with a partial unique
   index per attribute*); multi-valued attributes; relations; trigram/full-text indexes; partitioning the value
   tables by `attr_id` (or collection) for very large installations; TLS (licence decision); an optimistic
   concurrency API on `flex_entities.version`; per-attribute `NULLS LAST` option. (The attribute cap per collection was done in slice 2.)

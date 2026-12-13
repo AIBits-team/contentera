@@ -1,25 +1,25 @@
 // Every error code the server documents (docs/api-phase1.md, Errors), observed through the SDK:
 // status, `code`, `details`, and that the message never leaks internals.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OchnaError, createClient, type FetchLike, type OchnaClient } from '../../src/index.js';
+import { ContenteraError, createClient, type FetchLike, type ContenteraClient } from '../../src/index.js';
 import { ARTICLE, NOTE, enabled, uid, url } from './env.js';
 import { PASSWORD, adminClient, createUser } from './fixtures.js';
 
-let admin: OchnaClient;
-let plain: OchnaClient; // a user with a role that has no permissions and no app access
+let admin: ContenteraClient;
+let plain: ContenteraClient; // a user with a role that has no permissions and no app access
 
-async function failure(p: Promise<unknown>): Promise<OchnaError> {
+async function failure(p: Promise<unknown>): Promise<ContenteraError> {
   try {
     await p;
   } catch (e) {
-    expect(e).toBeInstanceOf(OchnaError);
-    return e as OchnaError;
+    expect(e).toBeInstanceOf(ContenteraError);
+    return e as ContenteraError;
   }
   throw new Error('expected the promise to reject');
 }
 
 /** Assert `[status, code]` and return the error for further checks. */
-async function expectError(p: Promise<unknown>, status: number, code: string): Promise<OchnaError> {
+async function expectError(p: Promise<unknown>, status: number, code: string): Promise<ContenteraError> {
   const e = await failure(p);
   expect({ status: e.status, code: e.code }).toEqual({ status, code });
   expect(typeof e.message).toBe('string');
@@ -28,13 +28,13 @@ async function expectError(p: Promise<unknown>, status: number, code: string): P
 }
 
 /** A client whose requests are rewritten on the wire (to send what the typed API would not). */
-async function tampered(rewrite: (init: RequestInit) => RequestInit): Promise<OchnaClient> {
+async function tampered(rewrite: (init: RequestInit) => RequestInit): Promise<ContenteraClient> {
   const tokens = await admin.auth.getTokens();
   const wireFetch: FetchLike = (input, init) => fetch(input, rewrite(init ?? {}));
   return createClient({ url: url(), token: tokens!.accessToken, fetch: wireFetch });
 }
 
-const list = (client: OchnaClient, query: Record<string, string | number>) =>
+const list = (client: ContenteraClient, query: Record<string, string | number>) =>
   client.request('GET', `/items/${ARTICLE}`, { query });
 
 describe.skipIf(!enabled)('error mapping against the real server', () => {
@@ -127,7 +127,7 @@ describe.skipIf(!enabled)('error mapping against the real server', () => {
   });
 
   it('401 token_invalid for a malformed credential (never downgraded to anonymous)', async () => {
-    for (const token of ['garbage', 'ochna_pat_doesnotexist', 'ochna_rt_notanaccesstoken']) {
+    for (const token of ['garbage', 'contentera_pat_doesnotexist', 'contentera_rt_notanaccesstoken']) {
       await expectError(createClient({ url: url(), token }).items(ARTICLE).list(), 401, 'token_invalid');
     }
     const wrongScheme = createClient({ url: url(), headers: { authorization: 'Basic Zm9vOmJhcg==' } });

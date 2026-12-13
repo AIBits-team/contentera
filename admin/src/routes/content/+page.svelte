@@ -4,7 +4,7 @@
 </script>
 
 <svelte:head>
-  <title>Content · Ochna admin</title>
+  <title>Content · Contentera admin</title>
 </svelte:head>
 
 <div class="page-title">

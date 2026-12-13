@@ -155,7 +155,7 @@ curl -X DELETE localhost:8080/items/post/$ID/draft -H "authorization: Bearer $WR
 
 Every node runs a scheduler task. On each pass it publishes the drafts whose `publish_at` has passed and returns the
 published items whose `unpublish_at` has passed to draft (and applies the pending version of published items whose
-`publish_at` has passed, see above), in transactions of at most `OCHNA_SCHEDULER_BATCH` items:
+`publish_at` has passed, see above), in transactions of at most `CONTENTERA_SCHEDULER_BATCH` items:
 
 ```sql
 SELECT id FROM c_post WHERE publish_at <= $now
@@ -173,8 +173,8 @@ conformance suite run scheduled publication on a controlled clock.
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `OCHNA_SCHEDULER_INTERVAL_SECS` | `10` | Seconds between passes on this node. `0` turns the scheduler off on this node (scheduled items then wait for a node that has it on). This is also the scheduling granularity. |
-| `OCHNA_SCHEDULER_BATCH` | `100` | Most items one transaction claims (1 to 1000); a pass repeats until nothing is due. |
+| `CONTENTERA_SCHEDULER_INTERVAL_SECS` | `10` | Seconds between passes on this node. `0` turns the scheduler off on this node (scheduled items then wait for a node that has it on). This is also the scheduling granularity. |
+| `CONTENTERA_SCHEDULER_BATCH` | `100` | Most items one transaction claims (1 to 1000); a pass repeats until nothing is due. |
 
 ## Revisions and the activity log
 

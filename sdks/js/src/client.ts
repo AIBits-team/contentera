@@ -1,4 +1,4 @@
-import { OchnaError } from './errors.js';
+import { ContenteraError } from './errors.js';
 import type { ClientOptions, InternalRequest } from './http.js';
 import { Transport, tokensFromResponse } from './http.js';
 import type { ItemsHandle } from './items.js';
@@ -54,7 +54,7 @@ export interface SchemaApi {
   get(options?: RequestOptions): Promise<SchemaSnapshot>;
 }
 
-export interface OchnaClient<C extends CollectionsMap<C> = UntypedCollections> {
+export interface ContenteraClient<C extends CollectionsMap<C> = UntypedCollections> {
   readonly auth: AuthApi;
   readonly schema: SchemaApi;
   /** A typed handle for one collection. */
@@ -73,13 +73,13 @@ export interface OchnaClient<C extends CollectionsMap<C> = UntypedCollections> {
  * Create a client. Pass your generated `Collections` type to type items and filters:
  *
  * ```ts
- * import type { Collections } from './ochna.generated';
- * const ochna = createClient<Collections>({ url: 'http://localhost:8080', token });
+ * import type { Collections } from './contentera.generated';
+ * const contentera = createClient<Collections>({ url: 'http://localhost:8080', token });
  * ```
  */
 export function createClient<C extends CollectionsMap<C> = UntypedCollections>(
   options: ClientOptions
-): OchnaClient<C> {
+): ContenteraClient<C> {
   const transport = new Transport(options);
 
   const auth: AuthApi = {
@@ -115,7 +115,7 @@ export function createClient<C extends CollectionsMap<C> = UntypedCollections>(
     async refresh() {
       await transport.refresh();
       const tokens = await transport.storage.get();
-      if (!tokens) throw new OchnaError({ status: 0, code: 'no_refresh_token', message: 'Session ended' });
+      if (!tokens) throw new ContenteraError({ status: 0, code: 'no_refresh_token', message: 'Session ended' });
       return tokens;
     },
 

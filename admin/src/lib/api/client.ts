@@ -2,7 +2,7 @@ import {
   ApiError,
   ConfirmationRequiredError,
   NetworkError,
-  OchnaError,
+  ContenteraError,
   ProtocolError,
   RateLimitedError,
   SessionExpiredError
@@ -179,7 +179,7 @@ function versionQuery(version?: number): Record<string, string> | undefined {
   return version === undefined ? undefined : { expected_draft_version: String(version) };
 }
 
-export class OchnaClient {
+export class ContenteraClient {
   readonly tokens: TokenStore;
   private readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
@@ -638,7 +638,7 @@ export class OchnaClient {
       res = await this.fetchImpl(url, init);
       text = await res.text();
     } catch (e) {
-      if (e instanceof OchnaError) throw e;
+      if (e instanceof ContenteraError) throw e;
       const aborted = controller.signal.aborted;
       throw new NetworkError(
         aborted ? `request timed out after ${this.timeoutMs} ms` : e instanceof Error ? e.message : String(e),
@@ -729,6 +729,6 @@ function parseTokenPair(body: unknown): TokenPair {
   };
 }
 
-export function createClient(opts: ClientOptions): OchnaClient {
-  return new OchnaClient(opts);
+export function createClient(opts: ClientOptions): ContenteraClient {
+  return new ContenteraClient(opts);
 }

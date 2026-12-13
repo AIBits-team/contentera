@@ -4,8 +4,8 @@ import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig(({ mode }) => {
-  // `OCHNA_BUILD_DIR` lets the smoke test build a mock-mode copy without touching `build/`.
-  const outDir = loadEnv(mode, '.', 'OCHNA_').OCHNA_BUILD_DIR || 'build';
+  // `CONTENTERA_BUILD_DIR` lets the smoke test build a mock-mode copy without touching `build/`.
+  const outDir = loadEnv(mode, '.', 'CONTENTERA_').CONTENTERA_BUILD_DIR || 'build';
   return {
     plugins: [
       sveltekit({

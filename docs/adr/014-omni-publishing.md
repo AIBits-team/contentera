@@ -2,11 +2,11 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Deciders:** Ochna maintainers
+- **Deciders:** Contentera maintainers
 
 ## Context
 
-Phase 3 needs a post to reach Telegram, a Facebook Page and Mastodon from Ochna, scheduled, approved by a
+Phase 3 needs a post to reach Telegram, a Facebook Page and Mastodon from Contentera, scheduled, approved by a
 person, delivered once per platform, with the result recorded. The architecture proposal calls this the
 omnichannel service: channel adapters, a post scheduler with idempotency and rate limits, a token vault and
 approvals. Constraints:
@@ -15,20 +15,20 @@ approvals. Constraints:
   and still look failed to us (connection reset, timeout, a process killed between the answer and our write).
   Exactly-once is impossible; the achievable goal is **at-least-once with the duplicates prevented wherever the
   platform gives us a means**, and an honest, visible state where it does not.
-- Credentials of third-party accounts are the most dangerous data Ochna stores. They must be encrypted, never
+- Credentials of third-party accounts are the most dangerous data Contentera stores. They must be encrypted, never
   logged, and never returned.
 - Permissions are decided by the existing model (ADR-003, ADR-010); there is no `publish` permission in
-  `ochna-auth` yet and the content workflow stream (parallel work) is adding draft/published states, which this
+  `contentera-auth` yet and the content workflow stream (parallel work) is adding draft/published states, which this
   stream must not depend on.
-- One binary today (ADR-004): the engine must run inside `ochna-server`, but must not depend on its types, so that a
+- One binary today (ADR-004): the engine must run inside `contentera-server`, but must not depend on its types, so that a
   separate service role can run it later.
 
 ## Decision
 
-A new crate `ochna-omni` (own tables `ochna_omni_*`, own idempotent migrations like `ochna-audit`, advisory lock
-`ochnaomn`) holds the engine ([`Omni`]). `ochna-server` mounts REST routes under `/omni` and, when configured,
-runs the delivery worker in the same process. The engine depends on `ochna-audit` (activity log) and `ochna-auth`
-(only for the permission helper), not on `ochna-server`.
+A new crate `contentera-omni` (own tables `contentera_omni_*`, own idempotent migrations like `contentera-audit`, advisory lock
+`ochnaomn`) holds the engine ([`Omni`]). `contentera-server` mounts REST routes under `/omni` and, when configured,
+runs the delivery worker in the same process. The engine depends on `contentera-audit` (activity log) and `contentera-auth`
+(only for the permission helper), not on `contentera-server`.
 
 ### Data model
 
@@ -40,7 +40,7 @@ runs the delivery worker in the same process. The engine depends on `ochna-audit
 | `ochna_omni_attempts` | History, one row per attempt: node, start, end, outcome (`started`, `sent`, `recovered`, `retry`, `rate_limited`, `credentials_invalid`, `failed`, `unknown_outcome`, `duplicate_suspected`, `abandoned`), HTTP status, error class, message. No secrets. |
 
 Deliveries are created when a post is **approved**, in the approval's transaction (`ON CONFLICT DO NOTHING` on
-`(post_id, channel_id)`), with the idempotency key `ochna-<delivery id>` stored in the row. Nothing is queued
+`(post_id, channel_id)`), with the idempotency key `contentera-<delivery id>` stored in the row. Nothing is queued
 before approval. A channel with history cannot be deleted (disable it); the history keeps its meaning.
 
 **The CMS item as source.** A post may carry `source_collection` and `source_item` (the collection name and the
@@ -57,7 +57,7 @@ on publish; nothing in this ADR changes.
    waits for a lock: two nodes locking channels in different orders would deadlock, which the test of two racing
    nodes found), one token is taken from the channel's bucket, no other delivery of the channel may be `sending`
    (one call at a time per channel across all nodes, so a rate limit or outage is seen by the next claim and order
-   is kept), then `state = 'sending'`, `attempt = attempt + 1`, a lease (`OCHNA_OMNI_LEASE_SECS`) and an `attempts`
+   is kept), then `state = 'sending'`, `attempt = attempt + 1`, a lease (`CONTENTERA_OMNI_LEASE_SECS`) and an `attempts`
    row `started` are written and committed **before** the platform is called. The idempotency key was stored at
    approval.
 2. **Call** the adapter with the key.
@@ -67,8 +67,8 @@ on publish; nothing in this ADR changes.
    `duplicate_suspected` and an error is logged (the one remaining double-publish path: a lease expiring in the
    middle of a call, see below).
 
-`NOTIFY ochna_omni` (sent on approve, retry, reschedule, channel change) wakes workers; they also poll
-(`OCHNA_OMNI_POLL_SECS`). Several workers on several nodes are the normal case; there is no leader.
+`NOTIFY contentera_omni` (sent on approve, retry, reschedule, channel change) wakes workers; they also poll
+(`CONTENTERA_OMNI_POLL_SECS`). Several workers on several nodes are the normal case; there is no leader.
 
 **Crash recovery.** A worker that dies after step 1 leaves a `sending` row. Each pass first runs the reaper: rows
 with an expired lease go back to `queued` with `ambiguous = true` (and `failures + 1`), because the platform may
@@ -100,7 +100,7 @@ reason the lease is much longer than the request timeout.
   `retry_after`, where the call failed (`Connect` = nothing sent, `NoAnswer`) and flags `credentials_invalid` and
   `outcome_unknown`.
 - **Retryable**: `failures + 1`; delay `base * 2^(failures-1)` capped, +-20 % jitter (defaults 30 s, cap 1 h); at
-  `OCHNA_OMNI_MAX_ATTEMPTS` (8) the delivery fails (`retries_exhausted`). The channel also backs off (its own
+  `CONTENTERA_OMNI_MAX_ATTEMPTS` (8) the delivery fails (`retries_exhausted`). The channel also backs off (its own
   `consecutive_failures` drive `backoff_until`), so **an outage delays only that platform** and the other channels
   are untouched, without hammering the failing one with every queued post.
 - **Rate limited** (429, Telegram `retry_after`, Mastodon `Retry-After` / `X-RateLimit-Reset`, Facebook codes 4,
@@ -111,19 +111,19 @@ reason the lease is much longer than the request timeout.
   failure and the channel becomes `credentials_invalid`; nothing is attempted until someone replaces the
   credentials (`PATCH /omni/channels/{id}`, which validates them first). Deliveries wait; they are not failed for a
   problem that is not theirs.
-- **Staleness**: a delivery whose `deadline` (scheduled time + `OCHNA_OMNI_MAX_AGE_SECS`, 24 h) has passed is
+- **Staleness**: a delivery whose `deadline` (scheduled time + `CONTENTERA_OMNI_MAX_AGE_SECS`, 24 h) has passed is
   failed as `expired` instead of publishing an old announcement.
 - **Per-channel limiter**: a token bucket in the channel row, shared by all nodes (refilled at `rate_per_minute`, at
   most `burst`), one token per attempt. Defaults by platform (Telegram 20/min, Facebook 20/min, Mastodon 30/min;
-  global default `OCHNA_OMNI_RATE_PER_MINUTE`), per-channel override. When empty, the delivery is pushed to the
+  global default `CONTENTERA_OMNI_RATE_PER_MINUTE`), per-channel override. When empty, the delivery is pushed to the
   time the bucket holds a token again.
 
 ### Secrets
 
-- `OCHNA_OMNI_SECRET_KEY` (32 random bytes, base64 or 64 hex digits) encrypts credentials with
+- `CONTENTERA_OMNI_SECRET_KEY` (32 random bytes, base64 or 64 hex digits) encrypts credentials with
   **ChaCha20-Poly1305** (`chacha20poly1305` from RustCrypto, MIT OR Apache-2.0; `cargo deny` passes), a random
   96-bit nonce per encryption, and the channel id as associated data (a ciphertext cannot be moved to another
-  row). Envelope: `ov1.<key id>.<base64url(nonce || ciphertext)>`. `OCHNA_OMNI_SECRET_KEY_PREVIOUS` (comma
+  row). Envelope: `ov1.<key id>.<base64url(nonce || ciphertext)>`. `CONTENTERA_OMNI_SECRET_KEY_PREVIOUS` (comma
   separated) lets old rows decrypt during a rotation; at start every row sealed with another key is re-sealed with
   the current one. Without a key the feature is off (`/omni` answers `503 omni_disabled`); a key that is set but
   invalid stops the server.
@@ -136,7 +136,7 @@ reason the lease is much longer than the request timeout.
 - Server-side request forgery: URLs that clients choose and the server calls (the Mastodon instance, images it
   downloads) must be `https` and not an IP literal in a loopback, private or link-local range, nor `localhost`,
   `.local`, `.internal`; the client follows no redirects. A host *name* that resolves to a private address is not
-  caught (DNS rebinding): restrict egress at the network level where that matters. `OCHNA_OMNI_ALLOW_INSECURE_URLS`
+  caught (DNS rebinding): restrict egress at the network level where that matters. `CONTENTERA_OMNI_ALLOW_INSECURE_URLS`
   disables the checks for tests and local demos.
 - The platform base URLs of Telegram and Facebook are server configuration, not channel data, so an API user cannot
   redirect credentials.
@@ -156,9 +156,9 @@ nothing is created). Agents (ADR-010): their permissions are the owner's interse
 in addition, an agent **has the publish ability only at autonomy `publish`**; below it, it can only propose. Agents
 never manage channels (they hold credentials), also when admin-owned with an admin cap. A person approving their own
 post is allowed (no four-eyes rule yet). When the content workflow stream adds a first-class `publish` permission
-to `ochna-auth`, `authz.rs` is the one place to switch over.
+to `contentera-auth`, `authz.rs` is the one place to switch over.
 
-Every state-changing call writes an `ochna-audit` activity entry in the same transaction (`omni.channel_create`,
+Every state-changing call writes an `contentera-audit` activity entry in the same transaction (`omni.channel_create`,
 `..._update`, `..._delete`, `omni.post_create`, `..._update`, `..._approve`, `..._reject`, `..._cancel`,
 `..._reschedule`, `omni.delivery_sent`, `..._failed`, `..._retry`, `..._cancel`, `..._unpublish`); the worker's
 entries have the actor `system`.
@@ -174,7 +174,7 @@ target at creation (length with each platform's counting, image count).
 
 ### Deployment
 
-`ochna-server` starts the engine and its worker when `OCHNA_OMNI_SECRET_KEY` is set (`OCHNA_OMNI_WORKER=false`
+`contentera-server` starts the engine and its worker when `CONTENTERA_OMNI_SECRET_KEY` is set (`CONTENTERA_OMNI_WORKER=false`
 serves the API without delivering). All nodes may run workers. A later service role can run
 `Omni::spawn_worker` alone against the same database.
 
@@ -211,7 +211,7 @@ serves the API without delivering). All nodes may run workers. A later service r
   nodes; rows survive crashes and give an audit trail.
 - **A message broker** (NATS appears in the dev compose file): one more moving part for a volume PostgreSQL handles;
   can be revisited behind the same `Omni` API.
-- **A new `publish` action in `ochna-auth`** now: touches the permission schema owned by other streams and the
+- **A new `publish` action in `contentera-auth`** now: touches the permission schema owned by other streams and the
   content workflow; the reserved collections work with today's model and are easy to migrate.
 - **External secret managers (KMS, Vault)**: the right production answer for some deployments; the `Vault` type is
   the seam for one. An environment key is the smallest thing that is not plain text in the database.

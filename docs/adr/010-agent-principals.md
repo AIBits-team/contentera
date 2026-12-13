@@ -2,14 +2,14 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-07
-- **Deciders:** Ochna maintainers
+- **Deciders:** Contentera maintainers
 
 ## Context
 
-Phase 2.5 makes AI agents first-class users of Ochna: they read and write content through
+Phase 2.5 makes AI agents first-class users of Contentera: they read and write content through
 the same APIs as people (REST, GraphQL, SOAP and the planned MCP server), and their changes
 flow through change sets that a human may have to approve. Today a caller is either
-anonymous or a user (interactive session or a static `ochna_pat_` API token that acts as the
+anonymous or a user (interactive session or a static `contentera_pat_` API token that acts as the
 user with the user's full role). Giving an agent a user's API token has three problems:
 
 - the agent gets **all** of the user's rights, including administrator rights;
@@ -29,10 +29,10 @@ We will model an **agent** as a principal that always acts on behalf of exactly 
 `owner_user_id`, `status` (`active` | `paused`), `autonomy_level`, an optional `cap_role_id`
 and nullable daily budgets (`max_runs_per_day`, `max_tokens_per_day`, stored only for now).
 
-**Tokens.** Agents authenticate with their own bearer tokens, `ochna_agt_<43 chars>`, stored
+**Tokens.** Agents authenticate with their own bearer tokens, `contentera_agt_<43 chars>`, stored
 like API tokens (sha256 only, display prefix, expiry, last use, revocation) in
 `ochna_agent_tokens`. They are short-lived by default: without an explicit expiry a token
-expires after `OCHNA_AGENT_TOKEN_TTL_SECS` (24 hours). Every request with an agent token
+expires after `CONTENTERA_AGENT_TOKEN_TTL_SECS` (24 hours). Every request with an agent token
 re-reads the token, agent, owner and both roles from the database, so revoking a token,
 pausing the agent, suspending or deleting the owner, changing the owner's role or changing
 the cap role take effect **on the next request**. Permission edits already reach every
@@ -46,7 +46,7 @@ the agent's rights.
 `agent_cap` (all `None` for humans and omitted from its JSON form). For an agent, `user_id` and
 `role_id` are the owner's, so `$CURRENT_USER` in permission filters means the owner;
 `actor()` returns `Actor::Agent { id, owner }`. `AutonomyLevel` (`suggest < draft < edit <
-publish`, default `draft`) lives in `ochna-auth`; this crate only stores and carries it, the
+publish`, default `draft`) lives in `contentera-auth`; this crate only stores and carries it, the
 change-set engine decides what each level permits.
 
 **Effective permissions = owner's role intersected with the cap role.** For each

@@ -212,7 +212,7 @@
 </script>
 
 <svelte:head>
-  <title>{role?.name ?? 'Role'} · Ochna admin</title>
+  <title>{role?.name ?? 'Role'} · Contentera admin</title>
 </svelte:head>
 
 <svelte:window

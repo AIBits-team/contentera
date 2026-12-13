@@ -1,6 +1,6 @@
 # Quickstart: from zero to a running CMS
 
-This walks you from a fresh checkout to a running Ochna server with a content model, items,
+This walks you from a fresh checkout to a running Contentera server with a content model, items,
 public read access, the OpenAPI document, the admin UI and the JavaScript SDK. It takes about
 15 minutes, most of it the first Rust build.
 
@@ -9,7 +9,7 @@ release binary, Node 22, pnpm 10), except the Docker-based ones (step 2 option A
 optional container section), which were written on a machine without a Docker daemon.
 Output shown is abbreviated; ids and timestamps will differ.
 
-> Status: pre-alpha. Ochna is not released, the API can still change, and nothing here is
+> Status: pre-alpha. Contentera is not released, the API can still change, and nothing here is
 > hardened for production. See [configuration](configuration.md) before exposing a server.
 
 ## 1. Prerequisites
@@ -25,7 +25,7 @@ Output shown is abbreviated; ids and timestamps will differ.
 You do not need NATS or Valkey: the server only talks to PostgreSQL today.
 
 ```sh
-git clone https://github.com/AIBits-team/ochna-cms.git && cd ochna-cms
+git clone https://github.com/AIBits-team/contentera.git && cd contentera
 ```
 
 ## 2. Start PostgreSQL 16
@@ -39,7 +39,7 @@ works with either.
 docker compose -f infra/docker-compose.yml up -d --wait   # or: just dev-up
 ```
 
-This starts only `postgres` (user `ochna`, password `ochna`, database `ochna`, published on
+This starts only `postgres` (user `contentera`, password `contentera`, database `contentera`, published on
 `127.0.0.1:5432`). Stop it later with `docker compose -f infra/docker-compose.yml down`.
 
 **Option B: no Docker, local PostgreSQL 16 binaries**
@@ -52,22 +52,22 @@ infra/dev-postgres.sh start      # or: just dev-pg-start
 ```
 
 ```text
-Initialising PostgreSQL 16 cluster in /var/tmp/ochna-dev-postgres/data ...
+Initialising PostgreSQL 16 cluster in /var/tmp/contentera-dev-postgres/data ...
 PostgreSQL started on 127.0.0.1:5432.
-Created database 'ochna'.
-URL: postgres://ochna@127.0.0.1:5432/ochna
+Created database 'contentera'.
+URL: postgres://contentera@127.0.0.1:5432/contentera
 ```
 
 The script creates a throw-away cluster with `trust` authentication, listening on
 `127.0.0.1` only (when run as root it uses the `postgres` system user, since PostgreSQL
 refuses to run as root). The data lives under `.dev/postgres` in the repository, or
-`/var/tmp/ochna-dev-postgres` when run as root. Useful variants: `OCHNA_PG_PORT=5433
+`/var/tmp/contentera-dev-postgres` when run as root. Useful variants: `CONTENTERA_PG_PORT=5433
 infra/dev-postgres.sh start` to avoid a port clash, `infra/dev-postgres.sh stop`, and
 `infra/dev-postgres.sh destroy` to delete the cluster. See the script header for all
 options.
 
 The integration tests use a similar helper, `crates/scripts/test-pg.sh` (user `postgres`,
-database `ochna_test`, port 5433, data in `/tmp/ochna-pg`). It also works for this guide if you
+database `contentera_test`, port 5433, data in `/tmp/contentera-pg`). It also works for this guide if you
 prefer it: `crates/scripts/test-pg.sh start`, then use the URL it prints
 (`crates/scripts/test-pg.sh url`) as `DATABASE_URL` below. Override `PGPORT`, `PGDATA_DIR` and
 `PGSOCKDIR` to run a second cluster.
@@ -75,7 +75,7 @@ prefer it: `crates/scripts/test-pg.sh start`, then use the URL it prints
 Whatever you chose, the server reads the database location from `DATABASE_URL`:
 
 ```sh
-export DATABASE_URL=postgres://ochna:ochna@127.0.0.1:5432/ochna
+export DATABASE_URL=postgres://contentera:contentera@127.0.0.1:5432/contentera
 ```
 
 (With `dev-postgres.sh` the password is ignored because of `trust` authentication.)
@@ -88,40 +88,40 @@ The server is configured through environment variables only
 ```sh
 # Signing key for access tokens, at least 32 bytes. Generate one and keep it: if it changes,
 # every issued session ends.
-export OCHNA_JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"
+export CONTENTERA_JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"
 
 # The first administrator, created at startup only when the database has no users yet.
-export OCHNA_ADMIN_EMAIL=admin@example.com
-export OCHNA_ADMIN_PASSWORD='change-me-please-123'   # at least 10 characters
+export CONTENTERA_ADMIN_EMAIL=admin@example.com
+export CONTENTERA_ADMIN_PASSWORD='change-me-please-123'   # at least 10 characters
 
 # Browser origins allowed to call the API: the admin dev server (step 11). Optional for curl.
-export OCHNA_CORS_ORIGINS=http://localhost:5173
+export CONTENTERA_CORS_ORIGINS=http://localhost:5173
 ```
 
 Build and start it (the first build compiles all dependencies and takes a few minutes):
 
 ```sh
-cargo run --release -p ochna-server
+cargo run --release -p contentera-server
 ```
 
 Leave it running and open a second terminal for the rest (repeat the `export` lines there if
 you use a new shell, or `export` them in a file you `source`). You should see:
 
 ```text
-INFO ochna_auth::migrate: applied ochna-auth migrations steps=["0001_roles_users", "0002_permissions", "0003_tokens"]
-INFO ochna_auth::sessions: bootstrapped first administrator user_id=...
-INFO ochna_server: created the first administrator email=admin@example.com
-INFO ochna_schema::service: schema snapshot loaded version=0 collections=0
-INFO ochna_schema::sync: schema listener connected channel="ochna_schema"
-INFO ochna_server: ochna-server listening bind=127.0.0.1:8080 node_id=node-... version=0
+INFO contentera_auth::migrate: applied contentera-auth migrations steps=["0001_roles_users", "0002_permissions", "0003_tokens"]
+INFO contentera_auth::sessions: bootstrapped first administrator user_id=...
+INFO contentera_server: created the first administrator email=admin@example.com
+INFO contentera_schema::service: schema snapshot loaded version=0 collections=0
+INFO contentera_schema::sync: schema listener connected channel="ochna_schema"
+INFO contentera_server: contentera-server listening bind=127.0.0.1:8080 node_id=node-... version=0
 ```
 
 The server creates its own tables at startup (no separate migration step). It listens on
-`127.0.0.1:8080` (`OCHNA_BIND` changes it).
+`127.0.0.1:8080` (`CONTENTERA_BIND` changes it).
 
 Shortcut for local development: `just run` starts the server in development mode (a random
 signing key, any CORS origin, administrator `admin@example.com` / `change-me-please-123`)
-without the exports above. That is `OCHNA_DEV_INSECURE=1`, never for production.
+without the exports above. That is `CONTENTERA_DEV_INSECURE=1`, never for production.
 
 Check it is alive (`/health` is open and does not touch the database; `/ready` does):
 
@@ -137,7 +137,7 @@ curl -s $API/ready       # {"node_id":"node-...","status":"ready","version":0}
 
 ```sh
 TOKEN=$(curl -s $API/auth/login -H 'content-type: application/json' \
-  -d "{\"email\":\"$OCHNA_ADMIN_EMAIL\",\"password\":\"$OCHNA_ADMIN_PASSWORD\"}" | jq -r .data.access_token)
+  -d "{\"email\":\"$CONTENTERA_ADMIN_EMAIL\",\"password\":\"$CONTENTERA_ADMIN_PASSWORD\"}" | jq -r .data.access_token)
 curl -s $API/users/me -H "authorization: Bearer $TOKEN"
 ```
 
@@ -154,7 +154,7 @@ A wrong password answers `401 invalid_credentials`, and repeated failures are th
 
 ## 5. Create a collection
 
-A collection is a content type. Ochna creates a real PostgreSQL table (`c_article`) for it, and
+A collection is a content type. Contentera creates a real PostgreSQL table (`c_article`) for it, and
 the change is live immediately (other nodes pick it up within milliseconds).
 
 ```sh
@@ -188,7 +188,7 @@ One object, or an array of up to 1000 (all or nothing):
 ```sh
 curl -s -X POST $API/items/article -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
-  -d '{"title":"Hello Ochna","body":"My first article","published":true}'
+  -d '{"title":"Hello Contentera","body":"My first article","published":true}'
 
 curl -s -X POST $API/items/article -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
@@ -197,7 +197,7 @@ curl -s -X POST $API/items/article -H "authorization: Bearer $TOKEN" \
 ```
 
 ```json
-{"data":{"body":"My first article","created_at":"2026-12-07T06:59:09.671686Z","id":"53fd6c3f-...","published":true,"title":"Hello Ochna","updated_at":"2026-12-07T06:59:09.671686Z","views":0}}
+{"data":{"body":"My first article","created_at":"2026-12-07T06:59:09.671686Z","id":"53fd6c3f-...","published":true,"title":"Hello Contentera","updated_at":"2026-12-07T06:59:09.671686Z","views":0}}
 {"title":"A draft","published":false,"views":3}
 {"title":"Another post","published":true,"views":42}
 ```
@@ -244,7 +244,7 @@ curl -s $API/items/article | jq -c '.data[] | {title, views}'
 
 ```json
 {"title":"Another post","views":42}
-{"title":"Hello Ochna","views":0}
+{"title":"Hello Contentera","views":0}
 ```
 
 Writing without a login is still refused: `curl -s -X POST $API/items/article ...` answers `401`.
@@ -310,14 +310,14 @@ For scripts and servers, use a long-lived API token instead of a password. It ac
 role of its owner and its secret is shown **only once**:
 
 ```sh
-OCHNA_TOKEN=$(curl -s -X POST $API/tokens -H "authorization: Bearer $TOKEN" \
+CONTENTERA_TOKEN=$(curl -s -X POST $API/tokens -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' -d '{"name":"quickstart"}' | jq -r .data.token)
-echo "${OCHNA_TOKEN:0:14}..."
-curl -s $API/schema -H "authorization: Bearer $OCHNA_TOKEN" | jq -c '{version, collections: [.collections[].name]}'
+echo "${CONTENTERA_TOKEN:0:14}..."
+curl -s $API/schema -H "authorization: Bearer $CONTENTERA_TOKEN" | jq -c '{version, collections: [.collections[].name]}'
 ```
 
 ```text
-ochna_pat_VsFI...
+contentera_pat_VsFI...
 {"version":2,"collections":["article"]}
 ```
 
@@ -326,17 +326,17 @@ Tokens can be listed (`GET /tokens`) and revoked (`DELETE /tokens/{id}`).
 ## 10. The OpenAPI document
 
 ```sh
-curl -s $API/openapi.json -H "authorization: Bearer $OCHNA_TOKEN" | jq -c '{openapi, title: .info.title, paths: (.paths | keys)}'
+curl -s $API/openapi.json -H "authorization: Bearer $CONTENTERA_TOKEN" | jq -c '{openapi, title: .info.title, paths: (.paths | keys)}'
 ```
 
 ```json
-{"openapi":"3.1.0","title":"Ochna CMS API","paths":["/auth/login","/auth/logout","/auth/refresh","/health","/items/article","/items/article/{id}","/ready","/users/me"]}
+{"openapi":"3.1.0","title":"Contentera API","paths":["/auth/login","/auth/logout","/auth/refresh","/health","/items/article","/items/article/{id}","/ready","/users/me"]}
 ```
 
 It is generated from the live schema (a collection created a moment ago is already in it),
 describes the item routes and the auth endpoints, and has the same access rule as `GET /schema`:
 it needs a login, so a browser tool that loads it must send the `Authorization` header. Save it
-with `curl -s $API/openapi.json -H "authorization: Bearer $OCHNA_TOKEN" -o openapi.json` and
+with `curl -s $API/openapi.json -H "authorization: Bearer $CONTENTERA_TOKEN" -o openapi.json` and
 open that file in any OpenAPI viewer or code generator. Administration endpoints are not in it;
 they are documented in [api-phase1.md](api-phase1.md).
 
@@ -346,7 +346,7 @@ The admin is a static single-page app in `admin/` (Svelte 5 + SvelteKit). The se
 serve it today; you run it separately.
 
 **Against your server** (the server from step 3 must be running with
-`OCHNA_CORS_ORIGINS=http://localhost:5173`, or in development mode):
+`CONTENTERA_CORS_ORIGINS=http://localhost:5173`, or in development mode):
 
 ```sh
 cd admin
@@ -355,7 +355,7 @@ pnpm dev                       # http://localhost:5173
 ```
 
 It talks to `http://localhost:8080` by default; point it elsewhere with
-`VITE_OCHNA_URL=http://host:port pnpm dev` (the value is baked in at build time). Open
+`VITE_CONTENTERA_URL=http://host:port pnpm dev` (the value is baked in at build time). Open
 <http://localhost:5173>, sign in with the administrator from step 3 and you will see the
 `article` collection: browse and edit items, build collections, manage roles and the
 permission matrix, users and API tokens.
@@ -373,48 +373,48 @@ shown on the login page):
 
 | Email | Password | Role |
 | ----- | -------- | ---- |
-| `admin@example.com` | `ochna-admin` | Administrator |
-| `editor@example.com` | `ochna-editor` | Editor (restricted fields and rows) |
+| `admin@example.com` | `contentera-admin` | Administrator |
+| `editor@example.com` | `contentera-editor` | Editor (restricted fields and rows) |
 
 To build the static site for deployment: `pnpm build` writes `admin/build/`, which any web
 server can host (unknown paths must fall back to `index.html`). See `admin/README.md`.
 
 ## 12. Use the JavaScript SDK
 
-`@ochna/client` lives in `sdks/js`. It is not published to npm yet, so build it and link it
+`@contentera/client` lives in `sdks/js`. It is not published to npm yet, so build it and link it
 into your project:
 
 ```sh
 (cd sdks/js && pnpm install --frozen-lockfile && pnpm run build)   # or: just sdk-build
 
-mkdir ~/ochna-demo && cd ~/ochna-demo
+mkdir ~/contentera-demo && cd ~/contentera-demo
 pnpm init
-pnpm add link:/absolute/path/to/ochna-cms/sdks/js
+pnpm add link:/absolute/path/to/contentera/sdks/js
 ```
 
-Optional: generate types from your running schema (`OCHNA_TOKEN` is the API token from step 9):
+Optional: generate types from your running schema (`CONTENTERA_TOKEN` is the API token from step 9):
 
 ```sh
-export OCHNA_URL=http://localhost:8080
-pnpm exec ochna codegen --out ochna.generated.ts
+export CONTENTERA_URL=http://localhost:8080
+pnpm exec contentera codegen --out contentera.generated.ts
 ```
 
 ```text
-wrote ochna.generated.ts (schema version 2, 1 collection)
+wrote contentera.generated.ts (schema version 2, 1 collection)
 ```
 
 It writes `Article`, `ArticleCreate`, `ArticleUpdate` and a `Collections` type to pass to
 `createClient<Collections>()`. Then a script, `hello.mjs`:
 
 ```js
-import { createClient } from '@ochna/client';
+import { createClient } from '@contentera/client';
 
-const ochna = createClient({
+const contentera = createClient({
   url: 'http://localhost:8080',
-  token: process.env.OCHNA_TOKEN // the API token from step 9
+  token: process.env.CONTENTERA_TOKEN // the API token from step 9
 });
 
-const articles = ochna.items('article');
+const articles = contentera.items('article');
 const created = await articles.create({ title: 'From the SDK', published: true });
 console.log('created', created.id);
 
@@ -436,11 +436,11 @@ created 40b007b6-0a02-40a2-9fd0-e1e66bc5e3e7
 3 [
   { title: 'Another post', views: 42 },
   { title: 'From the SDK', views: 0 },
-  { title: 'Hello Ochna', views: 0 }
+  { title: 'Hello Contentera', views: 0 }
 ]
 ```
 
-The SDK also logs in with email and password (`ochna.auth.login`), refreshes tokens, and
+The SDK also logs in with email and password (`contentera.auth.login`), refreshes tokens, and
 builds typed filters. See [sdks/js/README.md](../sdks/js/README.md).
 
 ## 13. Stop everything
@@ -453,15 +453,15 @@ infra/dev-postgres.sh stop                           # option B; `destroy` delet
 ```
 
 To start over with an empty database, delete the data as above, or `just db-reset`
-(drops and recreates the `ochna` database; the server creates its tables on the next start).
+(drops and recreates the `contentera` database; the server creates its tables on the next start).
 
 ## Run the server in a container (optional)
 
 If you have Docker, `just dev-up-app` (that is `docker compose -f infra/docker-compose.yml
 --profile app up -d --build --wait`) builds the image from [`infra/Dockerfile`](../infra/Dockerfile)
 and starts it next to PostgreSQL on `http://127.0.0.1:8080`, in development mode with the
-administrator `admin@example.com` / `change-me-please-123`. Override them with the `OCHNA_*`
-variables, and set a real `OCHNA_JWT_SECRET` and `OCHNA_DEV_INSECURE=0` for anything but a
+administrator `admin@example.com` / `change-me-please-123`. Override them with the `CONTENTERA_*`
+variables, and set a real `CONTENTERA_JWT_SECRET` and `CONTENTERA_DEV_INSECURE=0` for anything but a
 local try-out. The image contains the server only, not the admin UI; use step 11 for that.
 
 Caveat: this container path was written without a Docker daemon available, so the image build
@@ -473,12 +473,12 @@ not end to end. If it fails for you, please open an issue. Details in
 
 | Symptom | Cause and fix |
 | ------- | ------------- |
-| `OCHNA_JWT_SECRET is required` | Set it (at least 32 bytes), or use `OCHNA_DEV_INSECURE=1` for local development. |
+| `CONTENTERA_JWT_SECRET is required` | Set it (at least 32 bytes), or use `CONTENTERA_DEV_INSECURE=1` for local development. |
 | `DATABASE_URL is required` | `export DATABASE_URL=...` from step 2 in the shell that starts the server. |
-| `Address already in use` | Something else holds port 8080. Set `OCHNA_BIND=127.0.0.1:8081`, and `VITE_OCHNA_URL` for the admin. |
+| `Address already in use` | Something else holds port 8080. Set `CONTENTERA_BIND=127.0.0.1:8081`, and `VITE_CONTENTERA_URL` for the admin. |
 | Connection refused or timeout to PostgreSQL | Is it running (`docker compose ps`, `infra/dev-postgres.sh status`)? Is it the same port as in `DATABASE_URL`? |
 | `error with configuration: ... tls` or `certificate verify failed` with `sslmode=verify-full` | The server's certificate is not trusted by this machine. Install the CA into the system store or pass `sslrootcert=/path/ca.pem`; use `sslmode=require` to encrypt without verifying. |
-| Admin shows a network error or `CORS` in the browser console | Start the server with `OCHNA_CORS_ORIGINS=http://localhost:5173` (the exact origin of the admin, no path), or use `OCHNA_DEV_INSECURE=1`. |
+| Admin shows a network error or `CORS` in the browser console | Start the server with `CONTENTERA_CORS_ORIGINS=http://localhost:5173` (the exact origin of the admin, no path), or use `CONTENTERA_DEV_INSECURE=1`. |
 | `401 token_expired` | The 15 minute access token ended; log in again or `POST /auth/refresh`. |
 | `403 forbidden` / `401 unauthenticated` on `/items/...` | The role has no permission for that collection and action: step 7. |
 | `Found another Vite dev process for this project` | Vite allows one dev server per project; stop the other `pnpm dev`. |

@@ -1,4 +1,4 @@
-//! A throw-away node: a fresh PostgreSQL database, an in-process `ochna-server`
+//! A throw-away node: a fresh PostgreSQL database, an in-process `contentera-server`
 //! [`Node`], and every principal of a fixture ready to send requests.
 
 use std::{collections::BTreeMap, str::FromStr};
@@ -7,11 +7,11 @@ use axum::{
     body::Body,
     http::{Method, Request},
 };
+use contentera_auth::{AuthConfig, PasswordParams};
+use contentera_flex::{FlexConfig, FlexStore};
+use contentera_schema::{SchemaSnapshot, sync::SyncConfig};
+use contentera_server::{CorsPolicy, Node, ServerOptions};
 use http_body_util::BodyExt;
-use ochna_auth::{AuthConfig, PasswordParams};
-use ochna_flex::{FlexConfig, FlexStore};
-use ochna_schema::{SchemaSnapshot, sync::SyncConfig};
-use ochna_server::{CorsPolicy, Node, ServerOptions};
 use serde_json::{Value as Json, json};
 use sqlx::{
     AssertSqlSafe, PgPool,
@@ -25,7 +25,7 @@ use crate::scenario::Fixture;
 const JWT_SECRET: &str = "conformance-test-secret-0123456789abcdef";
 const ADMIN_EMAIL: &str = "admin@conformance.test";
 const PASSWORD: &str = "correct horse battery staple";
-const DEFAULT_URL: &str = "postgres://postgres@127.0.0.1:5433/ochna_test";
+const DEFAULT_URL: &str = "postgres://postgres@127.0.0.1:5433/contentera_test";
 
 /// Where the suite finds PostgreSQL (`TEST_DATABASE_URL`, a superuser: it
 /// creates and drops one database per run).
@@ -141,8 +141,8 @@ fn flex_url(url: &str, name: &str) -> String {
 }
 
 /// The PostgreSQL type a flex value of `ty` is cast to when seeding.
-fn flex_cast(ty: ochna_schema::FieldType) -> &'static str {
-    use ochna_schema::FieldType::*;
+fn flex_cast(ty: contentera_schema::FieldType) -> &'static str {
+    use contentera_schema::FieldType::*;
     match ty {
         String => "varchar(255)",
         Text => "text",
@@ -193,7 +193,7 @@ impl World {
     /// Create the database, start the node and build everything in `fixture`.
     pub async fn build(fixture: &Fixture) -> World {
         let url = test_url();
-        let base = PgConnectOptions::from_str(&ochna_db::normalize_database_url(&url))
+        let base = PgConnectOptions::from_str(&contentera_db::normalize_database_url(&url))
             .expect("TEST_DATABASE_URL must be a valid postgres URL");
         let admin_pool = PgPoolOptions::new()
             .max_connections(1)
@@ -205,7 +205,7 @@ impl World {
                      start one with crates/scripts/test-pg.sh start and set TEST_DATABASE_URL"
                 )
             });
-        let db_name = format!("ochna_conf_{}", Uuid::new_v4().simple());
+        let db_name = format!("contentera_conf_{}", Uuid::new_v4().simple());
         sqlx::query(AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\"")))
             .execute(&admin_pool)
             .await
@@ -218,7 +218,7 @@ impl World {
         let mut opts = test_options();
         let mut flex = None;
         if fixture.flex {
-            let name = format!("ochna_conf_flex_{}", Uuid::new_v4().simple());
+            let name = format!("contentera_conf_flex_{}", Uuid::new_v4().simple());
             sqlx::query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
                 .execute(&admin_pool)
                 .await
@@ -252,7 +252,7 @@ impl World {
             "bogus".to_string(),
             Client {
                 router: node.router.clone(),
-                token: Some("ochna_pat_this-token-does-not-exist-0000000000".to_string()),
+                token: Some("contentera_pat_this-token-does-not-exist-0000000000".to_string()),
             },
         );
 
@@ -424,7 +424,7 @@ impl World {
             let field = def
                 .field(name)
                 .unwrap_or_else(|| panic!("seed row {key}: unknown field {name}"));
-            let table = ochna_flex::value::table(field.field_type);
+            let table = contentera_flex::value::table(field.field_type);
             let text = match value {
                 Json::String(s) => s.clone(),
                 other => other.to_string(),

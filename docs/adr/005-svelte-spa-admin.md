@@ -6,7 +6,7 @@
 
 ## Context
 
-Ochna needs an administration interface for editors and administrators: managing
+Contentera needs an administration interface for editors and administrators: managing
 schemas, content, users and permissions, and later publishing and an AI-assisted panel.
 Because the product ships as a single binary (ADR-004) that should be easy to install,
 the admin must not require a separate Node.js runtime or separate hosting in production.
@@ -27,7 +27,7 @@ The admin is a client of the same public APIs as any other consumer.
 
 ## Consequences
 
-- No Node.js runtime is needed to run Ochna; operations stay simple.
+- No Node.js runtime is needed to run Contentera; operations stay simple.
 - The Rust build now depends on the admin build having run (when embedding at compile
   time), so build order matters locally and in CI and Docker. TODO: provide a
   development fallback so Rust-only contributors can build without Node.

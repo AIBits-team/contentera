@@ -6,7 +6,7 @@
 
 ## Context
 
-Every request in Ochna depends on knowledge of the content model: which collections and
+Every request in Contentera depends on knowledge of the content model: which collections and
 fields exist, their types, relations, validation and permissions. APIs are generated from
 this model (ADR-003), so it is read on the hot path of every request, while changes to it
 are rare but must become visible consistently on every node of a deployment (ADR-004).

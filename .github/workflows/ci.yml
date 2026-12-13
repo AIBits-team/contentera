@@ -80,13 +80,13 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: ochna
-          POSTGRES_PASSWORD: ochna
-          POSTGRES_DB: ochna
+          POSTGRES_USER: contentera
+          POSTGRES_PASSWORD: contentera
+          POSTGRES_DB: contentera
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ochna -d ochna"
+          --health-cmd "pg_isready -U contentera -d contentera"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -95,7 +95,7 @@ jobs:
       # step with `docker run -d -p 4222:4222 nats:2-alpine -js` instead.
     env:
       # The integration tests read TEST_DATABASE_URL (they create throw-away schemas/databases in it).
-      TEST_DATABASE_URL: postgres://ochna:ochna@localhost:5432/ochna
+      TEST_DATABASE_URL: postgres://contentera:contentera@localhost:5432/contentera
     steps:
       - name: Check out (SHA-256 repository)
         # actions/checkout runs `git init` with the SHA-1 object format, so it cannot fetch from
@@ -219,6 +219,6 @@ jobs:
           context: .
           file: infra/Dockerfile
           push: false
-          tags: ochna-server:ci
+          tags: contentera-server:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max

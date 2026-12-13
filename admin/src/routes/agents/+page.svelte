@@ -269,7 +269,7 @@
 </script>
 
 <svelte:head>
-  <title>Agents · Ochna admin</title>
+  <title>Agents · Contentera admin</title>
 </svelte:head>
 
 <AdminOnly>
@@ -281,7 +281,7 @@
   </div>
   <p class="muted lead">
     An agent acts on behalf of its owner. It can do only what <strong>both</strong> the owner's role and its cap role allow, and is
-    never an administrator unless both are administrator roles. Its tokens (<code>Bearer ochna_agt_…</code>) expire after 24 hours by
+    never an administrator unless both are administrator roles. Its tokens (<code>Bearer contentera_agt_…</code>) expire after 24 hours by
     default.
   </p>
 
@@ -443,7 +443,7 @@
                 {@const s = tokenStatus(t)}
                 <tr data-testid="agent-token-row">
                   <td>{t.name}</td>
-                  <td><code>ochna_agt_{t.prefix}…</code></td>
+                  <td><code>…{t.prefix}…</code></td>
                   <td><span class="tag" class:ok={s === 'active'} class:danger={s === 'revoked'} class:warn={s === 'expired'}>{s}</span></td>
                   <td>{formatTimestamp(t.created_at)}</td>
                   <td>{t.expires_at ? formatTimestamp(t.expires_at) : 'never'}</td>

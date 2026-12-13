@@ -140,12 +140,12 @@
 </script>
 
 <svelte:head>
-  <title>Agent panel · Ochna admin</title>
+  <title>Agent panel · Contentera admin</title>
 </svelte:head>
 
 <div class="page-title"><h1>Agent panel</h1></div>
 <p class="muted lead">
-  Ask one of your agents to change the data model. The agent runs outside Ochna and works through the same checked, reviewed route as
+  Ask one of your agents to change the data model. The agent runs outside Contentera and works through the same checked, reviewed route as
   everyone: it only <strong>proposes</strong> a change set, and a reviewer approves it before anything is live.
 </p>
 
@@ -209,7 +209,7 @@
       {:else}
         <form class="token" onsubmit={(e) => { e.preventDefault(); saveToken(); }}>
           <label for="agent-token">Agent token</label>
-          <input id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} placeholder="ochna_agt_…" data-testid="agent-token" />
+          <input id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} placeholder="contentera_agt_…" data-testid="agent-token" />
           <p class="muted small">
             An administrator mints it on the Agents page and it is shown once. It stays in this browser tab only and is sent only to <code>/mcp</code> of this server.
           </p>

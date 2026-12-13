@@ -1,7 +1,7 @@
 // Automatic refresh on 401 token_expired, against a node whose access tokens live 1 second and
-// refresh tokens 6 seconds (see OCHNA_E2E_SHORT_URL in env.ts).
+// refresh tokens 6 seconds (see CONTENTERA_E2E_SHORT_URL in env.ts).
 import { describe, expect, it } from 'vitest';
-import { OchnaError, createClient, type FetchLike, type Tokens } from '../../src/index.js';
+import { ContenteraError, createClient, type FetchLike, type Tokens } from '../../src/index.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, enabled, shortUrl, sleep } from './env.js';
 
 function counting(): { fetch: FetchLike; refreshes: () => number; urls: string[] } {
@@ -77,11 +77,11 @@ describe.skipIf(!enabled)('token_expired handling against the real server', () =
     } catch (e) {
       error = e;
     }
-    expect(error).toBeInstanceOf(OchnaError);
-    const err = error as OchnaError;
+    expect(error).toBeInstanceOf(ContenteraError);
+    const err = error as ContenteraError;
     expect([err.status, err.code]).toEqual([401, 'token_expired']);
-    expect((err.cause as OchnaError).status).toBe(401);
-    expect((err.cause as OchnaError).code).toBe('token_expired');
+    expect((err.cause as ContenteraError).status).toBe(401);
+    expect((err.cause as ContenteraError).code).toBe('token_expired');
     expect(await client.auth.getTokens()).toBeNull();
   });
 });

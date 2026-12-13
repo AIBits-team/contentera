@@ -1,13 +1,13 @@
-// Runs the integration tests (test/integration) against a real ochna-server:
-//   1. starts a throw-away PostgreSQL via crates/scripts/test-pg.sh (unless OCHNA_E2E_DATABASE_URL is given),
+// Runs the integration tests (test/integration) against a real contentera-server:
+//   1. starts a throw-away PostgreSQL via crates/scripts/test-pg.sh (unless CONTENTERA_E2E_DATABASE_URL is given),
 //   2. creates a fresh database,
-//   3. builds (unless OCHNA_E2E_SERVER_BIN is set) and starts two server nodes on that database:
+//   3. builds (unless CONTENTERA_E2E_SERVER_BIN is set) and starts two server nodes on that database:
 //      the main one, and one whose access tokens live 1 s and refresh tokens 6 s (for token_expired),
-//   4. runs `vitest run -c vitest.integration.config.ts` with OCHNA_E2E_* set,
+//   4. runs `vitest run -c vitest.integration.config.ts` with CONTENTERA_E2E_* set,
 //   5. stops everything it started.
 //
 // Environment (all optional): PGPORT (default 5433), PGDATA_DIR, PGSOCKDIR, PGBIN (see test-pg.sh),
-// CARGO_TARGET_DIR, OCHNA_E2E_SERVER_BIN, OCHNA_E2E_DATABASE_URL (admin URL of an existing server,
+// CARGO_TARGET_DIR, CONTENTERA_E2E_SERVER_BIN, CONTENTERA_E2E_DATABASE_URL (admin URL of an existing server,
 // then PostgreSQL is neither started nor stopped). Extra arguments are passed to vitest.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -80,11 +80,11 @@ function startServer(bin, name, port, extraEnv) {
     env: {
       ...env,
       DATABASE_URL: `${adminUrl.replace(/\/[^/]*$/, '')}/${dbName}`,
-      OCHNA_BIND: `127.0.0.1:${port}`,
-      OCHNA_NODE_ID: name,
-      OCHNA_JWT_SECRET: JWT_SECRET,
-      OCHNA_ADMIN_EMAIL: ADMIN_EMAIL,
-      OCHNA_ADMIN_PASSWORD: ADMIN_PASSWORD,
+      CONTENTERA_BIND: `127.0.0.1:${port}`,
+      CONTENTERA_NODE_ID: name,
+      CONTENTERA_JWT_SECRET: JWT_SECRET,
+      CONTENTERA_ADMIN_EMAIL: ADMIN_EMAIL,
+      CONTENTERA_ADMIN_PASSWORD: ADMIN_PASSWORD,
       RUST_LOG: env.RUST_LOG ?? 'warn',
       ...extraEnv
     },
@@ -119,8 +119,8 @@ async function cleanup() {
 }
 
 async function main() {
-  if (env.OCHNA_E2E_DATABASE_URL) {
-    adminUrl = env.OCHNA_E2E_DATABASE_URL;
+  if (env.CONTENTERA_E2E_DATABASE_URL) {
+    adminUrl = env.CONTENTERA_E2E_DATABASE_URL;
   } else {
     pgEnv = { ...env, PGPORT: env.PGPORT ?? '5433' };
     const running = spawnSync(testPg, ['status'], { env: pgEnv, stdio: 'ignore' }).status === 0;
@@ -129,19 +129,19 @@ async function main() {
     adminUrl = `postgres://postgres@127.0.0.1:${pgEnv.PGPORT}/postgres`;
     log(`PostgreSQL on port ${pgEnv.PGPORT} (${startedPg ? 'started by this run' : 'already running'})`);
   }
-  dbName = `ochna_sdk_e2e_${randomBytes(4).toString('hex')}`;
+  dbName = `contentera_sdk_e2e_${randomBytes(4).toString('hex')}`;
   psql(`CREATE DATABASE "${dbName}"`);
   log(`database ${dbName}`);
 
-  let bin = env.OCHNA_E2E_SERVER_BIN;
+  let bin = env.CONTENTERA_E2E_SERVER_BIN;
   if (!bin) {
-    log('building ochna-server (set OCHNA_E2E_SERVER_BIN to skip)');
-    const build = spawnSync('cargo', ['build', '-p', 'ochna-server', '--bin', 'ochna-server'], {
+    log('building contentera-server (set CONTENTERA_E2E_SERVER_BIN to skip)');
+    const build = spawnSync('cargo', ['build', '-p', 'contentera-server', '--bin', 'contentera-server'], {
       cwd: repoRoot,
       stdio: 'inherit'
     });
     if (build.status !== 0) throw new Error('cargo build failed');
-    bin = join(env.CARGO_TARGET_DIR ?? join(repoRoot, 'target'), 'debug', 'ochna-server');
+    bin = join(env.CARGO_TARGET_DIR ?? join(repoRoot, 'target'), 'debug', 'contentera-server');
   }
 
   const [mainPort, shortPort] = [await freePort(), await freePort()];
@@ -149,8 +149,8 @@ async function main() {
   const mainUrl = `http://127.0.0.1:${mainPort}`;
   await waitHealthy(mainUrl, main, 'main node');
   const short = startServer(bin, 'e2e-short', shortPort, {
-    OCHNA_ACCESS_TOKEN_TTL_SECS: '1',
-    OCHNA_REFRESH_TOKEN_TTL_SECS: '6'
+    CONTENTERA_ACCESS_TOKEN_TTL_SECS: '1',
+    CONTENTERA_REFRESH_TOKEN_TTL_SECS: '6'
   });
   const shortUrl = `http://127.0.0.1:${shortPort}`;
   await waitHealthy(shortUrl, short, 'short-lived-token node');
@@ -162,10 +162,10 @@ async function main() {
     stdio: 'inherit',
     env: {
       ...env,
-      OCHNA_E2E_URL: mainUrl,
-      OCHNA_E2E_SHORT_URL: shortUrl,
-      OCHNA_E2E_ADMIN_EMAIL: ADMIN_EMAIL,
-      OCHNA_E2E_ADMIN_PASSWORD: ADMIN_PASSWORD
+      CONTENTERA_E2E_URL: mainUrl,
+      CONTENTERA_E2E_SHORT_URL: shortUrl,
+      CONTENTERA_E2E_ADMIN_EMAIL: ADMIN_EMAIL,
+      CONTENTERA_E2E_ADMIN_PASSWORD: ADMIN_PASSWORD
     }
   });
   return new Promise((res) => run.on('exit', (code) => res(code ?? 1)));

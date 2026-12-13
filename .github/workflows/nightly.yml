@@ -73,7 +73,7 @@ jobs:
           git checkout --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # The harness starts its own PostgreSQL instances (initdb/pg_ctl) and three ochna-server
+      # The harness starts its own PostgreSQL instances (initdb/pg_ctl) and three contentera-server
       # processes; it needs the server binaries of PostgreSQL 16, not a running service.
       - name: Install PostgreSQL 16 binaries
         run: |
@@ -81,19 +81,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-16
           ls /usr/lib/postgresql/16/bin/pg_ctl
       - name: Build
-        run: cargo build --locked -p ochna-server -p ochna-chaos
+        run: cargo build --locked -p contentera-server -p contentera-chaos
       - name: Chaos run
         env:
           SEED: ${{ inputs.chaos_seed }}
           DURATION: ${{ inputs.chaos_duration }}
           PGBIN: /usr/lib/postgresql/16/bin
-          OCHNA_SERVER_BIN: ${{ github.workspace }}/target/debug/ochna-server
+          CONTENTERA_SERVER_BIN: ${{ github.workspace }}/target/debug/contentera-server
         run: |
           set -euo pipefail
           SEED="${SEED:-${GITHUB_RUN_NUMBER}}"
           DURATION="${DURATION:-240}"
-          echo "chaos seed: ${SEED} (repeat: cargo run -p ochna-chaos -- --seed ${SEED} --duration ${DURATION})"
-          target/debug/ochna-chaos --seed "${SEED}" --duration "${DURATION}" \
+          echo "chaos seed: ${SEED} (repeat: cargo run -p contentera-chaos -- --seed ${SEED} --duration ${DURATION})"
+          target/debug/contentera-chaos --seed "${SEED}" --duration "${DURATION}" \
             --workdir "${RUNNER_TEMP}/chaos" --keep
       - name: Upload logs and ledger of a failed run
         if: failure()

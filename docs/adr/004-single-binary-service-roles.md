@@ -6,7 +6,7 @@
 
 ## Context
 
-Ochna must be easy to install and run for a small site (one machine, one process to
+Contentera must be easy to install and run for a small site (one machine, one process to
 manage) and also scale to larger deployments where parts of the system (API serving,
 background work, schema management, Flex storage) are separated and scaled independently.
 The roadmap's Phase 1 gate is that a new user can go from install to a working API in

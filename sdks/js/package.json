@@ -1,9 +1,9 @@
 {
-  "name": "@ochna/client",
+  "name": "@contentera/client",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Typed JavaScript/TypeScript client and type generator for Ochna CMS",
+  "description": "Typed JavaScript/TypeScript client and type generator for Contentera",
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -23,7 +23,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "ochna": "./dist/cli.js"
+    "contentera": "./dist/cli.js"
   },
   "files": [
     "dist",

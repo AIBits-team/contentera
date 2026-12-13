@@ -1,20 +1,20 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/ochna-core",
-    "crates/ochna-db",
-    "crates/ochna-schema",
-    "crates/ochna-server",
-    "crates/ochna-query",
-    "crates/ochna-auth",
-    "crates/ochna-graphql",
-    "crates/ochna-soap",
-    "crates/ochna-flex",
-    "crates/ochna-changeset",
-    "crates/ochna-mcp",
-    "crates/ochna-audit",
-    "crates/ochna-chaos",
-    "crates/ochna-omni",
+    "crates/contentera-core",
+    "crates/contentera-db",
+    "crates/contentera-schema",
+    "crates/contentera-server",
+    "crates/contentera-query",
+    "crates/contentera-auth",
+    "crates/contentera-graphql",
+    "crates/contentera-soap",
+    "crates/contentera-flex",
+    "crates/contentera-changeset",
+    "crates/contentera-mcp",
+    "crates/contentera-audit",
+    "crates/contentera-chaos",
+    "crates/contentera-omni",
     "conformance",
 ]
 
@@ -26,18 +26,18 @@ publish = false
 
 [workspace.dependencies]
 # internal
-ochna-core = { path = "crates/ochna-core" }
-ochna-db = { path = "crates/ochna-db" }
-ochna-schema = { path = "crates/ochna-schema" }
-ochna-flex = { path = "crates/ochna-flex" }
-ochna-query = { path = "crates/ochna-query" }
-ochna-auth = { path = "crates/ochna-auth" }
-ochna-graphql = { path = "crates/ochna-graphql" }
-ochna-soap = { path = "crates/ochna-soap" }
-ochna-changeset = { path = "crates/ochna-changeset" }
-ochna-mcp = { path = "crates/ochna-mcp" }
-ochna-audit = { path = "crates/ochna-audit" }
-ochna-omni = { path = "crates/ochna-omni" }
+contentera-core = { path = "crates/contentera-core" }
+contentera-db = { path = "crates/contentera-db" }
+contentera-schema = { path = "crates/contentera-schema" }
+contentera-flex = { path = "crates/contentera-flex" }
+contentera-query = { path = "crates/contentera-query" }
+contentera-auth = { path = "crates/contentera-auth" }
+contentera-graphql = { path = "crates/contentera-graphql" }
+contentera-soap = { path = "crates/contentera-soap" }
+contentera-changeset = { path = "crates/contentera-changeset" }
+contentera-mcp = { path = "crates/contentera-mcp" }
+contentera-audit = { path = "crates/contentera-audit" }
+contentera-omni = { path = "crates/contentera-omni" }
 
 # external
 arc-swap = "1"

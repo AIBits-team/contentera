@@ -8,12 +8,12 @@ it. The design is in [ADR-016](adr/016-resilience.md); the pass criteria are exi
 
 | Situation | What happens | Setting |
 | --------- | ------------ | ------- |
-| PostgreSQL is restarted or unreachable | Requests fail with `503 database_unavailable` and `Retry-After: 1` (a GraphQL resolver error carries the same code and `status: 503` in its extensions); `/ready` is `503` within 2 s; nodes keep running and serve again when the database is back | `OCHNA_DB_ACQUIRE_TIMEOUT_MS` (5000) |
-| A node starts while PostgreSQL is down | It retries with backoff and comes up when the database answers | `OCHNA_DB_CONNECT_WAIT_SECS` (30) |
-| A node was frozen (SIGSTOP, VM pause) or lost a schema notification | The first request after the pause compares the node's schema version with the database's and reloads before it is served; `/ready` does the same. A node never serves a schema older than the one committed before it resumed | `OCHNA_SCHEMA_LEASE_MS` (1000) |
-| The Flex database is down | Flex collections answer `503 flex_unavailable` at once (not after a 10 s wait); typed collections are unaffected; `/ready` stays green and reports `"flex": "unavailable"`; a node can start while Flex is down and brings Flex up by itself | `OCHNA_FLEX_DB_ACQUIRE_TIMEOUT_MS` (2000) |
-| A request hangs | `504 request_timeout` after the limit (the outcome of a timed-out write is unknown) | `OCHNA_REQUEST_TIMEOUT_SECS` (30) |
-| SIGTERM | The node stops accepting connections, finishes requests in flight, and exits after the grace period at the latest | `OCHNA_SHUTDOWN_GRACE_SECS` (10) |
+| PostgreSQL is restarted or unreachable | Requests fail with `503 database_unavailable` and `Retry-After: 1` (a GraphQL resolver error carries the same code and `status: 503` in its extensions); `/ready` is `503` within 2 s; nodes keep running and serve again when the database is back | `CONTENTERA_DB_ACQUIRE_TIMEOUT_MS` (5000) |
+| A node starts while PostgreSQL is down | It retries with backoff and comes up when the database answers | `CONTENTERA_DB_CONNECT_WAIT_SECS` (30) |
+| A node was frozen (SIGSTOP, VM pause) or lost a schema notification | The first request after the pause compares the node's schema version with the database's and reloads before it is served; `/ready` does the same. A node never serves a schema older than the one committed before it resumed | `CONTENTERA_SCHEMA_LEASE_MS` (1000) |
+| The Flex database is down | Flex collections answer `503 flex_unavailable` at once (not after a 10 s wait); typed collections are unaffected; `/ready` stays green and reports `"flex": "unavailable"`; a node can start while Flex is down and brings Flex up by itself | `CONTENTERA_FLEX_DB_ACQUIRE_TIMEOUT_MS` (2000) |
+| A request hangs | `504 request_timeout` after the limit (the outcome of a timed-out write is unknown) | `CONTENTERA_REQUEST_TIMEOUT_SECS` (30) |
+| SIGTERM | The node stops accepting connections, finishes requests in flight, and exits after the grace period at the latest | `CONTENTERA_SHUTDOWN_GRACE_SECS` (10) |
 
 Use `/ready` (not `/health`) for load balancer checks: green means the database answers and this node serves the current
 schema. `/health` is liveness only. Clients should retry `503` (idempotent requests freely; for a write whose response was
@@ -23,23 +23,23 @@ lost or was a `5xx`/`504`, check before repeating, because the API has no idempo
 
 Needs PostgreSQL 16 binaries (`initdb`, `pg_ctl`, `postgres`; found through `PGBIN`, `pg_config` or
 `/usr/lib/postgresql/*/bin`) and a Rust toolchain. No docker. The harness starts **two PostgreSQL instances of its own**
-(the main database and the Flex database, in a temporary directory) and **three real `ochna-server` processes**, so it never
+(the main database and the Flex database, in a temporary directory) and **three real `contentera-server` processes**, so it never
 touches a database you have. As root it runs PostgreSQL through `su postgres`.
 
 ```sh
 # the full scenario of the gate: every fault once (10 s freeze), then a random sequence, about 2 minutes by default
-cargo run -p ochna-chaos -- --seed 7 --duration 150
+cargo run -p contentera-chaos -- --seed 7 --duration 150
 
 # the same faults with short pauses (about 40 to 60 s), as a test
-cargo build -p ochna-server
-OCHNA_CHAOS_SEED=1 cargo test -p ochna-chaos --test smoke -- --ignored --nocapture
+cargo build -p contentera-server
+CONTENTERA_CHAOS_SEED=1 cargo test -p contentera-chaos --test smoke -- --ignored --nocapture
 ```
 
 Options of the binary (`--help` lists them all): `--seed N` (the fault plan and the load are a function of the seed; it is
 printed and repeated in the failure report), `--duration SECS` (budget of the random sequence), `--profile smoke|full`,
 `--faults a,b,c,d,e,f`, `--freeze SECS`, `--hold SECS`, `--rps N`, `--workdir DIR --keep` (logs of every node,
 the ledger, the plan), `--server-bin`, `--pg-bin`, `--pg-ports A,B` (two fixed ports instead of free ones).
-`OCHNA_SERVER_BIN` skips the `cargo build`. Exit code `0`: pass; `1`: a criterion failed (the report lists each violation
+`CONTENTERA_SERVER_BIN` skips the `cargo build`. Exit code `0`: pass; `1`: a criterion failed (the report lists each violation
 with its time and the seed to repeat it); `2`/`3`: usage or harness error.
 
 Nothing in the per-PR CI runs it: the smoke test is `#[ignore]`d (it needs PostgreSQL binaries, spawns processes and runs a
@@ -93,7 +93,7 @@ convergence):
 
 ## What each regression test protects
 
-`crates/ochna-server/tests/resilience.rs` (runs in the normal test job, about one second): a node that missed a notification
+`crates/contentera-server/tests/resilience.rs` (runs in the normal test job, about one second): a node that missed a notification
 catches up before it serves; a listener that reconnected catches up from the table; an unreachable database is 503
 with `Retry-After` (REST and GraphQL) and `/ready` goes red quickly; a node starts without the Flex database and Flex
 comes up by itself. Unit tests cover the 503 classification, the configuration, the shutdown deadline, the fault plan

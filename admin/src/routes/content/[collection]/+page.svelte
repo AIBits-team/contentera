@@ -47,7 +47,7 @@
     chosenFor = `${name}|${schemaKey}`;
     let saved: unknown = null;
     try {
-      saved = JSON.parse(localStorage.getItem(`ochna.columns.${name}`) ?? 'null');
+      saved = JSON.parse(localStorage.getItem(`contentera.columns.${name}`) ?? 'null');
     } catch {
       /* corrupt or unavailable: use defaults */
     }
@@ -57,7 +57,7 @@
   function setColumns(next: string[]) {
     chosen = next;
     try {
-      localStorage.setItem(`ochna.columns.${name}`, JSON.stringify(next));
+      localStorage.setItem(`contentera.columns.${name}`, JSON.stringify(next));
     } catch {
       /* not persisted */
     }
@@ -231,7 +231,7 @@
 </script>
 
 <svelte:head>
-  <title>{name} · Ochna admin</title>
+  <title>{name} · Contentera admin</title>
 </svelte:head>
 
 <div class="page-title">

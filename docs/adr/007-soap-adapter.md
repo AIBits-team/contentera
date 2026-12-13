@@ -22,7 +22,7 @@ and that follows the live schema, not completeness of the WS-* family. The scope
    because a role may read only some fields), and a typed filter per collection that mirrors the JSON filter language
    (operators per field type exactly as the query compiler allows them, `_and`/`_or`/`_not`). It is cached per schema
    version and the address is substituted per request, like `openapi.rs`.
-3. **Thin adapter.** `ochna-soap` decodes the body element into a `Call` (typed by the snapshot), `ochna-server`
+3. **Thin adapter.** `contentera-soap` decodes the body element into a `Call` (typed by the snapshot), `contentera-server`
    (`routes/soap.rs`) runs the `Call` through the same `Enforcer` methods the REST handlers use, and the `Reply` is encoded
    back. The permission for `(collection, action)` is checked *before* the body is interpreted, exactly like REST.
 4. **Errors.** Every error is a SOAP fault whose detail carries the REST code, message, HTTP status and details (the
@@ -30,19 +30,19 @@ and that follows the live schema, not completeness of the WS-* family. The scope
    also uses the code as subcode.
 5. **Authentication.** The `Authorization` header (Bearer JWT or API token), as REST. **WS-Security `UsernameToken` is not
    supported** and is rejected with a fault instead of being ignored: verifying a password per call needs a
-   credential check that creates no session, which `ochna-auth` does not offer, and it would add a second way to
+   credential check that creates no session, which `contentera-auth` does not offer, and it would add a second way to
    authenticate with its own throttling and audit questions. API tokens cover the machine-to-machine case.
 6. **WSDL access** needs `app_access` or admin, the same as `/schema` and `/openapi.json`: it enumerates the data model.
 7. **Hostile input.** A purpose-built XML reader on `quick-xml` (MIT): DTDs and entities are refused (not limited), no
    processing instructions, UTF-8 only, and limits on body size, depth, elements and attributes checked while reading.
-8. **Parity helper.** The crate exposes `ochna_soap::parity`, which encodes one logical operation as a REST request and as
+8. **Parity helper.** The crate exposes `contentera_soap::parity`, which encodes one logical operation as a REST request and as
    a SOAP request, sends both through caller-supplied transports and compares the outcomes (rows, total count, error
    code and status). It is the building block for the cross-protocol conformance suite.
 
 ## Consequences
 
 - A permission change cannot weaken or diverge on SOAP: there is no SOAP-specific authorisation. The REST permission
-  matrix scenario is replayed over REST and SOAP 1.1/1.2 in `crates/ochna-server/tests/soap.rs` and compared.
+  matrix scenario is replayed over REST and SOAP 1.1/1.2 in `crates/contentera-server/tests/soap.rs` and compared.
 - Clients generated from the WSDL see new collections and fields after regenerating the proxies; nothing is restarted.
 - The WSDL grows linearly with the number of collections (seven operations and about nine types each, twice in the
   bindings). Acceptable for the intended sizes; a large model will want per-request filtering or `?collections=`, TODO.
@@ -51,7 +51,7 @@ and that follows the live schema, not completeness of the WS-* family. The scope
 - The typed filter has `xs:all` semantics (each key once) because that is what the JSON object it mirrors can say and what
   client generators handle best (zeep, JAXB); repeated conditions are written through `_and`.
 - No WS-Security, WS-Addressing, MTOM or other transports. Adding `UsernameToken` later means a credential-check API in
-  `ochna-auth` plus an ADR.
+  `contentera-auth` plus an ADR.
 - SOAP 1.1 faults are HTTP 500 per the specification, except 401/413/429, which keep their status; this is a deliberate
   deviation so that HTTP tooling sees authentication and size problems.
 

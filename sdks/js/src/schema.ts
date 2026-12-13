@@ -1,4 +1,4 @@
-/** Field types of the Ochna schema. */
+/** Field types of the Contentera schema. */
 export type FieldType =
   | 'string'
   | 'text'

@@ -75,7 +75,7 @@
 </script>
 
 <svelte:head>
-  <title>Roles · Ochna admin</title>
+  <title>Roles · Contentera admin</title>
 </svelte:head>
 
 <AdminOnly>

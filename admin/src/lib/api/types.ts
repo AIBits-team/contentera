@@ -1,4 +1,4 @@
-/** Wire types for the Ochna backend (phase 0 schema contract + phase 1 REST). */
+/** Wire types for the Contentera backend (phase 0 schema contract + phase 1 REST). */
 
 export const FIELD_TYPES = [
   'string',
@@ -272,7 +272,7 @@ export interface Agent {
   cap_role_id: string | null;
   /** Change set proposals per UTC day (enforced). */
   max_runs_per_day: number | null;
-  /** Stored only: Ochna cannot see model tokens. */
+  /** Stored only: Contentera cannot see model tokens. */
   max_tokens_per_day: number | null;
   /** MCP tool calls per UTC day (enforced). */
   max_tool_calls_per_day?: number | null;

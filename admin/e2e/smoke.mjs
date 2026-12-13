@@ -13,7 +13,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const root = resolve(process.env.SMOKE_DIR || 'build-mock');
-const shots = process.env.SMOKE_SHOTS || join(tmpdir(), 'ochna-admin-shots');
+const shots = process.env.SMOKE_SHOTS || join(tmpdir(), 'contentera-admin-shots');
 mkdirSync(shots, { recursive: true });
 
 const TYPES = {
@@ -89,7 +89,7 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.goto(`${origin}/content/articles?page=2`);
   await page.waitForURL(/\/login\?next=/);
   expect(decodeURIComponent(search()).includes('/content/articles?page=2'), `next param lost: ${page.url()}`);
-  await page.getByRole('heading', { name: 'Sign in to Ochna' }).waitFor();
+  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
   await shot('01-login');
 });
 
@@ -120,7 +120,7 @@ await step('repeated failures hit the 429 throttle with a countdown', async () =
 
 await step('admin signs in and is sent to the original target', async () => {
   await page.getByLabel('Email').fill('admin@example.com');
-  await page.getByLabel('Password').fill('ochna-admin');
+  await page.getByLabel('Password').fill('contentera-admin');
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/content\/articles/);
   expect(search().includes('page=2'), `query lost: ${search()}`);
@@ -306,7 +306,7 @@ await step('API tokens: secret shown once with copy, then revoke', async () => {
   await page.getByTestId('create-token').click();
   await page.getByTestId('token-secret-panel').waitFor();
   const secret = await page.getByTestId('token-secret').innerText();
-  expect(/^ochna_pat_[a-z0-9]{40}$/.test(secret), `secret: ${secret}`);
+  expect(/^contentera_pat_[a-z0-9]{40}$/.test(secret), `secret: ${secret}`);
   await page.getByTestId('copy-token').click();
   await page.getByRole('button', { name: 'Copied' }).waitFor();
   const clip = await page.evaluate(() => navigator.clipboard.readText());
@@ -336,7 +336,7 @@ await step('agents: create, pause/resume, issue and revoke a token', async () =>
   await page.getByTestId('agent-tokens').getByLabel('Name').fill('nightly');
   await page.getByTestId('issue-agent-token').click();
   const secret = await page.getByTestId('agent-token-secret').innerText();
-  expect(/^ochna_agt_[a-z0-9]{40}$/.test(secret), `agent secret: ${secret}`);
+  expect(/^contentera_agt_[a-z0-9]{40}$/.test(secret), `agent secret: ${secret}`);
   await shot('10-agent-token');
   await page.getByRole('button', { name: 'Revoke token nightly' }).click();
   await page.getByRole('button', { name: 'Revoke token', exact: true }).click();
@@ -428,7 +428,7 @@ await step('sign out returns to the login page and drops the session', async () 
 
 await step('editor: limited navigation, no admin pages, field-restricted reads still list', async () => {
   await page.getByLabel('Email').fill('editor@example.com');
-  await page.getByLabel('Password').fill('ochna-editor');
+  await page.getByLabel('Password').fill('contentera-editor');
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/content/);
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');

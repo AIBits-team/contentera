@@ -1,15 +1,15 @@
 //! Playing one logical operation through one protocol.
 //!
-//! REST and GraphQL requests come from `ochna_graphql::parity::Parity`
+//! REST and GraphQL requests come from `contentera_graphql::parity::Parity`
 //! (which renders a [`LogicalOp`] for both), SOAP requests from
-//! `ochna_soap::parity` (which renders a [`Call`]). Every reply goes back
+//! `contentera_soap::parity` (which renders a [`Call`]). Every reply goes back
 //! through that crate's `*_outcome` function and is then reduced to [`Raw`],
 //! the one shape the runner compares.
 
-use ochna_graphql::parity::{GraphqlRequest, Outcome as GqlOutcome, Parity, RestReply};
-use ochna_query::{Filter, ItemVersion, SortSpec, Target};
-use ochna_schema::{CollectionDef, SchemaSnapshot};
-use ochna_soap::{
+use contentera_graphql::parity::{GraphqlRequest, Outcome as GqlOutcome, Parity, RestReply};
+use contentera_query::{Filter, ItemVersion, SortSpec, Target};
+use contentera_schema::{CollectionDef, SchemaSnapshot};
+use contentera_soap::{
     Call, ListArgs, SoapVersion,
     parity::{HttpReply, HttpRequest, Outcome as SoapOutcome},
 };
@@ -82,7 +82,7 @@ pub fn resolve(world: &World, op: &Op, snapshot: &SchemaSnapshot) -> Op {
         Op::Workflow { id, .. } => sub_s(id),
     }
     let all = |collection: &str| {
-        let mut out: Vec<String> = ochna_schema::ident::SYSTEM_COLUMNS
+        let mut out: Vec<String> = contentera_schema::ident::SYSTEM_COLUMNS
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -176,11 +176,11 @@ pub async fn run(client: &Client, snapshot: &SchemaSnapshot, proto: Proto, op: &
                 Ok(c) => c,
                 Err(why) => return Raw::NotExpressible(why),
             };
-            let req = ochna_soap::parity::soap_request(snapshot, &call, version);
+            let req = contentera_soap::parity::soap_request(snapshot, &call, version);
             let reply = send(client, req).await;
             from_soap(
                 op,
-                ochna_soap::parity::soap_outcome(snapshot, &call, &reply),
+                contentera_soap::parity::soap_outcome(snapshot, &call, &reply),
             )
         }
     }

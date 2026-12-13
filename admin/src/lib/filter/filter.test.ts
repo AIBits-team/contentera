@@ -44,7 +44,7 @@ const cond = (field: string, op: string, value = '', value2 = '') =>
 const toJson = (root: GroupNode) => treeToFilter(root, fields);
 
 describe('operator catalogue', () => {
-  it('covers every operator of ochna-query plus the _nempty shorthand', () => {
+  it('covers every operator of contentera-query plus the _nempty shorthand', () => {
     expect([...OPERATORS].sort()).toEqual(
       [
         '_eq', '_neq', '_lt', '_lte', '_gt', '_gte', '_in', '_nin', '_null', '_nnull', '_empty',

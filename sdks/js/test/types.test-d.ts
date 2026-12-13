@@ -8,17 +8,17 @@ import {
   type Page,
   type SystemFields
 } from '../src/index.js';
-import type { Article, ArticleCreate, ArticleUpdate, Collections } from './fixtures/ochna.generated.js';
+import type { Article, ArticleCreate, ArticleUpdate, Collections } from './fixtures/contentera.generated.js';
 
-const ochna = createClient<Collections>({ url: 'http://localhost:8080' });
-const articles = ochna.items('articles');
+const contentera = createClient<Collections>({ url: 'http://localhost:8080' });
+const articles = contentera.items('articles');
 
 describe('collection names', () => {
   it('accepts known collections only', () => {
-    ochna.items('articles');
-    ochna.items('categories');
+    contentera.items('articles');
+    contentera.items('categories');
     // @ts-expect-error unknown collection
-    ochna.items('nope');
+    contentera.items('nope');
   });
 });
 
@@ -45,7 +45,7 @@ describe('results', () => {
   });
 
   it('typed per collection', () => {
-    expectTypeOf(ochna.items('categories').list()).resolves.toEqualTypeOf<Collections['categories']['item'][]>();
+    expectTypeOf(contentera.items('categories').list()).resolves.toEqualTypeOf<Collections['categories']['item'][]>();
   });
 
   it('mutations return full items', () => {

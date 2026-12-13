@@ -38,7 +38,7 @@ export interface WebStorageLike {
  * Persist tokens in a Web Storage object (`localStorage`, `sessionStorage`).
  * Note that anything in web storage is readable by scripts on the page.
  */
-export function webTokenStorage(storage: WebStorageLike, key = 'ochna.tokens'): TokenStorage {
+export function webTokenStorage(storage: WebStorageLike, key = 'contentera.tokens'): TokenStorage {
   return {
     get() {
       const raw = storage.getItem(key);

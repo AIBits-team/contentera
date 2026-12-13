@@ -115,13 +115,13 @@
 </script>
 
 <svelte:head>
-  <title>API tokens · Ochna admin</title>
+  <title>API tokens · Contentera admin</title>
 </svelte:head>
 
 <AdminOnly>
   <div class="page-title"><h1>API tokens</h1></div>
   <p class="muted lead">
-    A token acts as its user, with that user's current role. Send it as <code>Authorization: Bearer ochna_pat_…</code>.
+    A token acts as its user, with that user's current role. Send it as <code>Authorization: Bearer contentera_pat_…</code>.
   </p>
 
   {#if created}
@@ -178,7 +178,7 @@
             {@const s = status(t)}
             <tr data-testid="token-row">
               <td>{t.name}</td>
-              <td><code>ochna_pat_{t.prefix}…</code></td>
+              <td><code>…{t.prefix}…</code></td>
               <td><span class="tag" class:ok={s === 'active'} class:danger={s === 'revoked'} class:warn={s === 'expired'}>{s}</span></td>
               <td>{formatTimestamp(t.created_at)}</td>
               <td>{t.expires_at ? formatTimestamp(t.expires_at) : 'never'}</td>

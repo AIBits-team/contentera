@@ -1,7 +1,7 @@
 import type { PlanStep } from './types';
 
 /** Base class for everything the client throws. */
-export class OchnaError extends Error {
+export class ContenteraError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = new.target.name;
@@ -9,13 +9,13 @@ export class OchnaError extends Error {
 }
 
 /** The request never produced an HTTP response (offline, DNS, CORS, timeout). */
-export class NetworkError extends OchnaError {}
+export class NetworkError extends ContenteraError {}
 
 /** The server answered, but with a body that does not match the contract. */
-export class ProtocolError extends OchnaError {}
+export class ProtocolError extends ContenteraError {}
 
 /** The server answered with a non-2xx status. */
-export class ApiError extends OchnaError {
+export class ApiError extends ContenteraError {
   readonly status: number;
   readonly body: unknown;
   /** `error.code` from the body, e.g. `validation_error`, `token_expired`. */

@@ -1,10 +1,10 @@
-# Ochna HTTP API, Phase 1 (auth, items, administration)
+# Contentera HTTP API, Phase 1 (auth, items, administration)
 
-This is the contract between `ochna-server` and its clients (admin UI, `@ochna/client`).
+This is the contract between `contentera-server` and its clients (admin UI, `@contentera/client`).
 It extends [`api-phase0.md`](api-phase0.md): the schema endpoints keep the shapes documented there
 (they are **not** wrapped in the `{data}` envelope) but now require authentication.
-Implemented in `crates/ochna-server/src/` (`routes/`, `enforce.rs`, `openapi.rs`); behaviour is covered by
-`crates/ochna-server/tests/`.
+Implemented in `crates/contentera-server/src/` (`routes/`, `enforce.rs`, `openapi.rs`); behaviour is covered by
+`crates/contentera-server/tests/`.
 
 ## Conventions
 
@@ -14,7 +14,7 @@ Implemented in `crates/ochna-server/src/` (`routes/`, `enforce.rs`, `openapi.rs`
   Exceptions that are not wrapped: `/health`, `/ready`, `/openapi.json` and the Phase 0 `/schema...` endpoints.
 - Every `204` response has an empty body.
 - Ids are UUID strings. Timestamps are RFC 3339 UTC. Decimals travel as strings.
-- Maximum request body: 2 MiB (`OCHNA_BODY_LIMIT_BYTES`); larger bodies get `413 payload_too_large`.
+- Maximum request body: 2 MiB (`CONTENTERA_BODY_LIMIT_BYTES`); larger bodies get `413 payload_too_large`.
 - Unknown keys in request bodies are rejected with `422 validation_error`, except in item data (checked against the
   collection: unknown field is `422 unknown_field`). Unknown query parameters on `GET /items/{c}` are `400 invalid_request`, and so is an unknown `meta` value.
 - Unknown routes are `404 not_found` and a wrong method `405 method_not_allowed`, both in the error envelope.
@@ -25,12 +25,12 @@ Implemented in `crates/ochna-server/src/` (`routes/`, `enforce.rs`, `openapi.rs`
 |---------|-----------|
 | no `Authorization` header | anonymous: the **Public** role's permissions apply |
 | `Authorization: Bearer <JWT>` | the user the access token was issued for |
-| `Authorization: Bearer ochna_pat_...` | the user owning the API token, with their *current* role |
-| `Authorization: Bearer ochna_agt_...` | an agent acting for its owner, with the owner's *current* role intersected with the agent's cap role ([ADR-010](adr/010-agent-principals.md)); `GET /users/me` adds an `agent` object |
+| `Authorization: Bearer contentera_pat_...` | the user owning the API token, with their *current* role |
+| `Authorization: Bearer contentera_agt_...` | an agent acting for its owner, with the owner's *current* role intersected with the agent's cap role ([ADR-010](adr/010-agent-principals.md)); `GET /users/me` adds an `agent` object |
 
 A header that is present but not a valid bearer credential is **never** downgraded to anonymous: it is `401`
 (`token_invalid`, or `token_expired` for an expired JWT / API token). Clients refresh on `token_expired`.
-Access tokens are JWTs valid for 15 minutes (configurable in `ochna-auth`) and verified statelessly: a role change or
+Access tokens are JWTs valid for 15 minutes (configurable in `contentera-auth`) and verified statelessly: a role change or
 suspension reaches an already issued JWT at its expiry (API tokens are checked against the database on every request).
 
 ### `POST /auth/login`
@@ -41,7 +41,7 @@ Body `{"email": "...", "password": "..."}` -> `200 {"data": {"access_token", "re
 
 ### `POST /auth/refresh`
 
-Body `{"refresh_token": "ochna_rt_..."}` -> `200`, same shape as login. The refresh token is single use: it is replaced by a
+Body `{"refresh_token": "contentera_rt_..."}` -> `200`, same shape as login. The refresh token is single use: it is replaced by a
 new one in the same response. Presenting an already used token revokes the whole session and returns `401 token_invalid`.
 `401 token_expired` when the refresh token itself expired.
 
@@ -64,7 +64,7 @@ then `false`.
 ## Items
 
 `{collection}` is the collection name (not the table name). Every item operation resolves the caller's permission for
-`(collection, action)` through the policy engine and hands the resulting scope to `ochna-query` (ADR-003).
+`(collection, action)` through the policy engine and hands the resulting scope to `contentera-query` (ADR-003).
 
 Permission outcome of any item request:
 
@@ -100,7 +100,7 @@ Query parameters (all optional):
 | parameter | meaning |
 |-----------|---------|
 | `fields` | comma separated field names (`id`, `created_at`, `updated_at` allowed); `*` = all readable |
-| `filter` | the JSON filter language of `ochna-query` (URL encoded JSON) |
+| `filter` | the JSON filter language of `contentera-query` (URL encoded JSON) |
 | `sort` | comma separated, leading `-` = descending: `-created_at,title` (rows are tie-broken by `id`) |
 | `limit` | 0..1000, default 100 (`400 limit_exceeded` above) |
 | `offset` | default 0 |
@@ -221,7 +221,7 @@ The password hash is never returned.
 | | |
 |-|-|
 | `GET /tokens?user_id=` | `{data: [token]}` of that user (default: the caller); newest first |
-| `POST /tokens` | `{name, user_id?, expires_at?}` (`user_id` default: the caller; `expires_at` RFC 3339, future) -> `201 {data: {...token, "token": "ochna_pat_..."}}`. **The secret is returned only here.** |
+| `POST /tokens` | `{name, user_id?, expires_at?}` (`user_id` default: the caller; `expires_at` RFC 3339, future) -> `201 {data: {...token, "token": "contentera_pat_..."}}`. **The secret is returned only here.** |
 | `DELETE /tokens/{id}` | `204`; revokes the token (idempotent) |
 
 ```json
@@ -275,7 +275,7 @@ an expired token `401 token_expired`. All checks run on every request.
 | `DELETE /agents/{id}` | `204`; deletes the agent and its tokens |
 | `POST /agents/{id}/pause`, `POST /agents/{id}/resume` | `{data: agent}` |
 | `GET /agents/{id}/tokens` | `{data: [token]}`, newest first |
-| `POST /agents/{id}/tokens` | `{name, expires_at?}` (default expiry: now + `OCHNA_AGENT_TOKEN_TTL_SECS`, 24 hours) -> `201 {data: {...token, "token": "ochna_agt_..."}}`. **The secret is returned only here.** |
+| `POST /agents/{id}/tokens` | `{name, expires_at?}` (default expiry: now + `CONTENTERA_AGENT_TOKEN_TTL_SECS`, 24 hours) -> `201 {data: {...token, "token": "contentera_agt_..."}}`. **The secret is returned only here.** |
 | `DELETE /agents/{id}/tokens/{tid}` | `204`; revokes the token (idempotent), effective on the next request |
 
 Budgets are stored only; they are not enforced yet. A role used as a cap cannot be deleted (`409 role_in_use`).
@@ -327,22 +327,22 @@ exists. Field type mapping: `string`,`text` -> string; `integer` -> integer (int
 | 429 | `too_many_attempts` | login throttle; `Retry-After` header, `details.retry_after` seconds |
 | 501 | `not_supported` | reserved features (relations) |
 | 503 | `schema_busy` | schema change in progress (Phase 0) |
-| 503 | `database_unavailable` | the database cannot be reached or refused the connection right now (restart, pool exhausted for longer than `OCHNA_DB_ACQUIRE_TIMEOUT_MS`); `Retry-After: 1`, safe to retry (a write's outcome is unknown only if the connection broke after the commit was sent) |
+| 503 | `database_unavailable` | the database cannot be reached or refused the connection right now (restart, pool exhausted for longer than `CONTENTERA_DB_ACQUIRE_TIMEOUT_MS`); `Retry-After: 1`, safe to retry (a write's outcome is unknown only if the connection broke after the commit was sent) |
 | 503 | `flex_unavailable` | the collection is a flex collection and the flex database is not reachable (or not configured on this node) |
-| 504 | `request_timeout` | the request took longer than `OCHNA_REQUEST_TIMEOUT_SECS`; for a write the outcome is unknown |
+| 504 | `request_timeout` | the request took longer than `CONTENTERA_REQUEST_TIMEOUT_SECS`; for a write the outcome is unknown |
 | 500 | `internal_error` | anything unexpected. The message is always `internal error`; details are only in the server log |
 
 ## Configuration (environment)
 
 | variable | default | meaning |
 |----------|---------|---------|
-| `DATABASE_URL`, `OCHNA_BIND`, `OCHNA_NODE_ID`, ... | | as in Phase 0 |
-| `OCHNA_JWT_SECRET` | **required** | HS256 secret, at least 32 bytes. The server refuses to start without it |
-| `OCHNA_DEV_INSECURE` | unset | `1`: a missing secret is replaced by a random one (sessions die on restart; a warning is logged) and CORS is permissive unless `OCHNA_CORS_ORIGINS` is set. Never use in production |
-| `OCHNA_ADMIN_EMAIL`, `OCHNA_ADMIN_PASSWORD` | unset | if both are set, the first administrator is created on startup when the database has no users yet (idempotent) |
-| `OCHNA_CORS_ORIGINS` | none (permissive in dev mode) | comma separated list of allowed origins, or `*` |
-| `OCHNA_BODY_LIMIT_BYTES` | `2097152` | maximum request body size |
-| `OCHNA_ACCESS_TOKEN_TTL_SECS` and the other `OCHNA_*` auth variables | | see `crates/ochna-auth/src/config.rs` |
+| `DATABASE_URL`, `CONTENTERA_BIND`, `CONTENTERA_NODE_ID`, ... | | as in Phase 0 |
+| `CONTENTERA_JWT_SECRET` | **required** | HS256 secret, at least 32 bytes. The server refuses to start without it |
+| `CONTENTERA_DEV_INSECURE` | unset | `1`: a missing secret is replaced by a random one (sessions die on restart; a warning is logged) and CORS is permissive unless `CONTENTERA_CORS_ORIGINS` is set. Never use in production |
+| `CONTENTERA_ADMIN_EMAIL`, `CONTENTERA_ADMIN_PASSWORD` | unset | if both are set, the first administrator is created on startup when the database has no users yet (idempotent) |
+| `CONTENTERA_CORS_ORIGINS` | none (permissive in dev mode) | comma separated list of allowed origins, or `*` |
+| `CONTENTERA_BODY_LIMIT_BYTES` | `2097152` | maximum request body size |
+| `CONTENTERA_ACCESS_TOKEN_TTL_SECS` and the other `CONTENTERA_*` auth variables | | see `crates/contentera-auth/src/config.rs` |
 
 ## Example session
 

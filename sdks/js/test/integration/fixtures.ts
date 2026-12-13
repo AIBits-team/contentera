@@ -1,4 +1,4 @@
-import { createClient, type OchnaClient } from '../../src/index.js';
+import { createClient, type ContenteraClient } from '../../src/index.js';
 import { adminClient, uid, url } from './env.js';
 
 export const PASSWORD = 'correct horse battery staple 42';
@@ -18,12 +18,12 @@ export interface TestUser {
   password: string;
   roleId: string | null;
   /** A client logged in as this user. */
-  client: OchnaClient;
+  client: ContenteraClient;
 }
 
 /** Create a role (or none) with the given permissions and a user holding it. */
 export async function createUser(
-  admin: OchnaClient,
+  admin: ContenteraClient,
   opts: { role?: { app_access?: boolean; permissions?: PermissionSpec[] } | null } = {}
 ): Promise<TestUser> {
   const suffix = uid();
@@ -51,7 +51,7 @@ export async function createUser(
 
 /** Create an API token for a user. Returns the secret. */
 export async function createApiToken(
-  admin: OchnaClient,
+  admin: ContenteraClient,
   userId: string,
   extra: { expires_at?: string } = {}
 ): Promise<{ id: string; token: string }> {

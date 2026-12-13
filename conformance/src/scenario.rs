@@ -16,8 +16,8 @@
 
 use serde_json::Value as Json;
 
-pub use ochna_graphql::parity::{BulkTarget, ListOp, LogicalOp as Op};
-pub use ochna_query::WorkflowOp;
+pub use contentera_graphql::parity::{BulkTarget, ListOp, LogicalOp as Op};
+pub use contentera_query::WorkflowOp;
 
 /// The four ways of reaching the node. SOAP 1.1 and 1.2 share an adapter but
 /// not their wire format, so both are run.
@@ -73,7 +73,7 @@ pub struct UserSpec {
     pub role: Option<&'static str>,
 }
 
-/// An API token (`ochna_pat_...`) of a fixture user, a principal of its own.
+/// An API token (`contentera_pat_...`) of a fixture user, a principal of its own.
 #[derive(Debug, Clone)]
 pub struct TokenSpec {
     pub name: &'static str,
@@ -377,8 +377,8 @@ impl ListB {
         self.0.sort = keys
             .iter()
             .map(|k| match k.strip_prefix('-') {
-                Some(f) => ochna_query::SortSpec::desc(f),
-                None => ochna_query::SortSpec::asc(*k),
+                Some(f) => contentera_query::SortSpec::desc(f),
+                None => contentera_query::SortSpec::asc(*k),
             })
             .collect();
         self

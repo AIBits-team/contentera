@@ -117,7 +117,7 @@
 </script>
 
 <svelte:head>
-  <title>New collection · Ochna admin</title>
+  <title>New collection · Contentera admin</title>
 </svelte:head>
 
 <h1>New collection</h1>

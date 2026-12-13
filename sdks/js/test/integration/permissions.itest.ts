@@ -1,23 +1,23 @@
 // Permission enforcement as seen through the SDK: row scope, field allow-lists, presets,
 // validation, the Public role, API tokens and GET /schema authorisation.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OchnaError, createClient, type OchnaClient } from '../../src/index.js';
+import { ContenteraError, createClient, type ContenteraClient } from '../../src/index.js';
 import { NOTE, enabled, uid, url } from './env.js';
 import { adminClient, createApiToken, createUser, type TestUser } from './fixtures.js';
 
-let admin: OchnaClient;
+let admin: ContenteraClient;
 
-async function failure(p: Promise<unknown>): Promise<OchnaError> {
+async function failure(p: Promise<unknown>): Promise<ContenteraError> {
   try {
     await p;
   } catch (e) {
-    expect(e).toBeInstanceOf(OchnaError);
-    return e as OchnaError;
+    expect(e).toBeInstanceOf(ContenteraError);
+    return e as ContenteraError;
   }
   throw new Error('expected the promise to reject');
 }
 
-async function expectError(p: Promise<unknown>, status: number, code: string): Promise<OchnaError> {
+async function expectError(p: Promise<unknown>, status: number, code: string): Promise<ContenteraError> {
   const e = await failure(p);
   expect({ status: e.status, code: e.code }).toEqual({ status, code });
   return e;
@@ -64,7 +64,7 @@ describe.skipIf(!enabled)('permissions against the real server', () => {
   it('presets force the owner on create; read, update and delete are scoped to the caller rows', async () => {
     const mine = await alice.client.items(NOTE).create({ title: 'alice note', batch, owner: bob.id }).catch((e: unknown) => e);
     // `owner` is outside alice's write allow-list, so sending it is rejected rather than silently dropped
-    expect((mine as OchnaError).code).toBe('field_not_allowed');
+    expect((mine as ContenteraError).code).toBe('field_not_allowed');
 
     const a = await alice.client.items(NOTE).create({ title: 'alice note', batch });
     expect(a).toMatchObject({ title: 'alice note', owner: alice.id, status: 'draft' });

@@ -6,7 +6,7 @@
 
 ## Context
 
-Ochna aims to expose the same content through several protocols: REST, GraphQL and SOAP
+Contentera aims to expose the same content through several protocols: REST, GraphQL and SOAP
 initially, with gRPC and OData considered later. If each protocol is implemented
 independently against the storage layer, behaviour diverges: validation, filtering,
 pagination semantics and, most importantly, permission checks end up duplicated and

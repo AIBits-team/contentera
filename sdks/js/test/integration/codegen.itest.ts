@@ -1,4 +1,4 @@
-// `ochna codegen` against the live server: the CLI, the generated code compiling under tsc, the
+// `contentera codegen` against the live server: the CLI, the generated code compiling under tsc, the
 // committed generated file not drifting, generated types matching real rows, and /openapi.json
 // agreeing with /schema.
 import { spawnSync } from 'node:child_process';
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { run, type CliIO } from '../../src/cli/main.js';
-import { createClient, generateTypes, parseSchema, type OchnaClient, type SchemaSnapshot } from '../../src/index.js';
+import { createClient, generateTypes, parseSchema, type ContenteraClient, type SchemaSnapshot } from '../../src/index.js';
 import { ARTICLE, NOTE, enabled, sleep, uid, url } from './env.js';
 import { adminClient, createApiToken, createUser } from './fixtures.js';
 
@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const COMMITTED = join(here, 'e2e.generated.ts');
 
-let admin: OchnaClient;
+let admin: ContenteraClient;
 let dir: string;
 let patToken: string;
 
@@ -52,16 +52,16 @@ function tsc(files: string[]): { status: number | null; output: string } {
 }
 
 /** The part of a generated file that is independent of the schema version. */
-const withoutVersion = (text: string) => text.replace(/export (declare )?const OchnaSchemaVersion[^\n]*\n/, '');
+const withoutVersion = (text: string) => text.replace(/export (declare )?const ContenteraSchemaVersion[^\n]*\n/, '');
 
 function onlyE2e(schema: SchemaSnapshot): SchemaSnapshot {
   return { ...schema, collections: schema.collections.filter((c) => c.name === ARTICLE || c.name === NOTE) };
 }
 
-describe.skipIf(!enabled)('ochna codegen against the real server', () => {
+describe.skipIf(!enabled)('contentera codegen against the real server', () => {
   beforeAll(async () => {
     admin = await adminClient();
-    dir = mkdtempSync(join(tmpdir(), 'ochna-e2e-codegen-'));
+    dir = mkdtempSync(join(tmpdir(), 'contentera-e2e-codegen-'));
     const me = await admin.auth.me();
     patToken = (await createApiToken(admin, me.id)).token;
   });
@@ -71,7 +71,7 @@ describe.skipIf(!enabled)('ochna codegen against the real server', () => {
   });
 
   it('writes the types of GET /schema using an API token, and is a no-op the second time', async () => {
-    const env = { OCHNA_URL: url(), OCHNA_TOKEN: patToken };
+    const env = { CONTENTERA_URL: url(), CONTENTERA_TOKEN: patToken };
     const first = cli(['codegen', '--out', 'live.generated.ts'], env);
     expect(await first.done).toBe(0);
     expect(first.err).toEqual([]);
@@ -90,7 +90,7 @@ describe.skipIf(!enabled)('ochna codegen against the real server', () => {
   });
 
   it('tsc accepts the generated types', async () => {
-    const env = { OCHNA_URL: url(), OCHNA_TOKEN: patToken };
+    const env = { CONTENTERA_URL: url(), CONTENTERA_TOKEN: patToken };
     expect(await cli(['codegen', '--out', 'full.generated.ts'], env).done).toBe(0);
     expect(await cli(['codegen', '--out', 'full.d.ts'], env).done).toBe(0);
     writeFileSync(
@@ -126,26 +126,26 @@ describe.skipIf(!enabled)('ochna codegen against the real server', () => {
     const schema = onlyE2e(parseSchema(await admin.schema.get()));
     expect(schema.collections.map((c) => c.name)).toEqual([ARTICLE, NOTE]);
     const fresh = generateTypes(schema);
-    if (process.env.OCHNA_E2E_UPDATE_GENERATED === '1') writeFileSync(COMMITTED, fresh);
+    if (process.env.CONTENTERA_E2E_UPDATE_GENERATED === '1') writeFileSync(COMMITTED, fresh);
     expect(withoutVersion(readFileSync(COMMITTED, 'utf8'))).toBe(withoutVersion(fresh));
   });
 
   it('exit codes and messages: 401 without a token, 403 without app access, 1 for an unreachable server', async () => {
-    const anon = cli(['codegen', '--out', 'x.ts'], { OCHNA_URL: url() });
+    const anon = cli(['codegen', '--out', 'x.ts'], { CONTENTERA_URL: url() });
     expect(await anon.done).toBe(1);
     expect(anon.err.join('')).toContain('401 unauthenticated');
 
     const user = await createUser(admin);
     const { token } = await createApiToken(admin, user.id);
-    const noApp = cli(['codegen', '--out', 'x.ts'], { OCHNA_URL: url(), OCHNA_TOKEN: token });
+    const noApp = cli(['codegen', '--out', 'x.ts'], { CONTENTERA_URL: url(), CONTENTERA_TOKEN: token });
     expect(await noApp.done).toBe(1);
     expect(noApp.err.join('')).toContain('403 forbidden');
 
-    const bad = cli(['codegen', '--out', 'x.ts'], { OCHNA_URL: url(), OCHNA_TOKEN: 'garbage' });
+    const bad = cli(['codegen', '--out', 'x.ts'], { CONTENTERA_URL: url(), CONTENTERA_TOKEN: 'garbage' });
     expect(await bad.done).toBe(1);
     expect(bad.err.join('')).toContain('401 token_invalid');
 
-    const down = cli(['codegen', '--out', 'x.ts'], { OCHNA_URL: 'http://127.0.0.1:1' });
+    const down = cli(['codegen', '--out', 'x.ts'], { CONTENTERA_URL: 'http://127.0.0.1:1' });
     expect(await down.done).toBe(1);
     expect(down.err.join('')).toMatch(/Network request failed/);
   });
@@ -153,7 +153,7 @@ describe.skipIf(!enabled)('ochna codegen against the real server', () => {
   it('--watch rewrites the file when the live schema version changes', async () => {
     const name = `e2e_watch_${uid()}`;
     const ac = new AbortController();
-    const watch = cli(['codegen', '--watch', '--interval', '0.2', '--out', 'watch.generated.ts'], { OCHNA_URL: url(), OCHNA_TOKEN: patToken }, { signal: ac.signal });
+    const watch = cli(['codegen', '--watch', '--interval', '0.2', '--out', 'watch.generated.ts'], { CONTENTERA_URL: url(), CONTENTERA_TOKEN: patToken }, { signal: ac.signal });
     try {
       const file = join(dir, 'watch.generated.ts');
       await waitFor(() => readFileSafe(file).includes('export interface E2eArticle'));
@@ -258,7 +258,7 @@ describe.skipIf(!enabled)('generated types describe what the server really retur
 describe.skipIf(!enabled)('GET /openapi.json agrees with GET /schema', () => {
   interface OpenApi {
     openapi: string;
-    'x-ochna-schema-version': number;
+    'x-contentera-schema-version': number;
     paths: Record<string, Record<string, { operationId?: string; responses: Record<string, unknown> }>>;
     components: { schemas: Record<string, { type: string; properties: Record<string, { type: string | string[]; format?: string }>; required?: string[] }> };
   }
@@ -273,8 +273,8 @@ describe.skipIf(!enabled)('GET /openapi.json agrees with GET /schema', () => {
     const doc = await admin.request<OpenApi>('GET', '/openapi.json');
     const after = parseSchema(await admin.schema.get());
     expect(doc.openapi).toMatch(/^3\.1\./);
-    expect(doc['x-ochna-schema-version']).toBeGreaterThanOrEqual(before.version);
-    expect(doc['x-ochna-schema-version']).toBeLessThanOrEqual(after.version);
+    expect(doc['x-contentera-schema-version']).toBeGreaterThanOrEqual(before.version);
+    expect(doc['x-contentera-schema-version']).toBeLessThanOrEqual(after.version);
 
     for (const name of [ARTICLE, NOTE]) {
       const fields = after.collections.find((c) => c.name === name)!.fields;

@@ -5,18 +5,18 @@ A collection is created in one of two **modes** and keeps it for its life:
 | Mode | Storage | Schema changes |
 | ---- | ------- | -------------- |
 | `typed` (default) | one PostgreSQL table `c_<name>` in the main database | DDL, planned and classified ([api-phase0.md](api-phase0.md)) |
-| `flex` | entity-attribute-value rows in the **flex database** ([ADR-008](adr/008-flex-eav-service.md), `crates/ochna-flex`) | registry changes only, no DDL |
+| `flex` | entity-attribute-value rows in the **flex database** ([ADR-008](adr/008-flex-eav-service.md), `crates/contentera-flex`) | registry changes only, no DDL |
 
 A flex collection is served through the same protocols as a typed one (REST `/items`, GraphQL, SOAP, OpenAPI), with the
 **same permission semantics**: the same roles and permissions (field lists, row filter, presets, validation), the same
 post-write scope check with rollback, the same error codes. The permission model does not know which store holds the items.
-That is checked, not assumed: `crates/ochna-server/tests/flex_parity.rs` runs several hundred requests (every role, reads, creates,
+That is checked, not assumed: `crates/contentera-server/tests/flex_parity.rs` runs several hundred requests (every role, reads, creates,
 updates, bulk writes, deletes, hidden fields, scope violations) against a typed and a flex collection with the same fields and
 permissions and compares the answers line by line (status, error code and message, body).
 
 ## Turning it on
 
-Set `OCHNA_FLEX_DATABASE_URL` (see [configuration.md](configuration.md)) to a PostgreSQL database that is **not** the main one.
+Set `CONTENTERA_FLEX_DATABASE_URL` (see [configuration.md](configuration.md)) to a PostgreSQL database that is **not** the main one.
 The server connects at startup, applies the flex migrations and starts listening for registry changes. Without the variable
 there is no flex pool, typed collections are unaffected, and:
 
@@ -89,16 +89,16 @@ POST /schema/collections
 ## Other protocols
 
 GraphQL, SOAP and OpenAPI are generated from the registry snapshot and run every operation through the enforcement point
-(`crates/ochna-server/src/enforce.rs`), which picks the storage backend per collection. A flex collection therefore appears in all
+(`crates/contentera-server/src/enforce.rs`), which picks the storage backend per collection. A flex collection therefore appears in all
 three exactly like a typed one (`<name>_list`, `create_<name>`..., the SOAP operations and the OpenAPI paths and component
-schemas), and nothing in the adapters needed to change. `crates/ochna-server/tests/flex_protocols.rs` checks this: a GraphQL run
+schemas), and nothing in the adapters needed to change. `crates/contentera-server/tests/flex_protocols.rs` checks this: a GraphQL run
 and a SOAP run of the same operations as a restricted role on a typed and a flex collection give identical results; SOAP reads
 agree with REST; the OpenAPI schemas of both are identical apart from the name.
 
 Known limits of that:
 
 - Only **declared** fields exist for these adapters (see inference above).
-- The OpenAPI document marks the storage mode of a collection with the extension `x-ochna-mode` (`typed` | `flex`) on its schemas.
+- The OpenAPI document marks the storage mode of a collection with the extension `x-contentera-mode` (`typed` | `flex`) on its schemas.
 - `_icontains`-style operators and the like are exposed by GraphQL per field type as for typed collections, and behave the same.
 
 ## Operations
@@ -111,7 +111,7 @@ Known limits of that:
   non-destructive: it never retires, retypes or renames, and an attribute that differs from the declared field is only logged.
   A flex collection that the registry does not know but exists in the flex database is left alone (and is replaced if the same
   name is created later).
-- Changing `OCHNA_FLEX_DATABASE_URL` to a different database does not move data; the startup repair would create empty collections.
+- Changing `CONTENTERA_FLEX_DATABASE_URL` to a different database does not move data; the startup repair would create empty collections.
 
 ## Promotion: a flex collection becomes typed
 
@@ -154,7 +154,7 @@ every combination of typed and flex collections.
   merged by `id = ANY`, a saga for writes that cannot be one transaction) is in [ADR-018](adr/018-flex-unique-promotion-and-relations.md)
   as a proposal; it needs a reconciler for typed rows whose flex part failed to write.
 - Promotion in the other direction (typed to flex), promotion of a single attribute, and online (non-blocking) promotion.
-- Multi-valued attributes, full-text/trigram indexes on flex data, entity change events, the gRPC `ochna.flex.v1`
+- Multi-valued attributes, full-text/trigram indexes on flex data, entity change events, the gRPC `contentera.flex.v1`
   service, and an optimistic-concurrency API.
 - Showing inferred attributes in the schema, GraphQL, SOAP and OpenAPI.
 - Foreign-key integrity, SOAP relation traversal, nested expansion and filters across relations.

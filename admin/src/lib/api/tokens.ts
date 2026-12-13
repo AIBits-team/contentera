@@ -6,7 +6,7 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export const REFRESH_KEY = 'ochna.refresh_token';
+export const REFRESH_KEY = 'contentera.refresh_token';
 
 /**
  * Token holder.
@@ -28,6 +28,15 @@ export class TokenStore {
 
   constructor(storage: StorageLike | null) {
     this.#storage = storage;
+    try {
+      const previous = storage?.getItem('ochna.refresh_token');
+      if (previous && storage) {
+        if (!storage.getItem(REFRESH_KEY)) storage.setItem(REFRESH_KEY, previous);
+        storage.removeItem('ochna.refresh_token');
+      }
+    } catch {
+      /* Storage may be unavailable or read-only. */
+    }
   }
 
   get access(): string | null {

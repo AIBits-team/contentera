@@ -117,7 +117,7 @@ later slice:
 
 ### 5. OpenAPI: the storage mode is visible
 
-Component schemas of collections carry the extension `x-ochna-mode: "typed" | "flex"`, and read operations document the
+Component schemas of collections carry the extension `x-contentera-mode: "typed" | "flex"`, and read operations document the
 `expand` query parameter. The admin and the JS SDK types/codegen know `mode`, `infer_attributes` and `max_attributes`.
 
 ## Consequences

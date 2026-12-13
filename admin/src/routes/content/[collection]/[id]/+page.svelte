@@ -50,7 +50,7 @@
 </script>
 
 <svelte:head>
-  <title>Edit {name} item · Ochna admin</title>
+  <title>Edit {name} item · Contentera admin</title>
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">

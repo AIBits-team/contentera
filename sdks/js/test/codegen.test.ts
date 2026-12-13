@@ -25,8 +25,8 @@ describe('generateTypes', () => {
     expect(generateTypes(schema)).toMatchSnapshot();
   });
 
-  it('the committed fixture is up to date (run `node dist/cli.js codegen --from-file test/fixtures/schema.json --out test/fixtures/ochna.generated.ts` after changing the generator)', () => {
-    expect(readFileSync(fixture('ochna.generated.ts'), 'utf8')).toBe(generateTypes(schema));
+  it('the committed fixture is up to date (run `node dist/cli.js codegen --from-file test/fixtures/schema.json --out test/fixtures/contentera.generated.ts` after changing the generator)', () => {
+    expect(readFileSync(fixture('contentera.generated.ts'), 'utf8')).toBe(generateTypes(schema));
   });
 
   it('maps types, nullability and optionality', () => {
@@ -77,8 +77,8 @@ describe('generateTypes', () => {
   });
 
   it('emits declarations for .d.ts output', () => {
-    expect(generateTypes(schema)).toContain('export const OchnaSchemaVersion = 7;');
-    expect(generateTypes(schema, { declaration: true })).toContain('export declare const OchnaSchemaVersion: 7;');
+    expect(generateTypes(schema)).toContain('export const ContenteraSchemaVersion = 7;');
+    expect(generateTypes(schema, { declaration: true })).toContain('export declare const ContenteraSchemaVersion: 7;');
   });
 
   it('handles an empty schema', () => {
@@ -132,7 +132,7 @@ describe('odd names', () => {
     for (const n of all) expect(n).toMatch(/^[A-Za-z_$][A-Za-z0-9_$]*$/);
     // reserved names are never used for items
     for (const n of names.values()) {
-      expect(['Collections', 'OchnaSchemaVersion', 'Record', 'String', 'Array']).not.toContain(n.item);
+      expect(['Collections', 'ContenteraSchemaVersion', 'Record', 'String', 'Array']).not.toContain(n.item);
     }
   });
 
@@ -161,7 +161,7 @@ describe('odd names', () => {
   });
 
   it('produces code that type-checks, as .ts and as .d.ts', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ochna-gen-'));
+    const dir = mkdtempSync(join(tmpdir(), 'contentera-gen-'));
     try {
       writeFileSync(join(dir, 'a.generated.ts'), generateTypes(odd));
       writeFileSync(join(dir, 'b.generated.d.ts'), generateTypes(odd, { declaration: true }));

@@ -147,7 +147,7 @@
 </script>
 
 <svelte:head>
-  <title>{set ? set.title : 'Change set'} · Ochna admin</title>
+  <title>{set ? set.title : 'Change set'} · Contentera admin</title>
 </svelte:head>
 
 <p class="back"><a href="/change-sets">&larr; All change sets</a></p>

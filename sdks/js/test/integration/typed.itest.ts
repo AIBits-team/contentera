@@ -1,22 +1,22 @@
-// The generated types (e2e.generated.ts, produced by `ochna codegen` from the live schema and kept
+// The generated types (e2e.generated.ts, produced by `contentera codegen` from the live schema and kept
 // in sync by codegen.itest.ts) used for real: compile-time checks via `pnpm typecheck`, and the
 // same calls executed against the server.
 import { beforeAll, describe, expect, expectTypeOf, it } from 'vitest';
-import { createClient, f, type Filter, type OchnaClient } from '../../src/index.js';
+import { createClient, f, type Filter, type ContenteraClient } from '../../src/index.js';
 import { enabled, uid, url } from './env.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from './env.js';
 import type { Collections, E2eArticle, E2eNote } from './e2e.generated.js';
 
-let ochna: OchnaClient<Collections>;
+let contentera: ContenteraClient<Collections>;
 
 describe.skipIf(!enabled)('generated types against the real server', () => {
   beforeAll(async () => {
-    ochna = createClient<Collections>({ url: url() });
-    await ochna.auth.login({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    contentera = createClient<Collections>({ url: url() });
+    await contentera.auth.login({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
   });
 
   it('create/get/update/list are typed from the schema and behave as typed', async () => {
-    const articles = ochna.items('e2e_article');
+    const articles = contentera.items('e2e_article');
     const batch = uid();
     const created = await articles.create({ title: 'typed', views: 3, batch, published_at: '2026-01-01T00:00:00Z', meta: { any: 'thing' } });
     expectTypeOf(created).toEqualTypeOf<E2eArticle>();
@@ -43,7 +43,7 @@ describe.skipIf(!enabled)('generated types against the real server', () => {
   });
 
   it('typed filters, f helpers, page, count and bulk operations', async () => {
-    const articles = ochna.items('e2e_article');
+    const articles = contentera.items('e2e_article');
     const batch = uid();
     await articles.createMany([
       { title: 'a', views: 1, batch },
@@ -69,7 +69,7 @@ describe.skipIf(!enabled)('generated types against the real server', () => {
   });
 
   it('a second collection keeps its own types', async () => {
-    const notes = ochna.items('e2e_note');
+    const notes = contentera.items('e2e_note');
     const batch = uid();
     const note = await notes.create({ title: 'n', batch });
     expectTypeOf(note).toEqualTypeOf<E2eNote>();
@@ -77,7 +77,7 @@ describe.skipIf(!enabled)('generated types against the real server', () => {
     // @ts-expect-error `slug` belongs to e2e_article
     void notes.list({ fields: ['slug'] }).catch(() => undefined);
     // @ts-expect-error unknown collection
-    void ochna.items('nope');
+    void contentera.items('nope');
     await notes.delete(note.id);
   });
 });

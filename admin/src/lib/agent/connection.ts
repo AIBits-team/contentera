@@ -4,7 +4,7 @@
  * `/mcp` endpoint of the same server.
  */
 
-const KEY = (agentId: string) => `ochna.agent-token.${agentId}`;
+const KEY = (agentId: string) => `contentera.agent-token.${agentId}`;
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -37,7 +37,7 @@ export function saveAgentToken(agentId: string, token: string, store: KeyValueSt
   }
 }
 
-/** A cheap sanity check before sending: agent tokens look like `ochna_agt_...`. */
+/** A cheap sanity check before sending: agent tokens look like `contentera_agt_...`. */
 export function looksLikeAgentToken(token: string): boolean {
-  return /^ochna_agt_[A-Za-z0-9_-]{8,}$/.test(token.trim());
+  return /^(?:contentera|ochna)_agt_[A-Za-z0-9_-]{8,}$/.test(token.trim());
 }

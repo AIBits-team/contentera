@@ -1,9 +1,9 @@
 # Change sets
 
 Agents never write directly. Every write an agent (or a person, if they choose) wants to make is
-submitted as a **change set**: a list of operations that Ochna plans with a dry run, decides on,
+submitted as a **change set**: a list of operations that Contentera plans with a dry run, decides on,
 applies in one transaction and can undo. Design: [ADR-012](adr/012-change-sets.md). Code:
-`crates/ochna-changeset`, routes in `crates/ochna-server/src/routes/change_sets.rs`.
+`crates/contentera-changeset`, routes in `crates/contentera-server/src/routes/change_sets.rs`.
 
 ```text
 propose -> plan (dry run) -> decide -> approve -> apply (one transaction) -> undo (a new change set)
@@ -33,7 +33,7 @@ Statuses: `proposed`, `applied`, `rejected`, `failed` (apply failed and was roll
 
 ## Endpoints
 
-All need authentication (`Authorization: Bearer <JWT, ochna_pat_... or ochna_agt_...>`). "The author" is the
+All need authentication (`Authorization: Bearer <JWT, contentera_pat_... or contentera_agt_...>`). "The author" is the
 user who proposed the set, or for an agent's set the agent itself and the owner it acts for. Agents can also
 use the MCP tools `propose_changes`, `get_change_set` and `list_change_sets` ([mcp.md](mcp.md)).
 
@@ -126,7 +126,7 @@ produces, and only administrators may use it:
 
 `permission` mirrors `PUT /roles/{id}/permissions` (`"role": null` is the Public role). A permission change is
 planned and decided (it always needs a person), but **applying it is not supported yet**: approving returns `501
-not_supported` and the set becomes `failed`; it needs a transactional variant in `ochna-auth`.
+not_supported` and the set becomes `failed`; it needs a transactional variant in `contentera-auth`.
 
 `publish` applies on a collection with a [content workflow](content-workflow.md) ([ADR-013](adr/013-content-workflow.md)):
 it publishes the item (`"unpublish": true` takes it back to `draft`), with the author's `publish` permission, in the set's
@@ -175,7 +175,7 @@ what the change costs: a `rewrite` step rewrites the table inside the dry run (t
 
 ## Decisions
 
-`decide(plan, level)` is a pure function (`ochna_changeset::decide`):
+`decide(plan, level)` is a pure function (`contentera_changeset::decide`):
 
 1. any denied or failing operation: `refused`;
 2. **fixed rule**: a `destructive` step or a `permission` operation: `needs_approval`, at every level;
@@ -185,11 +185,11 @@ what the change costs: a `rewrite` step rewrites the table inside the dry run (t
 6. `publish`: like `edit`, publish operations included.
 
 `rewrite` schema steps always need a person. Except for published items of a typed workflow
-collection (where an update is a real pending version, ADR-017), Ochna has no draft storage: a `draft` write is a
+collection (where an update is a real pending version, ADR-017), Contentera has no draft storage: a `draft` write is a
 normal write that the author promises is a draft, so treat `draft` as a narrower `edit`.
 
 The level belongs to the author's account and is never taken from the request: it is the agent
-account's `autonomy_level` (`ochna_auth::AutonomyLevel`, ADR-010), read from the agent token. Only
+account's `autonomy_level` (`contentera_auth::AutonomyLevel`, ADR-010), read from the agent token. Only
 agents have one, so only agents' sets auto-apply. API tokens are automation without a level (their
 sets wait); a set proposed by a person is applied only by an explicit approve, even when the decision
 is `auto_apply`.
@@ -251,7 +251,7 @@ later edits by others: undoing a create deletes the item even if it changed sinc
 
 ```http
 POST /change-sets
-Authorization: Bearer ochna_agt_...
+Authorization: Bearer contentera_agt_...
 
 {"title": "Add reading time", "reason": "requested in the editorial channel",
  "ops": [
@@ -303,7 +303,7 @@ makes the step happen, so a rolled-back apply leaves no entries.
 ## Rust API
 
 ```rust
-use ochna_changeset::{Author, AutonomyLevel, ChangeSetService, Proposal, decide};
+use contentera_changeset::{Author, AutonomyLevel, ChangeSetService, Proposal, decide};
 
 let svc = ChangeSetService::new(schema_service, auth_service, Arc::new(enforcer));
 svc.migrate().await?;
@@ -314,7 +314,7 @@ svc.reject(id, &who, Some("not now".into())).await?;
 svc.undo(id, &who, Author::user(who.user_id)).await?;
 ```
 
-`ochna-server` builds the service in `AppState` with its `Enforcer` as the `ItemGate` (which also records
+`contentera-server` builds the service in `AppState` with its `Enforcer` as the `ItemGate` (which also records
 schema changes and lifecycle steps in the activity log through `ItemGate::schema_applied` / `ItemGate::event`),
 and runs the crate's migrations at start-up. An agent author is `Author { kind: AuthorKind::Agent, id: agent_id,
 on_behalf_of: Some(owner_id), autonomy: Some(level) }`.

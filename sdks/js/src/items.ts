@@ -1,4 +1,4 @@
-import { OchnaError } from './errors.js';
+import { ContenteraError } from './errors.js';
 import type { Transport } from './http.js';
 import { listParams, serializeFilter } from './query.js';
 import type {
@@ -24,7 +24,7 @@ export interface ItemsHandle<T extends object, Create extends object, Update ext
     query?: ListQuery<T, F>,
     options?: RequestOptions
   ): Promise<Page<Selected<T, F>>>;
-  /** Fetch one item by id. Rejects with an `OchnaError` (`status` 404) if it does not exist. */
+  /** Fetch one item by id. Rejects with an `ContenteraError` (`status` 404) if it does not exist. */
   get<const F extends readonly FieldName<T>[] | undefined = undefined>(
     id: string,
     query?: GetQuery<T, F>,
@@ -50,7 +50,7 @@ interface Envelope<D> {
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller picks the payload type
 function unwrap<D>(body: unknown): D {
   if (typeof body !== 'object' || body === null || !('data' in body)) {
-    throw new OchnaError({
+    throw new ContenteraError({
       status: 0,
       code: 'invalid_response',
       message: 'The server response has no `data` member'
@@ -62,7 +62,7 @@ function unwrap<D>(body: unknown): D {
 function totalCount(body: unknown): number {
   const total = (body as Partial<Envelope<unknown>> | undefined)?.meta?.total_count;
   if (typeof total !== 'number') {
-    throw new OchnaError({
+    throw new ContenteraError({
       status: 0,
       code: 'invalid_response',
       message: 'The server response has no `meta.total_count`'

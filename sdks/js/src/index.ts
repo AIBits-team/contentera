@@ -1,5 +1,5 @@
 export { createClient } from './client.js';
-export type { AuthApi, CurrentUser, LoginCredentials, OchnaClient, SchemaApi } from './client.js';
+export type { AuthApi, CurrentUser, LoginCredentials, ContenteraClient, SchemaApi } from './client.js';
 
 export { f } from './filter.js';
 export type { FilterBuilders, OperatorValue } from './filter.js';
@@ -7,7 +7,7 @@ export type { FilterBuilders, OperatorValue } from './filter.js';
 export type { ClientOptions, FetchLike } from './http.js';
 export type { ItemsHandle } from './items.js';
 
-export { NetworkError, OchnaError, TimeoutError, isNetworkError, isOchnaError } from './errors.js';
+export { NetworkError, ContenteraError, TimeoutError, isNetworkError, isContenteraError } from './errors.js';
 export type { ErrorBody } from './errors.js';
 
 export { MemoryTokenStorage, webTokenStorage } from './storage.js';

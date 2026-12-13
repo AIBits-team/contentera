@@ -1,6 +1,6 @@
-# Ochna CMS
+# Contentera
 
-Ochna is an open-source headless CMS written in Rust. Content models are defined at
+Contentera is an open-source headless CMS written in Rust. Content models are defined at
 runtime, with typed PostgreSQL tables or Flex attribute storage. REST, GraphQL and SOAP
 share one permission enforcement point. The admin interface is a Svelte 5 + SvelteKit single-page app.
 
@@ -30,7 +30,7 @@ production, and no releases exist yet.
 - **Omnichannel publishing.** Publish one approved, scheduled post to Telegram, a Facebook Page and Mastodon
   (`/omni`): encrypted channel credentials, per-channel rate limits and back-off, retries that do not duplicate, results
   recorded. Tested against local servers that follow each platform's API; not yet run against the real platforms
-  ([docs/omni.md](docs/omni.md), [runbook](docs/omni-runbook.md)). Off until `OCHNA_OMNI_SECRET_KEY` is set.
+  ([docs/omni.md](docs/omni.md), [runbook](docs/omni-runbook.md)). Off until `CONTENTERA_OMNI_SECRET_KEY` is set.
 - **JavaScript/TypeScript SDK** with generated types (`sdks/js`, not published yet).
 - **Local tooling.** docker compose for PostgreSQL, a no-Docker PostgreSQL script, `just`
   recipes, a server container image, and CI with PostgreSQL 16.
@@ -50,7 +50,7 @@ curl localhost:8080/health     # {"status":"ok"}
 just admin-mock                # the admin UI with an in-memory backend, no server needed
 ```
 
-`just run` uses `OCHNA_DEV_INSECURE=1` (random signing key, any CORS origin) and creates the
+`just run` uses `CONTENTERA_DEV_INSECURE=1` (random signing key, any CORS origin) and creates the
 administrator `admin@example.com` / `change-me-please-123`. Do not use development mode in
 production; every setting is documented in [docs/configuration.md](docs/configuration.md).
 
@@ -79,9 +79,9 @@ for the admin and the SDK.
 
 | Path | Contents |
 | ---- | -------- |
-| `crates/` | Rust workspace: `ochna-server` (binary, REST, enforcement) and the libraries `ochna-core`, `ochna-db`, `ochna-schema`, `ochna-query`, `ochna-auth`; `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
+| `crates/` | Rust workspace: `contentera-server` (binary, REST, enforcement) and the libraries `contentera-core`, `contentera-db`, `contentera-schema`, `contentera-query`, `contentera-auth`; `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
 | `admin/` | Svelte 5 + SvelteKit admin SPA (pnpm), built as a static site |
-| `sdks/js/` | `@ochna/client`: TypeScript client and `ochna codegen` type generator |
+| `sdks/js/` | `@contentera/client`: TypeScript client and `contentera codegen` type generator |
 | `docs/` | Quickstart, configuration, architecture overview, roadmap, API contracts and ADRs |
 | `infra/` | docker-compose, server Dockerfile, local PostgreSQL helper script |
 | `conformance/` | Cross-protocol conformance suite: every scenario through REST, GraphQL and SOAP, with a generated report ([conformance/README.md](conformance/README.md)) |

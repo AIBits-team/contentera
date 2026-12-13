@@ -11,7 +11,7 @@ export type SystemFieldName = keyof SystemFields;
 
 /**
  * The three shapes of one collection: the item as read, the input of `create`, and the
- * input of `update`. `ochna codegen` emits one of these per collection.
+ * input of `update`. `contentera codegen` emits one of these per collection.
  */
 export interface CollectionTypes<
   Item extends object = object,

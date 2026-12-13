@@ -1,5 +1,5 @@
 /**
- * Browser end-to-end test of the admin app against a REAL ochna-server (no mock backend).
+ * Browser end-to-end test of the admin app against a REAL contentera-server (no mock backend).
  *
  * Serves the production build in `build-real/` (see `e2e/run-real.sh`, which also boots PostgreSQL and the
  * server) and drives it with headless Chrome through playwright-core: login and throttling, data model
@@ -8,14 +8,14 @@
  * tokens (the secret is used with curl), silent refresh after the access token expired, and sign out.
  *
  * Environment:
- *   OCHNA_URL              base URL of the running server (required)
- *   OCHNA_ADMIN_EMAIL / OCHNA_ADMIN_PASSWORD   the bootstrapped administrator (required)
+ *   CONTENTERA_URL              base URL of the running server (required)
+ *   CONTENTERA_ADMIN_EMAIL / CONTENTERA_ADMIN_PASSWORD   the bootstrapped administrator (required)
  *   REAL_ADMIN_PORT        port to serve the admin on (default 5180; the server's CORS must allow it)
- *   REAL_ACCESS_TTL_SECS   the server's OCHNA_ACCESS_TOKEN_TTL_SECS (default 900). When it is short (<= 30)
+ *   REAL_ACCESS_TTL_SECS   the server's CONTENTERA_ACCESS_TOKEN_TTL_SECS (default 900). When it is short (<= 30)
  *                          the test waits for the access token to expire and checks the silent refresh.
  *   REAL_LOGIN_MAX_FAILURES, REAL_LOGIN_BASE_DELAY_SECS   the server's throttle settings (default 5 and 5)
  *   REAL_DIR               built admin (default build-real), REAL_SHOTS screenshots (default
- *                          /tmp/ochna-admin-real-shots), CHROME_PATH
+ *                          /tmp/contentera-admin-real-shots), CHROME_PATH
  */
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -26,15 +26,15 @@ import { chromium } from 'playwright-core';
 
 const run = promisify(execFile);
 
-const API = (process.env.OCHNA_URL ?? '').replace(/\/+$/, '');
-const ADMIN_EMAIL = process.env.OCHNA_ADMIN_EMAIL;
-const ADMIN_PASSWORD = process.env.OCHNA_ADMIN_PASSWORD;
+const API = (process.env.CONTENTERA_URL ?? '').replace(/\/+$/, '');
+const ADMIN_EMAIL = process.env.CONTENTERA_ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.CONTENTERA_ADMIN_PASSWORD;
 if (!API || !ADMIN_EMAIL || !ADMIN_PASSWORD) {
-  console.error('real e2e: set OCHNA_URL, OCHNA_ADMIN_EMAIL and OCHNA_ADMIN_PASSWORD');
+  console.error('real e2e: set CONTENTERA_URL, CONTENTERA_ADMIN_EMAIL and CONTENTERA_ADMIN_PASSWORD');
   process.exit(2);
 }
 const root = resolve(process.env.REAL_DIR || 'build-real');
-const shots = process.env.REAL_SHOTS || '/tmp/ochna-admin-real-shots';
+const shots = process.env.REAL_SHOTS || '/tmp/contentera-admin-real-shots';
 const adminPort = Number(process.env.REAL_ADMIN_PORT || 5180);
 const ttl = Number(process.env.REAL_ACCESS_TTL_SECS || 900);
 const maxFailures = Number(process.env.REAL_LOGIN_MAX_FAILURES || 5);
@@ -174,7 +174,7 @@ const ghost = `ghost-${Date.now()}@example.com`;
 await step('anonymous visit is redirected to the login page, keeping the target', async () => {
   await page.goto(`${origin}/content`);
   await page.waitForURL(/\/login\?next=/);
-  await page.getByRole('heading', { name: 'Sign in to Ochna' }).waitFor();
+  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
   await shot('01-login');
 });
 
@@ -643,7 +643,7 @@ await step('API tokens: create for the admin, secret shown once, usable with cur
   await page.getByTestId('create-token').click();
   await page.getByTestId('token-secret-panel').waitFor();
   adminTokenSecret = await page.getByTestId('token-secret').innerText();
-  expect(/^ochna_pat_[A-Za-z0-9_-]{20,}$/.test(adminTokenSecret), `secret: ${adminTokenSecret}`);
+  expect(/^contentera_pat_[A-Za-z0-9_-]{20,}$/.test(adminTokenSecret), `secret: ${adminTokenSecret}`);
   await page.getByTestId('copy-token').click();
   await page.getByRole('button', { name: 'Copied' }).waitFor();
   expect((await page.evaluate(() => navigator.clipboard.readText())) === adminTokenSecret, 'clipboard content');
@@ -654,7 +654,7 @@ await step('API tokens: create for the admin, secret shown once, usable with cur
   expect((await page.getByTestId('token-secret').count()) === 0, 'secret must be gone');
   const listed = await page.getByTestId('tokens-table').innerText();
   expect(!listed.includes(adminTokenSecret), 'full secret must not be listed');
-  expect(listed.includes(adminTokenSecret.slice('ochna_pat_'.length, 'ochna_pat_'.length + 8)), 'prefix is listed');
+  expect(listed.includes(adminTokenSecret.slice('contentera_pat_'.length, 'contentera_pat_'.length + 8)), 'prefix is listed');
 });
 
 await step('API tokens: create one for another user with an expiry, then revoke it and curl is refused', async () => {
@@ -844,7 +844,7 @@ await step('a role without app access can sign in but gets a clear message inste
 /* ------------------------------------------------------------------ session handling */
 
 await step('an expired access token is refreshed transparently (short TTL server)', async () => {
-  if (ttl > 30) throw new Error(`REAL_ACCESS_TTL_SECS=${ttl}: start the server with OCHNA_ACCESS_TOKEN_TTL_SECS<=30 (run-real.sh does)`);
+  if (ttl > 30) throw new Error(`REAL_ACCESS_TTL_SECS=${ttl}: start the server with CONTENTERA_ACCESS_TOKEN_TTL_SECS<=30 (run-real.sh does)`);
   await page.goto(`${origin}/content/articles`);
   await rows().first().waitFor();
   const before = refreshCalls.length;

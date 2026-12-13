@@ -1,7 +1,7 @@
 /**
- * The filter language of `ochna-query` and the tree model behind the filter builder UI.
+ * The filter language of `contentera-query` and the tree model behind the filter builder UI.
  *
- * JSON form (see crates/ochna-query/src/filter.rs):
+ * JSON form (see crates/contentera-query/src/filter.rs):
  *   {"title": {"_contains": "x"}}                 a condition: field -> {operator: operand}
  *   {"_and": [f, ...]}  {"_or": [f, ...]}         groups
  *   {"_not": f}                                   negation
@@ -73,7 +73,7 @@ export const OPERATOR_META: Record<UiOperator, OperatorMeta> = {
   _between: { op: '_between', label: 'is between', arity: 2 }
 };
 
-/** Limits enforced by the server (ochna-query). */
+/** Limits enforced by the server (contentera-query). */
 export const MAX_FILTER_DEPTH = 16;
 export const MAX_FILTER_CONDITIONS = 500;
 export const MAX_IN_VALUES = 1000;
@@ -81,7 +81,7 @@ export const MAX_IN_VALUES = 1000;
 const ORDERED: FieldType[] = ['string', 'text', 'integer', 'bigint', 'decimal', 'timestamp'];
 const TEXTY: FieldType[] = ['string', 'text'];
 
-/** Operators that apply to a field type (mirrors `check_operator` in ochna-query), in display order. */
+/** Operators that apply to a field type (mirrors `check_operator` in contentera-query), in display order. */
 export function operatorsFor(type: FieldType): UiOperator[] {
   const ops: UiOperator[] = ['_eq', '_neq'];
   if (ORDERED.includes(type)) ops.push('_lt', '_lte', '_gt', '_gte', '_between');

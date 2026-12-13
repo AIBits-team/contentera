@@ -1,10 +1,10 @@
-# Ochna HTTP API, Phase 0 (schema management)
+# Contentera HTTP API, Phase 0 (schema management)
 
-This is the contract between `ochna-server` and the admin UI. Everything is JSON over HTTP.
-Implemented in `crates/ochna-server/src/api.rs`; behaviour is covered by the integration tests in
-`crates/ochna-server/tests/`.
+This is the contract between `contentera-server` and the admin UI. Everything is JSON over HTTP.
+Implemented in `crates/contentera-server/src/api.rs`; behaviour is covered by the integration tests in
+`crates/contentera-server/tests/`.
 
-- Default listen address: `127.0.0.1:8080` (`OCHNA_BIND`). In a container use `0.0.0.0:8080`.
+- Default listen address: `127.0.0.1:8080` (`CONTENTERA_BIND`). In a container use `0.0.0.0:8080`.
 - CORS was fully permissive in Phase 0; Phase 1 makes it configurable (see `api-phase1.md`).
 - Request bodies must be `Content-Type: application/json`. Unknown keys in bodies are rejected (422).
 - Phase 0 had no authentication. Since Phase 1 every endpoint here requires auth: see [`api-phase1.md`](api-phase1.md).
@@ -141,7 +141,7 @@ Query: `dry_run` (bool), `confirm` (bool). Body:
 
 Optional keys for a **flex** collection (see [flex.md](flex.md)): `"mode": "flex"` (default `"typed"`),
 `"infer_attributes": false` (default) and `"max_attributes": 256` (1 to 1000). They are `422 validation_error` on a typed
-collection. Without a configured flex database (`OCHNA_FLEX_DATABASE_URL`) creating a flex collection is
+collection. Without a configured flex database (`CONTENTERA_FLEX_DATABASE_URL`) creating a flex collection is
 `422 flex_not_configured`. A flex collection has no table: its plan has no SQL.
 
 Optional **annotations** (Phase 2.5, [ADR-011](adr/011-mcp-server.md)) on the collection and on each field:

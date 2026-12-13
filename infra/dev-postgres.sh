@@ -14,12 +14,12 @@
 #   infra/dev-postgres.sh destroy   # stop and DELETE the cluster and its data
 #
 # Environment overrides:
-#   OCHNA_PG_PORT    TCP port                   (default 5432)
-#   OCHNA_PG_USER    superuser name             (default ochna)
-#   OCHNA_PG_DB      database created on init   (default ochna)
-#   OCHNA_PG_BASE    directory holding data+log (default <repo>/.dev/postgres,
-#                    or /var/tmp/ochna-dev-postgres when run as root)
-#   OCHNA_PG_SOCKET_DIR  unix socket directory  (default /tmp)
+#   CONTENTERA_PG_PORT    TCP port                   (default 5432)
+#   CONTENTERA_PG_USER    superuser name             (default contentera)
+#   CONTENTERA_PG_DB      database created on init   (default contentera)
+#   CONTENTERA_PG_BASE    directory holding data+log (default <repo>/.dev/postgres,
+#                    or /var/tmp/contentera-dev-postgres when run as root)
+#   CONTENTERA_PG_SOCKET_DIR  unix socket directory  (default /tmp)
 #   PG_BIN           directory with the PostgreSQL 16 binaries
 #                    (default: `pg_config --bindir`, then /usr/lib/postgresql/16/bin,
 #                     then whatever is on PATH)
@@ -32,24 +32,24 @@
 # It is for local development and tests. Do not use it for anything else.
 #
 # The default port matches infra/docker-compose.yml; do not run both at once, or set
-# OCHNA_PG_PORT to something else.
+# CONTENTERA_PG_PORT to something else.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-PORT="${OCHNA_PG_PORT:-5432}"
-PGUSER_NAME="${OCHNA_PG_USER:-ochna}"
-DB_NAME="${OCHNA_PG_DB:-ochna}"
-SOCKET_DIR="${OCHNA_PG_SOCKET_DIR:-/tmp}"
+PORT="${CONTENTERA_PG_PORT:-5432}"
+PGUSER_NAME="${CONTENTERA_PG_USER:-contentera}"
+DB_NAME="${CONTENTERA_PG_DB:-contentera}"
+SOCKET_DIR="${CONTENTERA_PG_SOCKET_DIR:-/tmp}"
 
 if [[ "$(id -u)" -eq 0 ]]; then
   AS_ROOT=1
-  BASE="${OCHNA_PG_BASE:-/var/tmp/ochna-dev-postgres}"
+  BASE="${CONTENTERA_PG_BASE:-/var/tmp/contentera-dev-postgres}"
 else
   AS_ROOT=0
-  BASE="${OCHNA_PG_BASE:-${REPO_ROOT}/.dev/postgres}"
+  BASE="${CONTENTERA_PG_BASE:-${REPO_ROOT}/.dev/postgres}"
 fi
 DATA_DIR="${BASE}/data"
 LOG_FILE="${BASE}/postgres.log"

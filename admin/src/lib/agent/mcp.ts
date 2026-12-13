@@ -1,10 +1,10 @@
 /**
  * A minimal MCP client over Streamable HTTP (`docs/mcp.md`): enough to list tools and call them with an
- * agent token. Ochna's `/mcp` is stateless, so no `initialize` handshake or session is needed; every
+ * agent token. Contentera's `/mcp` is stateless, so no `initialize` handshake or session is needed; every
  * request is one JSON-RPC POST answered with one JSON body.
  *
  * The browser never holds a model or an API key: the agent runs OUTSIDE the CMS. This client is what a
- * runner uses to reach Ochna *as the agent*, with the agent's own token (which is capped by its owner's
+ * runner uses to reach Contentera *as the agent*, with the agent's own token (which is capped by its owner's
  * rights, ADR-010), so the server's permission checks, change sets and budgets apply exactly as they do
  * for Claude Code.
  */
@@ -41,7 +41,7 @@ export class McpError extends Error {
 export interface McpOptions {
   /** e.g. `http://localhost:8080/mcp`. */
   url: string;
-  /** The agent token (`ochna_agt_...`). */
+  /** The agent token (`contentera_agt_...`). */
   token: string;
   fetch?: FetchLike;
   timeoutMs?: number;

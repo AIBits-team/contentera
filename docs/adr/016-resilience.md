@@ -10,7 +10,7 @@ The Phase 3 exit gate (docs/roadmap.md) asks that three server nodes on one Post
 `kill -9` of a node, a PostgreSQL restart, a node frozen for 10 seconds, a schema change made while a node is down, and the
 Flex database going away, without losing an acknowledged write and without serving a stale schema after recovery.
 
-Until the chaos harness (`crates/ochna-chaos`, [docs/resilience.md](../resilience.md)) existed, none of this had been
+Until the chaos harness (`crates/contentera-chaos`, [docs/resilience.md](../resilience.md)) existed, none of this had been
 tried against real processes. Running it found real defects:
 
 1. **A frozen node answered with an old schema.** Schema changes reach other nodes by `LISTEN/NOTIFY` plus a 5 s poll
@@ -19,7 +19,7 @@ tried against real processes. Running it found real defects:
    for a field added while it slept.
 2. **A lost notification was never recovered.** `PgListener::recv` reconnects under the caller after a lost connection
    and reports nothing; notifications sent meanwhile are gone. After a PostgreSQL restart a node could stay on an old
-   version until the next change (the 5 s poll was the only net, and `OCHNA_SYNC_POLL_MS=0`/a proxy removed it).
+   version until the next change (the 5 s poll was the only net, and `CONTENTERA_SYNC_POLL_MS=0`/a proxy removed it).
 3. **A database that is down was a 500.** A pool timeout or a refused connection surfaced as `internal_error`, so
    clients and load balancers could not tell "retry" from "bug"; a request waited 10 s for a connection.
 4. **A node could not start while its database was down**, which makes a PostgreSQL restart plus a node restart (a
@@ -35,7 +35,7 @@ tried against real processes. Running it found real defects:
 **Schema freshness lease.** Each `SchemaService` remembers when it last compared its schema version with the
 database's (`Freshness`, set at start and after every comparison, successful reload included). Middleware in front of
 every route except `/health` calls `SchemaService::ensure_fresh()`: if the last comparison is older than the lease
-(`OCHNA_SCHEMA_LEASE_MS`, default 1000, `0` = off) it makes the comparison itself (`SELECT version FROM
+(`CONTENTERA_SCHEMA_LEASE_MS`, default 1000, `0` = off) it makes the comparison itself (`SELECT version FROM
 ochna_schema_counter`, one at a time, concurrent requests wait for that one) and reloads the snapshot when behind, before
 the request is served. A node therefore serves a schema at most one lease older than the committed one **while it is
 running normally**, and **never** an older one after a pause: the first request after SIGCONT finds the lease expired
@@ -53,26 +53,26 @@ version, and `"flex": "available" | "unavailable"` when a Flex database is confi
 turn a node unready: taking all nodes out of rotation for a flex outage would take typed collections down with it.
 `/health` stays a pure liveness check that never touches the database.
 
-**503, not 500, for an unavailable database.** `ochna_db::is_unavailable(&sqlx::Error)` classifies connection loss
+**503, not 500, for an unavailable database.** `contentera_db::is_unavailable(&sqlx::Error)` classifies connection loss
 (`Io`, `Tls`, `PoolTimedOut`, `PoolClosed`, `WorkerCrashed`, SQLSTATE class 08, 53300, 57P01-57P03). The error mapper in
 every adapter turns those into `503 database_unavailable` with `Retry-After: 1` (REST, GraphQL and SOAP share the
 mapper: GraphQL reports it as `extensions.code`/`status` of a resolver error, SOAP as a fault); a bad statement is still a 500. Pool acquire timeout drops from 10 s to 5 s
-(`OCHNA_DB_ACQUIRE_TIMEOUT_MS`). A starting node retries an unreachable database with backoff for
-`OCHNA_DB_CONNECT_WAIT_SECS` (30) instead of exiting.
+(`CONTENTERA_DB_ACQUIRE_TIMEOUT_MS`). A starting node retries an unreachable database with backoff for
+`CONTENTERA_DB_CONNECT_WAIT_SECS` (30) instead of exiting.
 
-**Flex isolation and fail-fast.** The Flex pool is created lazily (`ochna_flex::lazy_pool`), so a node starts with the
+**Flex isolation and fail-fast.** The Flex pool is created lazily (`contentera_flex::lazy_pool`), so a node starts with the
 Flex database down. Bring-up (migrations, registry listener, repair of an interrupted mirror) runs once at start and,
 if it fails, is retried in the background with backoff until it succeeds. `FlexStore` keeps an `available` flag: it is
 cleared when a flex statement fails with a connection error and restored by a 1 s health probe; while it is clear,
 flex requests answer `503 flex_unavailable` immediately instead of queueing on the pool. Flex acquire timeout is 2 s
-(`OCHNA_FLEX_DB_ACQUIRE_TIMEOUT_MS`). Typed collections never touch the flex pool, so they are unaffected.
+(`CONTENTERA_FLEX_DB_ACQUIRE_TIMEOUT_MS`). Typed collections never touch the flex pool, so they are unaffected.
 
-**Request timeout and shutdown.** Every request but `/mcp` (streaming) is bounded by `OCHNA_REQUEST_TIMEOUT_SECS`
+**Request timeout and shutdown.** Every request but `/mcp` (streaming) is bounded by `CONTENTERA_REQUEST_TIMEOUT_SECS`
 (30, `0` = off) and answers `504 request_timeout`; dropping the handler rolls back an open transaction, and the docs say
 a timed-out write has an unknown outcome. SIGTERM stops accepting connections and drains in-flight requests for
-`OCHNA_SHUTDOWN_GRACE_SECS` (10) before the process exits regardless.
+`CONTENTERA_SHUTDOWN_GRACE_SECS` (10) before the process exits regardless.
 
-**The chaos harness is part of the product.** `crates/ochna-chaos` starts real `ochna-server` processes and two real
+**The chaos harness is part of the product.** `crates/contentera-chaos` starts real `contentera-server` processes and two real
 PostgreSQL instances, drives REST, GraphQL and SOAP load with a ledger of acknowledged writes, injects the five gate
 faults (plus SIGTERM), and checks the criteria of the exit gate. It is run on demand and nightly in CI, not per PR.
 
@@ -83,12 +83,12 @@ faults (plus SIGTERM), and checks the criteria of the exit gate. It is run on de
 - Clients get a retryable status for infrastructure trouble. Their write may still be in an unknown state after a
   `503` on commit or a `504`: the API gives no idempotency keys yet (the harness's ledger records such writes as
   "unknown outcome" and accepts both results for them); that is a known limit, not solved here.
-- Each request pays an atomic load; once per lease one extra query per node. With `OCHNA_SCHEMA_LEASE_MS=0` the old
+- Each request pays an atomic load; once per lease one extra query per node. With `CONTENTERA_SCHEMA_LEASE_MS=0` the old
   behaviour (notify + poll) is back.
 - `/ready` can now be red because a schema reload fails, not only because the database is down; operators should
   alert on `/ready` flapping, not only on it being red.
 - The Flex outage takes flex requests to 503 at the cost of a 1 s probe task per node; the 503 is returned on the first
-  failure observed, so up to `OCHNA_FLEX_DB_ACQUIRE_TIMEOUT_MS` of requests can fail slowly before the flag flips.
+  failure observed, so up to `CONTENTERA_FLEX_DB_ACQUIRE_TIMEOUT_MS` of requests can fail slowly before the flag flips.
 - A node whose database is gone for a long time still keeps its sockets open and answers 503; it does not exit (an
   orchestrator should use `/ready`, not process death).
 - Not addressed: PostgreSQL failover/replication (the harness restarts one instance), network partitions between a node and

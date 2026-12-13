@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createClient } from '../client.js';
 import { generateTypes, parseSchema } from '../codegen/generate.js';
-import { NetworkError, OchnaError } from '../errors.js';
+import { NetworkError, ContenteraError } from '../errors.js';
 import type { FetchLike } from '../http.js';
 import type { SchemaSnapshot } from '../schema.js';
 import { VERSION } from '../version.js';
@@ -19,18 +19,18 @@ export interface CliIO {
   signal?: AbortSignal;
 }
 
-const USAGE = `ochna ${VERSION}
+const USAGE = `contentera ${VERSION}
 
 Usage:
-  ochna codegen [options]
+  contentera codegen [options]
 
-Generate TypeScript types from the Ochna schema (GET /schema).
+Generate TypeScript types from the Contentera schema (GET /schema).
 
 Options:
-  --url <url>          Server URL (env OCHNA_URL), e.g. http://localhost:8080
-  --token <token>      API token sent as a Bearer token (env OCHNA_TOKEN)
+  --url <url>          Server URL (env CONTENTERA_URL), e.g. http://localhost:8080
+  --token <token>      API token sent as a Bearer token (env CONTENTERA_TOKEN)
   --from-file <file>   Read the schema from a JSON file instead of a server
-  --out <file>         Output file. Default: ochna.generated.ts. A name ending in
+  --out <file>         Output file. Default: contentera.generated.ts. A name ending in
                        .d.ts produces declarations (export declare const ...)
   --watch              Poll the schema version and rewrite the file when it changes
   --interval <sec>     Polling interval for --watch, in seconds. Default: 2
@@ -40,7 +40,7 @@ Options:
 
 class UsageError extends Error {}
 
-const DEFAULT_OUT = 'ochna.generated.ts';
+const DEFAULT_OUT = 'contentera.generated.ts';
 const DEFAULT_INTERVAL_SEC = 2;
 
 /** Run the CLI. Resolves with the process exit code (0 ok, 1 failure, 2 bad usage). */
@@ -100,14 +100,14 @@ async function runInner(argv: readonly string[], io: CliIO): Promise<number> {
   if (rest.length > 0) throw new UsageError(`unexpected argument "${rest[0] ?? ''}"`);
 
   const fromFile = values['from-file'];
-  const url = values.url ?? io.env.OCHNA_URL;
-  const token = values.token ?? io.env.OCHNA_TOKEN;
+  const url = values.url ?? io.env.CONTENTERA_URL;
+  const token = values.token ?? io.env.CONTENTERA_TOKEN;
   const watch = values.watch ?? false;
   const intervalSec = parseInterval(values.interval);
 
   if (fromFile !== undefined && watch) throw new UsageError('--watch cannot be combined with --from-file');
   if (fromFile === undefined && !url) {
-    throw new UsageError('--url (or OCHNA_URL) or --from-file is required');
+    throw new UsageError('--url (or CONTENTERA_URL) or --from-file is required');
   }
 
   const out = resolve(io.cwd, values.out ?? DEFAULT_OUT);
@@ -218,11 +218,11 @@ function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
 }
 
 function isAbort(error: unknown, signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true && !(error instanceof OchnaError);
+  return signal?.aborted === true && !(error instanceof ContenteraError);
 }
 
 function describeError(error: unknown): string {
-  if (error instanceof OchnaError) {
+  if (error instanceof ContenteraError) {
     return error.status > 0
       ? `server answered ${error.status} ${error.code}: ${error.message}`
       : `${error.code}: ${error.message}`;

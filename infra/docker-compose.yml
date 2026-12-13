@@ -1,8 +1,8 @@
-# Ochna CMS - local development dependencies.
+# Contentera - local development dependencies.
 #
 # Usage (from the repository root):
 #   docker compose -f infra/docker-compose.yml up -d --wait            # postgres only
-#   docker compose -f infra/docker-compose.yml --profile app up -d --build --wait   # postgres + the Ochna server image
+#   docker compose -f infra/docker-compose.yml --profile app up -d --build --wait   # postgres + the Contentera server image
 #   docker compose -f infra/docker-compose.yml --profile bus up -d --wait           # + NATS and Valkey (not used yet)
 #   docker compose -f infra/docker-compose.yml down                  # stop (keeps volumes)
 #   docker compose -f infra/docker-compose.yml down -v               # stop and DELETE volumes
@@ -11,7 +11,7 @@
 #
 # Profiles:
 #   (none)  postgres: the only backing service the server uses today.
-#   app     the Ochna server built from infra/Dockerfile (not needed when running
+#   app     the Contentera server built from infra/Dockerfile (not needed when running
 #           the server with `cargo run` on the host). The admin UI is NOT included: it
 #           is a static site you run separately (`pnpm dev` in admin/, see docs/quickstart.md).
 #   bus     NATS JetStream and Valkey (plus nats-box, a shell with the `nats` CLI). The server does not connect to them yet (they are
@@ -20,25 +20,25 @@
 #
 # SECURITY: credentials below are DEVELOPMENT DEFAULTS ONLY. Every published port is
 # bound to 127.0.0.1. Never reuse these values outside a local machine. The `app` service runs in
-# OCHNA_DEV_INSECURE mode unless you set OCHNA_JWT_SECRET (see docs/configuration.md).
+# CONTENTERA_DEV_INSECURE mode unless you set CONTENTERA_JWT_SECRET (see docs/configuration.md).
 #
 # NOTE: the local-cluster alternative (infra/dev-postgres.sh) uses the same default
-# port (5432); do not run both at once, or override the port with OCHNA_PG_PORT.
+# port (5432); do not run both at once, or override the port with CONTENTERA_PG_PORT.
 
-name: ochna
+name: contentera
 
 services:
   postgres:
     image: postgres:16
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${OCHNA_PG_USER:-ochna}
-      POSTGRES_PASSWORD: ${OCHNA_PG_PASSWORD:-ochna}
-      POSTGRES_DB: ${OCHNA_PG_DB:-ochna}
+      POSTGRES_USER: ${CONTENTERA_PG_USER:-contentera}
+      POSTGRES_PASSWORD: ${CONTENTERA_PG_PASSWORD:-contentera}
+      POSTGRES_DB: ${CONTENTERA_PG_DB:-contentera}
     ports:
-      - "127.0.0.1:${OCHNA_PG_PORT:-5432}:5432"
+      - "127.0.0.1:${CONTENTERA_PG_PORT:-5432}:5432"
     volumes:
-      - ochna-pgdata:/var/lib/postgresql/data
+      - contentera-pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -55,10 +55,10 @@ services:
     # -m: HTTP monitoring port (used by the health check).
     command: ["-js", "-sd", "/data", "-m", "8222"]
     ports:
-      - "127.0.0.1:${OCHNA_NATS_PORT:-4222}:4222"
-      - "127.0.0.1:${OCHNA_NATS_MONITOR_PORT:-8222}:8222"
+      - "127.0.0.1:${CONTENTERA_NATS_PORT:-4222}:4222"
+      - "127.0.0.1:${CONTENTERA_NATS_MONITOR_PORT:-8222}:8222"
     volumes:
-      - ochna-natsdata:/data
+      - contentera-natsdata:/data
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8222/healthz || exit 1"]
       interval: 5s
@@ -71,9 +71,9 @@ services:
     image: valkey/valkey:8
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${OCHNA_VALKEY_PORT:-6379}:6379"
+      - "127.0.0.1:${CONTENTERA_VALKEY_PORT:-6379}:6379"
     volumes:
-      - ochna-valkeydata:/data
+      - contentera-valkeydata:/data
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
       interval: 5s
@@ -92,31 +92,34 @@ services:
         condition: service_healthy
 
   # --- profile: app ---------------------------------------------------------
-  ochna:
+  contentera:
     profiles: ["app"]
     build:
       context: ..
       dockerfile: infra/Dockerfile
-    image: ochna-server:dev
+    image: contentera-server:dev
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
-    # See docs/configuration.md for every variable. The image sets OCHNA_BIND=0.0.0.0:8080
+    # See docs/configuration.md for every variable. The image sets CONTENTERA_BIND=0.0.0.0:8080
     # and has its own HEALTHCHECK on /health.
     environment:
-      DATABASE_URL: postgres://${OCHNA_PG_USER:-ochna}:${OCHNA_PG_PASSWORD:-ochna}@postgres:5432/${OCHNA_PG_DB:-ochna}
-      # Empty + OCHNA_DEV_INSECURE=1 => a random signing key per start (sessions end on restart).
-      # For anything longer lived set a real secret (at least 32 bytes) and OCHNA_DEV_INSECURE=0.
-      OCHNA_JWT_SECRET: ${OCHNA_JWT_SECRET:-}
-      OCHNA_DEV_INSECURE: ${OCHNA_DEV_INSECURE:-1}
-      OCHNA_ADMIN_EMAIL: ${OCHNA_ADMIN_EMAIL:-admin@example.com}
-      OCHNA_ADMIN_PASSWORD: ${OCHNA_ADMIN_PASSWORD:-change-me-please-123}
-      OCHNA_CORS_ORIGINS: ${OCHNA_CORS_ORIGINS:-http://localhost:5173}
+      DATABASE_URL: postgres://${CONTENTERA_PG_USER:-contentera}:${CONTENTERA_PG_PASSWORD:-contentera}@postgres:5432/${CONTENTERA_PG_DB:-contentera}
+      # Empty + CONTENTERA_DEV_INSECURE=1 => a random signing key per start (sessions end on restart).
+      # For anything longer lived set a real secret (at least 32 bytes) and CONTENTERA_DEV_INSECURE=0.
+      CONTENTERA_JWT_SECRET: ${CONTENTERA_JWT_SECRET:-}
+      CONTENTERA_DEV_INSECURE: ${CONTENTERA_DEV_INSECURE:-1}
+      CONTENTERA_ADMIN_EMAIL: ${CONTENTERA_ADMIN_EMAIL:-admin@example.com}
+      CONTENTERA_ADMIN_PASSWORD: ${CONTENTERA_ADMIN_PASSWORD:-change-me-please-123}
+      CONTENTERA_CORS_ORIGINS: ${CONTENTERA_CORS_ORIGINS:-http://localhost:5173}
     ports:
-      - "127.0.0.1:${OCHNA_HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:${CONTENTERA_HTTP_PORT:-8080}:8080"
 
 volumes:
-  ochna-pgdata:
-  ochna-natsdata:
-  ochna-valkeydata:
+  contentera-pgdata:
+    name: ${CONTENTERA_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-pgdata}
+  contentera-natsdata:
+    name: ${CONTENTERA_NATSDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-natsdata}
+  contentera-valkeydata:
+    name: ${CONTENTERA_VALKEYDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-valkeydata}

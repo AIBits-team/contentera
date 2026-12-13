@@ -1,4 +1,4 @@
-import { NetworkError, OchnaError, TimeoutError, errorFromResponse } from './errors.js';
+import { NetworkError, ContenteraError, TimeoutError, errorFromResponse } from './errors.js';
 import type { Tokens, TokenStorage } from './storage.js';
 import { MemoryTokenStorage } from './storage.js';
 import type { RequestOptions } from './types.js';
@@ -130,7 +130,7 @@ export class Transport {
     try {
       await this.refresh();
     } catch (error) {
-      if (error instanceof OchnaError && error.status >= 400 && error.status < 500) {
+      if (error instanceof ContenteraError && error.status >= 400 && error.status < 500) {
         // The server rejected the refresh token: report the original 401, refresh error attached.
         throw errorFromResponse(wire.status, wire.statusText, wire.body, { cause: error });
       }
@@ -142,7 +142,7 @@ export class Transport {
   async #doRefresh(): Promise<void> {
     const current = await this.storage.get();
     if (!current?.refreshToken) {
-      throw new OchnaError({
+      throw new ContenteraError({
         status: 0,
         code: 'no_refresh_token',
         message: 'Cannot refresh: no refresh token is stored'
@@ -158,7 +158,7 @@ export class Transport {
       });
     } catch (error) {
       // A rejected refresh token is final; a network or server failure is not.
-      if (error instanceof OchnaError && error.status >= 400 && error.status < 500) {
+      if (error instanceof ContenteraError && error.status >= 400 && error.status < 500) {
         await this.storage.set(null);
       }
       throw error;
@@ -223,7 +223,7 @@ export class Transport {
     } catch (error) {
       if (outer?.aborted) throw outer.reason;
       if (state.timedOut) throw new TimeoutError(timeout, { cause: error });
-      if (error instanceof OchnaError) throw error;
+      if (error instanceof ContenteraError) throw error;
       throw new NetworkError(`Network request failed: ${describe(error)}`, { cause: error });
     } finally {
       if (timer !== undefined) clearTimeout(timer);
@@ -238,7 +238,7 @@ function parseBody(text: string, response: Response): unknown {
     return JSON.parse(text);
   } catch (cause) {
     if (!response.ok) return undefined; // e.g. an HTML error page from a proxy
-    throw new OchnaError(
+    throw new ContenteraError(
       {
         status: response.status,
         code: 'invalid_response',
@@ -257,7 +257,7 @@ function describe(error: unknown): string {
 export function tokensFromResponse(body: unknown, previousRefresh?: string): Tokens {
   const data = (body as { data?: Partial<TokenResponse> } | undefined)?.data;
   if (typeof data?.access_token !== 'string') {
-    throw new OchnaError({
+    throw new ContenteraError({
       status: 0,
       code: 'invalid_response',
       message: 'The server returned no access_token'

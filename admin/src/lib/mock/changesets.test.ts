@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createClient, type OchnaClient } from '../api/client';
+import { createClient, type ContenteraClient } from '../api/client';
 import { ApiError } from '../api/errors';
 import { TokenStore } from '../api/tokens';
 import { McpClient } from '../agent/mcp';
@@ -7,12 +7,12 @@ import { ScriptedAgentRunner } from '../agent/runner';
 import { MOCK_AGENT, MOCK_CREDENTIALS, fakeBackendFetch, mockState, resetMockBackend } from './backend';
 
 const URL = 'http://mock.test';
-const mk = (): OchnaClient => createClient({ baseUrl: URL, fetch: fakeBackendFetch, tokens: new TokenStore(null) });
+const mk = (): ContenteraClient => createClient({ baseUrl: URL, fetch: fakeBackendFetch, tokens: new TokenStore(null) });
 const agentMcp = (token: string = MOCK_AGENT.token) => new McpClient({ url: `${URL}/mcp`, token, fetch: fakeBackendFetch });
 
-let admin: OchnaClient;
-let editor: OchnaClient;
-let reviewer: OchnaClient;
+let admin: ContenteraClient;
+let editor: ContenteraClient;
+let reviewer: ContenteraClient;
 
 beforeEach(async () => {
   resetMockBackend({ latencyMs: 0, demoAgent: true });
@@ -60,7 +60,7 @@ describe('the scripted agent proposes through /mcp', () => {
   });
 
   it('refuses a token that is not an agent token', async () => {
-    await expect(new ScriptedAgentRunner().run(ASK, { mcp: agentMcp('ochna_agt_nonsense00000000') })).rejects.toThrow(/refused/);
+    await expect(new ScriptedAgentRunner().run(ASK, { mcp: agentMcp('contentera_agt_nonsense00000000') })).rejects.toThrow(/refused/);
   });
 
   it('answers a request it does not understand without calling anything', async () => {

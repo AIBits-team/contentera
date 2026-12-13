@@ -63,7 +63,7 @@ function memoryStorage(initial: Record<string, string> = {}): StorageLike {
 }
 
 const pair = (n: number) => ({
-  data: { access_token: `at${n}`, refresh_token: `ochna_rt_${n}`, expires_in: 900 }
+  data: { access_token: `at${n}`, refresh_token: `contentera_rt_${n}`, expires_in: 900 }
 });
 const me = {
   data: {
@@ -78,19 +78,19 @@ const me = {
 };
 const err = (code: string, message = code, details?: unknown) => ({ error: { code, message, details } });
 
-function authSetup(respond: (url: string, init?: RequestInit) => Response | Promise<Response>, refresh = 'ochna_rt_0') {
+function authSetup(respond: (url: string, init?: RequestInit) => Response | Promise<Response>, refresh = 'contentera_rt_0') {
   const calls: { url: string; init?: RequestInit }[] = [];
   const fetch: FetchLike = async (url, init) => {
     calls.push({ url, init });
     return respond(url, init);
   };
-  const tokens = new TokenStore(memoryStorage(refresh ? { 'ochna.refresh_token': refresh } : {}));
+  const tokens = new TokenStore(memoryStorage(refresh ? { 'contentera.refresh_token': refresh } : {}));
   const client = createClient({ baseUrl: 'http://x.test', fetch, tokens });
   return { client, calls, tokens };
 }
 const authHeader = (c?: { init?: RequestInit }) => (c?.init?.headers as Record<string, string>)?.Authorization;
 
-describe('OchnaClient', () => {
+describe('ContenteraClient', () => {
   it('GET /health and strips trailing slash from base url', async () => {
     const { client, calls } = setup(() => jsonResponse(200, { status: 'ok' }));
     await expect(client.health()).resolves.toEqual({ status: 'ok' });
@@ -229,7 +229,7 @@ describe('auth', () => {
     expect(calls[1].url).toBe('http://x.test/users/me');
     expect(authHeader(calls[1])).toBe('Bearer at1');
     expect(tokens.access).toBe('at1');
-    expect(tokens.refresh).toBe('ochna_rt_1');
+    expect(tokens.refresh).toBe('contentera_rt_1');
   });
 
   it('login with wrong credentials is a plain 401 ApiError and stores nothing', async () => {
@@ -268,13 +268,13 @@ describe('auth', () => {
         ? jsonResponse(200, { data: [] })
         : jsonResponse(401, err('token_expired'));
     });
-    tokens.set({ access_token: 'at1', refresh_token: 'ochna_rt_1' });
+    tokens.set({ access_token: 'at1', refresh_token: 'contentera_rt_1' });
     await expect(client.listRoles()).resolves.toEqual([]);
     expect(n).toBe(2);
     const refresh = calls.find((c) => c.url.endsWith('/auth/refresh'));
-    expect(JSON.parse(refresh?.init?.body as string)).toEqual({ refresh_token: 'ochna_rt_1' });
+    expect(JSON.parse(refresh?.init?.body as string)).toEqual({ refresh_token: 'contentera_rt_1' });
     expect(tokens.access).toBe('at2');
-    expect(tokens.refresh).toBe('ochna_rt_2');
+    expect(tokens.refresh).toBe('contentera_rt_2');
   });
 
   it('concurrent expired requests share a single refresh call', async () => {
@@ -287,7 +287,7 @@ describe('auth', () => {
         ? jsonResponse(200, { data: [] })
         : jsonResponse(401, err('token_expired'));
     });
-    tokens.set({ access_token: 'at1', refresh_token: 'ochna_rt_1' });
+    tokens.set({ access_token: 'at1', refresh_token: 'contentera_rt_1' });
     await Promise.all([client.listRoles(), client.listUsers(), client.listTokens()]);
     expect(calls.filter((c) => c.url.endsWith('/auth/refresh'))).toHaveLength(1);
   });
@@ -296,7 +296,7 @@ describe('auth', () => {
     const { client, tokens } = authSetup((url) =>
       url.endsWith('/auth/refresh') ? jsonResponse(401, err('token_invalid')) : jsonResponse(401, err('token_expired'))
     );
-    tokens.set({ access_token: 'at1', refresh_token: 'ochna_rt_1' });
+    tokens.set({ access_token: 'at1', refresh_token: 'contentera_rt_1' });
     const lost = vi.fn();
     client.onAuthLost = lost;
     await expect(client.listRoles()).rejects.toBeInstanceOf(SessionExpiredError);
@@ -307,7 +307,7 @@ describe('auth', () => {
 
   it('token_invalid does not try to refresh', async () => {
     const { client, calls, tokens } = authSetup(() => jsonResponse(401, err('token_invalid')));
-    tokens.set({ access_token: 'at1', refresh_token: 'ochna_rt_1' });
+    tokens.set({ access_token: 'at1', refresh_token: 'contentera_rt_1' });
     await expect(client.listRoles()).rejects.toBeInstanceOf(SessionExpiredError);
     expect(calls).toHaveLength(1);
   });
@@ -316,7 +316,7 @@ describe('auth', () => {
     const { client, calls, tokens } = authSetup((url) =>
       url.endsWith('/auth/refresh') ? jsonResponse(200, pair(2)) : jsonResponse(401, err('token_expired'))
     );
-    tokens.set({ access_token: 'at1', refresh_token: 'ochna_rt_1' });
+    tokens.set({ access_token: 'at1', refresh_token: 'contentera_rt_1' });
     await expect(client.listRoles()).rejects.toBeInstanceOf(SessionExpiredError);
     expect(calls.filter((c) => c.url.endsWith('/roles'))).toHaveLength(2);
   });
@@ -326,20 +326,20 @@ describe('auth', () => {
       if (url.endsWith('/auth/refresh')) throw new TypeError('offline');
       return jsonResponse(401, err('token_expired'));
     });
-    tokens.set({ access_token: 'at1', refresh_token: 'ochna_rt_1' });
+    tokens.set({ access_token: 'at1', refresh_token: 'contentera_rt_1' });
     await expect(client.listRoles()).rejects.toBeInstanceOf(NetworkError);
-    expect(tokens.refresh).toBe('ochna_rt_1');
+    expect(tokens.refresh).toBe('contentera_rt_1');
   });
 
   it('logout revokes the refresh token and clears locally even if the server is down', async () => {
-    const ok = authSetup(() => new Response(null, { status: 204 }), 'ochna_rt_9');
+    const ok = authSetup(() => new Response(null, { status: 204 }), 'contentera_rt_9');
     await ok.client.logout();
     expect(ok.calls[0].url).toBe('http://x.test/auth/logout');
-    expect(JSON.parse(ok.calls[0].init?.body as string)).toEqual({ refresh_token: 'ochna_rt_9' });
+    expect(JSON.parse(ok.calls[0].init?.body as string)).toEqual({ refresh_token: 'contentera_rt_9' });
     expect(ok.tokens.refresh).toBeNull();
     const down = authSetup(() => {
       throw new TypeError('offline');
-    }, 'ochna_rt_9');
+    }, 'contentera_rt_9');
     await expect(down.client.logout()).resolves.toBeUndefined();
     expect(down.tokens.refresh).toBeNull();
   });
@@ -380,7 +380,7 @@ describe('auth', () => {
     const storage = memoryStorage();
     const t = new TokenStore(storage);
     t.set({ access_token: 'a', refresh_token: 'r1' });
-    storage.setItem('ochna.refresh_token', 'r2');
+    storage.setItem('contentera.refresh_token', 'r2');
     expect(t.refresh).toBe('r2');
   });
 });
@@ -467,11 +467,11 @@ describe('administration', () => {
   });
 
   it('tokens: create returns the secret, list can filter by user, revoke deletes', async () => {
-    const created = { id: 't1', user_id: 'u1', name: 'ci', prefix: 'ab12cd34', created_at: 'x', expires_at: null, last_used_at: null, revoked_at: null, token: 'ochna_pat_secret' };
+    const created = { id: 't1', user_id: 'u1', name: 'ci', prefix: 'ab12cd34', created_at: 'x', expires_at: null, last_used_at: null, revoked_at: null, token: 'contentera_pat_secret' };
     const { client, calls } = setup((_u, init) =>
       init?.method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse(init?.method === 'POST' ? 201 : 200, { data: init?.method === 'POST' ? created : [] })
     );
-    expect((await client.createToken({ name: 'ci' })).token).toBe('ochna_pat_secret');
+    expect((await client.createToken({ name: 'ci' })).token).toBe('contentera_pat_secret');
     await client.listTokens('u1');
     await client.revokeToken('t1');
     expect(calls[1].url).toBe('http://x.test/tokens?user_id=u1');

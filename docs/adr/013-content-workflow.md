@@ -10,7 +10,7 @@ Until now every item that exists is live: a role that may read a collection sees
 usual workaround is a user-defined `status` field plus a row filter on every permission. That is
 easy to get wrong (a role without the filter leaks drafts), cannot express "may edit but may not
 publish", and cannot schedule anything. Phase 2.5 left two open ends: ADR-012 plans `publish`
-operations but cannot apply them ("Ochna has no publishing"), and the `draft` autonomy level can
+operations but cannot apply them ("Contentera has no publishing"), and the `draft` autonomy level can
 only be a promise by the author because there is no draft state to enforce.
 
 Forces: it must be consistent across REST, GraphQL and SOAP, so it belongs in the enforcement
@@ -62,8 +62,8 @@ database, so scheduled work must happen exactly once without a leader.
    must follow `publish_at`. Bulk variants take `keys` or a `filter` and answer the items that changed.
 
 6. **Scheduling: one background task per node, `FOR UPDATE SKIP LOCKED`, an injected clock.** Every
-   `OCHNA_SCHEDULER_INTERVAL_SECS` (default 10, 0 = off) each node runs one pass. For each workflow
-   collection it selects up to `OCHNA_SCHEDULER_BATCH` due rows (`status = draft AND publish_at <= now`;
+   `CONTENTERA_SCHEDULER_INTERVAL_SECS` (default 10, 0 = off) each node runs one pass. For each workflow
+   collection it selects up to `CONTENTERA_SCHEDULER_BATCH` due rows (`status = draft AND publish_at <= now`;
    `status = published AND unpublish_at <= now`) with `FOR UPDATE SKIP LOCKED` **inside the
    transaction that updates them**, so two nodes never publish the same item twice: a node that finds
    a row locked skips it, and once the row is updated it no longer matches. There is no leader and no

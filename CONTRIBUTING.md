@@ -1,6 +1,6 @@
-# Contributing to Ochna CMS
+# Contributing to Contentera
 
-Ochna is pre-alpha and the design is still moving. Before starting non-trivial work,
+Contentera is pre-alpha and the design is still moving. Before starting non-trivial work,
 open an issue or discussion so we can check it fits the [roadmap](docs/roadmap.md) and
 the [ADRs](docs/adr/README.md).
 
@@ -40,10 +40,10 @@ admin `pnpm install`, `check`, `lint`, `test`, `build`.
 Notes:
 
 - Do not run `docker compose` PostgreSQL and `infra/dev-postgres.sh` on the same port at
-  once (set `OCHNA_PG_PORT` for one of them).
+  once (set `CONTENTERA_PG_PORT` for one of them).
 - The tests use `TEST_DATABASE_URL` (the `just` recipes default it to the dev database as a
   superuser). `crates/scripts/test-pg.sh start` starts a disposable PostgreSQL for them, for
-  example `PGPORT=5443 PGDATA_DIR=/tmp/ochna-pg-a PGSOCKDIR=/tmp/pgsock-a crates/scripts/test-pg.sh start`,
+  example `PGPORT=5443 PGDATA_DIR=/tmp/contentera-pg-a PGSOCKDIR=/tmp/pgsock-a crates/scripts/test-pg.sh start`,
   which also prints the URL to export.
 - `cargo deny` fails on a new licence or advisory: add the licence to `deny.toml` only after
   checking it is compatible with Apache-2.0, and an ignored advisory needs a written reason.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-07
-- **Deciders:** Ochna maintainers
+- **Deciders:** Contentera maintainers
 
 ## Context
 
@@ -22,8 +22,8 @@ Forces:
 
 ## Decision
 
-We will add a crate `ochna-audit` that owns two tables and its own migrations (`ochna_audit_migrations`, an advisory
-lock key of its own, the pattern of `ochna-auth`):
+We will add a crate `contentera-audit` that owns two tables and its own migrations (`ochna_audit_migrations`, an advisory
+lock key of its own, the pattern of `contentera-auth`):
 
 - `ochna_activity`: one row per action: `actor_kind` (`user`, `agent`, `token`, `anonymous`, `system`), `actor_id`,
   `on_behalf_of`, a dotted `action` (`item.create`, `item.update`, `item.delete`, `schema.apply`, open for more),
@@ -46,7 +46,7 @@ disables the triggers on purpose can rewrite history, and that is visible in the
 - for flex collections, in a main-database transaction that is written before and committed right after the flex
   transaction. A refused or rolled-back write leaves no entry; only a lost connection between the two commits can
   lose one entry.
-- for schema changes, through a new `ochna_schema::ApplyHook` passed to `SchemaService::apply_with`, which runs inside
+- for schema changes, through a new `contentera_schema::ApplyHook` passed to `SchemaService::apply_with`, which runs inside
   the registry transaction after the change is applied and before the commit; an error rolls the change back.
 
 The version of a revision is the item's latest version + 1. The row lock of the write (or the schema DDL lock)
@@ -71,7 +71,7 @@ three are described in `/openapi.json`.
 - Revisions may contain fields a caller cannot read; the item route filters them by the caller's read permission, and
   the raw routes are admin-only.
 - Changes made outside the server (direct SQL, the flex attribute inference inside the flex database) are not logged.
-- `ochna-schema` gains a small public API (`ApplyHook`, `NoHook`, `SchemaService::apply_with`, `Change::name`).
+- `contentera-schema` gains a small public API (`ApplyHook`, `NoHook`, `SchemaService::apply_with`, `Change::name`).
 
 ## Alternatives considered
 

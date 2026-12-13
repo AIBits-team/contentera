@@ -71,11 +71,11 @@
 </script>
 
 <svelte:head>
-  <title>Sign in · Ochna admin</title>
+  <title>Sign in · Contentera admin</title>
 </svelte:head>
 
 <div class="card login">
-  <h1>Sign in to Ochna</h1>
+  <h1>Sign in to Contentera</h1>
 
   {#if auth.notice}
     <p class="banner warn" role="status" data-testid="login-notice">{auth.notice}</p>

@@ -95,7 +95,7 @@
 </script>
 
 <svelte:head>
-  <title>Change sets · Ochna admin</title>
+  <title>Change sets · Contentera admin</title>
 </svelte:head>
 
 <div class="page-title">

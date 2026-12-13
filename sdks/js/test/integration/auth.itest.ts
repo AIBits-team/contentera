@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { NetworkError, OchnaError, TimeoutError, createClient } from '../../src/index.js';
+import { NetworkError, ContenteraError, TimeoutError, createClient } from '../../src/index.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, enabled, sleep, uid, url } from './env.js';
 import { adminClient, createApiToken, createUser } from './fixtures.js';
 
-async function failure(p: Promise<unknown>): Promise<OchnaError> {
+async function failure(p: Promise<unknown>): Promise<ContenteraError> {
   try {
     await p;
   } catch (e) {
-    expect(e).toBeInstanceOf(OchnaError);
-    return e as OchnaError;
+    expect(e).toBeInstanceOf(ContenteraError);
+    return e as ContenteraError;
   }
   throw new Error('expected the promise to reject');
 }
@@ -18,7 +18,7 @@ describe.skipIf(!enabled)('auth against the real server', () => {
     const client = createClient({ url: url() });
     const tokens = await client.auth.login({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
     expect(tokens.accessToken.split('.')).toHaveLength(3); // a JWT
-    expect(tokens.refreshToken).toMatch(/^ochna_rt_/);
+    expect(tokens.refreshToken).toMatch(/^contentera_rt_/);
     expect(tokens.expiresAt).toBeGreaterThan(Date.now());
     expect(await client.auth.getTokens()).toEqual(tokens);
   });
@@ -38,7 +38,7 @@ describe.skipIf(!enabled)('auth against the real server', () => {
   it('throttles repeated failures with 429 too_many_attempts and details.retry_after', async () => {
     const client = createClient({ url: url() });
     const email = `throttle-${uid()}@example.com`;
-    let error: OchnaError | undefined;
+    let error: ContenteraError | undefined;
     for (let i = 0; i < 10 && !error; i++) {
       const e = await failure(client.auth.login({ email, password: 'wrong' }));
       if (e.code === 'too_many_attempts') error = e;
@@ -79,7 +79,7 @@ describe.skipIf(!enabled)('auth against the real server', () => {
     const client = createClient({ url: url() });
     const first = await client.auth.login({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
     const second = await client.auth.refresh();
-    expect(second.refreshToken).toMatch(/^ochna_rt_/);
+    expect(second.refreshToken).toMatch(/^contentera_rt_/);
     expect(second.refreshToken).not.toBe(first.refreshToken);
     expect(second.accessToken).not.toBe(first.accessToken);
     expect(await client.auth.getTokens()).toEqual(second);
@@ -117,7 +117,7 @@ describe.skipIf(!enabled)('auth against the real server', () => {
 
   it('POST /auth/logout accepts unknown tokens silently (204, empty body)', async () => {
     const client = createClient({ url: url() });
-    const body = await client.request('POST', '/auth/logout', { body: { refresh_token: 'ochna_rt_nonsense' } });
+    const body = await client.request('POST', '/auth/logout', { body: { refresh_token: 'contentera_rt_nonsense' } });
     expect(body).toBeUndefined();
   });
 
@@ -130,7 +130,7 @@ describe.skipIf(!enabled)('auth against the real server', () => {
         return fetch(input, init);
       }
     });
-    await client.auth.setTokens({ accessToken: 'not-a-jwt', refreshToken: 'ochna_rt_whatever' });
+    await client.auth.setTokens({ accessToken: 'not-a-jwt', refreshToken: 'contentera_rt_whatever' });
     const e = await failure(client.auth.me());
     expect([e.status, e.code]).toEqual([401, 'token_invalid']);
     expect(refreshes).toBe(0);
@@ -164,13 +164,13 @@ describe.skipIf(!enabled)('transport behaviour against the real server', () => {
     expect(await client.auth.getTokens()).toBeNull();
   });
 
-  it('an unreachable server is a NetworkError, not an OchnaError', async () => {
+  it('an unreachable server is a NetworkError, not an ContenteraError', async () => {
     const e = await createClient({ url: 'http://127.0.0.1:1' })
       .items('x')
       .list()
       .catch((error: unknown) => error);
     expect(e).toBeInstanceOf(NetworkError);
-    expect(e).not.toBeInstanceOf(OchnaError);
+    expect(e).not.toBeInstanceOf(ContenteraError);
   });
 
   it('a base URL with trailing slashes works', async () => {
@@ -185,7 +185,7 @@ describe.skipIf(!enabled)('API token authentication against the real server', ()
     const admin = await adminClient();
     const me = await admin.auth.me();
     const { token } = await createApiToken(admin, me.id);
-    expect(token).toMatch(/^ochna_pat_/);
+    expect(token).toMatch(/^contentera_pat_/);
 
     let refreshes = 0;
     const client = createClient({

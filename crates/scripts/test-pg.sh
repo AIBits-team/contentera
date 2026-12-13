@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Throw-away PostgreSQL 16 cluster for Ochna integration tests.
+# Throw-away PostgreSQL 16 cluster for Contentera integration tests.
 #
-#   crates/scripts/test-pg.sh start    # init (first time) + start, create db `ochna_test`
+#   crates/scripts/test-pg.sh start    # init (first time) + start, create db `contentera_test`
 #   crates/scripts/test-pg.sh stop     # stop the server
 #   crates/scripts/test-pg.sh destroy  # stop and delete the data directory
 #   crates/scripts/test-pg.sh url      # print the TEST_DATABASE_URL to use
@@ -9,15 +9,15 @@
 #
 # postgres refuses to run as root, so when invoked as root every postgres
 # command is executed through `su postgres`. Override with env vars:
-#   PGBIN (default /usr/lib/postgresql/16/bin), PGDATA_DIR (default /tmp/ochna-pg),
-#   PGPORT (default 5433), PGSOCKDIR (default /tmp), PGDB (default ochna_test)
+#   PGBIN (default /usr/lib/postgresql/16/bin), PGDATA_DIR (default /tmp/contentera-pg),
+#   PGPORT (default 5433), PGSOCKDIR (default /tmp), PGDB (default contentera_test)
 set -euo pipefail
 
 PGBIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
-PGDATA_DIR="${PGDATA_DIR:-/tmp/ochna-pg}"
+PGDATA_DIR="${PGDATA_DIR:-/tmp/contentera-pg}"
 PGPORT="${PGPORT:-5433}"
 PGSOCKDIR="${PGSOCKDIR:-/tmp}"
-PGDB="${PGDB:-ochna_test}"
+PGDB="${PGDB:-contentera_test}"
 
 # Run a command as the postgres OS user when we are root, else as ourselves.
 as_pg() {

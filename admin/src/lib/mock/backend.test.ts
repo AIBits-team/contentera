@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createClient, type OchnaClient } from '../api/client';
+import { createClient, type ContenteraClient } from '../api/client';
 import { ApiError, ConfirmationRequiredError, RateLimitedError, SessionExpiredError } from '../api/errors';
 import { TokenStore } from '../api/tokens';
 import { MOCK_CREDENTIALS, expireAccessTokens, fakeBackendFetch, mockState, resetMockBackend, simulateRemoteChange } from './backend';
 
-const mk = (): OchnaClient => createClient({ baseUrl: 'http://mock.test', fetch: fakeBackendFetch, tokens: new TokenStore(null) });
-let anon: OchnaClient;
-let admin: OchnaClient;
-let editor: OchnaClient;
+const mk = (): ContenteraClient => createClient({ baseUrl: 'http://mock.test', fetch: fakeBackendFetch, tokens: new TokenStore(null) });
+let anon: ContenteraClient;
+let admin: ContenteraClient;
+let editor: ContenteraClient;
 
 beforeEach(async () => {
   resetMockBackend({ latencyMs: 0 });
@@ -352,7 +352,7 @@ describe('items and permissions', () => {
 
   it('API tokens authenticate as their user', async () => {
     const t = await admin.createToken({ name: 'ci' });
-    expect(t.token).toMatch(/^ochna_pat_/);
+    expect(t.token).toMatch(/^contentera_pat_/);
     const res = await fakeBackendFetch('http://mock.test/users/me', { headers: { Authorization: `Bearer ${t.token}` } });
     expect((await res.json()).data.email).toBe('admin@example.com');
     await admin.revokeToken(t.id);
@@ -417,7 +417,7 @@ describe('administration', () => {
     const list = await admin.listTokens();
     expect(list).toHaveLength(1);
     expect(list[0]).not.toHaveProperty('token');
-    expect(list[0].prefix).toBe(t.token.slice('ochna_pat_'.length, 'ochna_pat_'.length + 8));
+    expect(list[0].prefix).toBe(t.token.slice('contentera_pat_'.length, 'contentera_pat_'.length + 8));
     await admin.revokeToken(t.id);
     await admin.revokeToken(t.id); // idempotent
     expect((await admin.listTokens())[0].revoked_at).not.toBeNull();
@@ -444,7 +444,7 @@ describe('agents', () => {
     expect((await admin.listAgents()).map((x) => x.name)).toEqual(['Writer']);
 
     const t = await admin.createAgentToken(a.id, { name: 'run' });
-    expect(t.token).toMatch(/^ochna_agt_/);
+    expect(t.token).toMatch(/^contentera_agt_/);
     expect(Date.parse(t.expires_at!) - Date.now()).toBeGreaterThan(23 * 3_600_000);
     const listed = await admin.listAgentTokens(a.id);
     expect(listed).toHaveLength(1);
@@ -480,7 +480,7 @@ describe('agents', () => {
   });
 });
 
-async function fetchJson(method: string, path: string, body: unknown, c: OchnaClient): Promise<Response> {
+async function fetchJson(method: string, path: string, body: unknown, c: ContenteraClient): Promise<Response> {
   return fakeBackendFetch(`http://mock.test${path}`, {
     method,
     headers: { Authorization: `Bearer ${c.tokens.access}`, 'Content-Type': 'application/json' },

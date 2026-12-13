@@ -1,5 +1,5 @@
 /**
- * The mock backend's stand-in for `ochna-query`: parses the JSON filter language into an AST
+ * The mock backend's stand-in for `contentera-query`: parses the JSON filter language into an AST
  * (with the same limits and error codes as the server) and evaluates it over in-memory items.
  * Also used to enforce permission row filters and validation rules in the mock.
  */

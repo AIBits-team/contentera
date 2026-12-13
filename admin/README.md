@@ -1,6 +1,6 @@
-# Ochna admin
+# Contentera admin
 
-Admin UI for Ochna CMS: Svelte 5 (runes) + SvelteKit 3, built as a static SPA with
+Admin UI for Contentera: Svelte 5 (runes) + SvelteKit 3, built as a static SPA with
 `adapter-static` (SSR disabled, `index.html` fallback). TypeScript, Vite, Vitest,
 plain CSS with a small token file (light/dark via `prefers-color-scheme`). No UI
 framework. The package is private and carries no licence yet.
@@ -28,7 +28,7 @@ an explanatory notice. Everything except `/login` requires a session.
 
 ### Filter builder
 
-`FilterBuilder.svelte` produces the Ochna filter JSON and always shows it. It has a
+`FilterBuilder.svelte` produces the Contentera filter JSON and always shows it. It has a
 Builder tab (conditions plus `_and` / `_or` groups with a NOT switch, nested up to 5
 levels) and a JSON tab for anything the builder cannot show. Operators offered depend on the
 field type (same rules as the server's `check_operator`): `_eq _neq _lt _lte _gt _gte
@@ -54,14 +54,14 @@ pnpm test          # vitest (unit and jsdom component tests)
 pnpm build         # static site into build/
 pnpm build:mock    # same, with the mock backend baked in
 pnpm smoke         # build the mock site into build-mock/ and drive it in headless Chrome
-pnpm smoke:real    # build against $OCHNA_URL and drive headless Chrome against a RUNNING real server (e2e/real.mjs)
-pnpm smoke:real:boot  # boot PostgreSQL + ochna-server, then run smoke:real and gate 3 (e2e/run-real.sh)
+pnpm smoke:real    # build against $CONTENTERA_URL and drive headless Chrome against a RUNNING real server (e2e/real.mjs)
+pnpm smoke:real:boot  # boot PostgreSQL + contentera-server, then run smoke:real and gate 3 (e2e/run-real.sh)
 pnpm smoke:gate3   # roadmap exit gate 3 in headless Chrome against the mock backend (e2e/gate3.mjs)
 pnpm smoke:gate3:real  # the same against a RUNNING real server (needs an empty database, see below)
 pnpm preview       # serve build/ locally
 ```
 
-Run against a real backend with `VITE_OCHNA_URL=http://localhost:8080 pnpm dev`.
+Run against a real backend with `VITE_CONTENTERA_URL=http://localhost:8080 pnpm dev`.
 In production the static files in `build/` can be served by any web server; unknown
 paths must fall back to `index.html`. Remember that `VITE_*` variables are baked in
 at build time.
@@ -70,9 +70,9 @@ at build time.
 
 | Variable           | Default                 | Meaning                                                              |
 | ------------------ | ----------------------- | -------------------------------------------------------------------- |
-| `VITE_OCHNA_URL`   | `http://localhost:8080` | Backend base URL                                                     |
-| `VITE_OCHNA_MOCK`  | unset                   | `1` uses the in-memory mock (build time); no server needed          |
-| `OCHNA_BUILD_DIR`  | `build`                 | Output directory of `vite build` (the smoke test uses `build-mock`)  |
+| `VITE_CONTENTERA_URL`   | `http://localhost:8080` | Backend base URL                                                     |
+| `VITE_CONTENTERA_MOCK`  | unset                   | `1` uses the in-memory mock (build time); no server needed          |
+| `CONTENTERA_BUILD_DIR`  | `build`                 | Output directory of `vite build` (the smoke test uses `build-mock`)  |
 
 See `.env.example`. A plain production build does not contain the mock code or the
 demo credentials (checked by grepping `build/`).
@@ -92,7 +92,7 @@ resets on page reload.
 
 Ways to turn it on:
 
-- `pnpm dev:mock`, or `VITE_OCHNA_MOCK=1 pnpm build` (`pnpm build:mock`): always on.
+- `pnpm dev:mock`, or `VITE_CONTENTERA_MOCK=1 pnpm build` (`pnpm build:mock`): always on.
 - Dev server only: add `?mock=1` to any URL. It sticks for the browser session
   (sessionStorage); `?mock=0` turns it off. Plain production builds ignore the flag.
 
@@ -100,14 +100,14 @@ Demo accounts (also shown on the login page in mock mode):
 
 | Email                 | Password       | Role          |
 | --------------------- | -------------- | ------------- |
-| `admin@example.com`   | `ochna-admin`  | Administrator |
-| `editor@example.com`  | `ochna-editor` | Editor (restricted fields and filter) |
+| `admin@example.com`   | `contentera-admin`  | Administrator |
+| `editor@example.com`  | `contentera-editor` | Editor (restricted fields and filter) |
 
 Seed data: `articles` (57 items), `tags` (5 items), two roles, a `public` role with read
 access to published articles. The review screens have their own mock engine
 (`src/lib/mock/changesets.ts`): the planner classes, the decision by autonomy level, designated
 approvers, separation of duties, daily agent budgets, undo and the activity trail, plus the slice of
-`/mcp` the agent panel uses. Extra demo accounts: `reviewer@example.com` / `ochna-reviewer` (not an
+`/mcp` the agent panel uses. Extra demo accounts: `reviewer@example.com` / `contentera-reviewer` (not an
 administrator, may approve change sets up to `destructive`) and the Editor's demo agent, whose token
 the panel offers as "Use the demo token".
 
@@ -123,12 +123,12 @@ Chrome (`/usr/bin/google-chrome`, or set `CHROME_PATH`) through login, throttlin
 paging, sort, filter builder and JSON, search, create with server error mapping,
 edit/delete, bulk delete, permission matrix save, users, tokens, refresh after
 expiry, the mobile menu, dark scheme and sign out. It fails on any console error.
-Screenshots go to `/tmp/ochna-admin-shots`.
+Screenshots go to `/tmp/contentera-admin-shots`.
 
 ### Real-server e2e
 
 The mock is only as good as its author's reading of `docs/api-phase1.md`. `e2e/real.mjs` drives the same headless
-Chrome through the admin against a real `ochna-server` and PostgreSQL, with no mock involved: sign in and the 429
+Chrome through the admin against a real `contentera-server` and PostgreSQL, with no mock involved: sign in and the 429
 countdown, the collection builder (every field type, duplicate name), items (create with server error mapping,
 edit sending only changed fields, delete, bulk delete, page size, sort, filter builder and JSON filters for many
 operators, search), roles and permissions (field allow-list, row filter, validation, preset, `public` role,
@@ -143,22 +143,22 @@ cd admin
 pnpm smoke:real:boot        # one command: postgres (crates/scripts/test-pg.sh) + server + build + browser
 ```
 
-`e2e/run-real.sh` starts a throw-away PostgreSQL 16 (port 5441, `/tmp/ochna-pg-realE2E`, no docker), creates a fresh
-database, builds and starts `ochna-server` with an administrator, CORS for the admin origin, a **6 second** access token
+`e2e/run-real.sh` starts a throw-away PostgreSQL 16 (port 5441, `/tmp/contentera-pg-realE2E`, no docker), creates a fresh
+database, builds and starts `contentera-server` with an administrator, CORS for the admin origin, a **6 second** access token
 lifetime (so the refresh path is exercised for real) and a short login throttle, runs `pnpm smoke:real`, then stops the
 server and PostgreSQL (`REAL_KEEP=1` keeps PostgreSQL). Useful variables: `REAL_PG_PORT`, `REAL_PG_DIR`, `REAL_PG_SOCK`,
-`REAL_SERVER_PORT`, `REAL_ADMIN_PORT`, `OCHNA_SERVER_BIN` (skip `cargo build`), `CARGO_TARGET_DIR`.
+`REAL_SERVER_PORT`, `REAL_ADMIN_PORT`, `CONTENTERA_SERVER_BIN` (skip `cargo build`), `CARGO_TARGET_DIR`.
 
 To run against a server you started yourself (it must allow the CORS origin `http://127.0.0.1:$REAL_ADMIN_PORT`, default
-5180, and should use `OCHNA_ACCESS_TOKEN_TTL_SECS` of 30 or less):
+5180, and should use `CONTENTERA_ACCESS_TOKEN_TTL_SECS` of 30 or less):
 
 ```sh
-OCHNA_URL=http://127.0.0.1:8080 OCHNA_ADMIN_EMAIL=... OCHNA_ADMIN_PASSWORD=... \
+CONTENTERA_URL=http://127.0.0.1:8080 CONTENTERA_ADMIN_EMAIL=... CONTENTERA_ADMIN_PASSWORD=... \
 REAL_ACCESS_TTL_SECS=6 REAL_LOGIN_MAX_FAILURES=3 pnpm smoke:real
 ```
 
 It creates its own `articles` collection, roles and users, so use an empty database. Screenshots go to
-`/tmp/ochna-admin-real-shots` (`REAL_SHOTS`).
+`/tmp/contentera-admin-real-shots` (`REAL_SHOTS`).
 
 ### Exit gate 3 e2e
 
@@ -172,7 +172,7 @@ the fake backend. `GATE3_MODE=real` (`pnpm smoke:gate3:real`, also the last step
 database) sets up the roles, people, agent and agent token through the real REST API as the bootstrapped administrator,
 and additionally checks, with `curl`, that the new field is in the REST schema and an item with it can be written and read
 back, in GraphQL (`articles_list`) and in SOAP (`list_articles` and the WSDL), and that after the undo all of them
-drop it again. Screenshots go to `/tmp/ochna-agentui-shots` (`GATE3_SHOTS`).
+drop it again. Screenshots go to `/tmp/contentera-agentui-shots` (`GATE3_SHOTS`).
 
 ## Review screens and the agent panel
 
@@ -188,7 +188,7 @@ Phase 3, roadmap exit gate 3 (`docs/roadmap.md`, `docs/mcp.md`). Everything here
   server decides, the screen only shows `abilities` it received. Approving and undoing refresh the live schema, so
   the content form shows or drops the field at once.
 - **Agent panel** (`/agent`): the signed-in person's agents (`GET /agents/mine`), their autonomy level and today's
-  budgets, and a conversation. The agent runs outside Ochna and acts through `/mcp` with its **agent token**, which an
+  budgets, and a conversation. The agent runs outside Contentera and acts through `/mcp` with its **agent token**, which an
   administrator mints once; the panel keeps it in `sessionStorage` for the tab and sends it only to `/mcp`.
   What turns a message into MCP calls is an `AgentRunner` (`src/lib/agent/runner.ts`):
   - `ScriptedAgentRunner` (the default): no model, no key. It understands requests such as "add a text field called

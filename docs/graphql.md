@@ -1,6 +1,6 @@
 # GraphQL API
 
-Ochna serves GraphQL at `POST /graphql`. It is a thin adapter over the same operation IR and the
+Contentera serves GraphQL at `POST /graphql`. It is a thin adapter over the same operation IR and the
 same enforcement point as REST ([ADR-003](adr/003-operation-ir-and-protocol-adapters.md),
 [ADR-006](adr/006-graphql-adapter.md)): permissions, field restrictions, row filters, presets,
 validation, post-write checks and limits behave exactly as they do for `/items`, because they are
@@ -44,7 +44,7 @@ The same as REST (see [api-phase1.md](api-phase1.md#authentication)); the header
 | ------- | --------- |
 | no `Authorization` header | anonymous: the Public role's permissions apply |
 | `Authorization: Bearer <JWT>` | the user the access token was issued for |
-| `Authorization: Bearer ochna_pat_...` | the owner of the API token, with their current role |
+| `Authorization: Bearer contentera_pat_...` | the owner of the API token, with their current role |
 
 A header that is present but invalid is never downgraded to anonymous: the response is `401` with a
 GraphQL-shaped body, `{"errors":[{"message": ..., "extensions": {"code": "token_invalid" | "token_expired", "status": 401}}]}`.
@@ -71,7 +71,7 @@ A collection that has no fields of its own gets no create or update inputs and m
 
 ## Filtering
 
-`filter` mirrors the REST filter language ([ochna-query](../crates/ochna-query)) as a typed input. A field
+`filter` mirrors the REST filter language ([contentera-query](../crates/contentera-query)) as a typed input. A field
 name maps to an operator object; several operators on one field, or several fields, must all match.
 
 ```graphql
@@ -115,7 +115,7 @@ count query only runs when the field is selected.
 
 ## Relations
 
-Ochna's schema has no relation concept yet, so the adapter derives relations from a naming convention and exposes them as
+Contentera's schema has no relation concept yet, so the adapter derives relations from a naming convention and exposes them as
 fields (REST exposes the same relations as `?expand=`, [api-phase1.md](api-phase1.md)); they work between typed and flex
 collections in every combination ([flex.md](flex.md#relations)):
 
@@ -125,13 +125,13 @@ collections in every combination ([flex.md](flex.md#relations)):
   with the same `filter`, `sort`, `limit` and `offset` arguments as a list.
 
 A real field, a system column or an earlier relation with the same name always wins; the relation is then
-skipped. Switch the derivation off with `OCHNA_GRAPHQL_INFER_RELATIONS=false`.
+skipped. Switch the derivation off with `CONTENTERA_GRAPHQL_INFER_RELATIONS=false`.
 
 Relations are loaded with one batched query per relation field per request (a per-request dataloader), never one per
 parent row: a list of 100 articles with their authors is two reads. Every relation read goes through the
 enforcement point with the caller's permission on the related collection, so a relation you may not read is
 an error on that field (with its own `code`) and the siblings are unaffected. A batched one-to-many load
-reads at most `OCHNA_GRAPHQL_MAX_RELATION_ROWS` rows (default 10000) and fails with `limit_exceeded` beyond it.
+reads at most `CONTENTERA_GRAPHQL_MAX_RELATION_ROWS` rows (default 10000) and fails with `limit_exceeded` beyond it.
 
 ## Mutations
 
@@ -205,17 +205,17 @@ whole `data`, and the other root fields are still returned.
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `OCHNA_GRAPHQL_MAX_DEPTH` | `10` | Deepest allowed selection (a field and its sub-selections count by nesting level; introspection is exempt). `query_too_deep`. |
-| `OCHNA_GRAPHQL_MAX_COMPLEXITY` | `100000` | One point per selected field, multiplied by the `limit` (default 100) of each list it is nested in. `query_too_complex`. |
+| `CONTENTERA_GRAPHQL_MAX_DEPTH` | `10` | Deepest allowed selection (a field and its sub-selections count by nesting level; introspection is exempt). `query_too_deep`. |
+| `CONTENTERA_GRAPHQL_MAX_COMPLEXITY` | `100000` | One point per selected field, multiplied by the `limit` (default 100) of each list it is nested in. `query_too_complex`. |
 
 The check runs on the parsed document before anything executes, with fragments expanded once each (no exponential
 blow-up from fragment spreads); an expansion of more than 100000 selections is `query_too_complex` as well. The body size limit
-(`OCHNA_BODY_LIMIT_BYTES`) applies, and so do the per-list `limit` and the relation row cap. See
+(`CONTENTERA_BODY_LIMIT_BYTES`) applies, and so do the per-list `limit` and the relation row cap. See
 [configuration.md](configuration.md#graphql).
 
 ## Introspection
 
-`__schema` and `__type` are answered by the engine. By default (`OCHNA_GRAPHQL_INTROSPECTION=app_access`) only callers who may
+`__schema` and `__type` are answered by the engine. By default (`CONTENTERA_GRAPHQL_INTROSPECTION=app_access`) only callers who may
 also read `GET /schema` and `/openapi.json` (an authenticated role with app access, or an administrator) may use them; an anonymous caller
 gets `unauthenticated`, other callers `forbidden`, so GraphQL does not disclose more of the data model than REST. Set `on` to
 serve everyone (public APIs, tooling) or `off` to refuse everyone. The schema describes the whole data model, not the caller's
@@ -223,7 +223,7 @@ permissions: a field the role cannot read is in the schema and fails with `field
 
 ## Playground
 
-`GET /graphql` is `404 not_found` unless `OCHNA_GRAPHQL_PLAYGROUND=true`, in which case it serves a GraphiQL page (loaded from the
+`GET /graphql` is `404 not_found` unless `CONTENTERA_GRAPHQL_PLAYGROUND=true`, in which case it serves a GraphiQL page (loaded from the
 unpkg CDN, for development; put the token in its header editor). Leave it off in production.
 
 ## Differences from REST
@@ -235,5 +235,5 @@ unpkg CDN, for development; put the token in its header editor). Leave it off in
 * Relations exist only as conventions (above).
 * `integer` values are `Int` (64-bit in this engine); `bigint` is the `BigInt` scalar.
 
-`ochna_graphql::parity` runs one logical operation through both protocols and compares the outcomes; see the
-[crate README](../crates/ochna-graphql/README.md#the-parity-helper).
+`contentera_graphql::parity` runs one logical operation through both protocols and compares the outcomes; see the
+[crate README](../crates/contentera-graphql/README.md#the-parity-helper).

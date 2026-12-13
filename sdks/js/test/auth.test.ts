@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MemoryTokenStorage,
   NetworkError,
-  OchnaError,
+  ContenteraError,
   createClient,
   webTokenStorage,
   type TokenStorage,
@@ -58,7 +58,7 @@ describe('auth.login / me / logout', () => {
     expect(await c.auth.getTokens()).toMatchObject({ accessToken: 'a1' });
   });
 
-  it('a failed login maps to OchnaError and does not try to refresh', async () => {
+  it('a failed login maps to ContenteraError and does not try to refresh', async () => {
     const mock = mockFetch(() => ({
       status: 401,
       body: { error: { code: 'invalid_credentials', message: 'nope' } }
@@ -190,7 +190,7 @@ describe('automatic refresh', () => {
     });
     const c = createClient({ url: 'http://x.test', fetch: mock.fetch });
     await c.auth.login({ email: 'a', password: 'b' });
-    const err = (await c.items('a').list().catch((e: unknown) => e)) as OchnaError;
+    const err = (await c.items('a').list().catch((e: unknown) => e)) as ContenteraError;
     expect(err).toMatchObject({ status: 401, code: 'token_expired' });
     expect(err.cause).toMatchObject({ code: 'invalid_token' });
     expect(await c.auth.getTokens()).toBeNull();

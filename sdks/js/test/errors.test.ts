@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NetworkError, OchnaError, TimeoutError, createClient, isNetworkError, isOchnaError } from '../src/index.js';
+import { NetworkError, ContenteraError, TimeoutError, createClient, isNetworkError, isContenteraError } from '../src/index.js';
 import { mockFetch } from './helpers.js';
 
 function client(handler: Parameters<typeof mockFetch>[0], extra: { timeout?: number } = {}) {
@@ -8,16 +8,16 @@ function client(handler: Parameters<typeof mockFetch>[0], extra: { timeout?: num
 }
 
 describe('error mapping', () => {
-  it('maps {error:{code,message,details}} to OchnaError', async () => {
+  it('maps {error:{code,message,details}} to ContenteraError', async () => {
     const { c } = client(() => ({
       status: 422,
       body: { error: { code: 'validation_error', message: 'bad title', details: { field: 'title' } } }
     }));
     const err = await c.items('a').create({}).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(OchnaError);
-    expect(isOchnaError(err)).toBe(true);
+    expect(err).toBeInstanceOf(ContenteraError);
+    expect(isContenteraError(err)).toBe(true);
     expect(err).toMatchObject({
-      name: 'OchnaError',
+      name: 'ContenteraError',
       status: 422,
       code: 'validation_error',
       message: 'bad title',
@@ -37,8 +37,8 @@ describe('error mapping', () => {
 
   it('uses http_error for non-JSON error bodies (proxy pages)', async () => {
     const { c } = client(() => ({ status: 502, text: '<html>Bad gateway</html>' }));
-    const err = (await c.items('a').list().catch((e: unknown) => e)) as OchnaError;
-    expect(err).toBeInstanceOf(OchnaError);
+    const err = (await c.items('a').list().catch((e: unknown) => e)) as ContenteraError;
+    expect(err).toBeInstanceOf(ContenteraError);
     expect(err).toMatchObject({ status: 502, code: 'http_error' });
     expect(err.message).toContain('502');
   });
@@ -61,7 +61,7 @@ describe('error mapping', () => {
     const err = await c.items('a').list().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(NetworkError);
     expect(isNetworkError(err)).toBe(true);
-    expect(err).not.toBeInstanceOf(OchnaError);
+    expect(err).not.toBeInstanceOf(ContenteraError);
     expect((err as NetworkError).cause).toBe(cause);
     expect((err as NetworkError).message).toContain('fetch failed');
   });

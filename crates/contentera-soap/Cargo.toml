@@ -1,0 +1,17 @@
+[package]
+name = "contentera-soap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "SOAP 1.1 / 1.2 adapter for Contentera: WSDL generation, envelope parsing, faults, parity helpers"
+
+[dependencies]
+contentera-schema.workspace = true
+contentera-query.workspace = true
+quick-xml.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

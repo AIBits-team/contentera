@@ -1,17 +1,17 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { OchnaError, createClient, f, variables, type OchnaClient } from '../../src/index.js';
+import { ContenteraError, createClient, f, variables, type ContenteraClient } from '../../src/index.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, ARTICLE, enabled, uid, url } from './env.js';
 import { adminClient } from './fixtures.js';
 
-let ochna: OchnaClient;
-const articles = () => ochna.items(ARTICLE);
+let contentera: ContenteraClient;
+const articles = () => contentera.items(ARTICLE);
 
-async function failure(p: Promise<unknown>): Promise<OchnaError> {
+async function failure(p: Promise<unknown>): Promise<ContenteraError> {
   try {
     await p;
   } catch (e) {
-    expect(e).toBeInstanceOf(OchnaError);
-    return e as OchnaError;
+    expect(e).toBeInstanceOf(ContenteraError);
+    return e as ContenteraError;
   }
   throw new Error('expected the promise to reject');
 }
@@ -20,7 +20,7 @@ const titles = (rows: readonly Record<string, unknown>[]) => rows.map((r) => r.t
 
 describe.skipIf(!enabled)('items CRUD against the real server', () => {
   beforeAll(async () => {
-    ochna = await adminClient();
+    contentera = await adminClient();
   });
 
   it('creates an item with server defaults, then gets, updates and deletes it', async () => {
@@ -116,7 +116,7 @@ describe.skipIf(!enabled)('items CRUD against the real server', () => {
     expect(Object.keys(sys[0]!).sort()).toEqual(['created_at', 'id', 'updated_at']);
     expect(await articles().get(row.id, { fields: ['title'] })).toEqual({ title: 'select me' });
     // `*` (not expressible through the typed API) means all readable fields
-    const all = await ochna.request<{ data: Record<string, unknown>[] }>('GET', `/items/${ARTICLE}`, {
+    const all = await contentera.request<{ data: Record<string, unknown>[] }>('GET', `/items/${ARTICLE}`, {
       query: { fields: '*', filter: JSON.stringify({ batch }) }
     });
     expect(Object.keys(all.data[0]!)).toContain('slug');
@@ -190,7 +190,7 @@ describe.skipIf(!enabled)('items CRUD against the real server', () => {
   });
 
   it('meta=* is accepted by the server like total_count', async () => {
-    const res = await ochna.request<{ meta: { total_count: number } }>('GET', `/items/${ARTICLE}`, {
+    const res = await contentera.request<{ meta: { total_count: number } }>('GET', `/items/${ARTICLE}`, {
       query: { meta: '*', limit: 1 }
     });
     expect(typeof res.meta.total_count).toBe('number');
@@ -202,7 +202,7 @@ describe.skipIf(!enabled)('filters against the real server', () => {
   let ids: Record<string, string>;
 
   beforeAll(async () => {
-    ochna = await adminClient();
+    contentera = await adminClient();
     const ref = crypto.randomUUID();
     const rows = await articles().createMany([
       { title: 'Alpha Rust', slug: `a-${batch}`, body: 'hello world', views: 1, published: true, published_at: '2026-01-01T00:00:00Z', price: '9.90', status: 'draft', ref, meta: { a: 1 }, batch },
@@ -346,7 +346,7 @@ describe.skipIf(!enabled)('filters against the real server', () => {
 
   it('dynamic variables: $NOW and $CURRENT_USER are resolved by the server', async () => {
     expect(await q({ published_at: { _lt: variables.now } })).toEqual(sorted('Alpha Rust', 'beta rust guide', 'delta_100%'));
-    const me = await ochna.auth.me();
+    const me = await contentera.auth.me();
     expect(await q({ ref: variables.currentUser })).toEqual([]);
     await articles().update(ids.Gamma!, { ref: me.id });
     expect(await q({ ref: variables.currentUser })).toEqual(['Gamma']);
@@ -354,7 +354,7 @@ describe.skipIf(!enabled)('filters against the real server', () => {
 
   it('an empty filter {} matches everything for reads (the SDK omits it; the server agrees)', async () => {
     const all = await articles().page({ filter: {}, limit: 1 });
-    const raw = await ochna.request<{ meta: { total_count: number } }>('GET', `/items/${ARTICLE}`, {
+    const raw = await contentera.request<{ meta: { total_count: number } }>('GET', `/items/${ARTICLE}`, {
       query: { filter: '{}', limit: 1, meta: 'total_count' }
     });
     expect(all.meta.total_count).toBe(raw.meta.total_count);
@@ -364,7 +364,7 @@ describe.skipIf(!enabled)('filters against the real server', () => {
 
 describe.skipIf(!enabled)('bulk operations against the real server', () => {
   beforeAll(async () => {
-    ochna = await adminClient();
+    contentera = await adminClient();
   });
 
   it('updateMany by keys returns {data: [items]} unwrapped, skipping unknown ids', async () => {
@@ -405,8 +405,8 @@ describe.skipIf(!enabled)('bulk operations against the real server', () => {
     await client.items(ARTICLE).deleteMany({ keys: [] });
     expect(requests).toBe(before);
     // and the server agrees: an empty key list is `{data: []}` / 204
-    expect(await ochna.request('PATCH', `/items/${ARTICLE}`, { body: { keys: [], data: { status: 'x' } } })).toEqual({ data: [] });
-    expect(await ochna.request('DELETE', `/items/${ARTICLE}`, { body: { keys: [] } })).toBeUndefined();
+    expect(await contentera.request('PATCH', `/items/${ARTICLE}`, { body: { keys: [], data: { status: 'x' } } })).toEqual({ data: [] });
+    expect(await contentera.request('DELETE', `/items/${ARTICLE}`, { body: { keys: [] } })).toBeUndefined();
   });
 
   it('an empty filter {} is rejected by the server (400 invalid_operation) and changes nothing', async () => {

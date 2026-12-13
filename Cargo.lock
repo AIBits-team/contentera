@@ -1622,11 +1622,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-audit"
+name = "contentera-audit"
 version = "0.0.1"
 dependencies = [
  "chrono",
- "ochna-auth",
+ "contentera-auth",
  "serde",
  "serde_json",
  "sha2",
@@ -1638,7 +1638,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-auth"
+name = "contentera-auth"
 version = "0.0.1"
 dependencies = [
  "arc-swap",
@@ -1659,15 +1659,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-changeset"
+name = "contentera-changeset"
 version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
- "ochna-auth",
- "ochna-core",
- "ochna-query",
- "ochna-schema",
+ "contentera-auth",
+ "contentera-core",
+ "contentera-query",
+ "contentera-schema",
  "serde",
  "serde_json",
  "sha2",
@@ -1679,7 +1679,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-chaos"
+name = "contentera-chaos"
 version = "0.0.1"
 dependencies = [
  "serde",
@@ -1690,20 +1690,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-conformance"
+name = "contentera-conformance"
 version = "0.0.1"
 dependencies = [
  "axum",
  "chrono",
  "http-body-util",
- "ochna-auth",
- "ochna-db",
- "ochna-flex",
- "ochna-graphql",
- "ochna-query",
- "ochna-schema",
- "ochna-server",
- "ochna-soap",
+ "contentera-auth",
+ "contentera-db",
+ "contentera-flex",
+ "contentera-graphql",
+ "contentera-query",
+ "contentera-schema",
+ "contentera-server",
+ "contentera-soap",
  "serde_json",
  "sqlx",
  "tokio",
@@ -1712,7 +1712,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-core"
+name = "contentera-core"
 version = "0.0.1"
 dependencies = [
  "serde",
@@ -1722,23 +1722,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-db"
+name = "contentera-db"
 version = "0.0.1"
 dependencies = [
- "ochna-core",
+ "contentera-core",
  "sqlx",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "ochna-flex"
+name = "contentera-flex"
 version = "0.0.1"
 dependencies = [
- "ochna-core",
- "ochna-db",
- "ochna-query",
- "ochna-schema",
+ "contentera-core",
+ "contentera-db",
+ "contentera-query",
+ "contentera-schema",
  "serde",
  "serde_json",
  "sqlx",
@@ -1748,14 +1748,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-graphql"
+name = "contentera-graphql"
 version = "0.0.1"
 dependencies = [
  "async-graphql",
  "async-trait",
- "ochna-auth",
- "ochna-query",
- "ochna-schema",
+ "contentera-auth",
+ "contentera-query",
+ "contentera-schema",
  "serde_json",
  "tokio",
  "tracing",
@@ -1763,14 +1763,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-mcp"
+name = "contentera-mcp"
 version = "0.0.1"
 dependencies = [
  "async-trait",
  "http",
- "ochna-auth",
- "ochna-query",
- "ochna-schema",
+ "contentera-auth",
+ "contentera-query",
+ "contentera-schema",
  "rmcp",
  "serde",
  "serde_json",
@@ -1780,7 +1780,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-omni"
+name = "contentera-omni"
 version = "0.0.1"
 dependencies = [
  "async-trait",
@@ -1790,9 +1790,9 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "http-body",
- "ochna-audit",
- "ochna-auth",
- "ochna-omni",
+ "contentera-audit",
+ "contentera-auth",
+ "contentera-omni",
  "reqwest",
  "serde",
  "serde_json",
@@ -1806,13 +1806,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-query"
+name = "contentera-query"
 version = "0.0.1"
 dependencies = [
  "chrono",
- "ochna-core",
- "ochna-db",
- "ochna-schema",
+ "contentera-core",
+ "contentera-db",
+ "contentera-schema",
  "serde",
  "serde_json",
  "sqlx",
@@ -1822,12 +1822,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-schema"
+name = "contentera-schema"
 version = "0.0.1"
 dependencies = [
  "arc-swap",
  "chrono",
- "ochna-core",
+ "contentera-core",
  "sea-query",
  "serde",
  "serde_json",
@@ -1839,25 +1839,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-server"
+name = "contentera-server"
 version = "0.0.1"
 dependencies = [
  "async-trait",
  "axum",
  "chrono",
  "http-body-util",
- "ochna-audit",
- "ochna-auth",
- "ochna-changeset",
- "ochna-core",
- "ochna-db",
- "ochna-flex",
- "ochna-graphql",
- "ochna-mcp",
- "ochna-omni",
- "ochna-query",
- "ochna-schema",
- "ochna-soap",
+ "contentera-audit",
+ "contentera-auth",
+ "contentera-changeset",
+ "contentera-core",
+ "contentera-db",
+ "contentera-flex",
+ "contentera-graphql",
+ "contentera-mcp",
+ "contentera-omni",
+ "contentera-query",
+ "contentera-schema",
+ "contentera-soap",
  "serde",
  "serde_json",
  "sqlx",
@@ -1870,11 +1870,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "ochna-soap"
+name = "contentera-soap"
 version = "0.0.1"
 dependencies = [
- "ochna-query",
- "ochna-schema",
+ "contentera-query",
+ "contentera-schema",
  "quick-xml",
  "serde_json",
  "uuid",

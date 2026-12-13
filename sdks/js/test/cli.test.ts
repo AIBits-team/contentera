@@ -24,7 +24,7 @@ const schemaV = (version: number, extra: string[] = []): SchemaSnapshot => ({
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'ochna-cli-'));
+  dir = mkdtempSync(join(tmpdir(), 'contentera-cli-'));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -43,34 +43,34 @@ function harness(io: Partial<CliIO> = {}) {
   return { out, err, io: full };
 }
 
-describe('ochna codegen', () => {
+describe('contentera codegen', () => {
   it('fetches the schema (with the token) and writes the output file', async () => {
     const mock = mockFetch(() => ({ body: schemaV(3) }));
     const h = harness({ fetch: mock.fetch });
-    const code = await run(['codegen', '--url', 'http://localhost:8080', '--token', 'secret', '--out', 'src/gen/ochna.generated.ts'], h.io);
+    const code = await run(['codegen', '--url', 'http://localhost:8080', '--token', 'secret', '--out', 'src/gen/contentera.generated.ts'], h.io);
     expect(code).toBe(0);
     expect(mock.calls).toHaveLength(1);
     expect(mock.calls[0]).toMatchObject({ method: 'GET', path: '/schema' });
     expect(mock.calls[0]!.headers.authorization).toBe('Bearer secret');
-    const text = readFileSync(join(dir, 'src/gen/ochna.generated.ts'), 'utf8');
+    const text = readFileSync(join(dir, 'src/gen/contentera.generated.ts'), 'utf8');
     expect(text).toBe(generateTypes(schemaV(3)));
-    expect(h.out.join('')).toContain('wrote src/gen/ochna.generated.ts (schema version 3, 1 collection)');
+    expect(h.out.join('')).toContain('wrote src/gen/contentera.generated.ts (schema version 3, 1 collection)');
   });
 
   it('reads URL and token from the environment', async () => {
     const mock = mockFetch(() => ({ body: schemaV(1) }));
-    const h = harness({ fetch: mock.fetch, env: { OCHNA_URL: 'http://env.test', OCHNA_TOKEN: 'envtok' } });
+    const h = harness({ fetch: mock.fetch, env: { CONTENTERA_URL: 'http://env.test', CONTENTERA_TOKEN: 'envtok' } });
     expect(await run(['codegen'], h.io)).toBe(0);
     expect(mock.calls[0]!.url).toBe('http://env.test/schema');
     expect(mock.calls[0]!.headers.authorization).toBe('Bearer envtok');
-    expect(existsSync(join(dir, 'ochna.generated.ts'))).toBe(true);
+    expect(existsSync(join(dir, 'contentera.generated.ts'))).toBe(true);
   });
 
   it('writes declarations for a .d.ts output', async () => {
     const mock = mockFetch(() => ({ body: schemaV(5) }));
     const h = harness({ fetch: mock.fetch });
-    await run(['codegen', '--url', 'http://x.test', '--out', 'ochna.d.ts'], h.io);
-    expect(readFileSync(join(dir, 'ochna.d.ts'), 'utf8')).toContain('export declare const OchnaSchemaVersion: 5;');
+    await run(['codegen', '--url', 'http://x.test', '--out', 'contentera.d.ts'], h.io);
+    expect(readFileSync(join(dir, 'contentera.d.ts'), 'utf8')).toContain('export declare const ContenteraSchemaVersion: 5;');
   });
 
   it('--from-file works offline', async () => {
@@ -101,7 +101,7 @@ describe('ochna codegen', () => {
     const h = harness({ fetch: mock.fetch });
     expect(await run(['codegen', '--url', 'http://x.test'], h.io)).toBe(1);
     expect(h.err.join('')).toContain('401 unauthorized: no token');
-    expect(existsSync(join(dir, 'ochna.generated.ts'))).toBe(false);
+    expect(existsSync(join(dir, 'contentera.generated.ts'))).toBe(false);
   });
 
   it('reports network errors', async () => {
@@ -143,7 +143,7 @@ describe('ochna codegen', () => {
   it('--help and --version exit with 0', async () => {
     const h = harness();
     expect(await run(['--help'], h.io)).toBe(0);
-    expect(h.out.join('')).toContain('ochna codegen');
+    expect(h.out.join('')).toContain('contentera codegen');
     const h2 = harness();
     expect(await run(['--version'], h2.io)).toBe(0);
     expect(h2.out.join('')).toBe(`${VERSION}\n`);
@@ -154,7 +154,7 @@ describe('ochna codegen', () => {
   });
 });
 
-describe('ochna codegen --watch', () => {
+describe('contentera codegen --watch', () => {
   it('polls the version and rewrites only when it changed', async () => {
     let version = 1;
     let extra: string[] = [];

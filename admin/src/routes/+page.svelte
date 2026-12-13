@@ -5,7 +5,7 @@
 </script>
 
 <svelte:head>
-  <title>Data model · Ochna admin</title>
+  <title>Data model · Contentera admin</title>
 </svelte:head>
 
 <div class="title">

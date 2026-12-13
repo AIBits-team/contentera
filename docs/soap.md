@@ -1,11 +1,11 @@
 # SOAP API
 
-Ochna serves every collection over SOAP 1.1 and SOAP 1.2 as well as REST. The SOAP adapter is a thin
+Contentera serves every collection over SOAP 1.1 and SOAP 1.2 as well as REST. The SOAP adapter is a thin
 translation layer ([ADR-007](adr/007-soap-adapter.md)): a request is decoded into the same operations REST uses and
 runs through the same enforcement point, so permissions (field allow-lists, row filters, presets, validation, the
 post-write scope check), validation and error codes are the same as in the [REST API](api-phase1.md). Code:
-`crates/ochna-soap` (adapter) and `crates/ochna-server/src/routes/soap.rs` (mount); tests:
-`crates/ochna-server/tests/soap.rs`.
+`crates/contentera-soap` (adapter) and `crates/contentera-server/src/routes/soap.rs` (mount); tests:
+`crates/contentera-server/tests/soap.rs`.
 
 Scope: **document/literal (wrapped) over HTTP POST**, a WSDL 1.1 with an embedded XSD generated from the live schema,
 SOAP 1.1 and 1.2 bindings on one address. Not supported: WS-Security (including `UsernameToken`), WS-Addressing,
@@ -23,7 +23,7 @@ Both are served by every node and follow the live schema: the WSDL is generated 
 (like `/openapi.json`); after a schema change (on this node or any other, via `NOTIFY`) the next request sees the new
 collections, fields and operations without a restart.
 
-The address written into the WSDL is `OCHNA_SOAP_ENDPOINT_URL` or, when unset, `http://<Host header>/soap`. Behind a
+The address written into the WSDL is `CONTENTERA_SOAP_ENDPOINT_URL` or, when unset, `http://<Host header>/soap`. Behind a
 TLS-terminating proxy set the variable ([configuration.md](configuration.md#soap-adapter)).
 
 ## Authentication
@@ -34,16 +34,16 @@ Exactly as REST: the `Authorization` header.
 | ------ | --------- |
 | none | anonymous: the Public role's permissions apply |
 | `Authorization: Bearer <JWT>` | the user the access token was issued for (`POST /auth/login`) |
-| `Authorization: Bearer ochna_pat_...` | the user owning the API token |
+| `Authorization: Bearer contentera_pat_...` | the user owning the API token |
 
 A header that is not a valid credential is **never** treated as anonymous: it is a fault with code `token_invalid` or
-`token_expired` and HTTP status 401 (with `WWW-Authenticate: Bearer realm="ochna"`). A caller who lacks permission gets
+`token_expired` and HTTP status 401 (with `WWW-Authenticate: Bearer realm="contentera"`). A caller who lacks permission gets
 `unauthenticated` (anonymous) or `forbidden`.
 
 **WS-Security is not supported.** A `wsse:Security` header (for example `UsernameToken`) is answered with a fault
 (`must_understand` when it is marked `mustUnderstand`, otherwise `unsupported_ws_security`), never silently ignored, so a
 client cannot believe it authenticated when it did not. Decision and reasoning in ADR-007: a `UsernameToken` check
-would need password verification without creating a session, which `ochna-auth` does not offer, and tokens already cover
+would need password verification without creating a session, which `contentera-auth` does not offer, and tokens already cover
 the use case. Configure your client to send an `Authorization` header (zeep: `Session.headers`; Java/JAX-WS:
 `BindingProvider.REQUEST_CONTEXT` with `Map<String, List<String>>` of HTTP headers; .NET: `HttpRequestMessageProperty`).
 
@@ -51,7 +51,7 @@ the use case. Configure your client to send an `Authorization` header (zeep: `Se
 
 For every collection `c` the WSDL defines seven operations. The operation is the name of the single child of `Body`
 (wrapped document/literal); the verb is everything before the first `_`. All elements are in the namespace
-`urn:ochna:soap:v1` (`elementFormDefault="qualified"`). SOAPAction is advertised (`urn:ochna:soap:v1#<operation>`) but
+`urn:contentera:soap:v1` (`elementFormDefault="qualified"`). SOAPAction is advertised (`urn:contentera:soap:v1#<operation>`) but
 ignored: dispatch is by element name.
 
 | Operation | Request elements | Response elements | REST equivalent |
@@ -87,7 +87,7 @@ some fields; `xsi:nil` is NULL), `cInput` (an item to create: a field is require
 `id`, `created_at`, `updated_at` are not part of it), `cPatch` (a partial item: absent element = unchanged, `xsi:nil` =
 set NULL), `cField` (enumeration of the field names), `cSort` and `cFilter`. Elements are named exactly like the fields.
 
-| Ochna field type | XSD type | Note |
+| Contentera field type | XSD type | Note |
 | ---------------- | -------- | ---- |
 | `string` | `String255` (`xs:string`, max 255) | |
 | `text` | `xs:string` | whitespace is preserved |
@@ -129,11 +129,11 @@ variables (`$CURRENT_USER`, `$NOW`) work in text of the matching type but are no
 ### Example
 
 ```sh
-TOKEN=...   # POST /auth/login, or an ochna_pat_ API token
+TOKEN=...   # POST /auth/login, or an contentera_pat_ API token
 curl -s localhost:8080/soap \
   -H "authorization: Bearer $TOKEN" -H 'content-type: text/xml; charset=utf-8' --data-binary @- <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
-<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:o="urn:ochna:soap:v1">
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:o="urn:contentera:soap:v1">
   <soap:Body>
     <o:list_article>
       <o:fields><o:field>title</o:field><o:field>views</o:field></o:fields>
@@ -150,7 +150,7 @@ XML
 ```xml
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <s:Body>
-    <list_articleResponse xmlns="urn:ochna:soap:v1">
+    <list_articleResponse xmlns="urn:contentera:soap:v1">
       <item><title>Hello &lt;SOAP&gt; &amp; "zeep"</title><views>3</views></item>
       <item><title>Hello</title><views>3</views></item>
       <totalCount>3</totalCount>
@@ -163,7 +163,7 @@ Creating (SOAP 1.2, same operation names):
 
 ```sh
 curl -s localhost:8080/soap -H "authorization: Bearer $TOKEN" -H 'content-type: application/soap+xml; charset=utf-8' --data-binary @- <<'XML'
-<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:o="urn:ochna:soap:v1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:o="urn:contentera:soap:v1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <env:Body>
     <o:create_article>
       <o:item><o:title>First</o:title><o:views>1</o:views><o:body xsi:nil="true"/></o:item>
@@ -177,32 +177,32 @@ XML
 The WSDL for tools (SoapUI, `wsimport`, `svcutil`, zeep, ...):
 
 ```sh
-curl -s -H "authorization: Bearer $TOKEN" 'localhost:8080/soap?wsdl' -o ochna.wsdl
-python3 -c "import zeep; c = zeep.Client('ochna.wsdl'); c.wsdl.dump()"   # needs a Session with the header to fetch over HTTP, see below
+curl -s -H "authorization: Bearer $TOKEN" 'localhost:8080/soap?wsdl' -o contentera.wsdl
+python3 -c "import zeep; c = zeep.Client('contentera.wsdl'); c.wsdl.dump()"   # needs a Session with the header to fetch over HTTP, see below
 ```
 
 With zeep, fetch the WSDL through a `requests.Session` carrying the header and use the same session for calls
-(`Transport(session=session)`); a runnable script is `crates/ochna-soap/interop/zeep_client.py`. Two zeep behaviours to
+(`Transport(session=session)`); a runnable script is `crates/contentera-soap/interop/zeep_client.py`. Two zeep behaviours to
 know: a response with a single child element (`get_*`, `update_*`, `delete_*`) is unwrapped into that child, and
 repeated `choice` groups are not used, so filters are passed as plain dictionaries, for example
 `filter={'views': {'_gte': 1}, '_or': {'filter': [{...}, {...}]}}`.
 
 ## Faults
 
-Every error is a SOAP fault carrying the REST error. The part to read is the `OchnaFault` element in the detail:
+Every error is a SOAP fault carrying the REST error. The part to read is the `ContenteraFault` element in the detail:
 
 ```xml
 <soap:Fault>
   <faultcode>soap:Client</faultcode>
   <faultstring>invalid value for field 'views': expected an integer</faultstring>
   <detail>
-    <o:OchnaFault xmlns:o="urn:ochna:soap:v1">
+    <o:ContenteraFault xmlns:o="urn:contentera:soap:v1">
       <o:code>invalid_value</o:code>          <!-- the REST error.code, see api-phase1.md, Errors -->
       <o:message>invalid value for field 'views': expected an integer</o:message>
       <o:status>400</o:status>                <!-- the HTTP status REST answers with -->
       <o:field>views</o:field>                <!-- only when REST has details.field -->
       <o:details>{"field":"views"}</o:details> <!-- REST error.details as JSON text, when present -->
-    </o:OchnaFault>
+    </o:ContenteraFault>
   </detail>
 </soap:Fault>
 ```
@@ -238,14 +238,14 @@ interpreted, so a caller without access cannot learn which collections or fields
 
 ## Limits
 
-Requests are parsed by a hardened reader (`crates/ochna-soap/src/xml.rs`):
+Requests are parsed by a hardened reader (`crates/contentera-soap/src/xml.rs`):
 
 * **No DTDs, no entities.** Any `<!DOCTYPE>` is refused, so external entities (XXE), parameter entities and entity
   expansion ("billion laughs", quadratic blow-up) are impossible, not merely limited. Only the five predefined entities
   and character references are accepted; processing instructions, XML 1.1 and encodings other than UTF-8 are refused.
   The parser cannot read files or URLs at all.
 * Body size, nesting depth, number of elements and number of attributes per element are limited and checked while
-  reading (`OCHNA_SOAP_MAX_BODY_BYTES`, `OCHNA_SOAP_MAX_DEPTH`, `OCHNA_SOAP_MAX_ELEMENTS`, see
+  reading (`CONTENTERA_SOAP_MAX_BODY_BYTES`, `CONTENTERA_SOAP_MAX_DEPTH`, `CONTENTERA_SOAP_MAX_ELEMENTS`, see
   [configuration.md](configuration.md#soap-adapter); defaults 1 MiB, 64, 50000, 32). The body is read with a hard cap, and
   not at all for a caller that failed authentication.
 * Filter depth (16), condition count (500) and `_in` size (1000) are the query layer's.
@@ -260,4 +260,4 @@ Requests are parsed by a hardened reader (`crates/ochna-soap/src/xml.rs`):
 * Relations do not exist yet (REST answers `501 not_supported`); the adapter has no relation traversal either.
 * `$CURRENT_USER` / `$NOW` in a client filter value are accepted by the server but fail strict XSD validation of
   `Uuid` / `Timestamp` operands on the client.
-* Behind a TLS-terminating proxy the WSDL address is wrong unless `OCHNA_SOAP_ENDPOINT_URL` is set.
+* Behind a TLS-terminating proxy the WSDL address is wrong unless `CONTENTERA_SOAP_ENDPOINT_URL` is set.

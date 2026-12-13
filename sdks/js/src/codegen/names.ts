@@ -106,7 +106,7 @@ export function pascal(name: string): string {
 /** Names the generated file declares itself or that would shadow globals it relies on. */
 export const RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
   'Collections',
-  'OchnaSchemaVersion',
+  'ContenteraSchemaVersion',
   'Array',
   'BigInt',
   'Boolean',

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Deciders:** Ochna maintainers
+- **Deciders:** Contentera maintainers
 
 ## Context
 
@@ -22,7 +22,7 @@ risk class of change set (the planner's classes, `OpClass`) its holders may appr
 stored in `ochna_roles` (auth migration `0006_approvers_and_budgets`) and reported by `GET /users/me` as
 `approve_change_sets` (an administrator reports `destructive`; an agent always `none`).
 
-The rule, one function (`ochna_changeset::check_approval`) used by `approve` and by the `abilities` shown to the UI:
+The rule, one function (`contentera_changeset::check_approval`) used by `approve` and by the `abilities` shown to the UI:
 
 1. a **human administrator** may approve anything, permission changes included;
 2. otherwise the caller needs `approve_change_sets` that covers the set's risk class (`rewrite` covers `instant`);
@@ -61,7 +61,7 @@ Budgets are per agent and per **UTC day**; `max_runs_per_day` and `max_tokens_pe
 | ----- | --------------- | -------- |
 | `max_runs_per_day` | change set **proposals**: `POST /change-sets`, `POST /change-sets/{id}/undo` by an agent, the MCP tool `propose_changes` (one run is one proposal, whatever happens to it, refused ones included) | yes |
 | `max_tool_calls_per_day` (new) | MCP `tools/call` requests, any tool (also proposals and reads) | yes |
-| `max_tokens_per_day` | model tokens | **no**: tokens are spent in the agent's own runtime, which Ochna cannot see; the field stays stored for a runner that reports usage later |
+| `max_tokens_per_day` | model tokens | **no**: tokens are spent in the agent's own runtime, which Contentera cannot see; the field stays stored for a runner that reports usage later |
 
 `NULL` is unlimited, `0` refuses everything. Counters live in `ochna_agent_usage (agent_id, day, proposals, tool_calls,
 proposals_denied, tool_calls_denied)`, one row per agent and UTC day, written by a single

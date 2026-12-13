@@ -29,7 +29,7 @@ did not opt in must behave exactly as before.
    `(collection, item_key)`: at most one pending version per item. `patch` holds only the fields the editor changed
    (including nulls); the published row is never touched by an edit, so every existing read path, index, filter and
    sort sees published content only, with no change and no risk of leaking a draft. The table lives in the audit
-   migrations (step 2 of `ochna-audit`), not in a collection's table, so a schema change on `c_post` never has to
+   migrations (step 2 of `contentera-audit`), not in a collection's table, so a schema change on `c_post` never has to
    rewrite it. A sparse patch (and not a full copy) means a field added later is simply absent from an old draft and a
    field the editor did not touch follows the published row until the draft is published.
 3. **Version token.** `version` is a `bigint` from one Postgres sequence, assigned on every save. It only grows and is

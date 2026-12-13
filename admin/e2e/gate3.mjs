@@ -8,14 +8,14 @@
  *
  * Two modes, one script (`GATE3_MODE`):
  *   mock  (default) the production build with the in-memory fake backend, `build-mock/` (pnpm smoke:gate3)
- *   real  a REAL ochna-server and PostgreSQL (`bash e2e/run-real.sh`, which runs this after real.mjs). The
+ *   real  a REAL contentera-server and PostgreSQL (`bash e2e/run-real.sh`, which runs this after real.mjs). The
  *         setup (roles, people, an agent and its token) goes through the server's REST API as the
  *         bootstrapped administrator; the agent panel then proposes through the real `/mcp` endpoint.
  *
  * The agent here is the `ScriptedAgentRunner`: no model, no API key. It calls the real `/mcp` with the agent token.
  *
- * Environment (real mode): OCHNA_URL, OCHNA_ADMIN_EMAIL, OCHNA_ADMIN_PASSWORD, REAL_ADMIN_PORT (5181), REAL_DIR (build-real)
- * Common: GATE3_SHOTS (default /tmp/ochna-agentui-shots), CHROME_PATH
+ * Environment (real mode): CONTENTERA_URL, CONTENTERA_ADMIN_EMAIL, CONTENTERA_ADMIN_PASSWORD, REAL_ADMIN_PORT (5181), REAL_DIR (build-real)
+ * Common: GATE3_SHOTS (default /tmp/contentera-agentui-shots), CHROME_PATH
  */
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -28,15 +28,15 @@ const run = promisify(execFile);
 const mode = process.env.GATE3_MODE === 'real' ? 'real' : 'mock';
 const real = mode === 'real';
 
-const API = (process.env.OCHNA_URL ?? '').replace(/\/+$/, '');
-const ADMIN_EMAIL = process.env.OCHNA_ADMIN_EMAIL;
-const ADMIN_PASSWORD = process.env.OCHNA_ADMIN_PASSWORD;
+const API = (process.env.CONTENTERA_URL ?? '').replace(/\/+$/, '');
+const ADMIN_EMAIL = process.env.CONTENTERA_ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.CONTENTERA_ADMIN_PASSWORD;
 if (real && (!API || !ADMIN_EMAIL || !ADMIN_PASSWORD)) {
-  console.error('gate3 (real): set OCHNA_URL, OCHNA_ADMIN_EMAIL and OCHNA_ADMIN_PASSWORD');
+  console.error('gate3 (real): set CONTENTERA_URL, CONTENTERA_ADMIN_EMAIL and CONTENTERA_ADMIN_PASSWORD');
   process.exit(2);
 }
 const root = resolve(real ? process.env.REAL_DIR || 'build-real' : process.env.SMOKE_DIR || 'build-mock');
-const shots = process.env.GATE3_SHOTS || '/tmp/ochna-agentui-shots';
+const shots = process.env.GATE3_SHOTS || '/tmp/contentera-agentui-shots';
 const port = real ? Number(process.env.REAL_ADMIN_PORT || 5181) : 0;
 mkdirSync(shots, { recursive: true });
 for (const f of readdirSync(shots)) if (f.startsWith(`${mode}-`) && f.endsWith('.png')) rmSync(join(shots, f));
@@ -90,7 +90,7 @@ const expect = (cond, message) => {
 const gql = (token, query) => curl('POST', '/graphql', { token, body: { query } });
 /** A SOAP 1.1 call for `list_articles` with the given field names; returns status and the XML text. */
 async function soapList(token, fields) {
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:o="urn:ochna:soap:v1"><soap:Body><o:list_articles><o:fields>${fields.map((f) => `<o:field>${f}</o:field>`).join('')}</o:fields><o:limit>50</o:limit></o:list_articles></soap:Body></soap:Envelope>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:o="urn:contentera:soap:v1"><soap:Body><o:list_articles><o:fields>${fields.map((f) => `<o:field>${f}</o:field>`).join('')}</o:fields><o:limit>50</o:limit></o:list_articles></soap:Body></soap:Envelope>`;
   const { stdout } = await run('curl', ['-s', '-w', '\n%{http_code}', '-X', 'POST', `${API}/soap`, '-H', `Authorization: Bearer ${token}`, '-H', 'Content-Type: text/xml; charset=utf-8', '--data-binary', xml]);
   const at = stdout.lastIndexOf('\n');
   return { status: Number(stdout.slice(at + 1)), body: stdout.slice(0, at) };
@@ -125,8 +125,8 @@ const PEOPLE = real
       reviewer: { email: 'rhea.reviewer@example.com', password: 'reviewer password 123' }
     }
   : {
-      editor: { email: 'editor@example.com', password: 'ochna-editor' },
-      reviewer: { email: 'reviewer@example.com', password: 'ochna-reviewer' }
+      editor: { email: 'editor@example.com', password: 'contentera-editor' },
+      reviewer: { email: 'reviewer@example.com', password: 'contentera-reviewer' }
     };
 let agentToken = '';
 
@@ -218,7 +218,7 @@ if (real) {
     });
     expect(agent.status === 201, `agent: ${agent.status} ${JSON.stringify(agent.body)}`);
     const tok = await curl('POST', `/agents/${agent.body.data.id}/tokens`, { token: t, body: { name: 'e2e panel' } });
-    expect(tok.status === 201 && /^ochna_agt_/.test(tok.body.data.token), `agent token: ${tok.status}`);
+    expect(tok.status === 201 && /^contentera_agt_/.test(tok.body.data.token), `agent token: ${tok.status}`);
     agentToken = tok.body.data.token;
   });
 }

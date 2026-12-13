@@ -7,7 +7,7 @@
 ## Context
 
 ADR-003 makes every protocol a thin adapter over the Operation IR with one enforcement point.
-GraphQL is the second adapter after REST. Ochna's collections are defined at runtime in the
+GraphQL is the second adapter after REST. Contentera's collections are defined at runtime in the
 schema registry (ADR-002), so the GraphQL schema cannot be known at compile time, and it must
 follow schema changes without a restart. GraphQL also brings problems REST does not have:
 queries of unbounded depth, relation fan-out (N+1), per-field errors, and an introspection
@@ -15,13 +15,13 @@ endpoint that can disclose the data model.
 
 ## Decision
 
-1. A new crate `ochna-graphql` builds an `async-graphql` **dynamic schema** from the live
+1. A new crate `contentera-graphql` builds an `async-graphql` **dynamic schema** from the live
    `SchemaSnapshot`: per collection an object, a page type, a typed filter input mirroring the
    filter language (`_and`/`_or`/`_not` and every operator), sort and write inputs, list and get
    queries, and create/update/delete mutations including bulk ones. The schema is built once per
    schema version and cached (as the OpenAPI document is), so a new field is visible as soon as the
    node has synced.
-2. The crate does not depend on `ochna-server` and holds **no authorisation logic**. It talks to a
+2. The crate does not depend on `contentera-server` and holds **no authorisation logic**. It talks to a
    `Backend` trait implemented by the server on top of the same `Enforcer` REST uses. Errors are
    converted by round-tripping REST's own error rendering, so a failure has the same `code` and
    status in both protocols by construction (GraphQL: `extensions.code`, `extensions.status`).
@@ -34,7 +34,7 @@ endpoint that can disclose the data model.
 5. **Limits** are checked on the parsed document before execution: depth, complexity (fields times
    list limits) and expanded size, with memoised fragment expansion. Introspection is gated: by default
    only callers who may read `GET /schema` (app access) may use it.
-6. A **parity helper** (`ochna_graphql::parity`) renders one logical operation for REST and for GraphQL,
+6. A **parity helper** (`contentera_graphql::parity`) renders one logical operation for REST and for GraphQL,
    runs both through a `Transport`, and compares normalised outcomes; the future `conformance/` suite
    uses it.
 

@@ -25,7 +25,7 @@ must see what will happen before it happens, and be able to take it back.
 
 We will route every agent write through a **change set**: a stored list of operations (`schema`,
 `item_create`, `item_update`, `item_delete`, `item_restore`, `permission`, `publish`) with this
-lifecycle, implemented by the new crate `ochna-changeset` and exposed at `/change-sets`:
+lifecycle, implemented by the new crate `contentera-changeset` and exposed at `/change-sets`:
 
 1. **Propose.** The operations are stored (`ochna_change_sets`, `ochna_change_ops`, migrations
    owned by the crate with their own checksummed table and advisory lock). Payloads mirror the
@@ -38,7 +38,7 @@ lifecycle, implemented by the new crate `ochna-changeset` and exposed at `/chang
 3. **Decide.** A pure function `decide(plan, autonomy) -> AutoApply | NeedsApproval | Refused`.
    Denied or failing operations refuse the set. **Fixed rule: destructive steps and permission
    changes always need a person, at every level.** Levels: `suggest` (nothing auto-applies),
-   `draft` (only item writes marked `"draft": true`; Ochna has no draft storage yet, so the flag is
+   `draft` (only item writes marked `"draft": true`; Contentera has no draft storage yet, so the flag is
    the author's promise, nothing more), `edit` (item creates/updates and `instant` schema steps),
    `publish` (also publish operations). `rewrite` schema steps always need a person. No level
    (people, and every account until agent accounts land) means a person approves. Sets proposed by
@@ -65,8 +65,8 @@ lifecycle, implemented by the new crate `ochna-changeset` and exposed at `/chang
 
 Approval is minimal: administrators approve. Permission and publish operations are typed,
 planned and decided (always needing a person), but applying them returns "not supported yet":
-Ochna has no publishing, and replacing permissions inside a foreign transaction needs a
-transaction-accepting variant in `ochna-auth`.
+Contentera has no publishing, and replacing permissions inside a foreign transaction needs a
+transaction-accepting variant in `contentera-auth`.
 
 ## Consequences
 
@@ -80,7 +80,7 @@ transaction-accepting variant in `ochna-auth`.
   until the rollback (bounded by `lock_timeout` 2s and `statement_timeout` 30s). Planning and
   applying serialise with all DDL through the DDL advisory lock.
 - `item_restore` writes system columns, which the Operation IR does not allow. It is the one write
-  outside the IR: identifiers from the snapshot, values through `ochna-query`'s coercion, bound,
+  outside the IR: identifiers from the snapshot, values through `contentera-query`'s coercion, bound,
   never interpolated, and only for administrators. This is a deliberate, narrow exception to
   ADR-003.
 - Inverses hold before-state, possibly fields the author cannot read; the REST layer shows them
@@ -88,7 +88,7 @@ transaction-accepting variant in `ochna-auth`.
 - Undo does not detect later edits: undoing a create deletes the item even if someone edited it
   since. Follow-up: store an after-state hash and refuse or warn on drift.
 - New internal API in shared crates that siblings may touch: `SchemaService::apply_in`,
-  `ochna_schema::service::DDL_LOCK_KEY` (now public), `store::load_snapshot_in`,
+  `contentera_schema::service::DDL_LOCK_KEY` (now public), `store::load_snapshot_in`,
   `Enforcer::write_in` and `Enforcer::check_fields`.
 - Follow-ups: apply permission operations, an approval rule wider than "administrators" (a person
   with every needed permission), draft storage. (Unifying the level type, taking the level from
@@ -101,10 +101,10 @@ transaction-accepting variant in `ochna-auth`.
 Once agent accounts (ADR-010), the activity log (ADR-009) and the MCP server (ADR-011) were merged with change sets, the
 open follow-ups were closed as follows.
 
-1. **One autonomy type.** `ochna_changeset::Level` is gone; the crate uses and re-exports `ochna_auth::AutonomyLevel`
+1. **One autonomy type.** `contentera_changeset::Level` is gone; the crate uses and re-exports `contentera_auth::AutonomyLevel`
    (same strings, same order). The level is never taken from a request: the REST layer and MCP take it from the
    caller's `Accountability::autonomy`, which only agent tokens set. `AppState`'s autonomy resolver was removed.
-2. **Agents are authors.** A set proposed with an `ochna_agt_` token is stored with `author_kind = 'agent'`,
+2. **Agents are authors.** A set proposed with an `contentera_agt_` token is stored with `author_kind = 'agent'`,
    `author_id` = the agent, `on_behalf_of` = its owner (whatever the request body says) and the agent's level. At plan
    and apply time the author's accountability is rebuilt with `AuthService::agent_accountability(agent_id)`, the same
    resolution as the agent token (owner's role intersected with the cap role, admin only when both roles are admin
@@ -132,7 +132,7 @@ open follow-ups were closed as follows.
    `change_set.propose`, `change_set.approve` (actor: the approver), `change_set.reject`, `change_set.apply` (actor:
    the author; summary says `auto` and `approved_by`) and `change_set.undo` (on the original set, naming the undo set),
    keyed under the pseudo collection `$change_sets`. The seam is `ItemGate::schema_applied` / `ItemGate::event`
-   (default no-ops) so `ochna-changeset` does not depend on `ochna-audit`.
+   (default no-ops) so `contentera-changeset` does not depend on `contentera-audit`.
 6. **MCP.** `propose_changes`, `get_change_set`, `list_change_sets` (ADR-011 update).
 7. **Annotations.** `update_field` patches take `description` / `agent_hint` (`null` clears), `create_collection`
    takes them for the collection, and a new `update_collection` action changes collection annotations (metadata only,
@@ -148,7 +148,7 @@ open follow-ups were closed as follows.
   Rejected in favour of an exact, rolled-back trial run.
 - **Approver's permissions at apply time.** Lets an agent launder a change through an admin's
   click. Rejected: the author's scope always applies.
-- **Implement the scope building inside `ochna-changeset`.** Would create a second enforcement
+- **Implement the scope building inside `contentera-changeset`.** Would create a second enforcement
   point. Rejected: the crate reaches the server's `Enforcer` through the `ItemGate` trait.
 - **Undo by restoring a database snapshot / point-in-time recovery.** Takes everybody else's
   changes back too. Rejected; per-operation inverses only touch what the set touched.

@@ -108,7 +108,7 @@
 </script>
 
 <svelte:head>
-  <title>Users · Ochna admin</title>
+  <title>Users · Contentera admin</title>
 </svelte:head>
 
 <AdminOnly>

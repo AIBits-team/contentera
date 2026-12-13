@@ -72,7 +72,7 @@
 </script>
 
 <svelte:head>
-  <title>Ochna admin</title>
+  <title>Contentera admin</title>
 </svelte:head>
 
 <a class="skip-link" href="#main">Skip to content</a>
@@ -112,7 +112,7 @@
       aria-controls="sidebar"
       onclick={() => (menuOpen = !menuOpen)}>Menu</button
     >
-    <div class="brand"><a href={HOME_PATH}>Ochna <span class="muted">admin</span></a></div>
+    <div class="brand"><a href={HOME_PATH}>Contentera <span class="muted">admin</span></a></div>
     <div class="meta">
       <span class="muted schema-meta" data-testid="schema-meta">
         {#if live.schema}

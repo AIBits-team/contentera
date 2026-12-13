@@ -8,7 +8,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use ochna_schema::SchemaSnapshot;
+use contentera_schema::SchemaSnapshot;
 use serde_json::{Value as Json, json};
 use tokio::sync::Semaphore;
 
@@ -91,7 +91,7 @@ async fn observe(world: &World, snapshot: &SchemaSnapshot, norm: &mut Normaliser
     let admin = world.client("admin");
     let mut out = serde_json::Map::new();
     for (name, def) in &snapshot.collections {
-        let mut fields: Vec<String> = ochna_schema::ident::SYSTEM_COLUMNS
+        let mut fields: Vec<String> = contentera_schema::ident::SYSTEM_COLUMNS
             .iter()
             .map(|s| s.to_string())
             .collect();

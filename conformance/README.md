@@ -1,17 +1,17 @@
-# ochna-conformance: do the three protocols agree?
+# contentera-conformance: do the three protocols agree?
 
 This is the Phase 2 exit gate of the [roadmap](../docs/roadmap.md): *the three protocols agree on a conformance suite*.
 
 One protocol-neutral **scenario** (a fixture plus logical operations) is played through **REST**, **GraphQL** and **SOAP**
-(1.1 and 1.2) against a real in-process `ochna-server` node and PostgreSQL. Each play gets its own freshly created
+(1.1 and 1.2) against a real in-process `contentera-server` node and PostgreSQL. Each play gets its own freshly created
 database. The *normalised* outcomes (rows including their field set, `total_count`, error code, HTTP status) and the
 *post-state of the database* after every write are compared with REST's. A difference is a failure unless the scenario
 declares it as an **allowed divergence** with a reason.
 
 ```bash
 crates/scripts/test-pg.sh start                 # or any PostgreSQL 16 with a superuser, see below
-export TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5433/ochna_test
-cargo test -p ochna-conformance                 # or: just conformance
+export TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5433/contentera_test
+cargo test -p contentera-conformance                 # or: just conformance
 ```
 
 The run writes [REPORT.md](REPORT.md) (scenario x protocol: `pass`, `allowed divergence (n)` or `FAIL`; the table of
@@ -23,7 +23,7 @@ scenarios change. The test fails when any cell is `FAIL`, so it is CI friendly: 
 | -------------------- | ------- |
 | `TEST_DATABASE_URL` | PostgreSQL superuser URL; one throw-away database per run is created and dropped in it |
 | `CONFORMANCE_FILTER=<text>` | only scenarios whose id contains the text; REPORT.md is not written |
-| `CONFORMANCE_TRACE=<scenario id>` | with `cargo test -p ochna-conformance trace -- --nocapture`: print what every protocol answered, step by step |
+| `CONFORMANCE_TRACE=<scenario id>` | with `cargo test -p contentera-conformance trace -- --nocapture`: print what every protocol answered, step by step |
 | `CONFORMANCE_JOBS=<n>` | how many runs share the database server (default 3) |
 
 ## How it works
@@ -33,7 +33,7 @@ scenarios change. The test fails when any cell is `FAIL`, so it is CI friendly: 
 | `scenario` | The scenario format: `Fixture` (collections, roles and permissions, users, API tokens, seed rows), `Step`s, `Expect`, `Divergence` |
 | `catalog/` | The scenarios: `lists`, `edges`, `writes`, `errors`, `perms`, `schema`, `workflow`, `versions` |
 | `world` | A node on its own database with a client per principal: `admin`, `anon`, `bogus` (an invalid token), every fixture user (JWT) and every API token |
-| `exec` | One logical operation through one protocol. REST and GraphQL requests come from `ochna_graphql::parity`, SOAP's from `ochna_soap::parity`; replies go back through the crates' `*_outcome` functions |
+| `exec` | One logical operation through one protocol. REST and GraphQL requests come from `contentera_graphql::parity`, SOAP's from `contentera_soap::parity`; replies go back through the crates' `*_outcome` functions |
 | `normalise` | Idioms that are not differences (ids, system timestamps, numeric representations, row order of unsorted lists, `json` as text in SOAP...). The list is printed in the report |
 | `run` | Plays a scenario on every protocol, judges the traces, applies the declared divergences |
 | `report` | Renders `REPORT.md` |
@@ -79,7 +79,7 @@ Add it to a module of `src/catalog/` using the builders of `scenario` (`list(..)
 `create`, `update_keys`, `delete_where`, ...), give it a unique `group.name` id (groups are `list`, `get`, `write`,
 `err`, `perm`, `schema`) and say what REST must do (`.expect(Expect::Rows(2))`, `.fails("forbidden", 403)`).
 Use `Expect::Any` only for matrices where the point is agreement. Run `CONFORMANCE_FILTER=<id> cargo test -p
-ochna-conformance`.
+contentera-conformance`.
 
 A disagreement you did not expect is a **bug** in an adapter (or in the helper): fix it and keep the scenario as its
 regression test. Do not declare a divergence to make a run green unless a document says it is by design.

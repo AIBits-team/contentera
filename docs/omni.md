@@ -1,18 +1,18 @@
 # Omnichannel publishing
 
-Ochna can publish one post to **Telegram** (a channel or chat), a **Facebook Page** and a **Mastodon** account. A post is
+Contentera can publish one post to **Telegram** (a channel or chat), a **Facebook Page** and a **Mastodon** account. A post is
 written once, approved by a person with the publish ability, delivered once per platform, and the result (platform id and
 URL, or the error) is recorded. The design, the delivery protocol and its limits are in
 [ADR-014](adr/014-omni-publishing.md); this page is the usage guide. To try it with real accounts, follow the
 [runbook](omni-runbook.md) (which has **not** been run by the authors, see there).
 
-The engine is the crate `crates/ochna-omni`. In the all-in-one binary it is mounted under `/omni` and a background worker
-delivers the posts. It is **off until `OCHNA_OMNI_SECRET_KEY` is set**; without it `/omni/*` answers `503 omni_disabled`.
+The engine is the crate `crates/contentera-omni`. In the all-in-one binary it is mounted under `/omni` and a background worker
+delivers the posts. It is **off until `CONTENTERA_OMNI_SECRET_KEY` is set**; without it `/omni/*` answers `503 omni_disabled`.
 
 ## Turn it on
 
 ```sh
-export OCHNA_OMNI_SECRET_KEY=$(openssl rand -base64 32)   # keep it: it decrypts the stored credentials
+export CONTENTERA_OMNI_SECRET_KEY=$(openssl rand -base64 32)   # keep it: it decrypts the stored credentials
 ```
 
 Keep that key in your secret store. Lose it and the stored channel credentials are unreadable (connect the channels again).
@@ -24,12 +24,12 @@ The crate ships local stand-ins for the three platforms that check authenticatio
 ones (they are also what the tests run against):
 
 ```sh
-cargo run -p ochna-omni --features test-support --example mock_platforms
+cargo run -p contentera-omni --features test-support --example mock_platforms
 ```
 
 It prints the base URLs and the credentials the mocks accept, and every 5 seconds what the platforms received. Start the
-server with the printed `OCHNA_OMNI_TELEGRAM_API_BASE`, `OCHNA_OMNI_FACEBOOK_GRAPH_BASE` and
-`OCHNA_OMNI_ALLOW_INSECURE_URLS=true` (needed for the plain-http, loopback Mastodon mock; never set it in production).
+server with the printed `CONTENTERA_OMNI_TELEGRAM_API_BASE`, `CONTENTERA_OMNI_FACEBOOK_GRAPH_BASE` and
+`CONTENTERA_OMNI_ALLOW_INSECURE_URLS=true` (needed for the plain-http, loopback Mastodon mock; never set it in production).
 The commands below were run this way against the real server binary and the mocks.
 
 ## Permissions
@@ -65,7 +65,7 @@ curl -s -X PUT $API/roles/$PUBLISHER_ROLE/permissions -H "authorization: Bearer 
 
 ## Channels
 
-Credentials are sent once, are encrypted (ChaCha20-Poly1305, key from `OCHNA_OMNI_SECRET_KEY`) and are never returned
+Credentials are sent once, are encrypted (ChaCha20-Poly1305, key from `CONTENTERA_OMNI_SECRET_KEY`) and are never returned
 again, never logged and never put in the activity log. Creating a channel makes one call to the platform to validate the
 credentials and learn the account name; a rejected credential is `422 credentials_rejected` and nothing is stored.
 
@@ -109,7 +109,7 @@ re-keyed; its deliveries wait, they do not fail.
 ```sh
 CH='["<telegram id>","<facebook id>","<mastodon id>"]'
 curl -s $API/omni/posts -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "{
-  \"body\":\"Hello from Ochna\",
+  \"body\":\"Hello from Contentera\",
   \"link\":\"https://example.com/hello\",
   \"channel_ids\":$CH,
   \"publish_at\":\"2026-12-09T09:00:00Z\",
@@ -123,11 +123,11 @@ curl -s $API/omni/posts -H "authorization: Bearer $TOKEN" -H 'content-type: appl
   rejected with `422` naming the channel, nothing is cut).
 - `link` is appended to the text (Telegram, Mastodon) or sent as the Facebook `link`.
 - `media`: image URLs (one image per post on Telegram and Facebook, up to four on Mastodon). The URL must be public `https`.
-  Telegram and Facebook fetch it themselves; for Mastodon Ochna downloads it (size cap `OCHNA_OMNI_MAX_MEDIA_BYTES`, no
+  Telegram and Facebook fetch it themselves; for Mastodon Contentera downloads it (size cap `CONTENTERA_OMNI_MAX_MEDIA_BYTES`, no
   redirects, no private addresses) and uploads it.
 - `publish_at`: omitted or `null` means as soon as it is approved; a time in the past publishes immediately. At most a year
   ahead.
-- `source_collection` + `source_item`: optional link to the CMS item that is announced. Ochna does not read the item; it
+- `source_collection` + `source_item`: optional link to the CMS item that is announced. Contentera does not read the item; it
   keeps the link so `GET /omni/posts?source_collection=article&source_item=42` answers "was this announced, where, what
   happened". It does not depend on the draft / published states of the content workflow.
 - Add `"approve": true` to create and approve in one call (needs the publish ability).
@@ -197,7 +197,7 @@ One row per (post, channel). `GET /omni/deliveries?post_id=&channel_id=&state=` 
 
 Not covered: Instagram, X, scheduled posts held by the platform itself, editing a published post, replies or comments,
 video, polls, threads, link previews configuration, webhook / delivery receipts, DNS-rebinding-proof media URL checks (the
-host is checked as a name or literal, not after resolution; keep `OCHNA_OMNI_ALLOW_INSECURE_URLS` off and run Ochna in a
+host is checked as a name or literal, not after resolution; keep `CONTENTERA_OMNI_ALLOW_INSECURE_URLS` off and run Contentera in a
 network that cannot reach internal services if media URLs come from untrusted people).
 
 ## What the admin needs (not built: `admin/` belongs to another stream)

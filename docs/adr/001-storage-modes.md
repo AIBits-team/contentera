@@ -6,7 +6,7 @@
 
 ## Context
 
-Ochna is a headless CMS whose content models (collections and fields) are defined by
+Contentera is a headless CMS whose content models (collections and fields) are defined by
 users at runtime, not at compile time. The storage layer has to turn those models into
 something PostgreSQL can store, index, constrain and query efficiently.
 
