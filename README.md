@@ -26,6 +26,9 @@ production, and no releases exist yet.
 - **Content workflow.** Opt-in draft / published / archived status per collection, drafts hidden from read-only callers,
   a `publish` permission and scheduled publish and unpublish, the same in REST, GraphQL and SOAP
   ([docs/content-workflow.md](docs/content-workflow.md)).
+- **Performance tooling.** Keyset pagination (`after` / `next_cursor`) in REST, GraphQL and SOAP, `indexed` fields with
+  index suggestions for typed collections, and `ochna-bench`, a benchmark of a real server process; results and their
+  limits in [docs/performance.md](docs/performance.md).
 - **Admin UI.** Content browser and editor, collection builder with plan review, roles and
   permission matrix, users and API tokens, plus a mock mode that needs no server.
 - **Omnichannel publishing.** Publish one approved, scheduled post to Telegram, a Facebook Page and Mastodon
@@ -80,7 +83,7 @@ for the admin and the SDK.
 
 | Path | Contents |
 | ---- | -------- |
-| `crates/` | Rust workspace: `ochna-server` (binary, REST, enforcement) and the libraries `ochna-core`, `ochna-db`, `ochna-schema`, `ochna-query`, `ochna-auth`; `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
+| `crates/` | Rust workspace: `ochna-server` (binary, REST, enforcement) and the libraries `ochna-core`, `ochna-db`, `ochna-schema`, `ochna-query`, `ochna-auth`; `crates/ochna-bench` is the benchmark harness; `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
 | `admin/` | Svelte 5 + SvelteKit admin SPA (pnpm), built as a static site |
 | `sdks/js/` | `@ochna/client`: TypeScript client and `ochna codegen` type generator |
 | `docs/` | Quickstart, configuration, architecture overview, roadmap, API contracts and ADRs |
@@ -97,6 +100,7 @@ are part of the design (ADR-004) and the compose file, but the server does not u
 - [Architecture overview](docs/architecture-overview.md)
 - HTTP API: [schema endpoints](docs/api-phase0.md), [auth, items, administration, OpenAPI](docs/api-phase1.md)
 - [Resilience and the chaos suite](docs/resilience.md)
+- [Performance: benchmark results, keyset pagination, indexes](docs/performance.md)
 - [Roadmap](docs/roadmap.md)
 - [Architecture decision records](docs/adr/README.md)
 - [Admin UI](admin/README.md) and [JavaScript SDK](sdks/js/README.md)
