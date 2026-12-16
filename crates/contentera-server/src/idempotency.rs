@@ -325,7 +325,14 @@ pub async fn middleware(State(st): State<AppState>, req: Request, next: Next) ->
             return next.run(Request::from_parts(parts, body)).await;
         }
     };
-    let bytes = match to_bytes(body, st.idempotency.body_limit).await {
+    // The body is buffered to fingerprint it, up to the limit of the route
+    // (SOAP has its own, `CONTENTERA_SOAP_MAX_BODY_BYTES`).
+    let limit = if parts.uri.path() == "/soap" {
+        st.soap.config.limits.max_body_bytes
+    } else {
+        st.idempotency.body_limit
+    };
+    let bytes = match to_bytes(body, limit).await {
         Ok(b) => b,
         Err(_) => {
             return ApiError::http(

@@ -649,3 +649,53 @@ async fn records_expire_and_are_purged() {
     assert_eq!(left, 0);
     env.cleanup().await;
 }
+
+#[tokio::test]
+async fn keyed_bodies_are_buffered_up_to_the_limit_of_their_route() {
+    // JSON routes are limited by CONTENTERA_BODY_LIMIT_BYTES, SOAP by its own
+    // CONTENTERA_SOAP_MAX_BODY_BYTES (1 MiB): a keyed SOAP request above the
+    // JSON limit is executed, a keyed JSON one is 413 as without a key.
+    let mut opts = test_options();
+    opts.body_limit = 1500;
+    let env = Env::with_options(opts).await;
+    env.article_collection().await;
+    let long = "x".repeat(3000);
+
+    let json_body = json!({"title": "big", "body": long});
+    let r = keyed(
+        &env.admin,
+        Method::POST,
+        "/items/article",
+        "big-json",
+        Some(json_body),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(env.article_count().await, 0);
+
+    let envelope = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><e:Envelope xmlns:e="http://schemas.xmlsoap.org/soap/envelope/" xmlns:o="urn:contentera:soap:v1"><e:Body><o:create_article><o:item><o:title>big</o:title><o:body>{long}</o:body></o:item></o:create_article></e:Body></e:Envelope>"#
+    );
+    let soap = || {
+        env.admin.request(
+            Method::POST,
+            "/soap",
+            &[
+                ("content-type", "text/xml; charset=utf-8"),
+                (KEY, "big-soap"),
+            ],
+            Body::from(envelope.clone()),
+        )
+    };
+    let s1 = soap().await;
+    assert_eq!(
+        s1.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&s1.body)
+    );
+    let s2 = soap().await;
+    assert_eq!((s2.status, replayed(&s2)), (StatusCode::OK, true));
+    assert_eq!(env.article_count().await, 1);
+    env.cleanup().await;
+}
