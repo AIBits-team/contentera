@@ -148,6 +148,8 @@ pub async fn record_items(
         };
         entries.push((activity, Some(revision)));
     }
+    // A keyed request's write commits with its log entry (ADR-021).
+    crate::idempotency::mark_committed(conn).await?;
     audit
         .record_batch(conn, entries)
         .await
@@ -239,6 +241,7 @@ impl ApplyHook for SchemaAudit<'_> {
             "class": report.class.as_str(),
             "operations": report.operations.iter().map(|o| o.kind.clone()).collect::<Vec<_>>(),
         });
+        crate::idempotency::mark_committed_core(tx).await?;
         let activity =
             ActivityRecord::new(Actor::from_accountability(self.who), actions::SCHEMA_APPLY)
                 .item(SCHEMA_COLLECTION, name.clone())

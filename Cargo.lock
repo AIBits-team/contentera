@@ -525,9 +525,12 @@ name = "contentera-db"
 version = "0.0.1"
 dependencies = [
  "contentera-core",
+ "serde_json",
+ "sha2",
  "sqlx",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

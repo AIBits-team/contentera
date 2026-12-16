@@ -17,6 +17,8 @@ use tokio::{
 pub struct Response {
     pub status: u16,
     pub body: Vec<u8>,
+    /// `Idempotent-Replayed: true`: the server answered from a stored result.
+    pub replayed: bool,
 }
 
 impl Response {
@@ -124,6 +126,7 @@ fn parse(raw: &[u8]) -> Result<Response, NetError> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| unknown("malformed status line"))?;
     let mut chunked = false;
+    let mut replayed = false;
     let mut length: Option<usize> = None;
     for l in lines {
         let Some((k, v)) = l.split_once(':') else {
@@ -134,6 +137,8 @@ fn parse(raw: &[u8]) -> Result<Response, NetError> {
             chunked = true;
         } else if k == "content-length" {
             length = v.parse().ok();
+        } else if k == "idempotent-replayed" {
+            replayed = v.eq_ignore_ascii_case("true");
         }
     }
     let rest = &raw[split + 4..];
@@ -147,7 +152,11 @@ fn parse(raw: &[u8]) -> Result<Response, NetError> {
     } else {
         rest.to_vec()
     };
-    Ok(Response { status, body })
+    Ok(Response {
+        status,
+        body,
+        replayed,
+    })
 }
 
 fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
@@ -176,6 +185,12 @@ mod tests {
     fn parses_content_length_and_chunked_and_rejects_truncation() {
         let ok = parse(b"HTTP/1.1 201 Created\r\ncontent-length: 5\r\n\r\nhello").unwrap();
         assert_eq!((ok.status, ok.body.as_slice()), (201, &b"hello"[..]));
+        assert!(!ok.replayed);
+        let again = parse(
+            b"HTTP/1.1 201 Created\r\nidempotent-replayed: true\r\ncontent-length: 0\r\n\r\n",
+        )
+        .unwrap();
+        assert!(again.replayed);
         let ch = parse(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n")
             .unwrap();
         assert_eq!(ch.body, b"abcde");

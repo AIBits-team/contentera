@@ -461,6 +461,9 @@ impl Enforcer {
             // failed or rolled-back write leaves no log; only a lost
             // connection between the two commits can lose a log entry.
             Backend::Flex(_) => {
+                // A keyed request: the flex commit cannot carry the
+                // marker, so it is set (committed) before (ADR-021).
+                crate::idempotency::mark_possible(self.audit.pool()).await?;
                 let mut log = self.audit.pool().begin().await.map_err(db_error)?;
                 record_items(&self.audit, &mut log, w).await?;
                 tx.commit().await.map_err(db_error)?;
