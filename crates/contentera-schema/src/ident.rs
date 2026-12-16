@@ -200,7 +200,14 @@ pub fn table_name(collection: &str) -> String {
 /// plus a hash suffix when it would exceed the 63 byte limit, so two long
 /// names can never collapse into the same truncated identifier.
 pub fn index_name(table: &str, column: &str, suffix: &str) -> String {
-    let full = format!("{table}_{column}_{suffix}");
+    fit_ident(&format!("{table}_{column}"), &format!("_{suffix}"))
+}
+
+/// `base` followed by `suffix` if that fits in 63 bytes; otherwise `base`
+/// is cut and a stable hash of the whole name is inserted before `suffix`,
+/// so two long names never collapse into the same identifier.
+pub fn fit_ident(base: &str, suffix: &str) -> String {
+    let full = format!("{base}{suffix}");
     if full.len() <= MAX_IDENT_LEN {
         return full;
     }
@@ -210,7 +217,7 @@ pub fn index_name(table: &str, column: &str, suffix: &str) -> String {
         h ^= u32::from(b);
         h = h.wrapping_mul(0x0100_0193);
     }
-    let tail = format!("_{h:08x}_{suffix}");
+    let tail = format!("_{h:08x}{suffix}");
     let keep = MAX_IDENT_LEN - tail.len();
     format!("{}{}", &full[..keep], tail)
 }

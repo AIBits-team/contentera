@@ -12,7 +12,8 @@ use contentera_query::{
     execute_in,
 };
 use contentera_schema::{
-    ApplyOptions, CollectionDef, FieldDef, FieldType, OpClass, SchemaService, SchemaSnapshot,
+    ApplyOptions, CollectionDef, FieldDef, FieldType, OpClass, RelationDef, SchemaService,
+    SchemaSnapshot,
     ident::{quote_ident, table_name},
     store,
 };
@@ -23,7 +24,7 @@ use uuid::Uuid;
 use crate::{
     error::{ChangeSetError, GateError},
     gate::{ItemGate, ItemWrite},
-    op::{ChangeOp, CollectionPatchJson, FieldPatchJson, SchemaOp},
+    op::{ChangeOp, CollectionPatchJson, FieldPatchJson, RelationPatchJson, SchemaOp},
     plan::{OpPlan, PermissionVerdict, StepPreview},
 };
 
@@ -522,6 +523,66 @@ impl Executor<'_> {
             ) => c
                 .field(field)
                 .map(|old| vec![inverse_of_update_field(collection, old, patch)]),
+            (
+                SchemaOp::AddRelation {
+                    collection,
+                    relation,
+                },
+                Some(c),
+            ) => {
+                let mut inv = vec![ChangeOp::Schema(SchemaOp::DropRelation {
+                    collection: collection.clone(),
+                    relation: relation.name.clone(),
+                })];
+                // A foreign key field created by the relation goes with it.
+                if let Some(fk) = relation.fk_field()
+                    && c.field(&fk).is_none()
+                {
+                    inv.push(ChangeOp::Schema(SchemaOp::DropField {
+                        collection: collection.clone(),
+                        field: fk,
+                    }));
+                }
+                Some(inv)
+            }
+            (
+                SchemaOp::UpdateRelation {
+                    collection,
+                    relation,
+                    patch,
+                },
+                Some(c),
+            ) => c.relation(relation).map(|old| {
+                vec![ChangeOp::Schema(SchemaOp::UpdateRelation {
+                    collection: collection.clone(),
+                    relation: relation.clone(),
+                    patch: RelationPatchJson {
+                        on_delete: patch.on_delete.map(|_| old.delete_rule()),
+                        required: patch.required.map(|_| old.required),
+                        inverse: patch.inverse.as_ref().map(|_| old.inverse.clone()),
+                        description: patch.description.as_ref().map(|_| old.description.clone()),
+                        agent_hint: patch.agent_hint.as_ref().map(|_| old.agent_hint.clone()),
+                    },
+                })]
+            }),
+            (
+                SchemaOp::DropRelation {
+                    collection,
+                    relation,
+                },
+                Some(c),
+            ) => match c.relation(relation) {
+                // The key column and its values stay: adding the relation
+                // again adopts them.
+                Some(r) if r.is_many_to_one() => {
+                    Some(vec![ChangeOp::Schema(SchemaOp::AddRelation {
+                        collection: collection.clone(),
+                        relation: portable_relation(r),
+                    })])
+                }
+                // The links are dropped with the junction table.
+                _ => None,
+            },
             (_, None) => None,
         };
 
@@ -578,10 +639,16 @@ impl Executor<'_> {
 pub(crate) fn static_class(op: &ChangeOp) -> OpClass {
     match op {
         ChangeOp::ItemDelete { .. } => OpClass::Destructive,
-        ChangeOp::Schema(SchemaOp::DropCollection { .. } | SchemaOp::DropField { .. }) => {
-            OpClass::Destructive
-        }
-        ChangeOp::Schema(SchemaOp::UpdateField { .. }) => OpClass::Rewrite,
+        ChangeOp::Schema(
+            SchemaOp::DropCollection { .. }
+            | SchemaOp::DropField { .. }
+            | SchemaOp::DropRelation { .. },
+        ) => OpClass::Destructive,
+        ChangeOp::Schema(
+            SchemaOp::UpdateField { .. }
+            | SchemaOp::AddRelation { .. }
+            | SchemaOp::UpdateRelation { .. },
+        ) => OpClass::Rewrite,
         _ => OpClass::Instant,
     }
 }
@@ -710,6 +777,15 @@ async fn read_all(
     Ok(Some(out.rows))
 }
 
+/// A relation as a client would declare it (no id, no junction name).
+fn portable_relation(r: &RelationDef) -> RelationDef {
+    RelationDef {
+        id: Uuid::nil(),
+        junction: None,
+        ..r.clone()
+    }
+}
+
 fn without_id(f: &FieldDef) -> FieldDef {
     FieldDef {
         id: Uuid::nil(),
@@ -725,17 +801,59 @@ async fn inverse_of_drop_collection(
     let Some(rows) = read_all(conn, snapshot, &c.name, None, None).await? else {
         return Ok(None);
     };
+    // The table comes back without its relations, the rows with their key
+    // values, then the relations (adopting the key columns, which checks
+    // them, so the order of rows that point at each other does not matter),
+    // then the many-to-many links.
     let mut inv = vec![ChangeOp::Schema(SchemaOp::CreateCollection {
         name: c.name.clone(),
         fields: c.fields.iter().map(without_id).collect(),
         description: c.description.clone(),
         agent_hint: c.agent_hint.clone(),
         workflow: c.workflow,
+        relations: Vec::new(),
     })];
-    inv.extend(rows.into_iter().map(|data| ChangeOp::ItemRestore {
-        collection: c.name.clone(),
-        data,
+    let m2m: Vec<&str> = c
+        .relations
+        .iter()
+        .filter(|r| r.is_many_to_many())
+        .map(|r| r.name.as_str())
+        .collect();
+    let mut links = Vec::new();
+    for mut data in rows {
+        let mut lists = Record::new();
+        for name in &m2m {
+            if let Some(v) = data.remove(*name)
+                && v.as_array().is_some_and(|a| !a.is_empty())
+            {
+                lists.insert((*name).to_string(), v);
+            }
+        }
+        if !lists.is_empty()
+            && let Some(id) = data
+                .get("id")
+                .and_then(Json::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+        {
+            links.push(ChangeOp::ItemUpdate {
+                collection: c.name.clone(),
+                key: id,
+                data: lists,
+                draft: false,
+            });
+        }
+        inv.push(ChangeOp::ItemRestore {
+            collection: c.name.clone(),
+            data,
+        });
+    }
+    inv.extend(c.relations.iter().map(|r| {
+        ChangeOp::Schema(SchemaOp::AddRelation {
+            collection: c.name.clone(),
+            relation: portable_relation(r),
+        })
     }));
+    inv.extend(links);
     Ok(Some(inv))
 }
 

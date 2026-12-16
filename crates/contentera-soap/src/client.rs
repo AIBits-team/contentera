@@ -11,7 +11,7 @@ use crate::{
     config::Limits,
     fault::{Fault, is_nil},
     names::{NS_ENV11, NS_ENV12, TNS},
-    types::{field_info, text_to_json},
+    types::{field_info, is_link_list, text_to_json},
     xml::{self, Element},
 };
 
@@ -102,7 +102,15 @@ fn read_record(c: &CollectionDef, el: &Element) -> Result<Record, Fault> {
             continue;
         }
         let ty = field_info(c, &f.local).map_or(FieldType::Text, |i| i.ty);
-        let v = if is_nil(f) {
+        let v = if is_link_list(c, &f.local) && !is_nil(f) {
+            // `<tags><id>..</id>..</tags>`: the linked ids in order
+            Value::Array(
+                f.children
+                    .iter()
+                    .map(|id| Value::String(id.trimmed().to_string()))
+                    .collect(),
+            )
+        } else if is_nil(f) {
             Value::Null
         } else {
             text_to_json(ty, &f.local, &f.text)?

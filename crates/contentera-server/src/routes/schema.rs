@@ -11,7 +11,8 @@ use axum::{
 use contentera_core::{Error, Value};
 use contentera_schema::{
     ApplyOptions, Change, ChangeReport, CollectionDef, CollectionMode, CollectionPatch, FieldDef,
-    FieldPatch, FieldType, FlexSettings, SchemaService, SchemaSnapshot, WorkflowMode,
+    FieldPatch, FieldType, FlexSettings, OnDelete, RelationDef, RelationPatch, SchemaService,
+    SchemaSnapshot, WorkflowMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -35,6 +36,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/schema/collections/{name}/fields/{field}",
             patch(update_field).delete(drop_field),
+        )
+        .route("/schema/collections/{name}/relations", post(add_relation))
+        .route(
+            "/schema/collections/{name}/relations/{relation}",
+            patch(update_relation).delete(drop_relation),
         )
 }
 
@@ -138,6 +144,9 @@ struct CreateCollectionBody {
     workflow: WorkflowMode,
     #[serde(default)]
     fields: Vec<FieldDef>,
+    /// Typed relations (ADR-019); typed collections only.
+    #[serde(default)]
+    relations: Vec<RelationDef>,
     #[serde(default)]
     confirm: bool,
 }
@@ -189,6 +198,7 @@ async fn create_collection(
     def.description = body.description;
     def.agent_hint = body.agent_hint;
     def.workflow = body.workflow;
+    def.relations = body.relations;
     let report = st
         .schema
         .apply_with(Change::CreateCollection(def), opts, &st.schema_audit(&who))
@@ -405,6 +415,113 @@ async fn drop_field(
             Change::DropField {
                 collection: name,
                 field,
+            },
+            opts,
+            &st.schema_audit(&who),
+        )
+        .await?;
+    Ok(respond(&st.schema, report, StatusCode::OK))
+}
+
+/// `POST .../relations` takes a relation definition plus an optional `confirm`.
+async fn add_relation(
+    Admin(who): Admin,
+    State(st): State<AppState>,
+    Path(name): Path<String>,
+    ApiQuery(q): ApiQuery<FlagsQuery>,
+    ApiJson(mut body): ApiJson<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Response, ApiError> {
+    let confirm_in_body = match body.remove("confirm") {
+        None => false,
+        Some(serde_json::Value::Bool(b)) => b,
+        Some(_) => return Err(Error::validation("'confirm' must be a boolean").into()),
+    };
+    let relation: RelationDef = serde_json::from_value(serde_json::Value::Object(body))
+        .map_err(|e| Error::validation(e.to_string()))?;
+    let opts = ApplyOptions {
+        dry_run: q.dry_run,
+        confirm: q.confirm || confirm_in_body,
+    };
+    let report = st
+        .schema
+        .apply_with(
+            Change::AddRelation {
+                collection: name,
+                relation,
+            },
+            opts,
+            &st.schema_audit(&who),
+        )
+        .await?;
+    Ok(respond(&st.schema, report, StatusCode::CREATED))
+}
+
+/// `PATCH .../relations/{relation}`: the delete rule, `required`, the inverse
+/// name and the annotations. Name, kind and target cannot change.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PatchRelationBody {
+    on_delete: Option<OnDelete>,
+    required: Option<bool>,
+    #[serde(default, deserialize_with = "double_option_text")]
+    inverse: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option_text")]
+    description: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option_text")]
+    agent_hint: Option<Option<String>>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn update_relation(
+    Admin(who): Admin,
+    State(st): State<AppState>,
+    Path((name, relation)): Path<(String, String)>,
+    ApiQuery(q): ApiQuery<FlagsQuery>,
+    ApiJson(body): ApiJson<PatchRelationBody>,
+) -> Result<Response, ApiError> {
+    let opts = ApplyOptions {
+        dry_run: q.dry_run,
+        confirm: q.confirm || body.confirm,
+    };
+    let patch = RelationPatch {
+        on_delete: body.on_delete,
+        required: body.required,
+        inverse: body.inverse,
+        description: body.description,
+        agent_hint: body.agent_hint,
+    };
+    let report = st
+        .schema
+        .apply_with(
+            Change::UpdateRelation {
+                collection: name,
+                relation,
+                patch,
+            },
+            opts,
+            &st.schema_audit(&who),
+        )
+        .await?;
+    Ok(respond(&st.schema, report, StatusCode::OK))
+}
+
+async fn drop_relation(
+    Admin(who): Admin,
+    State(st): State<AppState>,
+    Path((name, relation)): Path<(String, String)>,
+    ApiQuery(q): ApiQuery<FlagsQuery>,
+) -> Result<Response, ApiError> {
+    let opts = ApplyOptions {
+        dry_run: q.dry_run,
+        confirm: q.confirm,
+    };
+    let report = st
+        .schema
+        .apply_with(
+            Change::DropRelation {
+                collection: name,
+                relation,
             },
             opts,
             &st.schema_audit(&who),

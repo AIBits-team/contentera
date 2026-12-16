@@ -165,10 +165,11 @@ impl From<contentera_query::QueryError> for ToolError {
             | Q::TooManyConditions { .. }
             | Q::FilterTooDeep { .. }
             | Q::LimitExceeded(_)
-            | Q::InvalidOperation(_) => 400,
+            | Q::InvalidOperation(_)
+            | Q::InvalidReference { .. } => 400,
             Q::UnresolvedVariable(_) | Q::FieldNotAllowed { .. } => 403,
             Q::NotSupported(_) => 501,
-            Q::Conflict { .. } => 409,
+            Q::Conflict { .. } | Q::RelationRestricted { .. } => 409,
             Q::Database(_) | Q::Internal(_) => return ToolError::internal(e.to_string()),
         };
         let mut out = ToolError::new(status, e.code(), e.to_string());

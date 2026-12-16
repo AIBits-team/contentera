@@ -19,7 +19,7 @@ use crate::{
     call::{Call, ListArgs},
     fault::{Fault, is_nil},
     names::{TNS, Verb},
-    types::{OperandShape, Scalar, field_info, operand_shape, text_to_json},
+    types::{OperandShape, Scalar, field_info, is_link_list, operand_shape, text_to_json},
     xml::Element,
 };
 
@@ -360,17 +360,45 @@ fn record(c: &CollectionDef, el: &Element) -> Result<Record, Fault> {
             )));
         }
         let name = child.local.as_str();
-        // System columns are accepted here only so that the enforcement
-        // point refuses them exactly like REST does.
-        let info = field_info(c, name).ok_or_else(|| unknown_field(c, name))?;
         if out.contains_key(name) {
             return Err(Fault::invalid_request(format!(
                 "field '{name}' appears more than once"
             )));
         }
+        if is_link_list(c, name) {
+            out.insert(name.to_string(), link_list(child, name)?);
+            continue;
+        }
+        // System columns are accepted here only so that the enforcement
+        // point refuses them exactly like REST does.
+        let info = field_info(c, name).ok_or_else(|| unknown_field(c, name))?;
         out.insert(name.to_string(), scalar_value(child, info.ty, name)?);
     }
     Ok(out)
+}
+
+/// A many-to-many value (ADR-019): `<id>` children in link order, an empty
+/// element for no links. The ids are checked by the query layer, as in REST
+/// (`xsi:nil` becomes `null`, which it refuses).
+fn link_list(e: &Element, field: &str) -> Result<Value, Fault> {
+    if is_nil(e) {
+        return Ok(Value::Null);
+    }
+    if e.has_text() {
+        return Err(Fault::invalid_request(format!(
+            "'{field}' holds <id> elements, not text"
+        )));
+    }
+    let mut ids = Vec::with_capacity(e.children.len());
+    for id in &e.children {
+        if id.ns.as_deref() != Some(TNS) || id.local != "id" || !id.children.is_empty() {
+            return Err(Fault::invalid_request(format!(
+                "'{field}' holds only <id> elements in the namespace {TNS}"
+            )));
+        }
+        ids.push(Value::String(id.trimmed().to_string()));
+    }
+    Ok(Value::Array(ids))
 }
 
 fn scalar_value(

@@ -45,7 +45,7 @@ use crate::{
     loader::{ListShape, Page, RelKey, RelLoader, RelValue},
     names::{CollectionNames, Names},
     options::{GraphqlOptions, Introspection},
-    relations::{ManyToOne, OneToMany, Relations},
+    relations::{ManyToMany, ManyToOne, OneToMany, Relations},
     service::RequestCtx,
 };
 
@@ -80,11 +80,7 @@ pub fn build(
     snapshot: Arc<SchemaSnapshot>,
     options: &GraphqlOptions,
 ) -> Result<Schema, async_graphql::dynamic::SchemaError> {
-    let relations = if options.infer_relations {
-        Relations::derive(&snapshot)
-    } else {
-        Relations::default()
-    };
+    let relations = Relations::new(&snapshot, options.infer_relations);
     let plan = Arc::new(Plan {
         names: Names::for_snapshot(&snapshot),
         relations,
@@ -340,6 +336,10 @@ fn register_collection(
         let source = plan.names.get(&rel.source).expect("source names");
         obj = obj.field(o2m_field(plan, rel, source));
     }
+    for rel in plan.relations.m2m_of(&coll.name) {
+        let target = plan.names.get(&rel.target).expect("target names");
+        obj = obj.field(m2m_field(plan, rel, &target.object));
+    }
     b = b.register(obj);
     if let Some(w) = &n.workflow {
         b = b.register(draft_type(coll, w));
@@ -426,8 +426,9 @@ fn register_collection(
     );
 
     // Write inputs (omitted when a collection has no fields of its own; the
-    // managed workflow fields are not writable through them).
-    if coll.fields.iter().any(|f| !managed(coll, &f.name)) {
+    // managed workflow fields are not writable through them). A
+    // many-to-many relation is written as the list of linked ids.
+    if has_data(coll) {
         for (name, doc) in [
             (&n.create_input, "Data of a new item."),
             (
@@ -442,10 +443,25 @@ fn register_collection(
                     TypeRef::named(scalar_name(f.field_type)),
                 ));
             }
+            for r in coll.relations.iter().filter(|r| r.is_many_to_many()) {
+                input = input.field(
+                    InputValue::new(&r.name, TypeRef::named_nn_list("UUID")).description(format!(
+                        "Ids of the linked `{}` items, in order; replaces the whole list (`[]` removes every link).",
+                        r.target
+                    )),
+                );
+            }
             b = b.register(input);
         }
     }
     b
+}
+
+/// Whether the collection has write inputs: a field other than the managed
+/// workflow fields, or a many-to-many relation.
+fn has_data(coll: &CollectionDef) -> bool {
+    coll.fields.iter().any(|f| !managed(coll, &f.name))
+        || coll.relations.iter().any(|r| r.is_many_to_many())
 }
 
 /// A managed workflow field: readable and filterable, but only the workflow
@@ -699,6 +715,71 @@ fn m2o_field(plan: &Arc<Plan>, rel: &ManyToOne, target_object: &str) -> Field {
     .description(doc)
 }
 
+/// The linked items of a many-to-many relation, in link order. The row holds
+/// their ids; the items are loaded in one batch with the caller's read
+/// permissions on the target, and items the caller may not see are left out.
+fn m2m_field(plan: &Arc<Plan>, rel: &ManyToMany, target_object: &str) -> Field {
+    let plan = plan.clone();
+    let doc = format!(
+        "The linked `{}` items, in link order (items not visible to the caller are left out). \
+         Written as a list of ids.",
+        rel.target
+    );
+    let rel = rel.clone();
+    Field::new(
+        rel.name.clone(),
+        TypeRef::named_nn_list_nn(target_object),
+        move |ctx| {
+            let plan = plan.clone();
+            let rel = rel.clone();
+            FieldFuture::new(async move {
+                let rec = ctx.parent_value.try_downcast_ref::<Arc<Record>>()?;
+                let ids = match rec.get(&rel.name) {
+                    None => return Err(not_readable(&rel.name)),
+                    Some(Json::Array(a)) => a
+                        .iter()
+                        .map(|v| match v {
+                            Json::String(s) => input::parse_uuid(s, &rel.name),
+                            _ => Err(GqlError::internal("link id is not a string")),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                    Some(_) => return Err(GqlError::internal("links are not a list").into()),
+                };
+                let rc = ctx.data::<RequestCtx>()?;
+                let fields = Arc::new(fields_for(&plan, &rel.target, ctx.field().selection_set()));
+                let keys: Vec<RelKey> = ids
+                    .iter()
+                    .map(|id| RelKey::One {
+                        collection: rel.target.clone(),
+                        fields: fields.clone(),
+                        id: *id,
+                    })
+                    .collect();
+                let found = rc
+                    .loader
+                    .load_many(keys.iter().cloned())
+                    .await
+                    .map_err(|e| Error::from((*e).clone()))?;
+                let mut items = Vec::with_capacity(keys.len());
+                for k in &keys {
+                    match found.get(k) {
+                        Some(Ok(RelValue::One(Some(r)))) => {
+                            items.push(FieldValue::owned_any(r.clone()))
+                        }
+                        Some(Ok(RelValue::One(None))) | None => {}
+                        Some(Ok(RelValue::Many(_))) => {
+                            return Err(GqlError::internal("loader returned a page").into());
+                        }
+                        Some(Err(e)) => return Err(Error::from((**e).clone())),
+                    }
+                }
+                Ok(Some(FieldValue::list(items)))
+            })
+        },
+    )
+    .description(doc)
+}
+
 fn o2m_field(plan: &Arc<Plan>, rel: &OneToMany, source: &CollectionNames) -> Field {
     let plan = plan.clone();
     let rel = rel.clone();
@@ -774,7 +855,7 @@ fn add_mutations(
     n: &CollectionNames,
 ) -> Object {
     let object = n.object.as_str();
-    let has_data = coll.fields.iter().any(|f| !managed(coll, &f.name));
+    let has_data = has_data(coll);
 
     // create
     {

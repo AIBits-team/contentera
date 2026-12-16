@@ -13,10 +13,12 @@
 //! rendered as exact strings, timestamps as RFC 3339 UTC and uuids as text.
 
 use contentera_schema::{
-    CollectionDef, FieldType, SchemaSnapshot,
+    CollectionDef, FieldType, RelationDef, SchemaSnapshot,
     ident::{quote_ident, table_name},
+    relation::{self, JUNCTION_POSITION, JUNCTION_SOURCE, JUNCTION_TARGET},
 };
 use serde_json::Value as Json;
+use uuid::Uuid;
 
 use crate::{
     coerce::{Bind, Mode, coerce, escape_like},
@@ -45,6 +47,54 @@ pub struct Compiled {
     pub binds: Vec<Bind>,
     /// For reads with `total_count`: a `SELECT count(*)` over the same filter.
     pub count: Option<CountQuery>,
+    /// The foreign keys of the schema's typed relations (ADR-019), so that a
+    /// violation can be reported as the relation it belongs to.
+    pub foreign_keys: Vec<ForeignKey>,
+}
+
+/// A foreign key constraint of a typed relation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignKey {
+    pub constraint: String,
+    /// The collection declaring the relation.
+    pub source: String,
+    pub relation: String,
+    /// The item field that carries the reference (`<name>_id` or `<name>`).
+    pub field: String,
+    pub target: String,
+}
+
+/// Every foreign key constraint of `schema`'s relations.
+pub fn foreign_keys(schema: &SchemaSnapshot) -> Vec<ForeignKey> {
+    let mut out = Vec::new();
+    for c in schema.collections.values() {
+        for r in &c.relations {
+            let fk = |constraint: String, field: String| ForeignKey {
+                constraint,
+                source: c.name.clone(),
+                relation: r.name.clone(),
+                field,
+                target: r.target.clone(),
+            };
+            match (r.fk_field(), r.junction_table(&c.name)) {
+                (Some(f), _) => {
+                    out.push(fk(relation::fk_constraint(&table_name(&c.name), &f), f));
+                }
+                (None, Some(j)) => {
+                    out.push(fk(
+                        relation::fk_constraint(&j, JUNCTION_TARGET),
+                        r.name.clone(),
+                    ));
+                    out.push(fk(
+                        relation::fk_constraint(&j, JUNCTION_SOURCE),
+                        r.name.clone(),
+                    ));
+                }
+                (None, None) => {}
+            }
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,12 +121,15 @@ pub fn compile(
         scope,
         vars,
     };
-    let compiled = match op {
+    let mut compiled = match op {
         Operation::Read(o) => cx.read(o)?,
         Operation::Create(o) => cx.create(o)?,
         Operation::Update(o) => cx.update(o)?,
         Operation::Delete(o) => cx.delete(o)?,
     };
+    if compiled.kind != OpKind::Read {
+        compiled.foreign_keys = foreign_keys(schema);
+    }
     if compiled.binds.len() > MAX_BINDS {
         return Err(QueryError::LimitExceeded(format!(
             "operation needs {} values, at most {MAX_BINDS} are supported",
@@ -96,6 +149,9 @@ struct Col<'a> {
     ty: FieldType,
     nullable: bool,
     system: bool,
+    /// A many-to-many relation (ADR-019): no column, the value is the list
+    /// of linked ids kept in the junction table.
+    m2m: Option<&'a RelationDef>,
 }
 
 const SYSTEM: [(&str, FieldType); 3] = [
@@ -137,7 +193,11 @@ impl<'a> Cx<'a> {
                 ty: *ty,
                 nullable: false,
                 system: true,
+                m2m: None,
             });
+        }
+        if let Some(r) = self.coll.relation(name).filter(|r| r.is_many_to_many()) {
+            return Ok(m2m_col(r));
         }
         self.coll
             .field(name)
@@ -146,6 +206,7 @@ impl<'a> Cx<'a> {
                 ty: f.field_type,
                 nullable: f.nullable,
                 system: false,
+                m2m: None,
             })
             .ok_or_else(|| QueryError::UnknownField {
                 collection: self.coll.name.clone(),
@@ -202,18 +263,58 @@ impl<'a> Cx<'a> {
                 ty: f.field_type,
                 nullable: f.nullable,
                 system: false,
+                m2m: None,
             }))
+            .chain(
+                self.coll
+                    .relations
+                    .iter()
+                    .filter(|r| r.is_many_to_many())
+                    .map(m2m_col),
+            )
             .filter(|c| self.readable(c))
             .collect()
     }
 
     // ----- output expression -----
 
+    /// The junction table of a many-to-many column (quoted).
+    fn junction(&self, r: &RelationDef) -> String {
+        quote_ident(&r.junction_table(&self.coll.name).expect("many_to_many"))
+    }
+
+    /// The linked ids of the current row, as a JSON array in link order.
+    fn m2m_expr(&self, r: &RelationDef) -> String {
+        format!(
+            "(SELECT coalesce(jsonb_agg(j.{t}::text ORDER BY j.{p}, j.{t}), '[]'::jsonb) \
+             FROM {} j WHERE j.{s} = {}.\"id\")",
+            self.junction(r),
+            self.table,
+            t = quote_ident(JUNCTION_TARGET),
+            p = quote_ident(JUNCTION_POSITION),
+            s = quote_ident(JUNCTION_SOURCE),
+        )
+    }
+
     /// `(SELECT to_jsonb(x) FROM (SELECT <expr> AS "name", ...) x)`
     fn row_expr(&self, cols: &[Col]) -> String {
+        self.row_expr_with(cols, &[])
+    }
+
+    /// [`row_expr`](Self::row_expr), with the value of some many-to-many
+    /// columns given by an expression (the links a write statement makes,
+    /// which its own snapshot cannot see yet).
+    fn row_expr_with(&self, cols: &[Col], written: &[(&str, String)]) -> String {
         let items: Vec<String> = cols
             .iter()
             .map(|c| {
+                if let Some(r) = c.m2m {
+                    let expr = written
+                        .iter()
+                        .find(|(n, _)| *n == c.name)
+                        .map_or_else(|| self.m2m_expr(r), |(_, e)| e.clone());
+                    return format!("{expr} AS {}", quote_ident(c.name));
+                }
                 let q = self.qcol(c);
                 let expr = match c.ty {
                     FieldType::Uuid | FieldType::Decimal => format!("{q}::text"),
@@ -264,6 +365,7 @@ impl<'a> Cx<'a> {
         if user {
             self.check_readable(&col)?;
         }
+        refuse_m2m(&col, "filtering on")?;
         check_operator(&col, &c.op)?;
         let q = self.qcol(&col);
         let ty = col.ty;
@@ -405,6 +507,7 @@ impl<'a> Cx<'a> {
         for s in &op.sort {
             let c = self.col(&s.field)?;
             self.check_readable(&c)?;
+            refuse_m2m(&c, "sorting by")?;
             order.push(format!(
                 "{} {}",
                 self.qcol(&c),
@@ -433,10 +536,29 @@ impl<'a> Cx<'a> {
             sql: text,
             binds: sql.binds,
             count,
+            foreign_keys: Vec::new(),
         })
     }
 
     // ----- writes -----
+
+    /// Split a merged record into column values and many-to-many lists
+    /// (validated: UUID strings, no duplicates, at most [`MAX_BATCH`]).
+    #[allow(clippy::type_complexity)]
+    fn split(
+        &self,
+        merged: Vec<(Col<'a>, Json)>,
+    ) -> Result<(Vec<(Col<'a>, Json)>, Vec<(&'a RelationDef, Vec<Uuid>)>)> {
+        let mut cols = Vec::new();
+        let mut links = Vec::new();
+        for (c, v) in merged {
+            match c.m2m {
+                Some(r) => links.push((r, link_ids(c.name, &v)?)),
+                None => cols.push((c, v)),
+            }
+        }
+        Ok((cols, links))
+    }
 
     /// Fully merged record: client values (checked against `writable_fields`)
     /// overridden by the scope's presets.
@@ -481,11 +603,14 @@ impl<'a> Cx<'a> {
                 "at most {MAX_BATCH} items can be created at once"
             )));
         }
-        let rows = op
-            .items
-            .iter()
-            .map(|item| self.merged(item))
-            .collect::<Result<Vec<_>>>()?;
+        let mut rows = Vec::new();
+        let mut row_links = Vec::new();
+        for item in &op.items {
+            let (cols, links) = self.split(self.merged(item)?)?;
+            rows.push(cols);
+            row_links.push(links);
+        }
+        let with_links = row_links.iter().any(|l| !l.is_empty());
 
         // Required fields must be present in every item.
         for f in &self.coll.fields {
@@ -509,14 +634,24 @@ impl<'a> Cx<'a> {
             .collect();
 
         let mut sql = Sql::default();
-        let (col_list, values) = if used.is_empty() {
+        // With links to write, the ids are chosen here so the links of every
+        // item are known before the statement runs.
+        let ids: Vec<Uuid> = if with_links {
+            rows.iter().map(|_| Uuid::new_v4()).collect()
+        } else {
+            Vec::new()
+        };
+        let (col_list, values) = if used.is_empty() && !with_links {
             // No data at all: every column takes its default.
             let v = vec!["(DEFAULT)".to_string(); rows.len()];
             ("\"id\"".to_string(), v)
         } else {
             let mut values = Vec::new();
-            for row in &rows {
+            for (i, row) in rows.iter().enumerate() {
                 let mut cells = Vec::new();
+                if with_links {
+                    cells.push(sql.bind(Bind::Uuid(ids[i])));
+                }
                 for c in &used {
                     match row.iter().find(|(x, _)| x.name == c.name) {
                         Some((_, v)) => cells.push(self.bind_value(c, v, &mut sql)?),
@@ -525,25 +660,76 @@ impl<'a> Cx<'a> {
                 }
                 values.push(format!("({})", cells.join(", ")));
             }
-            (
-                used.iter()
-                    .map(|c| quote_ident(c.name))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                values,
+            let mut names: Vec<String> = Vec::new();
+            if with_links {
+                names.push("\"id\"".into());
+            }
+            names.extend(used.iter().map(|c| quote_ident(c.name)));
+            (names.join(", "), values)
+        };
+        let insert = format!(
+            "INSERT INTO {} ({col_list}) VALUES {}",
+            self.table,
+            values.join(", ")
+        );
+        let text = if with_links {
+            // One link list per relation, flattened over the items.
+            let mut ctes = Vec::new();
+            let mut written = Vec::new();
+            for r in self.coll.relations.iter().filter(|r| r.is_many_to_many()) {
+                let (mut s, mut t, mut p) = (Vec::new(), Vec::new(), Vec::new());
+                for (i, links) in row_links.iter().enumerate() {
+                    if let Some((_, list)) = links.iter().find(|(x, _)| x.name == r.name) {
+                        for (pos, id) in list.iter().enumerate() {
+                            s.push(ids[i]);
+                            t.push(*id);
+                            p.push(i32::try_from(pos).unwrap_or(i32::MAX));
+                        }
+                    }
+                }
+                if s.is_empty() {
+                    continue;
+                }
+                let (s, t, p) = (
+                    sql.bind(Bind::UuidArray(s)),
+                    sql.bind(Bind::UuidArray(t)),
+                    sql.bind(Bind::I32Array(p)),
+                );
+                let n = ctes.len();
+                ctes.push(format!(
+                    "\"l{n}\" AS (INSERT INTO {} ({}, {}, {}) SELECT u.s, u.t, u.p FROM unnest({s}, {t}, {p}) AS u(s, t, p))",
+                    self.junction(r),
+                    quote_ident(JUNCTION_SOURCE),
+                    quote_ident(JUNCTION_TARGET),
+                    quote_ident(JUNCTION_POSITION),
+                ));
+                written.push((
+                    r.name.as_str(),
+                    format!(
+                        "(SELECT coalesce(jsonb_agg(u.t::text ORDER BY u.p), '[]'::jsonb) \
+                         FROM unnest({s}, {t}, {p}) AS u(s, t, p) WHERE u.s = {}.\"id\")",
+                        self.table
+                    ),
+                ));
+            }
+            format!(
+                "WITH \"w\" AS ({insert} RETURNING *){} SELECT {} AS \"row\" FROM \"w\" AS {}",
+                ctes.iter().map(|c| format!(", {c}")).collect::<String>(),
+                self.row_expr_with(&self.readable_columns(), &written),
+                self.table,
+            )
+        } else {
+            format!(
+                "{insert} RETURNING {} AS \"row\"",
+                self.row_expr(&self.readable_columns()),
             )
         };
-        let text = format!(
-            "INSERT INTO {} ({col_list}) VALUES {} RETURNING {} AS \"row\"",
-            self.table,
-            values.join(", "),
-            self.row_expr(&self.readable_columns()),
-        );
         Ok(Compiled {
             kind: OpKind::Create,
             sql: text,
             binds: sql.binds,
             count: None,
+            foreign_keys: Vec::new(),
         })
     }
 
@@ -580,6 +766,7 @@ impl<'a> Cx<'a> {
                 "patch must change at least one field".into(),
             ));
         }
+        let (merged, links) = self.split(merged)?;
         let mut sql = Sql::default();
         let mut sets = Vec::new();
         for f in &self.coll.fields {
@@ -596,18 +783,62 @@ impl<'a> Cx<'a> {
             _ => None,
         };
         let where_sql = self.where_clause(extra, user, &mut sql)?;
-        let text = format!(
-            "UPDATE {} SET {} WHERE {} RETURNING {} AS \"row\"",
+        let update = format!(
+            "UPDATE {} SET {} WHERE {}",
             self.table,
             sets.join(", "),
             where_sql.unwrap_or_else(|| "FALSE".into()),
-            self.row_expr(&self.readable_columns()),
         );
+        let text = if links.is_empty() {
+            format!(
+                "{update} RETURNING {} AS \"row\"",
+                self.row_expr(&self.readable_columns()),
+            )
+        } else {
+            // Each list replaces the links of every updated item: remove the
+            // links that are not in it, upsert the rest with their position.
+            let mut ctes = Vec::new();
+            let mut written = Vec::new();
+            for (n, (r, list)) in links.iter().enumerate() {
+                let t = sql.bind(Bind::UuidArray(list.clone()));
+                let p = sql.bind(Bind::I32Array(
+                    (0..list.len())
+                        .map(|i| i32::try_from(i).unwrap_or(i32::MAX))
+                        .collect(),
+                ));
+                let (j, js, jt, jp) = (
+                    self.junction(r),
+                    quote_ident(JUNCTION_SOURCE),
+                    quote_ident(JUNCTION_TARGET),
+                    quote_ident(JUNCTION_POSITION),
+                );
+                ctes.push(format!(
+                    "\"d{n}\" AS (DELETE FROM {j} WHERE {js} IN (SELECT \"id\" FROM \"w\") AND NOT ({jt} = ANY({t})))"
+                ));
+                ctes.push(format!(
+                    "\"l{n}\" AS (INSERT INTO {j} ({js}, {jt}, {jp}) SELECT \"w\".\"id\", u.t, u.p FROM \"w\" CROSS JOIN unnest({t}, {p}) AS u(t, p) \
+                     ON CONFLICT ({js}, {jt}) DO UPDATE SET {jp} = EXCLUDED.{jp})"
+                ));
+                written.push((
+                    r.name.as_str(),
+                    format!(
+                        "(SELECT coalesce(jsonb_agg(u.t::text ORDER BY u.p), '[]'::jsonb) FROM unnest({t}, {p}) AS u(t, p))"
+                    ),
+                ));
+            }
+            format!(
+                "WITH \"w\" AS ({update} RETURNING *), {} SELECT {} AS \"row\" FROM \"w\" AS {}",
+                ctes.join(", "),
+                self.row_expr_with(&self.readable_columns(), &written),
+                self.table,
+            )
+        };
         Ok(Compiled {
             kind: OpKind::Update,
             sql: text,
             binds: sql.binds,
             count: None,
+            foreign_keys: Vec::new(),
         })
     }
 
@@ -630,8 +861,63 @@ impl<'a> Cx<'a> {
             sql: text,
             binds: sql.binds,
             count: None,
+            foreign_keys: Vec::new(),
         })
     }
+}
+
+/// The column of a many-to-many relation.
+fn m2m_col(r: &RelationDef) -> Col<'_> {
+    Col {
+        name: &r.name,
+        ty: FieldType::Json,
+        nullable: false,
+        system: false,
+        m2m: Some(r),
+    }
+}
+
+/// Filters and sorts on a many-to-many value are B2's (ADR-019).
+fn refuse_m2m(c: &Col, what: &str) -> Result<()> {
+    match c.m2m {
+        Some(r) => Err(QueryError::NotSupported(format!(
+            "{what} the many_to_many relation '{}' is not supported yet (planned, ADR-019)",
+            r.name
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The value written to a many-to-many relation: an array of distinct
+/// UUID strings, at most [`MAX_BATCH`].
+fn link_ids(field: &str, v: &Json) -> Result<Vec<Uuid>> {
+    let Json::Array(items) = v else {
+        return Err(QueryError::invalid_value(
+            field,
+            "expected an array of ids (use [] to remove every link)",
+        ));
+    };
+    if items.len() > MAX_BATCH {
+        return Err(QueryError::invalid_value(
+            field,
+            format!("at most {MAX_BATCH} ids"),
+        ));
+    }
+    let mut out: Vec<Uuid> = Vec::with_capacity(items.len());
+    for i in items {
+        let id = i
+            .as_str()
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .ok_or_else(|| QueryError::invalid_value(field, "expected an array of UUID strings"))?;
+        if out.contains(&id) {
+            return Err(QueryError::invalid_value(
+                field,
+                format!("id {id} is listed twice"),
+            ));
+        }
+        out.push(id);
+    }
+    Ok(out)
 }
 
 /// Operator / field type compatibility.
