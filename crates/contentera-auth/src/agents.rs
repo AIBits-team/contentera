@@ -154,6 +154,27 @@ impl AuthService {
         Agent::from_row(&row)
     }
 
+    /// Set (or clear, `None`) an agent's capability scope (ADR-020).
+    pub async fn set_capability_scope(
+        &self,
+        id: Uuid,
+        scope: Option<crate::CapabilityScope>,
+    ) -> Result<Agent> {
+        if let Some(s) = &scope {
+            s.validate()?;
+        }
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE ochna_agents SET capability_scope = $2, updated_at = now() \
+             WHERE id = $1 RETURNING {AGENT_COLUMNS}"
+        )))
+        .bind(id)
+        .bind(scope.map(sqlx::types::Json))
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(AuthError::NotFound("agent"))?;
+        Agent::from_row(&row)
+    }
+
     /// Pause an agent: its tokens are refused (403) from the next request on.
     pub async fn pause_agent(&self, id: Uuid) -> Result<Agent> {
         self.set_agent_status(id, AgentStatus::Paused).await
