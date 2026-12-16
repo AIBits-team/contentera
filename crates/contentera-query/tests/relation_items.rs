@@ -131,14 +131,18 @@ async fn relation_values_are_read_and_written_as_plain_data() {
         .unwrap();
     assert_eq!(total, 3);
 
-    // filtering and sorting on a many-to-many value are B2's
-    for op in [
-        json!({"op": "read", "collection": "article", "filter": {"tags": {"_eq": t[0]}}}),
-        json!({"op": "read", "collection": "article", "sort": [{"field": "tags"}]}),
-    ] {
-        let e = db.run(op).await.unwrap_err();
-        assert_eq!(e.code(), "not_supported", "{e}");
-    }
+    // a many-to-many value is filtered with `_contains` / `_empty` (B2, see
+    // relation_filters.rs); `_eq` is no list operator; a list has no sort order
+    let e = db
+        .run(json!({"op": "read", "collection": "article", "filter": {"tags": {"_eq": t[0]}}}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code(), "invalid_operator", "{e}");
+    let e = db
+        .run(json!({"op": "read", "collection": "article", "sort": [{"field": "tags"}]}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code(), "not_supported", "{e}");
     db.cleanup().await;
 }
 

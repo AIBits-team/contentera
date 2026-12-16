@@ -80,10 +80,11 @@ impl ReadOp {
 /// An entry of `ReadOp::fields`.
 ///
 /// JSON: a plain string selects a field (`"title"`); a single-key object
-/// selects fields of a related record (`{"author": ["name", "email"]}`).
-/// Relations do not exist yet, so [`FieldSelector::Nested`] is accepted by the
-/// parser but rejected by the compiler with `not_supported`. The enum shape is
-/// what lets relation selection be added later without breaking the IR.
+/// selects fields of related records (`{"author": ["name", "email"]}`).
+/// [`FieldSelector::Nested`] is resolved by the enforcement point, which
+/// reads each level of relations as one more batched read with the caller's
+/// permissions on the related collection (ADR-019 B2); the SQL compiler takes
+/// plain fields only and answers `not_supported` for a nested selector.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldSelector {
     Field(String),
@@ -281,6 +282,14 @@ pub struct Scope {
     /// May use `$CURRENT_USER`, `$CURRENT_ROLE` and `$NOW`.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub presets: Record,
+    /// What the caller may read in the collections a filter reaches through
+    /// relations (`{"author.name": ...}`, ADR-019 B2), by collection name:
+    /// each entry's `filter` (the row filter, workflow visibility included)
+    /// and `readable_fields` apply inside the path, exactly as on a direct
+    /// read. `None` leaves related collections unrestricted; with `Some`, a
+    /// collection that is not in the map may not be read at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<std::collections::BTreeMap<String, Scope>>,
 }
 
 impl Scope {

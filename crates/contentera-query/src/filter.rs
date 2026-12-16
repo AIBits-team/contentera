@@ -268,7 +268,7 @@ impl Parser {
     }
 
     fn field(&mut self, field: &str, val: &Json, out: &mut Vec<Filter>) -> Result<()> {
-        let mut push = |this: &mut Self, op: Op| -> Result<()> {
+        let push = |this: &mut Self, op: Op, out: &mut Vec<Filter>| -> Result<()> {
             this.bump()?;
             out.push(Filter::Cond(Condition {
                 field: field.to_string(),
@@ -284,16 +284,22 @@ impl Parser {
                     )));
                 }
                 for (name, operand) in ops {
-                    let op = parse_op(field, name, operand)?;
-                    push(self, op)?;
+                    if name.starts_with('_') {
+                        let op = parse_op(field, name, operand)?;
+                        push(self, op, out)?;
+                    } else {
+                        // `{"author": {"name": {...}}}` is `{"author.name": {...}}`:
+                        // a path through a relation (ADR-019, B2).
+                        self.field(&format!("{field}.{name}"), operand, out)?;
+                    }
                 }
                 Ok(())
             }
             Json::Array(_) => Err(QueryError::InvalidFilter(format!(
                 "field '{field}': shorthand value must not be an array (use _in)"
             ))),
-            Json::Null => push(self, Op::IsNull),
-            scalar => push(self, Op::Eq(scalar.clone())),
+            Json::Null => push(self, Op::IsNull, out),
+            scalar => push(self, Op::Eq(scalar.clone()), out),
         }
     }
 }
@@ -377,13 +383,8 @@ fn parse_op(field: &str, name: &str, v: &Json) -> Result<Op> {
         "_empty" => Op::Empty(parse_bool(field, name, v)?),
         other => {
             return Err(QueryError::InvalidOperator(format!(
-                "unknown operator '{}' on field '{field}'{}",
+                "unknown operator '{}' on field '{field}'",
                 other.escape_debug(),
-                if other.starts_with('_') {
-                    ""
-                } else {
-                    " (operators start with '_'; nested relation filters are not supported yet)"
-                }
             )));
         }
     })
@@ -574,13 +575,31 @@ mod tests {
         }
         for bad in [
             json!({"a": {"_wat": 1}}),
-            json!({"a": {"eq": 1}}),
+            json!({"a": {"eq": {"_wat": 1}}}),
             json!({"_xor": []}),
-            json!({"a": {"b": {"_eq": 1}}}),
         ] {
             let e = parse(bad.clone()).unwrap_err();
             assert_eq!(e.code(), "invalid_operator", "{bad}");
         }
+    }
+
+    #[test]
+    fn nested_objects_are_relation_paths() {
+        assert_eq!(
+            parse(json!({"author": {"name": {"_eq": "Ada"}}})).unwrap(),
+            cond("author.name", Op::Eq(json!("Ada")))
+        );
+        assert_eq!(
+            parse(json!({"author.name": "Ada"})).unwrap(),
+            cond("author.name", Op::Eq(json!("Ada")))
+        );
+        let f = parse(json!({"tags": {"_contains": "x", "label": {"_in": ["a"]}}})).unwrap();
+        assert_eq!(f.fields(), vec!["tags", "tags.label"]);
+        // the canonical form uses the dotted name
+        assert_eq!(
+            parse(json!({"a": {"b": {"c": 1}}})).unwrap().to_json(),
+            json!({"a.b.c": {"_eq": 1}})
+        );
     }
 
     #[test]
