@@ -7,7 +7,8 @@
 //!   its key `<relation>_id`) and a one-to-many on the target, named by the
 //!   relation's `inverse` or, without one, `<source>_by_<relation>_id`; a
 //!   `many_to_many` gives a field `<relation>` on the source (the linked
-//!   items, in link order). These are always present.
+//!   items, in link order) and, when it names an `inverse`, a `linked`
+//!   one-to-many on the target. These are always present.
 //! * **the convention** of ADR-006 / ADR-018, when enabled: a `uuid` field
 //!   called `<collection>_id` that no typed relation manages, where
 //!   `<collection>` is an existing collection, is a many-to-one reference to
@@ -41,9 +42,14 @@ pub struct OneToMany {
     pub name: String,
     /// The collection that holds the foreign key.
     pub source: String,
+    /// The key field on `source`; for a `linked` relation, the
+    /// many-to-many list field of `source`.
     pub fk: String,
     /// The collection the field is on.
     pub target: String,
+    /// The inverse of a many-to-many (ADR-019 B2): the `source` items whose
+    /// list `fk` contains this item's id.
+    pub linked: bool,
 }
 
 /// A typed many-to-many relation: the item field `name` of `source` holds
@@ -109,6 +115,23 @@ impl Relations {
                             source: source.name.clone(),
                             target: r.target.clone(),
                         });
+                    // The read side of a many-to-many inverse exists only
+                    // under its declared name.
+                    if let Some(inverse) = &r.inverse {
+                        used.get_mut(r.target.as_str())
+                            .expect("target")
+                            .insert(inverse.clone());
+                        rel.one_to_many
+                            .entry(r.target.clone())
+                            .or_default()
+                            .push(OneToMany {
+                                name: inverse.clone(),
+                                source: source.name.clone(),
+                                fk: r.name.clone(),
+                                target: r.target.clone(),
+                                linked: true,
+                            });
+                    }
                     continue;
                 };
                 let reverse = r
@@ -135,6 +158,7 @@ impl Relations {
                             source: source.name.clone(),
                             fk,
                             target: r.target.clone(),
+                            linked: false,
                         });
                 }
             }
@@ -183,6 +207,7 @@ impl Relations {
                         source: source.name.clone(),
                         fk: f.name.clone(),
                         target: target.name.clone(),
+                        linked: false,
                     });
             }
         }
@@ -311,6 +336,22 @@ mod tests {
         let o2m: Vec<&str> = r.o2m_of("person").iter().map(|o| o.name.as_str()).collect();
         assert_eq!(o2m, ["articles", "article_by_editor_id"]);
         assert_eq!(r.m2m_of("article")[0].target, "tag");
+        // a many-to-many inverse has a read side only when it is named
+        assert!(r.o2m_of("tag").is_empty());
+        let tag = coll("tag", &[]);
+        let post = coll("post", &[])
+            .with_relation(RelationDef::many_to_many("tags", "tag").with_inverse("posts"));
+        let r = Relations::new(&SchemaSnapshot::new(1, [tag, post]), false);
+        let o2m = &r.o2m_of("tag")[0];
+        assert_eq!(
+            (
+                o2m.name.as_str(),
+                o2m.source.as_str(),
+                o2m.fk.as_str(),
+                o2m.linked
+            ),
+            ("posts", "post", "tags", true)
+        );
         // the convention adds `person` for the plain field, nothing for the
         // managed keys
         let r = Relations::derive(&snap);

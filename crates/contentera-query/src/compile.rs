@@ -97,6 +97,62 @@ pub fn foreign_keys(schema: &SchemaSnapshot) -> Vec<ForeignKey> {
     out
 }
 
+/// The collections a filter on `collection` reaches through relation paths
+/// (`author.name` reaches the target of `author`), so that the enforcement
+/// point can put the caller's scope on each of them into
+/// [`Scope::related`]. Paths that do not resolve are skipped: compiling the
+/// filter reports them.
+pub fn related_collections(
+    schema: &SchemaSnapshot,
+    collection: &str,
+    filter: &Filter,
+) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for field in filter.fields() {
+        let mut here = collection.to_string();
+        let mut segments: Vec<&str> = field.split('.').collect();
+        segments.pop();
+        for seg in segments {
+            let Some(c) = schema.collection(&here) else {
+                break;
+            };
+            let next = match c.relation(seg) {
+                Some(r) => r.target.clone(),
+                None => match inverse_named(schema, &here, seg) {
+                    Some(i) => i.source.to_string(),
+                    None => break,
+                },
+            };
+            out.insert(next.clone());
+            here = next;
+        }
+    }
+    out
+}
+
+/// The relation of another collection whose inverse on `collection` is
+/// called `name`: its declared `inverse`, or, for a many-to-one without one,
+/// `<source>_by_<key field>` (the name REST `expand` and GraphQL use).
+fn inverse_named<'s>(
+    schema: &'s SchemaSnapshot,
+    collection: &str,
+    name: &str,
+) -> Option<relation::Incoming<'s>> {
+    let all = relation::incoming(schema, collection);
+    let declared = all
+        .iter()
+        .position(|i| i.relation.inverse.as_deref() == Some(name));
+    let i = declared.or_else(|| {
+        all.iter().position(|i| {
+            i.relation.inverse.is_none()
+                && i.relation
+                    .fk_field()
+                    .is_some_and(|fk| format!("{}_by_{fk}", i.source) == name)
+        })
+    })?;
+    all.into_iter().nth(i)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CountQuery {
     pub sql: String,
@@ -116,10 +172,13 @@ pub fn compile(
         .collection(name)
         .ok_or_else(|| QueryError::UnknownCollection(name.to_string()))?;
     let cx = Cx {
+        schema,
         coll,
         table: quote_ident(&table_name(&coll.name)),
         scope,
+        related: scope.related.as_ref(),
         vars,
+        hops: 0,
     };
     let mut compiled = match op {
         Operation::Read(o) => cx.read(o)?,
@@ -167,9 +226,17 @@ const SYSTEM: [(&str, FieldType); 3] = [
 #[derive(Default)]
 struct Sql {
     binds: Vec<Bind>,
+    /// Table aliases handed out to relation paths in filters.
+    aliases: usize,
 }
 
 impl Sql {
+    /// A fresh table alias (`r1`, `r2`, ...).
+    fn alias(&mut self) -> String {
+        self.aliases += 1;
+        format!("r{}", self.aliases)
+    }
+
     /// Register a bind and return its placeholder expression.
     fn bind(&mut self, b: Bind) -> String {
         self.binds.push(b);
@@ -178,11 +245,37 @@ impl Sql {
 }
 
 struct Cx<'a> {
+    schema: &'a SchemaSnapshot,
     coll: &'a CollectionDef,
-    /// Quoted physical table name.
+    /// Quoted physical table name (or alias, inside a relation path).
     table: String,
     scope: &'a Scope,
+    /// The caller's scopes on related collections (`Scope::related` of the
+    /// operation's scope); `None`: unrestricted.
+    related: Option<&'a std::collections::BTreeMap<String, Scope>>,
     vars: &'a VarContext,
+    /// Relations crossed to get here (0 for the operation's collection).
+    hops: usize,
+}
+
+/// Most relations one filter path may cross (`a.b.c.field` crosses three).
+pub const MAX_RELATION_PATH: usize = 3;
+
+/// The unrestricted scope, for the inside of trusted (permission) filters.
+static UNRESTRICTED: std::sync::LazyLock<Scope> = std::sync::LazyLock::new(Scope::default);
+
+/// One step of a filter path through a relation (ADR-019).
+enum Hop {
+    /// `outer.<fk>` references `target.id`.
+    ToOne { fk: String },
+    /// `target.<fk>` references `outer.id` (the inverse of a many-to-one).
+    ToMany { fk: String },
+    /// The junction rows with `<from> = outer.id` link to `target.id` = `<to>`.
+    Junction {
+        table: String,
+        from: &'static str,
+        to: &'static str,
+    },
 }
 
 impl<'a> Cx<'a> {
@@ -361,11 +454,16 @@ impl<'a> Cx<'a> {
     }
 
     fn cond(&self, c: &Condition, sql: &mut Sql, user: bool) -> Result<String> {
+        if let Some((head, rest)) = c.field.split_once('.') {
+            return self.path_cond(head, rest, &c.op, sql, user);
+        }
         let col = self.col(&c.field)?;
         if user {
             self.check_readable(&col)?;
         }
-        refuse_m2m(&col, "filtering on")?;
+        if let Some(r) = col.m2m {
+            return self.m2m_cond(r, &c.op, sql);
+        }
         check_operator(&col, &c.op)?;
         let q = self.qcol(&col);
         let ty = col.ty;
@@ -431,6 +529,188 @@ impl<'a> Cx<'a> {
         })
     }
 
+    /// A condition on a many-to-many value (the list of linked ids):
+    /// `_contains` an id, `_empty` (no links) or not.
+    fn m2m_cond(&self, r: &RelationDef, op: &Op, sql: &mut Sql) -> Result<String> {
+        let links = |extra: &str| {
+            format!(
+                "EXISTS (SELECT 1 FROM {} j WHERE j.{} = {}.\"id\"{extra})",
+                self.junction(r),
+                quote_ident(JUNCTION_SOURCE),
+                self.table
+            )
+        };
+        Ok(match op {
+            Op::Contains(v) => {
+                let id = sql.bind(coerce(FieldType::Uuid, &r.name, v, Mode::Filter)?);
+                links(&format!(" AND j.{} = {id}", quote_ident(JUNCTION_TARGET)))
+            }
+            Op::Empty(true) => format!("NOT {}", links("")),
+            Op::Empty(false) => links(""),
+            other => {
+                return Err(QueryError::InvalidOperator(format!(
+                    "operator {} is not supported for the many_to_many relation '{}' \
+                     (use _contains, _empty, or a path such as '{}.id')",
+                    other.name(),
+                    r.name,
+                    r.name
+                )));
+            }
+        })
+    }
+
+    /// Resolve `name` as a relation of this collection: a relation it
+    /// declares, or the inverse of one declared on another collection.
+    /// `user`: the link itself must be readable by the caller (the key field
+    /// or the many-to-many list, on whichever side holds it).
+    fn hop(&self, name: &str, user: bool) -> Result<(Hop, &'a CollectionDef)> {
+        let target_of = |n: &str| {
+            self.schema
+                .collection(n)
+                .filter(|c| !c.is_flex())
+                .ok_or_else(|| QueryError::UnknownCollection(n.to_string()))
+        };
+        if let Some(r) = self.coll.relation(name) {
+            let target = target_of(&r.target)?;
+            if let Some(fk) = r.fk_field() {
+                if user {
+                    self.check_readable(&self.col(&fk)?)?;
+                }
+                return Ok((Hop::ToOne { fk }, target));
+            }
+            if user {
+                self.check_readable(&self.col(&r.name)?)?;
+            }
+            return Ok((
+                Hop::Junction {
+                    table: self.junction(r),
+                    from: JUNCTION_SOURCE,
+                    to: JUNCTION_TARGET,
+                },
+                target,
+            ));
+        }
+        let Some(i) = inverse_named(self.schema, &self.coll.name, name) else {
+            return Err(QueryError::UnknownField {
+                collection: self.coll.name.clone(),
+                field: name.to_string(),
+            });
+        };
+        let source = target_of(i.source)?;
+        let link = match i.relation.fk_field() {
+            Some(fk) => fk,
+            None => i.relation.name.clone(),
+        };
+        if user {
+            // The link lives on the other side: the caller must be able to read it there.
+            let scope = self.related_scope(source)?;
+            let readable = scope
+                .readable_fields
+                .as_ref()
+                .is_none_or(|l| l.contains(&link));
+            if !readable {
+                return Err(QueryError::not_allowed(
+                    &format!("{name} ({}.{link})", source.name),
+                    "not readable",
+                ));
+            }
+        }
+        Ok(match i.relation.fk_field() {
+            Some(fk) => (Hop::ToMany { fk }, source),
+            None => (
+                Hop::Junction {
+                    table: quote_ident(&i.relation.junction_table(i.source).expect("many_to_many")),
+                    from: JUNCTION_TARGET,
+                    to: JUNCTION_SOURCE,
+                },
+                source,
+            ),
+        })
+    }
+
+    /// The caller's scope on a related collection (`forbidden` as a
+    /// `field_not_allowed` when the caller may not read it at all).
+    fn related_scope(&self, c: &CollectionDef) -> Result<&'a Scope> {
+        match self.related {
+            None => Ok(&UNRESTRICTED),
+            Some(m) => m.get(&c.name).ok_or_else(|| {
+                QueryError::not_allowed(&c.name, "the related collection is not readable")
+            }),
+        }
+    }
+
+    /// `head.rest <op>`: some item related through `head` matches
+    /// `rest <op>` (any-match for lists), within the caller's scope on the
+    /// related collection when `user` is set.
+    fn path_cond(
+        &self,
+        head: &str,
+        rest: &str,
+        op: &Op,
+        sql: &mut Sql,
+        user: bool,
+    ) -> Result<String> {
+        if self.hops >= MAX_RELATION_PATH {
+            return Err(QueryError::InvalidFilter(format!(
+                "a filter path may cross at most {MAX_RELATION_PATH} relations"
+            )));
+        }
+        let (hop, target) = self.hop(head, user)?;
+        let scope: &'a Scope = if user {
+            self.related_scope(target)?
+        } else {
+            &UNRESTRICTED
+        };
+        let alias = sql.alias();
+        let inner = Cx {
+            schema: self.schema,
+            coll: target,
+            table: quote_ident(&alias),
+            scope,
+            related: self.related,
+            vars: self.vars,
+            hops: self.hops + 1,
+        };
+        let t = quote_ident(&table_name(&target.name));
+        let a = &inner.table;
+        let (from, link) = match &hop {
+            Hop::ToOne { fk } => (
+                format!("{t} {a}"),
+                format!("{a}.\"id\" = {}.{}", self.table, quote_ident(fk)),
+            ),
+            Hop::ToMany { fk } => (
+                format!("{t} {a}"),
+                format!("{a}.{} = {}.\"id\"", quote_ident(fk), self.table),
+            ),
+            Hop::Junction { table, from, to } => {
+                let j = quote_ident(&format!("{alias}j"));
+                (
+                    format!(
+                        "{table} {j} JOIN {t} {a} ON {a}.\"id\" = {j}.{}",
+                        quote_ident(to)
+                    ),
+                    format!("{j}.{} = {}.\"id\"", quote_ident(from), self.table),
+                )
+            }
+        };
+        let cond = inner.cond(
+            &Condition {
+                field: rest.to_string(),
+                op: op.clone(),
+            },
+            sql,
+            user,
+        )?;
+        let mut parts = vec![link, cond];
+        if user && let Some(f) = scope.filter.as_ref().filter(|f| !f.is_empty()) {
+            parts.push(inner.filter_sql(f, sql, false)?);
+        }
+        Ok(format!(
+            "EXISTS (SELECT 1 FROM {from} WHERE {})",
+            parts.join(" AND ")
+        ))
+    }
+
     /// WHERE conditions: the optional extra condition, the user filter and the
     /// scope filter, ANDed. Returns `None` when there is nothing to filter on.
     fn where_clause(
@@ -481,7 +761,8 @@ impl<'a> Cx<'a> {
                         }
                         FieldSelector::Nested { field, .. } => {
                             return Err(QueryError::NotSupported(format!(
-                                "selecting fields of related records ('{field}') is not supported yet"
+                                "fields of related records ('{field}') are read level by level by the adapters \
+                                 (REST `fields=author.name`, GraphQL selections); one statement reads one collection"
                             )));
                         }
                     }
@@ -507,7 +788,7 @@ impl<'a> Cx<'a> {
         for s in &op.sort {
             let c = self.col(&s.field)?;
             self.check_readable(&c)?;
-            refuse_m2m(&c, "sorting by")?;
+            refuse_m2m(&c)?;
             order.push(format!(
                 "{} {}",
                 self.qcol(&c),
@@ -877,11 +1158,11 @@ fn m2m_col(r: &RelationDef) -> Col<'_> {
     }
 }
 
-/// Filters and sorts on a many-to-many value are B2's (ADR-019).
-fn refuse_m2m(c: &Col, what: &str) -> Result<()> {
+/// A list of ids has no order to sort by.
+fn refuse_m2m(c: &Col) -> Result<()> {
     match c.m2m {
         Some(r) => Err(QueryError::NotSupported(format!(
-            "{what} the many_to_many relation '{}' is not supported yet (planned, ADR-019)",
+            "sorting by the many_to_many relation '{}' (a list of ids) is not supported",
             r.name
         ))),
         None => Ok(()),

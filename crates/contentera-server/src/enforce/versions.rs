@@ -921,8 +921,11 @@ async fn resolve_ids(
     op.fields = Some(vec![FieldSelector::field("id")]);
     op.limit = contentera_query::MAX_LIMIT;
     op.total_count = true;
+    // The caller's scopes on related collections apply to relation paths in
+    // the target filter, as on a read (ADR-019 B2).
     let scope = Scope {
         filter: cx.scope.filter.clone(),
+        related: cx.scope.related.clone(),
         ..Scope::default()
     };
     let out = cx

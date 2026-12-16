@@ -43,7 +43,9 @@ pub const FILTER_HELP: &str = "The filter is a JSON object in Contentera's filte
 parameter). Keys are field names; a value is either a literal (equality) or an object of operators: \
 _eq, _neq, _lt, _lte, _gt, _gte, _in and _nin (arrays), _null and _nnull (true), _between ([low, high]), \
 and for text _contains, _icontains, _starts_with, _istarts_with, _ends_with, _empty. Combine filters \
-with _and / _or (arrays) and _not. The variables \"$CURRENT_USER\" and \"$NOW\" are allowed as values. \
+with _and / _or (arrays) and _not. A key may be a path through a relation listed by describe_collection, \
+e.g. {\"author.name\": \"Ada\"} (for a list relation, any linked item matches). \
+The variables \"$CURRENT_USER\" and \"$NOW\" are allowed as values. \
 Example: {\"status\": \"published\", \"views\": {\"_gte\": 100}, \"_or\": [{\"title\": {\"_icontains\": \"rust\"}}, \
 {\"summary\": {\"_icontains\": \"rust\"}}]}. describe_collection lists the operators each field accepts.";
 

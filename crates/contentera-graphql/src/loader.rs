@@ -1,15 +1,18 @@
 //! Relation loading without N+1.
 //!
-//! The Operation IR cannot select related records yet (`FieldSelector::Nested`
-//! is `not_supported`, and the schema has no relation concept), so relations
-//! are resolved by the adapter, **batched per request** with a `DataLoader`:
+//! The SQL compiler reads one collection per statement (`FieldSelector::Nested`
+//! is `not_supported` there), so relations are resolved by the adapter,
+//! **batched per request and per level** with a `DataLoader`:
 //!
 //! * many-to-one: all foreign keys requested in one resolution round for the
 //!   same target collection and selection become one read
 //!   `target.id IN (...)`;
 //! * one-to-many: all parent ids of one round become one read
 //!   `child.fk IN (...)` (paged through the IR's 1000-row limit), grouped per
-//!   parent in memory, then each parent's `offset` / `limit` is applied.
+//!   parent in memory, then each parent's `offset` / `limit` is applied;
+//! * the inverse of a many-to-many: the same, with the filter
+//!   `<list>.id IN (...)` across the junction, grouped by the ids of each
+//!   row's list.
 //!
 //! The number of queries therefore depends on the *depth* of the selection and
 //! on the data volume (one more query per 1000 child rows), not on the number
@@ -61,10 +64,13 @@ pub(crate) enum RelKey {
         fields: Arc<Vec<String>>,
         id: Uuid,
     },
-    /// The rows of `collection` whose `fk` is `parent` (one-to-many).
+    /// The rows of `collection` whose `fk` is `parent` (one-to-many), or,
+    /// when `linked`, whose many-to-many list `fk` contains `parent` (the
+    /// inverse of a many-to-many).
     Many {
         collection: String,
         fk: String,
+        linked: bool,
         shape: Arc<ListShape>,
         limit: u32,
         offset: u64,
@@ -94,7 +100,7 @@ impl Loader<RelKey> for RelLoader {
 
     async fn load(&self, keys: &[RelKey]) -> Result<HashMap<RelKey, RelOutcome>, Self::Error> {
         type OneGroup = (String, Arc<Vec<String>>);
-        type ManyGroup = (String, String, Arc<ListShape>);
+        type ManyGroup = (String, String, bool, Arc<ListShape>);
         let mut ones: HashMap<OneGroup, Vec<&RelKey>> = HashMap::new();
         let mut manys: HashMap<ManyGroup, Vec<&RelKey>> = HashMap::new();
         for k in keys {
@@ -108,10 +114,11 @@ impl Loader<RelKey> for RelLoader {
                 RelKey::Many {
                     collection,
                     fk,
+                    linked,
                     shape,
                     ..
                 } => manys
-                    .entry((collection.clone(), fk.clone(), shape.clone()))
+                    .entry((collection.clone(), fk.clone(), *linked, shape.clone()))
                     .or_default()
                     .push(k),
             }
@@ -121,7 +128,9 @@ impl Loader<RelKey> for RelLoader {
             .map(|((collection, fields), ks)| self.load_one_group(collection, fields, ks));
         let many_futs = manys
             .into_iter()
-            .map(|((collection, fk, shape), ks)| self.load_many_group(collection, fk, shape, ks));
+            .map(|((collection, fk, linked, shape), ks)| {
+                self.load_many_group(collection, fk, linked, shape, ks)
+            });
         let (a, b) = futures2(join_all(one_futs), join_all(many_futs)).await;
         Ok(a.into_iter().chain(b).flatten().collect())
     }
@@ -196,6 +205,7 @@ impl RelLoader {
         &self,
         collection: String,
         fk: String,
+        linked: bool,
         shape: Arc<ListShape>,
         keys: Vec<&RelKey>,
     ) -> Keyed {
@@ -236,7 +246,15 @@ impl RelLoader {
         let mut by_parent: HashMap<String, Vec<Arc<Record>>> = HashMap::new();
         let mut read = 0usize;
         for chunk in parents.chunks(MAX_IN_VALUES) {
-            let fk_filter = match Filter::from_json(&json!({ fk.as_str(): { "_in": chunk } })) {
+            // A linked (many-to-many inverse) load matches the source items
+            // through the junction: any linked item with one of these ids.
+            let key = if linked {
+                format!("{fk}.id")
+            } else {
+                fk.clone()
+            };
+            let in_chunk: HashSet<String> = chunk.iter().map(Uuid::to_string).collect();
+            let fk_filter = match Filter::from_json(&json!({ key: { "_in": chunk } })) {
                 Ok(f) => f,
                 Err(e) => return fail(e.into()),
             };
@@ -272,8 +290,19 @@ impl RelLoader {
                     );
                 }
                 for r in out.rows {
-                    if let Some(Json::String(p)) = r.get(&fk) {
-                        by_parent.entry(p.clone()).or_default().push(Arc::new(r));
+                    let parents: Vec<String> = match r.get(&fk) {
+                        Some(Json::String(p)) => vec![p.clone()],
+                        Some(Json::Array(ids)) if linked => ids
+                            .iter()
+                            .filter_map(Json::as_str)
+                            .filter(|p| in_chunk.contains(*p))
+                            .map(str::to_string)
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let r = Arc::new(r);
+                    for p in parents {
+                        by_parent.entry(p).or_default().push(r.clone());
                     }
                 }
                 if n < MAX_LIMIT as usize {

@@ -80,10 +80,13 @@ impl ReadOp {
 /// An entry of `ReadOp::fields`.
 ///
 /// JSON: a plain string selects a field (`"title"`); a single-key object
-/// selects fields of a related record (`{"author": ["name", "email"]}`).
-/// Relations do not exist yet, so [`FieldSelector::Nested`] is accepted by the
-/// parser but rejected by the compiler with `not_supported`. The enum shape is
-/// what lets relation selection be added later without breaking the IR.
+/// selects fields of related records (`{"author": ["name", "email"]}`).
+/// `{"author": ["name"]}` is the dotted path `author.name`
+/// ([`FieldSelector::paths`]), which the adapters resolve level by level:
+/// each level of relations is one more batched read through the enforcement
+/// point with the caller's permissions on the related collection (ADR-019
+/// B2, REST `fields=title,author.name`). The SQL compiler reads one
+/// collection and answers `not_supported` for a nested selector.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldSelector {
     Field(String),
@@ -96,6 +99,24 @@ pub enum FieldSelector {
 impl FieldSelector {
     pub fn field(name: impl Into<String>) -> Self {
         FieldSelector::Field(name.into())
+    }
+
+    /// The selection as dotted paths: `"title"` is `title`,
+    /// `{"author": ["name", {"org": ["name"]}]}` is `author.name` and
+    /// `author.org.name`; an empty nested list selects every field
+    /// (`author.*`).
+    pub fn paths(&self) -> Vec<String> {
+        match self {
+            FieldSelector::Field(f) => vec![f.clone()],
+            FieldSelector::Nested { field, fields } if fields.is_empty() => {
+                vec![format!("{field}.*")]
+            }
+            FieldSelector::Nested { field, fields } => fields
+                .iter()
+                .flat_map(FieldSelector::paths)
+                .map(|p| format!("{field}.{p}"))
+                .collect(),
+        }
     }
 }
 
@@ -281,6 +302,14 @@ pub struct Scope {
     /// May use `$CURRENT_USER`, `$CURRENT_ROLE` and `$NOW`.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub presets: Record,
+    /// What the caller may read in the collections a filter reaches through
+    /// relations (`{"author.name": ...}`, ADR-019 B2), by collection name:
+    /// each entry's `filter` (the row filter, workflow visibility included)
+    /// and `readable_fields` apply inside the path, exactly as on a direct
+    /// read. `None` leaves related collections unrestricted; with `Some`, a
+    /// collection that is not in the map may not be read at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<std::collections::BTreeMap<String, Scope>>,
 }
 
 impl Scope {
@@ -307,6 +336,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn nested_selectors_are_dotted_paths() {
+        let sel: Vec<FieldSelector> = serde_json::from_value(
+            json!(["title", {"author": ["name", {"org": ["name"]}]}, {"tags": []}]),
+        )
+        .unwrap();
+        let paths: Vec<String> = sel.iter().flat_map(FieldSelector::paths).collect();
+        assert_eq!(paths, ["title", "author.name", "author.org.name", "tags.*"]);
+    }
 
     #[test]
     fn read_defaults() {
