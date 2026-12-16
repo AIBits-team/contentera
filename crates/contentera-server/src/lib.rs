@@ -80,9 +80,6 @@ pub struct ShutdownReport {
     pub pools_closed: bool,
 }
 
-/// How often a node replays pending hybrid redo rows.
-const HYBRID_REPAIR_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
-
 /// A background task of the node (the refresh token purge, the scheduler);
 /// aborted when dropped.
 struct Task(Option<tokio::task::JoinHandle<()>>);
@@ -285,10 +282,11 @@ impl Node {
         // Replays the flex part of committed hybrid writes whose flex commit
         // was lost (ADR-023). Every node runs it; replays are serialised by
         // row locks.
-        let hybrid_repair = Task(flex.is_some().then(|| {
+        let repair_every = opts.hybrid_repair_interval.filter(|_| flex.is_some());
+        let hybrid_repair = Task(repair_every.map(|every| {
             let enforcer = enforcer.clone();
             tokio::spawn(async move {
-                let mut tick = tokio::time::interval(HYBRID_REPAIR_INTERVAL);
+                let mut tick = tokio::time::interval(every);
                 tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tick.tick().await;
