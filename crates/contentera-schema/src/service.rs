@@ -615,6 +615,7 @@ fn precheck(change: &Change) -> Result<()> {
             if c.has_workflow() {
                 add_workflow_fields(&mut c)?;
             }
+            server_assigned_junctions(&mut c);
             attach_fk_fields(&mut c);
             c.validate()
         }
@@ -687,6 +688,7 @@ async fn resolve(
                 )));
             }
             let mut new = def.clone();
+            server_assigned_junctions(&mut new);
             new.normalize_annotations();
             if new.has_workflow() {
                 add_workflow_fields(&mut new)?;
@@ -883,6 +885,17 @@ fn relation_not_found(collection: &str, relation: &str) -> Error {
     Error::not_found(format!(
         "relation '{relation}' does not exist in '{collection}'"
     ))
+}
+
+/// The junction tables of a new collection are named by the server: a name
+/// sent by the client (for example a definition copied from `GET /schema`)
+/// is ignored.
+fn server_assigned_junctions(def: &mut CollectionDef) {
+    let source = def.name.clone();
+    for r in &mut def.relations {
+        r.junction = None;
+        r.normalize(&source);
+    }
 }
 
 /// Give every many-to-one relation of `def` its foreign key field: an
