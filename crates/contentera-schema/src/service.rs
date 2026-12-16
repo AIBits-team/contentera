@@ -31,7 +31,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::{
-    field::{FieldDef, FieldType, validate_default},
+    field::{FieldDef, FieldStorage, FieldType, validate_default},
     model::{
         CollectionDef, CollectionMode, FlexSettings, SchemaHandle, SchemaSnapshot, WorkflowMode,
     },
@@ -141,6 +141,10 @@ pub struct FieldPatch {
     pub description: Option<Option<String>>,
     /// `Some(None)` clears the agent hint, `None` leaves it alone.
     pub agent_hint: Option<Option<String>>,
+    /// Hybrid collections: `typed` promotes a flex field to a column of the
+    /// table (ADR-023), copying its values. A `rewrite` change that cannot be
+    /// combined with others; the other direction is refused.
+    pub storage: Option<FieldStorage>,
 }
 
 /// Partial update of a collection; `None` leaves a value alone. The
@@ -534,7 +538,10 @@ impl SchemaService {
         // Decide against the registry as it is now (under the lock).
         let (old, new) = resolve(tx, change).await?;
         check_relations(tx, change, old.as_ref(), new.as_ref()).await?;
-        let flex_change = old.as_ref().or(new.as_ref()).is_some_and(|c| c.is_flex());
+        let flex_change = old
+            .as_ref()
+            .or(new.as_ref())
+            .is_some_and(|c| c.has_flex_part());
         if flex_change && self.flex.is_none() {
             return Err(Error::validation(
                 "flex collections are not available on this server: configure CONTENTERA_FLEX_DATABASE_URL",
@@ -543,7 +550,7 @@ impl SchemaService {
         let plan = planner::diff(old.as_ref(), new.as_ref())?;
         if !owns_transaction && wants_settle(change) {
             return Err(Error::validation(
-                "promoting a flex collection needs a transaction of its own and cannot be part of a change set",
+                "promoting a flex collection or field needs a transaction of its own and cannot be part of a change set",
             ));
         }
         if flex_change && let Some(hook) = &self.flex {
@@ -602,7 +609,11 @@ impl SchemaService {
 
 /// Changes whose flex side stays open until the registry transaction ends.
 fn wants_settle(change: &Change) -> bool {
-    matches!(change, Change::UpdateCollection { patch, .. } if patch.mode == Some(CollectionMode::Typed))
+    match change {
+        Change::UpdateCollection { patch, .. } => patch.mode == Some(CollectionMode::Typed),
+        Change::UpdateField { patch, .. } => patch.storage == Some(FieldStorage::Typed),
+        _ => false,
+    }
 }
 
 /// Validation that needs no database.
@@ -709,9 +720,9 @@ async fn resolve(
                 .await?
                 .ok_or_else(|| not_found(collection))?;
             let wants_flex = patch.infer_attributes.is_some() || patch.max_attributes.is_some();
-            if wants_flex && !old.is_flex() {
+            if wants_flex && !old.has_flex_part() {
                 return Err(Error::validation(format!(
-                    "'{collection}' is a typed collection: infer_attributes and max_attributes only exist on flex collections"
+                    "'{collection}' is a typed collection: infer_attributes and max_attributes only exist on flex and hybrid collections"
                 )));
             }
             let mut new = old.clone();
@@ -798,6 +809,7 @@ async fn resolve(
                 })?;
             refuse_managed(&old, field)?;
             refuse_fk_field(&old, field, patch)?;
+            check_storage_patch(&old, &old.fields[idx], patch)?;
             let mut new = old.clone();
             apply_patch(&mut new.fields[idx], patch);
             new.fields[idx].normalize_annotations();
@@ -928,6 +940,7 @@ fn refuse_fk_field(c: &CollectionDef, field: &str, patch: &FieldPatch) -> Result
         && patch.nullable.is_none()
         && patch.unique.is_none()
         && patch.default.is_none()
+        && patch.storage.is_none()
         && (patch.description.is_some() || patch.agent_hint.is_some());
     if annotations_only {
         return Ok(());
@@ -1044,6 +1057,42 @@ fn apply_patch(f: &mut FieldDef, patch: &FieldPatch) {
     if let Some(h) = &patch.agent_hint {
         f.agent_hint = h.clone();
     }
+    if let Some(st) = patch.storage {
+        f.storage = st;
+    }
+}
+
+/// A change of a field's `storage`: only a flex field of a hybrid collection
+/// can move, only to the table, and only on its own (ADR-023).
+fn check_storage_patch(c: &CollectionDef, f: &FieldDef, patch: &FieldPatch) -> Result<()> {
+    let Some(to) = patch.storage.filter(|s| *s != f.storage) else {
+        return Ok(());
+    };
+    if !c.is_hybrid() {
+        return Err(Error::validation(format!(
+            "'{}' is a {} collection: storage applies to the fields of hybrid collections",
+            c.name, c.mode
+        )));
+    }
+    if to == FieldStorage::Flex {
+        return Err(Error::validation(format!(
+            "field '{}' is stored in the table: moving a typed field to the flex part is not supported",
+            f.name
+        )));
+    }
+    let other = patch.name.is_some()
+        || patch.field_type.is_some()
+        || patch.nullable.is_some()
+        || patch.unique.is_some()
+        || patch.default.is_some()
+        || patch.description.is_some()
+        || patch.agent_hint.is_some();
+    if other {
+        return Err(Error::validation(
+            "promoting a field to the table cannot be combined with other changes",
+        ));
+    }
+    Ok(())
 }
 
 async fn write_registry(
@@ -1075,7 +1124,7 @@ async fn write_registry(
             if o.relations != n.relations {
                 store::sync_relations(tx, n.id, &n.relations).await?;
             }
-            if n.is_flex() {
+            if n.has_flex_part() {
                 store::update_flex_settings(tx, n).await?;
             }
             store::touch_collection(tx, n, version).await?;

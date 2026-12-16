@@ -22,8 +22,8 @@ use contentera_flex::{
 };
 use contentera_query::QueryError;
 use contentera_schema::{
-    Change, CollectionDef, CollectionMode, FieldDef, FlexHook, HookFuture, SchemaService,
-    SchemaSnapshot, WorkflowMode, ident, workflow,
+    Change, CollectionDef, CollectionMode, FieldDef, FieldStorage, FlexHook, HookFuture,
+    SchemaService, SchemaSnapshot, WorkflowMode, ddl, ident, planner, workflow,
 };
 use serde_json::Value as Json;
 use sqlx::{AssertSqlSafe, PgConnection};
@@ -45,6 +45,9 @@ static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 struct Pending {
     promotion: Promotion,
+    /// The attribute moved into the table (a hybrid field promotion), or
+    /// `None` for a whole collection.
+    field: Option<String>,
     /// Identifies this entry for the watchdog.
     token: u64,
 }
@@ -148,7 +151,7 @@ impl FlexRuntime {
     /// example when the registry commit failed after the flex side committed,
     /// or the flex database was restored from an older backup).
     pub async fn reconcile(&self, snapshot: &SchemaSnapshot) -> Result<()> {
-        for def in snapshot.collections.values().filter(|c| c.is_flex()) {
+        for def in snapshot.collections.values().filter(|c| c.has_flex_part()) {
             self.reconcile_collection(def).await.map_err(map_query)?;
         }
         Ok(())
@@ -188,7 +191,7 @@ impl FlexRuntime {
             }
             Err(e) => return Err(e),
         }
-        for f in &def.fields {
+        for f in def.flex_fields() {
             match meta.attribute(&f.name) {
                 None => {
                     info!(collection = %def.name, field = %f.name, "defining the missing flex attribute");
@@ -259,7 +262,7 @@ async fn create_collection(
     store
         .update_collection(&def.name, None, Some(def.flex.max_attributes))
         .await?;
-    for f in &def.fields {
+    for f in def.flex_fields() {
         store.define_attribute(&def.name, spec_of(f)).await?;
     }
     Ok(())
@@ -283,9 +286,16 @@ async fn ensure_attribute(
     Ok(())
 }
 
+/// Whether field `name` of `def` is stored in the flex database (every field
+/// of a flex collection, the `storage: flex` fields of a hybrid one).
+fn is_flex_field(def: Option<&CollectionDef>, name: &str) -> bool {
+    def.is_some_and(|d| d.flex_fields().any(|f| f.name == name))
+}
+
 async fn mirror(
     store: &FlexStore,
     change: &Change,
+    old: Option<&CollectionDef>,
     new: Option<&CollectionDef>,
 ) -> std::result::Result<(), QueryError> {
     match change {
@@ -300,6 +310,10 @@ async fn mirror(
             Err(e) => return Err(e),
         },
         Change::AddField { collection, field } => {
+            if !is_flex_field(new, &field.name) {
+                // A typed field of a hybrid collection: a column (DDL).
+                return Ok(());
+            }
             if let Some(f) = new.and_then(|d| d.field(&field.name)) {
                 ensure_attribute(store, collection, f).await?;
             }
@@ -310,6 +324,9 @@ async fn mirror(
             patch,
         } => {
             let target = patch.name.as_deref().unwrap_or(field);
+            if !is_flex_field(new, target) {
+                return Ok(());
+            }
             let Some(f) = new.and_then(|d| d.field(target)) else {
                 return Ok(());
             };
@@ -330,6 +347,9 @@ async fn mirror(
         | Change::UpdateRelation { .. }
         | Change::DropRelation { .. } => {}
         Change::DropField { collection, field } => {
+            if !is_flex_field(old, field) {
+                return Ok(());
+            }
             match store.retire_attribute(collection, field).await {
                 Ok(()) | Err(QueryError::UnknownField { .. }) => {}
                 Err(e) => return Err(e),
@@ -339,7 +359,13 @@ async fn mirror(
             // The content workflow (ADR-013) adds or removes its managed
             // attributes. Items that existed before carry no status: they
             // read as published (visibility treats a missing status that way).
-            match patch.workflow {
+            // A hybrid collection keeps them in its table.
+            let workflow = if new.is_some_and(CollectionDef::is_flex) {
+                patch.workflow
+            } else {
+                None
+            };
+            match workflow {
                 Some(WorkflowMode::DraftPublish) => {
                     for name in workflow::FIELDS {
                         if let Some(f) = new.and_then(|d| d.field(name)) {
@@ -393,6 +419,34 @@ fn copy_error(e: sqlx::Error) -> Error {
         ));
     }
     e.into()
+}
+
+/// The change moves a flex field of a hybrid collection into its table
+/// (ADR-023): `(collection, field)`.
+fn field_promotion_of<'a>(
+    change: &'a Change,
+    old: Option<&CollectionDef>,
+) -> Option<(&'a str, &'a str)> {
+    match change {
+        Change::UpdateField {
+            collection,
+            field,
+            patch,
+        } if patch.storage == Some(FieldStorage::Typed) && is_flex_field(old, field) => {
+            Some((collection, field))
+        }
+        _ => None,
+    }
+}
+
+/// The collection whose flex side a change keeps locked until it settles.
+fn settling_of(change: &Change) -> Option<&str> {
+    match change {
+        Change::UpdateField {
+            collection, patch, ..
+        } if patch.storage == Some(FieldStorage::Typed) => Some(collection),
+        _ => promotion_of(change),
+    }
 }
 
 /// The change moves a flex collection into a typed table.
@@ -527,11 +581,18 @@ impl FlexRuntime {
                 def.name.clone(),
                 Pending {
                     promotion: p,
+                    field: None,
                     token,
                 },
             );
-        // A request that is cancelled right here never reaches `settle`.
-        let (name, pending) = (def.name.clone(), self.pending.clone());
+        self.watch(&def.name, token);
+        Ok(())
+    }
+
+    /// Release the flex lock of a change that never settles (the request was
+    /// cancelled between the copy and the commit).
+    fn watch(&self, name: &str, token: u64) {
+        let (name, pending) = (name.to_string(), self.pending.clone());
         tokio::spawn(async move {
             tokio::time::sleep(PROMOTION_MAX_HOLD).await;
             let stale = {
@@ -546,6 +607,126 @@ impl FlexRuntime {
                 let _ = e.promotion.abort().await;
             }
         });
+    }
+
+    /// Promote flex field `field` of the hybrid collection `def` (as it is
+    /// after the change) to a column (ADR-023): the planner added the plain
+    /// nullable column; lock the flex collection, copy every value of the
+    /// attribute into it on the registry transaction, put the values of
+    /// committed hybrid writes whose flex part is still pending over them,
+    /// then install the field's default, `NOT NULL` and unique index. The
+    /// flex attribute is retired when the registry transaction committed
+    /// ([`FlexHook::settle`]).
+    async fn promote_field(
+        &self,
+        conn: &mut PgConnection,
+        def: &CollectionDef,
+        field: &str,
+    ) -> Result<()> {
+        let f = def
+            .field(field)
+            .ok_or_else(|| Error::Internal(format!("promoted field '{field}' vanished")))?;
+        let mut p = self
+            .store
+            .begin_promotion(&def.name, PROMOTION_LOCK_TIMEOUT)
+            .await
+            .map_err(map_query)?;
+        match p.meta().attribute(field) {
+            None => {
+                return Err(Error::conflict(format!(
+                    "cannot promote '{}.{field}': it has no attribute in the flex database \
+                     (restart a node to repair the mirror, then retry)",
+                    def.name
+                )));
+            }
+            Some(a) if a.value_type != f.field_type => {
+                return Err(Error::conflict(format!(
+                    "cannot promote '{}.{field}': it is {} in the registry but {} in the flex database",
+                    def.name, f.field_type, a.value_type
+                )));
+            }
+            Some(_) => {}
+        }
+        let table = ident::quote_ident(&def.table_name());
+        let col = ident::quote_ident(field);
+        let sql = format!(
+            "UPDATE {table} SET {col} = t.v FROM jsonb_to_recordset($1::jsonb) AS t(id uuid, v {ty}) \
+             WHERE {table}.\"id\" = t.id",
+            ty = f.field_type.pg_type()
+        );
+        let mut after = None;
+        let mut copied = 0u64;
+        loop {
+            let batch = p
+                .attribute_values(field, after, PROMOTION_BATCH)
+                .await
+                .map_err(map_query)?;
+            let Some((last, _)) = batch.last() else {
+                break;
+            };
+            after = Some(*last);
+            let rows: Vec<Json> = batch
+                .into_iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(id, v)| serde_json::json!({ "id": id, "v": v }))
+                .collect();
+            copied += rows.len() as u64;
+            if rows.is_empty() {
+                continue;
+            }
+            sqlx::query(AssertSqlSafe(sql.clone()))
+                .bind(Json::Array(rows))
+                .execute(&mut *conn)
+                .await
+                .map_err(copy_error)?;
+        }
+        // Committed hybrid writes whose flex part has not been applied yet
+        // (ADR-023 redo rows) hold the newer value.
+        let pending: Vec<(uuid::Uuid, Option<Json>)> =
+            sqlx::query_as("SELECT item_key, state FROM ochna_hybrid_redo WHERE collection = $1")
+                .bind(&def.name)
+                .fetch_all(&mut *conn)
+                .await?;
+        let redo: Vec<Json> = pending
+            .into_iter()
+            .filter_map(|(id, st)| {
+                st.map(|st| serde_json::json!({ "id": id, "v": st.get(field).cloned().unwrap_or(Json::Null) }))
+            })
+            .collect();
+        if !redo.is_empty() {
+            let sql = format!(
+                "UPDATE {table} SET {col} = t.v FROM jsonb_to_recordset($1::jsonb) AS t(id uuid, v {ty}) \
+                 WHERE {table}.\"id\" = t.id",
+                ty = f.field_type.pg_type()
+            );
+            sqlx::query(AssertSqlSafe(sql))
+                .bind(Json::Array(redo))
+                .execute(&mut *conn)
+                .await
+                .map_err(copy_error)?;
+        }
+        for op in planner::promotion_constraints(&def.table_name(), f) {
+            for stmt in ddl::compile(&op)? {
+                sqlx::query(AssertSqlSafe(stmt))
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(copy_error)?;
+            }
+        }
+        info!(collection = %def.name, field, values = copied, "flex values copied into the new column");
+        let token = NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                def.name.clone(),
+                Pending {
+                    promotion: p,
+                    field: Some(field.to_string()),
+                    token,
+                },
+            );
+        self.watch(&def.name, token);
         Ok(())
     }
 }
@@ -555,26 +736,44 @@ impl FlexHook for FlexRuntime {
         &'a self,
         conn: &'a mut PgConnection,
         change: &'a Change,
-        _old: Option<&'a CollectionDef>,
+        old: Option<&'a CollectionDef>,
         new: Option<&'a CollectionDef>,
     ) -> HookFuture<'a> {
         Box::pin(async move {
+            if let Some((_, field)) = field_promotion_of(change, old) {
+                let def =
+                    new.ok_or_else(|| Error::Internal("promotion without a target".into()))?;
+                return self.promote_field(conn, def, field).await;
+            }
             if promotion_of(change).is_some() {
                 let def =
                     new.ok_or_else(|| Error::Internal("promotion without a target".into()))?;
                 return self.promote(conn, def).await;
             }
-            mirror(&self.store, change, new).await.map_err(map_query)
+            mirror(&self.store, change, old, new)
+                .await
+                .map_err(map_query)
         })
     }
 
     fn preflight<'a>(
         &'a self,
         change: &'a Change,
-        _old: Option<&'a CollectionDef>,
+        old: Option<&'a CollectionDef>,
         new: Option<&'a CollectionDef>,
     ) -> HookFuture<'a> {
         Box::pin(async move {
+            if let Some((name, field)) = field_promotion_of(change, old) {
+                // The flex database must answer before anything is touched.
+                let meta = self.store.fresh_registry(name).await.map_err(map_query)?;
+                if meta.attribute(field).is_none() {
+                    return Err(Error::conflict(format!(
+                        "cannot promote '{name}.{field}': it has no attribute in the flex database \
+                         (restart a node to repair the mirror, then retry)"
+                    )));
+                }
+                return Ok(());
+            }
             let (Some(name), Some(def)) = (promotion_of(change), new) else {
                 return Ok(());
             };
@@ -585,7 +784,7 @@ impl FlexHook for FlexRuntime {
 
     fn settle<'a>(&'a self, change: &'a Change, committed: bool) -> HookFuture<'a> {
         Box::pin(async move {
-            let Some(name) = promotion_of(change) else {
+            let Some(name) = settling_of(change) else {
                 return Ok(());
             };
             let entry = self
@@ -596,6 +795,16 @@ impl FlexHook for FlexRuntime {
             let Some(entry) = entry else {
                 return Ok(());
             };
+            if committed && let Some(field) = &entry.field {
+                return entry
+                    .promotion
+                    .finish_attribute(field)
+                    .await
+                    .map_err(|e| {
+                        error!(collection = %name, field = %field, error = %e, "the field is a column now but its flex values could not be removed; they are a harmless leftover");
+                        map_query(e)
+                    });
+            }
             if committed {
                 entry.promotion.finish().await.map_err(|e| {
                     error!(collection = %name, error = %e, "the collection is typed now but its flex data could not be removed; they are a harmless leftover");

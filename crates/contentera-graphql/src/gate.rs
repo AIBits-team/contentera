@@ -102,6 +102,11 @@ impl RootMap {
         RootMap(m)
     }
 
+    /// The collection of a root field the schema has.
+    pub(crate) fn collection_of(&self, field: &str) -> Option<&str> {
+        self.0.get(field).map(|n| n.collection.as_str())
+    }
+
     /// What `field` needs; for a field the schema does not have, what it
     /// would need if its collection existed (`None` for the free fields).
     pub(crate) fn need(&self, field: &str) -> Option<Need> {

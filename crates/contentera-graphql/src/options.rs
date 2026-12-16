@@ -7,6 +7,9 @@ pub const DEFAULT_MAX_DEPTH: usize = 10;
 pub const DEFAULT_MAX_COMPLEXITY: usize = 100_000;
 /// Default cap on the rows one batched one-to-many relation load may read.
 pub const DEFAULT_MAX_RELATION_ROWS: usize = 10_000;
+/// Default maximum number of relations crossed by nested expansion (REST
+/// `expand`, GraphQL relation fields), ADR-019 B2.
+pub const DEFAULT_MAX_EXPAND_DEPTH: usize = 3;
 
 /// Who may use `__schema` / `__type`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -51,6 +54,11 @@ pub struct GraphqlOptions {
     /// Derive relations from `<collection>_id` uuid fields (see
     /// `docs/graphql.md`). On by default.
     pub infer_relations: bool,
+    /// Most relations one expansion path may cross: REST `expand` /
+    /// `fields` paths and nested GraphQL relation fields
+    /// (`CONTENTERA_MAX_EXPAND_DEPTH`, shared by both protocols). Deeper is
+    /// `400 expand_too_deep`.
+    pub max_expand_depth: usize,
 }
 
 impl Default for GraphqlOptions {
@@ -62,6 +70,7 @@ impl Default for GraphqlOptions {
             playground: false,
             max_relation_rows: DEFAULT_MAX_RELATION_ROWS,
             infer_relations: true,
+            max_expand_depth: DEFAULT_MAX_EXPAND_DEPTH,
         }
     }
 }
@@ -110,6 +119,7 @@ impl GraphqlOptions {
         }
         o.playground = flag("CONTENTERA_GRAPHQL_PLAYGROUND", o.playground)?;
         o.infer_relations = flag("CONTENTERA_GRAPHQL_INFER_RELATIONS", o.infer_relations)?;
+        o.max_expand_depth = number("CONTENTERA_MAX_EXPAND_DEPTH", o.max_expand_depth)?;
         Ok(o)
     }
 }
@@ -145,11 +155,13 @@ mod tests {
             ("CONTENTERA_GRAPHQL_INTROSPECTION", "off"),
             ("CONTENTERA_GRAPHQL_PLAYGROUND", "TRUE"),
             ("CONTENTERA_GRAPHQL_INFER_RELATIONS", "0"),
+            ("CONTENTERA_MAX_EXPAND_DEPTH", "2"),
         ]))
         .unwrap();
         assert_eq!(o.max_depth, 5);
         assert_eq!(o.max_complexity, 77);
         assert_eq!(o.max_relation_rows, 9);
+        assert_eq!(o.max_expand_depth, 2);
         assert_eq!(o.introspection, Introspection::Off);
         assert!(o.playground && !o.infer_relations);
         let on = GraphqlOptions::from_lookup(lookup(&[("CONTENTERA_GRAPHQL_INTROSPECTION", "on")]))

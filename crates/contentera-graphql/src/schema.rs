@@ -33,7 +33,7 @@ use async_graphql::{
 };
 use contentera_auth::Action;
 use contentera_query::{Record, Target, WorkflowOp};
-use contentera_schema::{CollectionDef, FieldType, SchemaSnapshot};
+use contentera_schema::{CollectionDef, FieldType, SchemaSnapshot, relation::managing_relation};
 use serde_json::Value as Json;
 
 use crate::{
@@ -307,6 +307,39 @@ fn register_filters(mut b: SchemaBuilder) -> SchemaBuilder {
     b
 }
 
+/// The typed relations of `coll` a filter can cross, as (input field name,
+/// related collection, description): its own relations and the inverses
+/// pointing at it. Convention relations (ADR-018) are not filterable.
+fn relation_filters(plan: &Plan, coll: &CollectionDef) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for r in &coll.relations {
+        let doc = if r.is_many_to_many() {
+            format!(
+                "Matches when any linked `{}` item matches (`{{id: {{_eq: ...}}}}`: links this id).",
+                r.target
+            )
+        } else {
+            format!("Matches when the referenced `{}` item matches.", r.target)
+        };
+        out.push((r.name.clone(), r.target.clone(), doc));
+    }
+    for o in plan.relations.o2m_of(&coll.name) {
+        let typed = o.linked
+            || plan
+                .snapshot
+                .collection(&o.source)
+                .is_some_and(|s| managing_relation(s, &o.fk).is_some());
+        if typed {
+            out.push((
+                o.name.clone(),
+                o.source.clone(),
+                format!("Matches when any related `{}` item matches.", o.source),
+            ));
+        }
+    }
+    out
+}
+
 fn op(name: &str, ty: TypeRef, doc: &str) -> InputValue {
     InputValue::new(name, ty).description(doc)
 }
@@ -404,6 +437,14 @@ fn register_collection(
             &f.name,
             TypeRef::named(filter_name(f.field_type)),
         ));
+    }
+    // Filters across typed relations (ADR-019 B2): the related collection's
+    // filter; for a list, any related item matches.
+    for (name, related, doc) in relation_filters(plan, coll) {
+        if let Some(rn) = plan.names.get(&related) {
+            filter =
+                filter.field(InputValue::new(name, TypeRef::named(&rn.filter)).description(doc));
+        }
     }
     b = b.register(filter);
 
@@ -824,6 +865,7 @@ fn o2m_field(plan: &Arc<Plan>, rel: &OneToMany, source: &CollectionNames) -> Fie
                 let key = RelKey::Many {
                     collection: rel.source.clone(),
                     fk: rel.fk.clone(),
+                    linked: rel.linked,
                     shape: Arc::new(shape),
                     limit,
                     offset,
@@ -839,10 +881,17 @@ fn o2m_field(plan: &Arc<Plan>, rel: &OneToMany, source: &CollectionNames) -> Fie
             })
         }
     })
-    .description(format!(
-        "The `{}` items whose `{}` is this item (reverse of the relation).",
-        rel.source, rel.fk
-    ));
+    .description(if rel.linked {
+        format!(
+            "The `{}` items whose `{}` list links this item (reverse of the many-to-many relation).",
+            rel.source, rel.fk
+        )
+    } else {
+        format!(
+            "The `{}` items whose `{}` is this item (reverse of the relation).",
+            rel.source, rel.fk
+        )
+    });
     list_args(f, source)
 }
 

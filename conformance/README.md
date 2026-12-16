@@ -31,7 +31,7 @@ scenarios change. The test fails when any cell is `FAIL`, so it is CI friendly: 
 | Module | Role |
 | ------ | ---- |
 | `scenario` | The scenario format: `Fixture` (collections, roles and permissions, users, API tokens, seed rows), `Step`s, `Expect`, `Divergence` |
-| `catalog/` | The scenarios: `lists`, `edges`, `writes`, `errors`, `perms`, `schema`, `workflow`, `versions` |
+| `catalog/` | The scenarios: `lists`, `edges`, `writes`, `errors`, `perms`, `schema`, `workflow`, `versions`, and their replays on `flex` and `hybrid` collections (plus the scenarios only those modes have) |
 | `world` | A node on its own database with a client per principal: `admin`, `anon`, `bogus` (an invalid token), every fixture user (JWT) and every API token |
 | `exec` | One logical operation through one protocol. REST and GraphQL requests come from `contentera_graphql::parity`, SOAP's from `contentera_soap::parity`; replies go back through the crates' `*_outcome` functions |
 | `normalise` | Idioms that are not differences (ids, system timestamps, numeric representations, row order of unsorted lists, `json` as text in SOAP...). The list is printed in the report |

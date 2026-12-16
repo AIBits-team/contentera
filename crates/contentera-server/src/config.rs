@@ -151,7 +151,14 @@ pub struct ServerOptions {
     pub scheduler: SchedulerOptions,
     /// `Idempotency-Key` records (`CONTENTERA_IDEMPOTENCY_*`, ADR-021).
     pub idempotency: crate::idempotency::IdempotencyOptions,
+    /// How often the node replays the flex part of committed hybrid writes
+    /// whose flex commit was lost (ADR-023); `None` turns the periodic
+    /// repair off (writes still repair their collection first). Default 5 s.
+    pub hybrid_repair_interval: Option<std::time::Duration>,
 }
+
+/// Default of [`ServerOptions::hybrid_repair_interval`].
+pub const DEFAULT_HYBRID_REPAIR_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl ServerOptions {
     /// Options with sane defaults around an explicit auth configuration.
@@ -169,6 +176,7 @@ impl ServerOptions {
             omni: None,
             scheduler: SchedulerOptions::default(),
             idempotency: crate::idempotency::IdempotencyOptions::default(),
+            hybrid_repair_interval: Some(DEFAULT_HYBRID_REPAIR_INTERVAL),
         }
     }
 
@@ -279,6 +287,7 @@ impl ServerOptions {
             omni,
             scheduler: SchedulerOptions::from_lookup(&get)?,
             idempotency: crate::idempotency::IdempotencyOptions::from_lookup(&get)?,
+            hybrid_repair_interval: Some(DEFAULT_HYBRID_REPAIR_INTERVAL),
         })
     }
 }

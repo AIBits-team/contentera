@@ -550,40 +550,7 @@ impl FlexStore {
     pub async fn retire_attribute(&self, collection: &str, name: &str) -> Result<()> {
         let mut tx = self.inner.pool.begin().await?;
         let meta = self.lock_collection(&mut tx, collection).await?;
-        let cur = meta
-            .attribute(name)
-            .cloned()
-            .ok_or_else(|| QueryError::UnknownField {
-                collection: collection.to_string(),
-                field: name.to_string(),
-            })?;
-        if cur.unique {
-            drop_unique_index(&mut tx, cur.id).await?;
-        }
-        sqlx::query(AssertSqlSafe(format!(
-            "DELETE FROM {} WHERE attr_id = $1",
-            table(cur.value_type)
-        )))
-        .bind(cur.id)
-        .execute(&mut *tx)
-        .await?;
-        if meta.projection {
-            sqlx::query("UPDATE flex_entities SET doc = doc - $2::text WHERE collection = $1 AND doc ? $2::text")
-                .bind(collection)
-                .bind(&cur.name)
-                .execute(&mut *tx)
-                .await?;
-        }
-        let mut next = cur;
-        next.version += 1;
-        sqlx::query(
-            "UPDATE flex_attributes SET retired_at = now(), updated_at = now(), version = $2 WHERE id = $1",
-        )
-        .bind(next.id)
-        .bind(next.version)
-        .execute(&mut *tx)
-        .await?;
-        write_version(&mut tx, &next, "retired").await?;
+        retire_in(&mut tx, &meta, name).await?;
         self.bump(&mut tx, collection).await?;
         tx.commit().await?;
         self.inner.cache.invalidate(collection);
@@ -1004,6 +971,51 @@ impl FlexStore {
         scope: &Scope,
         vars: &VarContext,
     ) -> Result<Output> {
+        self.write_ids(conn, op, None, scope, vars).await
+    }
+
+    /// Create the items of `op` with the ids `ids` (one per item), on the
+    /// caller's transaction: the flex part of the items of a hybrid
+    /// collection, which share the id of their typed row (ADR-023).
+    pub async fn create_with_ids_in(
+        &self,
+        conn: &mut PgConnection,
+        op: CreateOp,
+        ids: &[Uuid],
+        scope: Scope,
+        vars: VarContext,
+    ) -> Result<Output> {
+        let op = Operation::Create(op);
+        self.ensure_inferred(&op, &scope, &vars).await?;
+        self.write_ids(conn, op, Some(ids), &scope, &vars).await
+    }
+
+    /// Lock the entities `ids` of `collection` (`FOR UPDATE`, in id order)
+    /// on the caller's transaction and return the ids that exist.
+    pub async fn lock_entities(
+        &self,
+        conn: &mut PgConnection,
+        collection: &str,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM flex_entities WHERE collection = $1 AND id = ANY($2) \
+             ORDER BY id FOR UPDATE",
+        )
+        .bind(collection)
+        .bind(ids)
+        .fetch_all(conn)
+        .await?)
+    }
+
+    async fn write_ids(
+        &self,
+        conn: &mut PgConnection,
+        op: Operation,
+        ids: Option<&[Uuid]>,
+        scope: &Scope,
+        vars: &VarContext,
+    ) -> Result<Output> {
         let meta = self.fenced_meta(conn, op.collection()).await?;
         let cx = Cx {
             meta: &meta,
@@ -1011,7 +1023,7 @@ impl FlexStore {
             vars,
         };
         let rows = match &op {
-            Operation::Create(o) => create(conn, &cx, o).await,
+            Operation::Create(o) => create(conn, &cx, o, ids).await,
             Operation::Update(o) => update(conn, &cx, o).await,
             Operation::Delete(o) => delete(conn, &cx, o).await,
             Operation::Read(_) => unreachable!("reads do not take the write path"),
@@ -1101,6 +1113,53 @@ impl Promotion {
         Ok(())
     }
 
+    /// One attribute moved into the typed table of a hybrid collection and
+    /// committed there (ADR-023): retire it (its values and unique index go)
+    /// and commit, releasing the lock. The rest of the collection stays.
+    pub async fn finish_attribute(mut self, name: &str) -> Result<()> {
+        let collection = self.meta.name.clone();
+        retire_in(&mut self.tx, &self.meta, name).await?;
+        self.store.bump(&mut self.tx, &collection).await?;
+        self.tx.commit().await?;
+        self.store.inner.cache.invalidate(&collection);
+        Ok(())
+    }
+
+    /// The values of attribute `name` in entity id order, in batches of
+    /// `limit` after `after` (keyset), as `(id, canonical value)` pairs.
+    pub async fn attribute_values(
+        &mut self,
+        name: &str,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<(Uuid, Json)>> {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM flex_entities WHERE collection = $1 AND ($2::uuid IS NULL OR id > $2) \
+             ORDER BY id LIMIT $3",
+        )
+        .bind(&self.meta.name)
+        .bind(after)
+        .bind(i64::from(limit.max(1)))
+        .fetch_all(&mut *self.tx)
+        .await?;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let scope = Scope::default();
+        let vars = VarContext::anonymous();
+        let cx = Cx {
+            meta: &self.meta,
+            scope: &scope,
+            vars: &vars,
+        };
+        let rows = load_rows(&mut self.tx, &cx, &ids).await?;
+        Ok(ids
+            .into_iter()
+            .zip(rows)
+            .map(|(id, r)| (id, r.get(name).cloned().unwrap_or(Json::Null)))
+            .collect())
+    }
+
     /// Give up: roll back and release the lock. Nothing changed.
     pub async fn abort(self) -> Result<()> {
         self.tx.rollback().await?;
@@ -1111,6 +1170,46 @@ impl Promotion {
 // ----------------------------------------------------------------------
 // registry helpers
 // ----------------------------------------------------------------------
+
+/// Remove attribute `name` of the locked collection `meta` and its values, on
+/// the caller's transaction (no version bump, no commit).
+async fn retire_in(conn: &mut PgConnection, meta: &CollectionMeta, name: &str) -> Result<()> {
+    let cur = meta
+        .attribute(name)
+        .cloned()
+        .ok_or_else(|| QueryError::UnknownField {
+            collection: meta.name.clone(),
+            field: name.to_string(),
+        })?;
+    if cur.unique {
+        drop_unique_index(&mut *conn, cur.id).await?;
+    }
+    sqlx::query(AssertSqlSafe(format!(
+        "DELETE FROM {} WHERE attr_id = $1",
+        table(cur.value_type)
+    )))
+    .bind(cur.id)
+    .execute(&mut *conn)
+    .await?;
+    if meta.projection {
+        sqlx::query("UPDATE flex_entities SET doc = doc - $2::text WHERE collection = $1 AND doc ? $2::text")
+                .bind(&meta.name)
+                .bind(&cur.name)
+                .execute(&mut *conn)
+                .await?;
+    }
+    let mut next = cur;
+    next.version += 1;
+    sqlx::query(
+            "UPDATE flex_attributes SET retired_at = now(), updated_at = now(), version = $2 WHERE id = $1",
+        )
+        .bind(next.id)
+        .bind(next.version)
+        .execute(&mut *conn)
+        .await?;
+    write_version(&mut *conn, &next, "retired").await?;
+    Ok(())
+}
 
 async fn write_version(conn: &mut PgConnection, a: &AttributeDef, change: &str) -> Result<()> {
     sqlx::query(
@@ -1591,7 +1690,12 @@ fn coerce_write(a: &AttributeDef, v: &Json) -> Result<Bind> {
     coerce(a.value_type, &a.name, v, Mode::Write)
 }
 
-async fn create(conn: &mut PgConnection, cx: &Cx<'_>, op: &CreateOp) -> Result<Vec<Record>> {
+async fn create(
+    conn: &mut PgConnection,
+    cx: &Cx<'_>,
+    op: &CreateOp,
+    given: Option<&[Uuid]>,
+) -> Result<Vec<Record>> {
     if op.items.is_empty() {
         return Err(invalid_op("items must contain at least one record"));
     }
@@ -1601,7 +1705,11 @@ async fn create(conn: &mut PgConnection, cx: &Cx<'_>, op: &CreateOp) -> Result<V
         )));
     }
     let meta = cx.meta;
-    let ids: Vec<Uuid> = op.items.iter().map(|_| Uuid::new_v4()).collect();
+    let ids: Vec<Uuid> = match given {
+        Some(g) if g.len() == op.items.len() => g.to_vec(),
+        Some(_) => return Err(invalid_op("one id per created item is needed")),
+        None => op.items.iter().map(|_| Uuid::new_v4()).collect(),
+    };
     let mut batches = ValueBatches::default();
     let mut docs: Vec<Option<String>> = Vec::with_capacity(ids.len());
     let mut canon: Vec<Map<String, Json>> = Vec::with_capacity(ids.len());

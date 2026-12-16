@@ -117,6 +117,10 @@ fn collection_schemas(c: &CollectionDef) -> [(String, Value); 3] {
     let mut required = Vec::new();
     for f in &c.fields {
         let mut s = field_schema(f);
+        if c.is_hybrid() && f.storage == contentera_schema::FieldStorage::Flex {
+            // Stored in the flex part of a hybrid collection (ADR-023).
+            s["x-contentera-storage"] = json!("flex");
+        }
         if c.has_workflow() && workflow::is_managed(&f.name) {
             // Written only by publish, unpublish, schedule and the scheduler.
             s["readOnly"] = json!(true);
@@ -161,8 +165,8 @@ fn collection_schemas(c: &CollectionDef) -> [(String, Value); 3] {
     if let Some(hint) = &c.agent_hint {
         read["x-agent-hint"] = json!(hint);
     }
-    // How the collection stores its items (`typed` table or `flex` EAV rows,
-    // ADR-008): the same API either way, but the performance profile and the
+    // How the collection stores its items (`typed` table, `flex` EAV rows,
+    // ADR-008, or `hybrid`, both, ADR-023): the same API either way, but the performance profile and the
     // schema-change cost differ, so clients and generators may want to know.
     read["x-contentera-mode"] = json!(c.mode.as_str());
     let mut create = json!({
@@ -193,9 +197,9 @@ fn item_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
     let create = schema_ref(&format!("{name}Create"));
     let update = schema_ref(&format!("{name}Update"));
     let id_param = json!({ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } });
-    let fields_param = json!({ "name": "fields", "in": "query", "description": "comma separated field names; `*` = all readable", "schema": { "type": "string" } });
+    let fields_param = json!({ "name": "fields", "in": "query", "description": "comma separated field names; `*` = all readable; a dotted name selects fields of related items and embeds them (`title,author.name`)", "schema": { "type": "string" } });
 
-    let expand_param = json!({ "name": "expand", "in": "query", "description": "comma separated relations to embed (one level; the related collection's permissions apply): a typed relation by its name (many-to-one: the item or null; many-to-many: the items replace the ids, in order) or its inverse (an array); and by convention `<collection>` for a many-to-one through a `uuid` field `<collection>_id`, `<source>_by_<field>` for the reverse", "schema": { "type": "string" } });
+    let expand_param = json!({ "name": "expand", "in": "query", "description": "comma separated relations to embed, or dotted paths of them (`author.articles`, at most CONTENTERA_MAX_EXPAND_DEPTH relations, default 3, else 400 expand_too_deep; the related collection's permissions apply): a typed relation by its name (many-to-one: the item or null; many-to-many: the items replace the ids, in order) or its inverse (an array); and by convention `<collection>` for a many-to-one through a `uuid` field `<collection>_id`, `<source>_by_<field>` for the reverse", "schema": { "type": "string" } });
     let list_params = json!([
         fields_param,
         expand_param,
@@ -485,12 +489,8 @@ fn workflow_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
 
 /// Content versions (ADR-017): the pending draft version of a published item.
 /// Adds the `version` and `expected_draft_version` parameters to the item
-/// routes of a typed collection with a workflow and the `/draft` route.
+/// routes of a collection with a workflow and the `/draft` route.
 fn versions_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
-    // Flex collections keep the single-version behaviour (ADR-017).
-    if c.mode == contentera_schema::CollectionMode::Flex {
-        return;
-    }
     let name = &c.name;
     let tag = json!([name]);
     let item = schema_ref(name);

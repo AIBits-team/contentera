@@ -258,6 +258,7 @@ impl From<&FieldPatchJson> for FieldPatch {
             default: p.default.clone(),
             description: p.description.clone(),
             agent_hint: p.agent_hint.clone(),
+            storage: None,
         }
     }
 }

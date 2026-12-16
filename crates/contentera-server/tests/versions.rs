@@ -3,7 +3,8 @@
 //! publishing / discarding / unpublishing it, optimistic version checks,
 //! permissions (update vs publish), scheduled publication of the pending
 //! version, two nodes racing for one draft, schema changes while a draft
-//! exists, change sets and the other protocols.
+//! exists, change sets and the other protocols. The core scenarios also run
+//! on flex and hybrid collections (ADR-023).
 
 mod common;
 
@@ -33,14 +34,25 @@ struct V {
 
 impl V {
     async fn new() -> V {
-        let env = Env::new().await;
+        V::with_mode("typed").await
+    }
+
+    /// The same collection stored `typed`, `flex` or `hybrid` (title in the
+    /// table, body in the flex part).
+    async fn with_mode(mode: &str) -> V {
+        let env = if mode == "typed" {
+            Env::new().await
+        } else {
+            Env::with_flex().await
+        };
+        let body_storage = if mode == "hybrid" { "flex" } else { "typed" };
         let (s, b) = env
             .admin
             .post(
                 "/schema/collections",
-                json!({"name": "post", "workflow": "draft_publish",
+                json!({"name": "post", "workflow": "draft_publish", "mode": mode,
                        "fields": [{"name": "title", "type": "string", "nullable": false},
-                                  {"name": "body", "type": "text"}]}),
+                                  {"name": "body", "type": "text", "storage": body_storage}]}),
             )
             .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
@@ -141,7 +153,21 @@ impl V {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn editing_a_published_item_saves_a_draft_that_readers_never_see() {
-    let v = V::new().await;
+    drafts_readers_never_see("typed").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flex_items_get_draft_versions_that_readers_never_see() {
+    drafts_readers_never_see("flex").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hybrid_items_get_draft_versions_that_readers_never_see() {
+    drafts_readers_never_see("hybrid").await;
+}
+
+async fn drafts_readers_never_see(mode: &str) {
+    let v = V::with_mode(mode).await;
     let id = v.published("v1").await;
     let uri = format!("/items/post/{id}");
 
@@ -210,11 +236,33 @@ async fn editing_a_published_item_saves_a_draft_that_readers_never_see() {
     // still nothing for readers, and the stored published row is untouched
     assert_eq!(v.title(&v.env.anon, &id, "").await, "v1");
     let pool = v.env.db.pool(2).await;
-    let (title, body): (String, String) = sqlx::query_as("SELECT title, body FROM c_post")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!((title.as_str(), body.as_str()), ("v1", "b1"));
+    match mode {
+        "typed" => {
+            let (title, body): (String, String) = sqlx::query_as("SELECT title, body FROM c_post")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!((title.as_str(), body.as_str()), ("v1", "b1"));
+        }
+        "hybrid" => {
+            let title: String = sqlx::query_scalar("SELECT title FROM c_post")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(title, "v1");
+        }
+        _ => {}
+    }
+    if mode != "typed" {
+        // the flex side holds the published values only
+        let flex = v.env.flex_pool().await;
+        let doc: Value =
+            sqlx::query_scalar("SELECT doc FROM flex_entities WHERE collection = 'post'")
+                .fetch_one(&flex)
+                .await
+                .unwrap();
+        assert_eq!(doc["body"], "b1", "{doc}");
+    }
 
     // publishing needs the publish permission: the writer cannot
     let (s, b) = v.writer.post(&format!("{uri}/publish"), json!({})).await;
@@ -474,7 +522,17 @@ async fn the_publish_permission_filter_limits_which_drafts_can_be_published() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_people_editing_one_draft_get_a_conflict_not_a_lost_update() {
-    let v = V::new().await;
+    optimistic_check("typed").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flex_and_hybrid_drafts_have_the_optimistic_check() {
+    optimistic_check("flex").await;
+    optimistic_check("hybrid").await;
+}
+
+async fn optimistic_check(mode: &str) {
+    let v = V::with_mode(mode).await;
     let id = v.published("v1").await;
     let uri = format!("/items/post/{id}");
     // the first save expects no draft yet
@@ -724,7 +782,18 @@ async fn concurrent_saves_of_one_draft_merge_without_losing_either() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discarding_drops_the_draft_and_leaves_the_published_item() {
-    let v = V::new().await;
+    discarding(V::new().await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flex_and_hybrid_drafts_are_discarded_and_folded() {
+    for mode in ["flex", "hybrid"] {
+        discarding(V::with_mode(mode).await).await;
+        unpublishing(V::with_mode(mode).await).await;
+    }
+}
+
+async fn discarding(v: V) {
     let id = v.published("v1").await;
     let uri = format!("/items/post/{id}");
     v.writer.patch(&uri, json!({"title": "v2"})).await;
@@ -770,7 +839,10 @@ async fn discarding_drops_the_draft_and_leaves_the_published_item() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unpublishing_keeps_the_latest_edits_and_deleting_removes_the_draft() {
-    let v = V::new().await;
+    unpublishing(V::new().await).await;
+}
+
+async fn unpublishing(v: V) {
     let id = v.published("v1").await;
     let uri = format!("/items/post/{id}");
     v.writer.patch(&uri, json!({"title": "v2"})).await;
@@ -885,7 +957,17 @@ async fn a_bulk_update_drafts_the_published_items_and_writes_the_others() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn schedule_publishes_the_pending_version_exactly_once() {
-    let v = V::new().await;
+    schedule_once("typed").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flex_and_hybrid_pending_versions_are_scheduled() {
+    schedule_once("flex").await;
+    schedule_once("hybrid").await;
+}
+
+async fn schedule_once(mode: &str) {
+    let v = V::with_mode(mode).await;
     let id = v.published("v1").await;
     let uri = format!("/items/post/{id}");
     // nothing pending: there is nothing to schedule
@@ -1561,57 +1643,4 @@ async fn soap_reads_saves_publishes_and_discards_drafts() {
         assert!(wsdl.contains(op), "WSDL lacks {op}");
     }
     v.env.cleanup().await;
-}
-
-// ------------------------------------------------- flex collections
-
-#[tokio::test(flavor = "multi_thread")]
-async fn flex_collections_keep_the_single_version_behaviour() {
-    let env = Env::with_flex().await;
-    let (s, b) = env
-        .admin
-        .post(
-            "/schema/collections",
-            json!({"name": "fpost", "mode": "flex", "workflow": "draft_publish",
-                   "fields": [{"name": "title", "type": "string"}]}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{b}");
-    env.permissions("public", json!([{"collection": "fpost", "action": "read"}]))
-        .await;
-    let (_, b) = env.admin.post("/items/fpost", json!({"title": "v1"})).await;
-    let id = b["data"]["id"].as_str().unwrap().to_string();
-    let (s, b) = env
-        .admin
-        .post(&format!("/items/fpost/{id}/publish"), json!({}))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{b}");
-    // an edit of a published flex item still changes it at once (documented)
-    let (s, b) = env
-        .admin
-        .patch(&format!("/items/fpost/{id}"), json!({"title": "v2"}))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{b}");
-    assert!(b.get("meta").is_none());
-    let (_, b) = env.anon.get(&format!("/items/fpost/{id}")).await;
-    assert_eq!(b["data"]["title"], "v2");
-    // and asking for a draft is refused clearly
-    let (s, b) = env
-        .admin
-        .get(&format!("/items/fpost/{id}?version=draft"))
-        .await;
-    assert_eq!(
-        (s, code(&b)),
-        (StatusCode::NOT_IMPLEMENTED, "not_supported"),
-        "{b}"
-    );
-    let (s, b) = env
-        .admin
-        .patch(
-            &format!("/items/fpost/{id}?expected_draft_version=0"),
-            json!({"title": "v3"}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
-    env.cleanup().await;
 }

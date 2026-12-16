@@ -177,11 +177,22 @@ async fn rest_values_errors_and_expand() {
         got["error"]["details"],
         json!({"relation": "article.author", "constraint": "c_article_author_id_fkey"})
     );
+    // A many-to-many list is filtered with `_contains` (B2); `_eq` is not an
+    // operator of a list.
     let (s, got) = c
         .get(&list_uri("article", &json!({"tags": {"_eq": t1}}), ""))
         .await;
-    assert_eq!(s, StatusCode::NOT_IMPLEMENTED, "{got}");
-    assert_eq!(got["error"]["code"], "not_supported");
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{got}");
+    assert_eq!(got["error"]["code"], "invalid_operator");
+    let (s, got) = c
+        .get(&list_uri(
+            "article",
+            &json!({"tags": {"_contains": t1}}),
+            "",
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{got}");
+    assert_eq!(got["data"].as_array().unwrap().len(), 1);
     let (s, got) = c
         .get(&list_uri(
             "article",

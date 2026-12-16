@@ -35,8 +35,11 @@ use crate::{
     error::ApiError,
 };
 
+mod hybrid;
 mod versions;
 mod workflow;
+
+pub use hybrid::{MAX_ID_SET as HYBRID_MAX_ID_SET, testing as hybrid_testing};
 
 pub use contentera_query::{ItemVersion, WorkflowOp};
 pub use versions::Updated;
@@ -73,6 +76,9 @@ pub struct Enforcer {
 enum Backend {
     Typed(PgPool),
     Flex(FlexStore),
+    /// A main transaction plus a flex side transaction: hybrid collections
+    /// and flex collections with content versions ([`hybrid`]).
+    Split(hybrid::Split, Arc<SchemaSnapshot>),
 }
 
 impl Backend {
@@ -80,6 +86,22 @@ impl Backend {
         let pool = match self {
             Backend::Typed(p) => p,
             Backend::Flex(f) => f.pool(),
+            Backend::Split(s, snapshot) => {
+                if s.hybrid {
+                    // Committed writes whose flex part is still pending are
+                    // replayed before anything else touches the collection.
+                    hybrid::repair(&s.main, &s.flex, snapshot, Some(&s.collection))
+                        .await
+                        .map_err(|e| match e {
+                            QueryError::Database(d) => {
+                                self.note_failure(&d);
+                                flex_down(&s.collection)
+                            }
+                            other => ApiError::Query(other),
+                        })?;
+                }
+                &s.main
+            }
         };
         pool.begin().await.map_err(|e| {
             self.note_failure(&e);
@@ -90,11 +112,35 @@ impl Backend {
     /// A connection failure on the flex database makes later flex requests
     /// fail at once (until the health probe sees it answer again).
     fn note_failure(&self, e: &sqlx::Error) {
-        if let Backend::Flex(f) = self
-            && contentera_db::is_unavailable(e)
-        {
+        let f = match self {
+            Backend::Flex(f) => f,
+            Backend::Split(s, _) => &s.flex,
+            Backend::Typed(_) => return,
+        };
+        if contentera_db::is_unavailable(e) {
             f.set_available(false);
         }
+    }
+
+    /// Commit the request's transaction (and, for a split backend, its flex
+    /// side, in the order its consistency model needs).
+    async fn commit(&self, tx: Transaction<'static, Postgres>) -> Result<(), ApiError> {
+        match self {
+            Backend::Split(s, _) => s.commit(tx).await,
+            _ => tx.commit().await.map_err(db_error),
+        }
+    }
+
+    /// Run a savepoint statement on the request's transaction(s).
+    async fn savepoint_sql(&self, conn: &mut PgConnection, sql: &str) -> Result<(), ApiError> {
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut *conn)
+            .await
+            .map_err(db_error)?;
+        if let Backend::Split(s, _) = self {
+            s.side_sql(sql).await?;
+        }
+        Ok(())
     }
 
     /// Run `op` in its own statement(s) (reads).
@@ -111,6 +157,13 @@ impl Backend {
             }
             Backend::Flex(flex) => {
                 let r = flex.execute(op, scope, vars).await;
+                if let Err(QueryError::Database(e)) = &r {
+                    self.note_failure(e);
+                }
+                r
+            }
+            Backend::Split(s, _) => {
+                let r = s.run(snapshot, op, scope, vars).await;
                 if let Err(QueryError::Database(e)) = &r {
                     self.note_failure(e);
                 }
@@ -133,6 +186,13 @@ impl Backend {
                 contentera_query::execute_in(conn, snapshot, op, scope, vars).await
             }
             Backend::Flex(flex) => flex.execute_in(conn, op, scope, vars).await,
+            Backend::Split(s, _) => {
+                let r = s.run_in(conn, snapshot, op, scope, vars).await;
+                if let Err(QueryError::Database(e)) = &r {
+                    self.note_failure(e);
+                }
+                r
+            }
         }
     }
 }
@@ -166,6 +226,18 @@ impl Enforcer {
     pub fn with_flex(mut self, flex: Option<FlexStore>) -> Self {
         self.flex = flex;
         self
+    }
+
+    /// Replay the flex part of committed hybrid writes whose flex commit was
+    /// lost (ADR-023); returns how many items were repaired.
+    pub async fn repair_hybrid(&self) -> Result<u64, ApiError> {
+        let Some(flex) = &self.flex else {
+            return Ok(0);
+        };
+        let snapshot = self.schema.snapshot();
+        hybrid::repair(self.schema.pool(), flex, &snapshot, None)
+            .await
+            .map_err(ApiError::Query)
     }
 
     /// Check that the caller may attempt `action` on `collection` at all
@@ -211,6 +283,7 @@ impl Enforcer {
                 None => visible,
             });
         }
+        self.relate(who, &mut cx, collection, p.filter.as_ref())?;
         let draft = p.version == ItemVersion::Draft;
         if draft {
             self.restrict_to_editors(&mut cx, who, collection)?;
@@ -378,11 +451,14 @@ impl Enforcer {
         op: Operation,
         expected_draft_version: Option<i64>,
     ) -> Result<(Output, Option<i64>), ApiError> {
-        let cx = self.prepare(who, collection, action)?;
+        let mut cx = self.prepare(who, collection, action)?;
+        self.relate(who, &mut cx, collection, target_filter(&op))?;
         if versions::is_versioned(&cx, collection)
             && matches!(action, Action::Update | Action::Delete)
         {
             let mut tx = cx.backend.begin().await?;
+            self.check_references(&mut tx, &cx, who, collection, &op)
+                .await?;
             let r = self
                 .write_versioned(
                     &mut tx,
@@ -395,7 +471,7 @@ impl Enforcer {
                     None,
                 )
                 .await?;
-            tx.commit().await.map_err(db_error)?;
+            cx.backend.commit(tx).await?;
             return Ok(r);
         }
         if expected_draft_version.is_some() {
@@ -412,9 +488,11 @@ impl Enforcer {
         touched.sort();
         touched.dedup();
         let mut tx = cx.backend.begin().await?;
+        self.check_references(&mut tx, &cx, who, collection, &op)
+            .await?;
         let out = run_write(&mut tx, &cx, who, collection, action, op).await?;
         if out.rows.is_empty() {
-            tx.commit().await.map_err(db_error)?;
+            cx.backend.commit(tx).await?;
             return Ok((out, None));
         }
         // Record the write in the activity log (ADR-009). The full rows are
@@ -451,10 +529,10 @@ impl Enforcer {
         match &cx.backend {
             // Typed items live in the main database: the log is written in
             // the same transaction and commits or rolls back with the write.
-            Backend::Typed(_) => {
+            Backend::Typed(_) | Backend::Split(..) => {
                 record_items(&self.audit, &mut tx, w).await?;
                 // Dropping `tx` on any error above rolls everything back.
-                tx.commit().await.map_err(db_error)?;
+                cx.backend.commit(tx).await?;
             }
             // Flex items live in another database. The log rows are written
             // (uncommitted) first, the flex write commits, then the log: a
@@ -492,16 +570,19 @@ impl Enforcer {
         op: Operation,
         change_set: Option<Uuid>,
     ) -> Result<Output, ApiError> {
-        let cx = self.prepare_with(snapshot, who, collection, action)?;
-        if matches!(cx.backend, Backend::Flex(_)) {
+        let mut cx = self.prepare_with(snapshot, who, collection, action)?;
+        self.relate(who, &mut cx, collection, target_filter(&op))?;
+        if matches!(cx.backend, Backend::Flex(_) | Backend::Split(..)) {
             return Err(ApiError::http(
                 StatusCode::NOT_IMPLEMENTED,
                 "not_supported",
                 format!(
-                    "'{collection}' is a flex collection; change sets cannot write flex collections yet"
+                    "'{collection}' has a flex part; change sets cannot write flex or hybrid collections yet"
                 ),
             ));
         }
+        self.check_references(&mut *conn, &cx, who, collection, &op)
+            .await?;
         // Updates of published items of a workflow collection become draft
         // versions here too (ADR-017).
         if versions::is_versioned(&cx, collection)
@@ -652,17 +733,159 @@ impl Enforcer {
 }
 
 impl Enforcer {
+    /// The items a create or update references through typed relations
+    /// (`author_id`, the ids of `tags`) must be items the caller may read:
+    /// one the caller cannot see is answered exactly like one that does not
+    /// exist, `400 invalid_reference`, so a write can never be used to probe
+    /// for hidden items (ADR-019 B2). One read per relation written, and
+    /// only when the caller's read scope on the target is restricted (the
+    /// foreign key answers for everything else).
+    async fn check_references(
+        &self,
+        conn: &mut PgConnection,
+        cx: &Ctx,
+        who: &Accountability,
+        collection: &str,
+        op: &Operation,
+    ) -> Result<(), ApiError> {
+        let records: Vec<&Record> = match op {
+            Operation::Create(c) => c.items.iter().collect(),
+            Operation::Update(u) => vec![&u.patch],
+            _ => return Ok(()),
+        };
+        let Some(def) = cx.snapshot.collection(collection) else {
+            return Ok(());
+        };
+        if def.relations.is_empty() || who.is_effective_admin() {
+            return Ok(());
+        }
+        let policy = self.auth.policy().snapshot();
+        for r in &def.relations {
+            let field = r.fk_field().unwrap_or_else(|| r.name.clone());
+            let mut ids: Vec<String> = Vec::new();
+            for rec in &records {
+                match rec.get(&field) {
+                    Some(Value::String(id)) => ids.push(id.clone()),
+                    Some(Value::Array(list)) => {
+                        ids.extend(list.iter().filter_map(Value::as_str).map(str::to_string))
+                    }
+                    _ => {}
+                }
+            }
+            // Malformed ids are the compiler's to report (`invalid_value`).
+            ids.retain(|id| Uuid::parse_str(id).is_ok());
+            ids.sort();
+            ids.dedup();
+            if ids.is_empty() {
+                continue;
+            }
+            let invalid = || {
+                ApiError::Query(QueryError::InvalidReference {
+                    field: field.clone(),
+                    relation: r.name.clone(),
+                    target: r.target.clone(),
+                })
+            };
+            let Some(perm) = policy.resolve(who, &r.target, Action::Read) else {
+                return Err(invalid());
+            };
+            let mut scope = build_scope(&policy, who, &r.target, Action::Read, &perm)?;
+            if let Some(visible) = self.visibility(who, &cx.snapshot, &r.target)? {
+                scope.filter = Filter::and(scope.filter.take(), Some(visible));
+            }
+            let Some(row_filter) = scope.filter.filter(|f| !f.is_empty()) else {
+                continue;
+            };
+            for chunk in ids.chunks(contentera_query::MAX_BATCH) {
+                let mut read = ReadOp::new(&r.target);
+                read.filter = Some(Filter::from_json(&json!({ "id": { "_in": chunk } }))?);
+                read.limit = 0;
+                read.total_count = true;
+                let scope = Scope {
+                    filter: Some(row_filter.clone()),
+                    ..Scope::default()
+                };
+                let out = contentera_query::execute_in(
+                    &mut *conn,
+                    &cx.snapshot,
+                    Operation::Read(read),
+                    scope,
+                    cx.vars.clone(),
+                )
+                .await
+                .map_err(|e| map_query(who, e))?;
+                if out.total_count.unwrap_or(0) != chunk.len() as u64 {
+                    return Err(invalid());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Put the caller's read scope on every collection `filter` reaches
+    /// through relation paths (`author.name`) into `cx.scope.related`, so
+    /// that the compiler applies the related collection's row filter,
+    /// workflow visibility and readable fields inside the path (ADR-019 B2).
+    /// A related collection the caller may not read is left out: a path into
+    /// it is refused. Administrators are unrestricted.
+    fn relate(
+        &self,
+        who: &Accountability,
+        cx: &mut Ctx,
+        collection: &str,
+        filter: Option<&Filter>,
+    ) -> Result<(), ApiError> {
+        let Some(filter) = filter else {
+            return Ok(());
+        };
+        let targets = contentera_query::related_collections(&cx.snapshot, collection, filter);
+        if targets.is_empty() || who.is_effective_admin() {
+            return Ok(());
+        }
+        let policy = self.auth.policy().snapshot();
+        let mut related = std::collections::BTreeMap::new();
+        for t in targets {
+            let Some(perm) = policy.resolve(who, &t, Action::Read) else {
+                continue;
+            };
+            let mut scope = build_scope(&policy, who, &t, Action::Read, &perm)?;
+            if let Some(visible) = self.visibility(who, &cx.snapshot, &t)? {
+                scope.filter = Filter::and(scope.filter.take(), Some(visible));
+            }
+            related.insert(t, scope);
+        }
+        cx.scope.related = Some(related);
+        Ok(())
+    }
+
     /// The backend of `collection`. An unknown collection is served by the
     /// typed backend, which answers `404 unknown_collection` as it always did.
-    fn backend(&self, snapshot: &SchemaSnapshot, collection: &str) -> Result<Backend, ApiError> {
-        match snapshot.collection(collection).map(|c| c.mode) {
-            Some(CollectionMode::Flex) => match &self.flex {
+    fn backend(
+        &self,
+        snapshot: &Arc<SchemaSnapshot>,
+        collection: &str,
+    ) -> Result<Backend, ApiError> {
+        let def = snapshot.collection(collection);
+        // Hybrid collections, and flex collections whose content workflow
+        // keeps draft versions in the main database, need both databases.
+        let split = def.is_some_and(|c| c.is_hybrid() || (c.is_flex() && c.has_workflow()));
+        match def.map(|c| c.mode) {
+            Some(CollectionMode::Flex | CollectionMode::Hybrid) => match &self.flex {
                 Some(f) if !f.is_available() => Err(ApiError::http(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "flex_unavailable",
                     format!(
                         "'{collection}' is a flex collection and the flex database is unreachable right now, retry shortly"
                     ),
+                )),
+                Some(f) if split => Ok(Backend::Split(
+                    hybrid::Split::new(
+                        self.schema.pool().clone(),
+                        f.clone(),
+                        def.is_some_and(|c| c.is_hybrid()),
+                        collection,
+                    ),
+                    snapshot.clone(),
                 )),
                 Some(f) => Ok(Backend::Flex(f.clone())),
                 None => Err(ApiError::http(
@@ -676,6 +899,17 @@ impl Enforcer {
             _ => Ok(Backend::Typed(self.schema.pool().clone())),
         }
     }
+}
+
+/// The answer when the flex database is unreachable.
+fn flex_down(collection: &str) -> ApiError {
+    ApiError::http(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "flex_unavailable",
+        format!(
+            "'{collection}' keeps its data in the flex database, which is unreachable right now, retry shortly"
+        ),
+    )
 }
 
 /// The write itself and its post-write checks, on the caller's transaction.
@@ -747,6 +981,7 @@ fn build_scope(
         } else {
             Record::new()
         },
+        related: None,
     })
 }
 
@@ -849,6 +1084,21 @@ fn row_ids(rows: &[Record]) -> Result<Vec<Uuid>, ApiError> {
                 .ok_or_else(|| ApiError::internal("written row without id"))
         })
         .collect()
+}
+
+/// The filter that selects the rows of an update or delete.
+fn target_filter(op: &Operation) -> Option<&Filter> {
+    match op {
+        Operation::Update(UpdateOp {
+            target: Target::Filter(f),
+            ..
+        })
+        | Operation::Delete(DeleteOp {
+            target: Target::Filter(f),
+            ..
+        }) => Some(f),
+        _ => None,
+    }
 }
 
 /// `id`, `created_at` and `updated_at` are the server's.

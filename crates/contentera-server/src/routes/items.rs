@@ -80,19 +80,6 @@ fn parse_version(raw: Option<&str>) -> Result<ItemVersion, ApiError> {
     }
 }
 
-fn parse_fields(raw: &str) -> Option<Vec<String>> {
-    let fields: Vec<String> = raw
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect();
-    if fields.iter().any(|f| f == "*") {
-        return None;
-    }
-    Some(fields)
-}
-
 fn parse_sort(raw: &str) -> Result<Vec<SortSpec>, ApiError> {
     raw.split(',')
         .map(str::trim)
@@ -129,13 +116,9 @@ async fn list_items(
             }
         }
     }
-    let exps = match &q.expand {
-        Some(raw) => expand::parse(&st, &collection, raw)?,
-        None => Vec::new(),
-    };
-    let (fields, extra) = expand::plan_fields(q.fields.as_deref().and_then(parse_fields), &exps);
+    let tree = expand::plan(&st, &collection, q.fields.as_deref(), q.expand.as_deref())?;
     let params = ReadParams {
-        fields,
+        fields: tree.read_fields(),
         filter: q.filter.as_deref().map(parse_filter_param).transpose()?,
         sort: q
             .sort
@@ -149,7 +132,7 @@ async fn list_items(
         version: parse_version(q.version.as_deref())?,
     };
     let mut out = st.enforcer().read(&who, &collection, params).await?;
-    expand::apply(&st, &who, &mut out.rows, &exps, &extra).await?;
+    expand::apply(&st, &who, &mut out.rows, &tree).await?;
     let mut body = json!({ "data": out.rows });
     if let Some(n) = out.total_count {
         body["meta"] = json!({ "total_count": n });
@@ -172,18 +155,14 @@ async fn get_item(
     ApiQuery(q): ApiQuery<GetQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let id = parse_uuid(&id, "item")?;
-    let exps = match &q.expand {
-        Some(raw) => expand::parse(&st, &collection, raw)?,
-        None => Vec::new(),
-    };
-    let (fields, extra) = expand::plan_fields(q.fields.as_deref().and_then(parse_fields), &exps);
+    let tree = expand::plan(&st, &collection, q.fields.as_deref(), q.expand.as_deref())?;
     let version = parse_version(q.version.as_deref())?;
     let row = st
         .enforcer()
-        .get_version(&who, &collection, id, fields, version)
+        .get_version(&who, &collection, id, tree.read_fields(), version)
         .await?;
     let mut rows = [row];
-    expand::apply(&st, &who, &mut rows, &exps, &extra).await?;
+    expand::apply(&st, &who, &mut rows, &tree).await?;
     let [row] = rows;
     Ok(Json(json!({ "data": row })))
 }
@@ -520,21 +499,6 @@ async fn unpublish_many(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fields_parameter() {
-        assert_eq!(
-            parse_fields("title, views ,,id"),
-            Some(vec!["title".into(), "views".into(), "id".into()])
-        );
-        assert_eq!(parse_fields("*"), None, "star means every readable field");
-        assert_eq!(parse_fields("title,*"), None);
-        assert_eq!(
-            parse_fields(""),
-            Some(vec![]),
-            "rejected later as an empty selection"
-        );
-    }
 
     #[test]
     fn sort_parameter() {

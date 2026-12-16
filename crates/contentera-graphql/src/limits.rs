@@ -38,7 +38,9 @@ use contentera_query::DEFAULT_LIMIT;
 
 use crate::{
     backend::GqlError,
+    gate::RootMap,
     options::{GraphqlOptions, Introspection},
+    relations::Relations,
 };
 
 /// Most selections a document may have after fragment expansion.
@@ -165,6 +167,125 @@ impl<'a> Measure<'a> {
     }
 }
 
+/// How many relations the deepest chain of relation fields of `doc` crosses
+/// (`article_list { items { author { articles { items { tags { id } } } } } }`
+/// crosses three). Root fields are mapped to their collection by `roots`; a
+/// field that is a relation of the current collection moves to the related
+/// one and counts one; any other field with a selection (a page's `items`, a
+/// draft's item) stays on the same collection. Fragments are expanded, with a
+/// cycle guard.
+pub(crate) fn relation_depth(
+    doc: &ExecutableDocument,
+    roots: &RootMap,
+    relations: &Relations,
+) -> usize {
+    struct Walk<'a> {
+        doc: &'a ExecutableDocument,
+        relations: &'a Relations,
+        memo: HashMap<(&'a Name, String), usize>,
+        active: HashSet<(&'a Name, String)>,
+    }
+    impl<'a> Walk<'a> {
+        fn related(&self, coll: &str, name: &str) -> Option<String> {
+            let r = self.relations;
+            r.m2o_of(coll)
+                .iter()
+                .find(|x| x.name == name)
+                .map(|x| x.target.clone())
+                .or_else(|| {
+                    r.m2m_of(coll)
+                        .iter()
+                        .find(|x| x.name == name)
+                        .map(|x| x.target.clone())
+                })
+                .or_else(|| {
+                    r.o2m_of(coll)
+                        .iter()
+                        .find(|x| x.name == name)
+                        .map(|x| x.source.clone())
+                })
+        }
+
+        fn set(&mut self, set: &'a SelectionSet, coll: &str) -> usize {
+            let mut depth = 0;
+            for sel in &set.items {
+                let d = match &sel.node {
+                    Selection::Field(f) => {
+                        let f = &f.node;
+                        let children = &f.selection_set.node;
+                        if children.items.is_empty() {
+                            0
+                        } else {
+                            match self.related(coll, f.name.node.as_str()) {
+                                Some(next) => 1 + self.set(children, &next),
+                                None => self.set(children, coll),
+                            }
+                        }
+                    }
+                    Selection::InlineFragment(i) => self.set(&i.node.selection_set.node, coll),
+                    Selection::FragmentSpread(s) => {
+                        let name = &s.node.fragment_name.node;
+                        let key = (name, coll.to_string());
+                        if let Some(d) = self.memo.get(&key) {
+                            *d
+                        } else if let Some(def) = self.doc.fragments.get(name)
+                            && self.active.insert(key.clone())
+                        {
+                            let d = self.set(&def.node.selection_set.node, coll);
+                            self.active.remove(&key);
+                            self.memo.insert(key, d);
+                            d
+                        } else {
+                            0
+                        }
+                    }
+                };
+                depth = depth.max(d);
+            }
+            depth
+        }
+    }
+    let mut w = Walk {
+        doc,
+        relations,
+        memo: HashMap::new(),
+        active: HashSet::new(),
+    };
+    let ops: Vec<&Positioned<_>> = match &doc.operations {
+        DocumentOperations::Single(op) => vec![op],
+        DocumentOperations::Multiple(map) => map.values().collect(),
+    };
+    let mut depth = 0;
+    for op in ops {
+        for sel in &op.node.selection_set.node.items {
+            // Root fields (fragments on the root type are walked as one).
+            let mut stack = vec![sel];
+            let mut seen = HashSet::new();
+            while let Some(sel) = stack.pop() {
+                match &sel.node {
+                    Selection::Field(f) => {
+                        if let Some(coll) = roots.collection_of(f.node.name.node.as_str()) {
+                            depth = depth.max(w.set(&f.node.selection_set.node, coll));
+                        }
+                    }
+                    Selection::InlineFragment(i) => {
+                        stack.extend(i.node.selection_set.node.items.iter());
+                    }
+                    Selection::FragmentSpread(s) => {
+                        let name = &s.node.fragment_name.node;
+                        if let Some(def) = doc.fragments.get(name)
+                            && seen.insert(name)
+                        {
+                            stack.extend(def.node.selection_set.node.items.iter());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    depth
+}
+
 /// Names of the root fields of every operation (fragments expanded once each).
 fn root_fields(doc: &ExecutableDocument) -> Vec<&str> {
     fn walk<'a>(
@@ -280,6 +401,35 @@ mod tests {
     use async_graphql::parser::parse_query;
 
     use super::*;
+
+    #[test]
+    fn relation_depth_counts_relations_only() {
+        use contentera_schema::{CollectionDef, FieldDef, FieldType, RelationDef, SchemaSnapshot};
+        let person = CollectionDef::new("person", vec![FieldDef::new("name", FieldType::String)]);
+        let tag = CollectionDef::new("tag", vec![]);
+        let article = CollectionDef::new("article", vec![])
+            .with_relation(RelationDef::many_to_one("author", "person").with_inverse("articles"))
+            .with_relation(RelationDef::many_to_many("tags", "tag").with_inverse("articles"));
+        let snap = SchemaSnapshot::new(1, [person, tag, article]);
+        let roots = RootMap::new(&crate::names::Names::for_snapshot(&snap));
+        let rel = Relations::new(&snap, false);
+        let d = |q: &str| relation_depth(&parse_query(q).unwrap(), &roots, &rel);
+        assert_eq!(d("{ article_list { items { id } } }"), 0);
+        assert_eq!(d("{ article_list { items { author { name } } } }"), 1);
+        assert_eq!(
+            d(
+                "{ x: article_list { items { author { articles { items { tags { articles { items { id } } } } } } } } }"
+            ),
+            4
+        );
+        assert_eq!(
+            d(
+                "{ tag(id: \"1\") { ...T } } fragment T on Tag { articles { items { author { id } } } }"
+            ),
+            2
+        );
+        assert_eq!(d("mutation { create_article { tags { id } } }"), 1);
+    }
 
     fn m(q: &str, vars: serde_json::Value) -> Cost {
         let doc = parse_query(q).unwrap();

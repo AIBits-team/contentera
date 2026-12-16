@@ -1,6 +1,8 @@
 //! Content versions at the enforcement point (ADR-017).
 //!
-//! For a typed collection with the `draft_publish` workflow, an `update` of a
+//! For a collection with the `draft_publish` workflow (typed, flex or
+//! hybrid; flex and hybrid ones run on a split backend, see [`super::hybrid`]),
+//! an `update` of a
 //! **published** item does not change the published row: it is validated
 //! exactly like an update (permission, field allow-list, presets, types,
 //! unique constraints, the post-write row filter and `validation`) and then
@@ -290,7 +292,7 @@ impl Enforcer {
                     ));
                 }
                 let def = def_of(cx, collection)?;
-                let locked = lock_rows(conn, def, &ids).await?;
+                let locked = lock_rows(conn, &cx.backend, def, &ids).await?;
                 let (published, others): (Vec<_>, Vec<_>) =
                     locked.into_iter().partition(|(_, s)| s == PUBLISHED);
                 let published: Vec<Uuid> = published.into_iter().map(|(i, _)| i).collect();
@@ -383,10 +385,9 @@ impl Enforcer {
             .await
             .map_err(|e| map_query(who, e))?;
 
-        sqlx::query(sqlx::AssertSqlSafe(format!("SAVEPOINT {DRY_RUN}")))
-            .execute(&mut *conn)
-            .await
-            .map_err(db_error)?;
+        cx.backend
+            .savepoint_sql(&mut *conn, &format!("SAVEPOINT {DRY_RUN}"))
+            .await?;
         let dry = async {
             let op = Operation::Update(UpdateOp {
                 collection: collection.to_string(),
@@ -408,16 +409,12 @@ impl Enforcer {
             Ok::<_, ApiError>((out, after))
         }
         .await;
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "ROLLBACK TO SAVEPOINT {DRY_RUN}"
-        )))
-        .execute(&mut *conn)
-        .await
-        .map_err(db_error)?;
-        sqlx::query(sqlx::AssertSqlSafe(format!("RELEASE SAVEPOINT {DRY_RUN}")))
-            .execute(&mut *conn)
-            .await
-            .map_err(db_error)?;
+        cx.backend
+            .savepoint_sql(&mut *conn, &format!("ROLLBACK TO SAVEPOINT {DRY_RUN}"))
+            .await?;
+        cx.backend
+            .savepoint_sql(&mut *conn, &format!("RELEASE SAVEPOINT {DRY_RUN}"))
+            .await?;
         let (out, after) = dry?;
 
         let mut touched: Vec<String> = patch.keys().cloned().collect();
@@ -534,7 +531,7 @@ impl Enforcer {
         if ids.is_empty() {
             return Err(not_found_item());
         }
-        lock_rows(&mut tx, def, &ids).await?;
+        lock_rows(&mut tx, &cx.backend, def, &ids).await?;
         let drafts = versions::get_drafts(&mut tx, collection, &ids)
             .await
             .map_err(audit_error)?;
@@ -577,19 +574,21 @@ impl Enforcer {
             {
                 let mut patch = Record::new();
                 patch.insert(PUBLISH_AT.into(), Value::Null);
-                let out = contentera_query::execute_in(
-                    &mut tx,
-                    &cx.snapshot,
-                    Operation::Update(UpdateOp {
-                        collection: collection.to_string(),
-                        target: Target::Ids(ids.clone()),
-                        patch,
-                    }),
-                    Scope::unrestricted(),
-                    cx.vars.clone(),
-                )
-                .await
-                .map_err(ApiError::Query)?;
+                let out = cx
+                    .backend
+                    .run_in(
+                        &mut tx,
+                        &cx.snapshot,
+                        Operation::Update(UpdateOp {
+                            collection: collection.to_string(),
+                            target: Target::Ids(ids.clone()),
+                            patch,
+                        }),
+                        Scope::unrestricted(),
+                        cx.vars.clone(),
+                    )
+                    .await
+                    .map_err(ApiError::Query)?;
                 let changed = row_ids(&out.rows)?;
                 full = full_rows(
                     &cx.backend,
@@ -622,7 +621,7 @@ impl Enforcer {
             )
             .await?;
         }
-        tx.commit().await.map_err(db_error)?;
+        cx.backend.commit(tx).await?;
         // The published item, as the caller may read it.
         self.get(who, collection, id, None).await
     }
@@ -702,7 +701,7 @@ pub(super) async fn transition(
         .snapshot
         .collection(collection)
         .ok_or_else(|| ApiError::Query(QueryError::UnknownCollection(collection.into())))?;
-    let locked = lock_rows(conn, def, ids).await?;
+    let locked = lock_rows(conn, t.backend, def, ids).await?;
     let ids: Vec<Uuid> = locked.iter().map(|(i, _)| *i).collect();
     let drafts = versions::get_drafts(conn, collection, &ids)
         .await
@@ -768,19 +767,21 @@ pub(super) async fn transition(
         .collect();
     let mut applied_drafts: Vec<Uuid> = Vec::new();
     if !plain.is_empty() {
-        let out = contentera_query::execute_in(
-            conn,
-            t.snapshot,
-            Operation::Update(UpdateOp {
-                collection: collection.to_string(),
-                target: Target::Ids(plain.clone()),
-                patch: status_patch.clone(),
-            }),
-            scope.clone(),
-            t.vars.clone(),
-        )
-        .await
-        .map_err(|e| map_query(t.who, e))?;
+        let out = t
+            .backend
+            .run_in(
+                conn,
+                t.snapshot,
+                Operation::Update(UpdateOp {
+                    collection: collection.to_string(),
+                    target: Target::Ids(plain.clone()),
+                    patch: status_patch.clone(),
+                }),
+                scope.clone(),
+                t.vars.clone(),
+            )
+            .await
+            .map_err(|e| map_query(t.who, e))?;
         rows.extend(out.rows);
     }
     let mut extra = HashMap::new();
@@ -788,22 +789,24 @@ pub(super) async fn transition(
         let mut patch = clean_patch(def, &draft.patch);
         touched.extend(patch.keys().cloned());
         patch.extend(status_patch.clone());
-        let out = contentera_query::execute_in(
-            conn,
-            t.snapshot,
-            Operation::Update(UpdateOp {
-                collection: collection.to_string(),
-                target: Target::Ids(vec![*id]),
-                patch,
-            }),
-            scope.clone(),
-            t.vars.clone(),
-        )
-        .await
-        .map_err(|e| match e {
-            QueryError::Database(_) | QueryError::Internal(_) => map_query(t.who, e),
-            other => draft_invalid(collection, *id, &other),
-        })?;
+        let out = t
+            .backend
+            .run_in(
+                conn,
+                t.snapshot,
+                Operation::Update(UpdateOp {
+                    collection: collection.to_string(),
+                    target: Target::Ids(vec![*id]),
+                    patch,
+                }),
+                scope.clone(),
+                t.vars.clone(),
+            )
+            .await
+            .map_err(|e| match e {
+                QueryError::Database(_) | QueryError::Internal(_) => map_query(t.who, e),
+                other => draft_invalid(collection, *id, &other),
+            })?;
         if !out.rows.is_empty() {
             applied_drafts.push(*id);
             extra.insert(
@@ -873,9 +876,10 @@ fn def_of<'a>(cx: &'a Ctx, collection: &str) -> Result<&'a CollectionDef, ApiErr
         .ok_or_else(|| ApiError::Query(QueryError::UnknownCollection(collection.into())))
 }
 
-/// Pending versions exist for typed collections with a workflow.
+/// Pending versions exist for collections with a workflow (a flex one runs
+/// on a split backend, its drafts are in the main database).
 pub(super) fn is_versioned(cx: &Ctx, collection: &str) -> bool {
-    matches!(cx.backend, Backend::Typed(_))
+    !matches!(cx.backend, Backend::Flex(_))
         && cx
             .snapshot
             .collection(collection)
@@ -887,15 +891,6 @@ fn check_versioned(cx: &Ctx, collection: &str) -> Result<(), ApiError> {
     let def = def_of(cx, collection)?;
     if !def.has_workflow() {
         return Err(super::workflow::not_enabled(collection));
-    }
-    if matches!(cx.backend, Backend::Flex(_)) {
-        return Err(ApiError::http(
-            StatusCode::NOT_IMPLEMENTED,
-            "not_supported",
-            format!(
-                "'{collection}' is a flex collection: draft versions are not supported there yet"
-            ),
-        ));
     }
     Ok(())
 }
@@ -921,8 +916,11 @@ async fn resolve_ids(
     op.fields = Some(vec![FieldSelector::field("id")]);
     op.limit = contentera_query::MAX_LIMIT;
     op.total_count = true;
+    // The caller's scopes on related collections apply to relation paths in
+    // the target filter, as on a read (ADR-019 B2).
     let scope = Scope {
         filter: cx.scope.filter.clone(),
+        related: cx.scope.related.clone(),
         ..Scope::default()
     };
     let out = cx
@@ -949,9 +947,16 @@ async fn resolve_ids(
 /// deadlock) and return their ids and current statuses.
 pub(super) async fn lock_rows(
     conn: &mut PgConnection,
+    backend: &Backend,
     def: &CollectionDef,
     ids: &[Uuid],
 ) -> Result<Vec<(Uuid, String)>, ApiError> {
+    // A flex collection's items are entities in the flex database.
+    if let Backend::Split(s, _) = backend
+        && !s.hybrid
+    {
+        return s.lock_entities(ids).await.map_err(ApiError::Query);
+    }
     let sql = format!(
         "SELECT \"id\", {s} FROM {t} WHERE \"id\" = ANY($1) ORDER BY \"id\" FOR UPDATE",
         t = contentera_schema::ident::quote_ident(&def.table_name()),
