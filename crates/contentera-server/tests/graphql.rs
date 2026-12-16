@@ -1607,6 +1607,115 @@ async fn relations_obey_the_target_permissions() {
 
 // -------------------------------------------------------------- authentication
 
+/// Decision Q2: a caller who may not use a collection cannot tell whether it
+/// exists. An unknown root field answers like a hidden collection (the same
+/// code, status, `null` and `path`), nothing inside it is validated, and the
+/// rest of the document still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_and_hidden_collections_answer_alike() {
+    let env = seeded().await;
+
+    // Every shape of root field, for a hidden and for a missing collection.
+    let pairs = [
+        (
+            "{ x: article_list { total_count } }",
+            "{ x: nope_list { total_count } }",
+        ),
+        (
+            "{ x: article_list { items { no_such_field } } }",
+            "{ x: nope_list { items { no_such_field } } }",
+        ),
+        (
+            "query($id: ID!) { x: article(id: $id) { id } }",
+            "query($id: ID!) { x: nope(id: $id) { id } }",
+        ),
+        (
+            "query($f: ArticleFilter) { x: article_list(filter: $f) { total_count } }",
+            "query($f: NopeFilter) { x: nope_list(filter: $f) { total_count } }",
+        ),
+        (
+            "mutation { x: create_article(data: {title: \"t\"}) { id } }",
+            "mutation { x: create_nope(data: {title: \"t\"}) { id } }",
+        ),
+        (
+            "mutation { x: delete_article_many(keys: []) }",
+            "mutation { x: delete_nope_many(keys: []) }",
+        ),
+        (
+            "{ ...F } fragment F on Query { x: article_list { total_count } }",
+            "{ ...F } fragment F on Query { x: nope_list { total_count } }",
+        ),
+    ];
+    let vars = json!({"id": "00000000-0000-4000-8000-000000000001"});
+    let role = env.role("empty").await;
+    let (_, nobody) = env.user("nobody", Some(&role)).await;
+    for (who, c, expected, status) in [
+        ("anonymous", &env.anon, "unauthenticated", 401),
+        ("no permission", &nobody, "forbidden", 403),
+    ] {
+        for (hidden, missing) in pairs {
+            let (hs, hb) = gql(c, hidden, vars.clone()).await;
+            let (ms, mb) = gql(c, missing, vars.clone()).await;
+            assert_eq!(hs, StatusCode::OK, "{who} {hidden}: {hb}");
+            assert_eq!(ms, StatusCode::OK, "{who} {missing}: {mb}");
+            for b in [&hb, &mb] {
+                assert_eq!(code(b), expected, "{who}: {b}");
+                assert_eq!(b["errors"][0]["extensions"]["status"], status, "{b}");
+                assert_eq!(b["errors"][0]["path"], json!(["x"]), "{b}");
+                assert_eq!(b["errors"].as_array().map(Vec::len), Some(1), "{b}");
+                assert_eq!(b["data"], json!({"x": null}), "{b}");
+            }
+        }
+    }
+
+    // The fields the caller may use still run next to the denied ones.
+    env.permissions(
+        "public",
+        json!([{"collection": "article", "action": "read"}]),
+    )
+    .await;
+    let (s, b) = gql(
+        &env.anon,
+        "query($id: ID!, $f: NopeFilter) { a: nope(id: $id) { id } article_list { total_count } b: nope_list(filter: $f) { total_count } }",
+        vars.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        b["data"],
+        json!({"a": null, "article_list": {"total_count": 5}, "b": null}),
+        "{b}"
+    );
+    let paths: Vec<_> = b["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["path"][0].clone(), e["extensions"]["code"].clone()))
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            (json!("a"), json!("unauthenticated")),
+            (json!("b"), json!("unauthenticated"))
+        ]
+    );
+    // A mistake in the part that runs is still reported as before.
+    let b = fails(
+        &env.anon,
+        "{ nope_list { total_count } article_list { no_such_field } }",
+        json!({}),
+        "invalid_request",
+    )
+    .await;
+    assert!(b["data"].is_null(), "{b}");
+
+    // The administrator may use every collection: a missing one stays a
+    // validation error.
+    let (s, b) = gql(&env.admin, "{ nope_list { total_count } }", json!({})).await;
+    assert_eq!(code(&b), "invalid_request", "{s} {b}");
+    env.cleanup().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn authentication_is_the_same_as_rest() {
     let env = seeded().await;

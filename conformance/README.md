@@ -66,7 +66,9 @@ or stops diverging (a stale entry). The divergences that exist today follow from
 * **GraphQL validates the document before the permission layer** (docs/graphql.md, "Differences from REST"): an unknown
   collection, field, filter operator or a value of the wrong type is `invalid_request` (400), where REST says
   `unknown_collection`, `unknown_field`, `invalid_operator` or `invalid_value`. For anything the GraphQL schema accepts the
-  codes are identical.
+  codes are identical. The permission comes first for the collection itself, as in REST: a caller who may not use a
+  collection gets `unauthenticated` / `forbidden` whether it exists or not (`perm.hidden_or_missing`), so for them an
+  unknown collection is no divergence; it remains one for the administrator.
 * **SOAP is XSD-typed** (docs/soap.md): a filter with an unknown operator or an operand of the wrong shape, and an id
   that is not a UUID, cannot be written as a SOAP request at all (`not expressible`; nothing is sent).
 
