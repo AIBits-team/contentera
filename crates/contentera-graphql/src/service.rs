@@ -13,6 +13,7 @@ use crate::{
     loader::RelLoader,
     names::Names,
     options::GraphqlOptions,
+    relations::Relations,
     schema,
 };
 
@@ -30,6 +31,7 @@ struct Built {
     version: i64,
     schema: Arc<Schema>,
     roots: Arc<RootMap>,
+    relations: Arc<Relations>,
 }
 
 /// The GraphQL adapter: holds the backend, the options and the schema cache.
@@ -73,12 +75,14 @@ impl GraphqlService {
         }
         let version = snapshot.version;
         let roots = Arc::new(RootMap::new(&Names::for_snapshot(&snapshot)));
+        let relations = Arc::new(Relations::new(&snapshot, self.options.infer_relations));
         let schema = schema::build(snapshot, &self.options)
             .map_err(|e| GqlError::internal(format!("cannot build the GraphQL schema: {e}")))?;
         let built = Built {
             version,
             schema: Arc::new(schema),
             roots,
+            relations,
         };
         *slot = Some(built.clone());
         Ok(built)
@@ -92,7 +96,12 @@ impl GraphqlService {
     /// Execute `request` as `who`. Never fails: problems are errors in the
     /// response, each with `extensions.code`.
     pub async fn execute(&self, who: Accountability, request: Request) -> Response {
-        let Built { schema, roots, .. } = match self.built() {
+        let Built {
+            schema,
+            roots,
+            relations,
+            ..
+        } = match self.built() {
             Ok(b) => b,
             Err(e) => return Response::from_errors(vec![server_error(e)]),
         };
@@ -103,6 +112,20 @@ impl GraphqlService {
         match request.parsed_query() {
             Ok(doc) => {
                 if let Err(e) = limits::check(doc, &variables, &self.options, &who) {
+                    return Response::from_errors(vec![server_error(e)]);
+                }
+                // Nested relations: the same limit as REST `expand` (ADR-019 B2).
+                let depth = limits::relation_depth(doc, &roots, &relations);
+                let max = self.options.max_expand_depth;
+                if depth > max {
+                    let e = GqlError::new(
+                        400,
+                        "expand_too_deep",
+                        format!(
+                            "the query nests relations {depth} deep, the limit is {max} (CONTENTERA_MAX_EXPAND_DEPTH)"
+                        ),
+                    )
+                    .with_details(serde_json::json!({ "depth": depth, "max_depth": max }));
                     return Response::from_errors(vec![server_error(e)]);
                 }
             }
