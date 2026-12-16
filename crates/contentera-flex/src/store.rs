@@ -1298,7 +1298,7 @@ fn bind_text(b: &Bind) -> String {
         Bind::Bool(v) => v.to_string(),
         Bind::Uuid(u) => u.to_string(),
         Bind::Json(j) => j.to_string(),
-        Bind::UuidArray(_) | Bind::Null(_) => String::new(),
+        Bind::UuidArray(_) | Bind::I32Array(_) | Bind::Null(_) => String::new(),
     }
 }
 

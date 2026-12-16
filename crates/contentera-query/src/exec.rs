@@ -50,7 +50,12 @@ pub async fn execute_in(
 /// the other on `conn`; they see one snapshot when `conn` is inside a
 /// `REPEATABLE READ` (or stricter) transaction.
 pub async fn run_in(conn: &mut PgConnection, c: &Compiled) -> Result<Output> {
-    let rows = decode(bind_all(&c.sql, &c.binds).fetch_all(&mut *conn).await?)?;
+    let rows = decode(
+        bind_all(&c.sql, &c.binds)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|e| write_error(c, e))?,
+    )?;
     let total_count = match (c.kind, &c.count) {
         (OpKind::Read, Some(count)) => {
             let total: i64 = bind_all(&count.sql, &count.binds)
@@ -84,7 +89,10 @@ pub async fn run(pool: &PgPool, c: &Compiled) -> Result<Output> {
             })
         }
         _ => {
-            let rows = bind_all(&c.sql, &c.binds).fetch_all(pool).await?;
+            let rows = bind_all(&c.sql, &c.binds)
+                .fetch_all(pool)
+                .await
+                .map_err(|e| write_error(c, e))?;
             Ok(Output {
                 rows: decode(rows)?,
                 total_count: None,
@@ -107,6 +115,7 @@ pub fn bind_all<'q>(sql: &str, binds: &'q [Bind]) -> PgQuery<'q> {
             Bind::Bool(v) => q.bind(*v),
             Bind::Uuid(u) => q.bind(*u),
             Bind::UuidArray(u) => q.bind(u.as_slice()),
+            Bind::I32Array(p) => q.bind(p.as_slice()),
             Bind::Json(j) => q.bind(j),
             Bind::Null(ty) => {
                 use contentera_schema::FieldType as T;
@@ -121,6 +130,37 @@ pub fn bind_all<'q>(sql: &str, binds: &'q [Bind]) -> PgQuery<'q> {
         };
     }
     q
+}
+
+/// A foreign key violation (`23503`) of a typed relation (ADR-019), mapped
+/// by constraint name: on a delete the item is still referenced through a
+/// `restrict` relation; on a create or update a relation value names no item
+/// of the target. Anything else maps as usual.
+fn write_error(c: &Compiled, err: sqlx::Error) -> QueryError {
+    let sqlx::Error::Database(db) = &err else {
+        return err.into();
+    };
+    if db.code().as_deref() != Some("23503") {
+        return err.into();
+    }
+    let constraint = db.constraint().unwrap_or_default().to_string();
+    let fk = c.foreign_keys.iter().find(|f| f.constraint == constraint);
+    match (c.kind, fk) {
+        (OpKind::Delete, fk) => QueryError::RelationRestricted {
+            relation: fk.map_or_else(|| "?".into(), |f| format!("{}.{}", f.source, f.relation)),
+            constraint,
+        },
+        (_, Some(f)) => QueryError::InvalidReference {
+            field: f.field.clone(),
+            relation: f.relation.clone(),
+            target: f.target.clone(),
+        },
+        (_, None) => QueryError::InvalidReference {
+            field: "?".into(),
+            relation: "?".into(),
+            target: "?".into(),
+        },
+    }
 }
 
 fn decode(rows: Vec<PgRow>) -> Result<Vec<Record>> {

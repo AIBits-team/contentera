@@ -219,10 +219,11 @@ impl From<contentera_query::QueryError> for GqlError {
             | Q::TooManyConditions { .. }
             | Q::FilterTooDeep { .. }
             | Q::LimitExceeded(_)
-            | Q::InvalidOperation(_) => 400,
+            | Q::InvalidOperation(_)
+            | Q::InvalidReference { .. } => 400,
             Q::UnresolvedVariable(_) | Q::FieldNotAllowed { .. } => 403,
             Q::NotSupported(_) => 501,
-            Q::Conflict { .. } => 409,
+            Q::Conflict { .. } | Q::RelationRestricted { .. } => 409,
             Q::Database(_) | Q::Internal(_) => return GqlError::internal(e.to_string()),
         };
         let mut out = GqlError::new(status, e.code(), e.to_string());

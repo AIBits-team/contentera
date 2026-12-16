@@ -128,12 +128,13 @@ fn query_status(e: &QueryError) -> StatusCode {
         | QueryError::TooManyConditions { .. }
         | QueryError::FilterTooDeep { .. }
         | QueryError::LimitExceeded(_)
-        | QueryError::InvalidOperation(_) => StatusCode::BAD_REQUEST,
+        | QueryError::InvalidOperation(_)
+        | QueryError::InvalidReference { .. } => StatusCode::BAD_REQUEST,
         QueryError::UnresolvedVariable(_) | QueryError::FieldNotAllowed { .. } => {
             StatusCode::FORBIDDEN
         }
         QueryError::NotSupported(_) => StatusCode::NOT_IMPLEMENTED,
-        QueryError::Conflict { .. } => StatusCode::CONFLICT,
+        QueryError::Conflict { .. } | QueryError::RelationRestricted { .. } => StatusCode::CONFLICT,
         QueryError::Database(_) | QueryError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -250,6 +251,29 @@ fn query_response(e: QueryError) -> Response {
                 e.code(),
                 &e.to_string(),
                 Some(json!({ "field": field })),
+            );
+        }
+        QueryError::InvalidReference {
+            field,
+            relation,
+            target,
+        } => {
+            return respond(
+                status,
+                e.code(),
+                &e.to_string(),
+                Some(json!({ "field": field, "relation": relation, "target": target })),
+            );
+        }
+        QueryError::RelationRestricted {
+            relation,
+            constraint,
+        } => {
+            return respond(
+                status,
+                e.code(),
+                &e.to_string(),
+                Some(json!({ "relation": relation, "constraint": constraint })),
             );
         }
         _ => {}
