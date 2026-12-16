@@ -2,7 +2,14 @@
 //! REST, GraphQL and SOAP, each answered as a [`Res`] that says exactly what
 //! the caller may conclude about the write.
 
-use std::{net::SocketAddr, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 
@@ -83,7 +90,16 @@ pub struct Api {
     pub addrs: Vec<SocketAddr>,
     pub token: String,
     pub timeout: Duration,
+    /// Answers the server replayed from a stored idempotency record.
+    pub replays: Arc<AtomicU64>,
 }
+
+/// The request header that makes a write safe to retry (ADR-021).
+pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
+/// The error code of a retry whose first attempt is still being executed.
+pub const KEY_IN_USE: &str = "idempotency_key_in_use";
+/// The error code of a retry whose first attempt ran but left no answer.
+pub const OUTCOME_LOST: &str = "idempotency_outcome_lost";
 
 const SOAP_NS: &str = "urn:contentera:soap:v1";
 
@@ -93,6 +109,7 @@ impl Api {
             addrs,
             token,
             timeout,
+            replays: Arc::default(),
         }
     }
 
@@ -110,10 +127,29 @@ impl Api {
         authed: bool,
         timeout: Duration,
     ) -> Result<Response, NetError> {
+        self.raw_keyed(node, method, path, body, authed, timeout, None)
+            .await
+    }
+
+    /// [`Self::raw`] with an optional `Idempotency-Key`.
+    #[allow(clippy::too_many_arguments)]
+    async fn raw_keyed(
+        &self,
+        node: usize,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        authed: bool,
+        timeout: Duration,
+        key: Option<&str>,
+    ) -> Result<Response, NetError> {
         let auth = self.auth();
         let mut headers: Vec<(&str, &str)> = Vec::new();
         if authed {
             headers.push(("Authorization", &auth));
+        }
+        if let Some(k) = key {
+            headers.push((IDEMPOTENCY_KEY, k));
         }
         let bytes = body
             .map(|b| serde_json::to_vec(b).unwrap_or_default())
@@ -121,7 +157,7 @@ impl Api {
         if body.is_some() {
             headers.push(("Content-Type", "application/json"));
         }
-        http::send(
+        let r = http::send(
             self.addrs[node],
             &Request {
                 method,
@@ -131,7 +167,15 @@ impl Api {
             },
             timeout,
         )
-        .await
+        .await;
+        self.count_replay(&r);
+        r
+    }
+
+    fn count_replay(&self, r: &Result<Response, NetError>) {
+        if matches!(r, Ok(r) if r.replayed) {
+            self.replays.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// A JSON request classified like a write: see [`Res`].
@@ -142,7 +186,21 @@ impl Api {
         path: &str,
         body: Option<&Value>,
     ) -> Res<Value> {
-        match self.raw(node, method, path, body, true, self.timeout).await {
+        self.json_keyed(node, method, path, body, None).await
+    }
+
+    async fn json_keyed(
+        &self,
+        node: usize,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        key: Option<&str>,
+    ) -> Res<Value> {
+        match self
+            .raw_keyed(node, method, path, body, true, self.timeout, key)
+            .await
+        {
             Err(NetError::NotSent(m)) => Res::NotSent(m),
             Err(NetError::Unknown(m)) => Res::Unknown(m),
             Ok(r) => classify_rest(&r),
@@ -153,14 +211,24 @@ impl Api {
     // the five item operations
     // ------------------------------------------------------------------
 
-    pub async fn create(&self, node: usize, proto: Proto, coll: &str, doc: &Doc) -> Res<String> {
+    /// The three writes take an optional `Idempotency-Key` (the same header on
+    /// every protocol).
+    pub async fn create(
+        &self,
+        node: usize,
+        proto: Proto,
+        coll: &str,
+        doc: &Doc,
+        key: Option<&str>,
+    ) -> Res<String> {
         match proto {
             Proto::Rest => self
-                .json(
+                .json_keyed(
                     node,
                     "POST",
                     &format!("/items/{coll}"),
                     Some(&doc.to_json()),
+                    key,
                 )
                 .await
                 .map(|v| v["data"]["id"].as_str().unwrap_or_default().to_string())
@@ -170,7 +238,7 @@ impl Api {
                     "mutation {{ create_{coll}(data: {}) {{ id }} }}",
                     doc.graphql_input()
                 );
-                self.graphql(node, &q)
+                self.graphql(node, &q, key)
                     .await
                     .map(|d| {
                         d[format!("create_{coll}")]["id"]
@@ -185,7 +253,7 @@ impl Api {
                     "<o:create_{coll}><o:item>{}</o:item></o:create_{coll}>",
                     doc.soap_fields()
                 );
-                self.soap(node, proto, &inner)
+                self.soap(node, proto, &inner, key)
                     .await
                     .map(|x| xml::first_text(&x, "id").unwrap_or_default())
                     .and_then_nonempty("create answered without an id")
@@ -200,14 +268,16 @@ impl Api {
         coll: &str,
         id: &str,
         doc: &Doc,
+        key: Option<&str>,
     ) -> Res<()> {
         match proto {
             Proto::Rest => self
-                .json(
+                .json_keyed(
                     node,
                     "PATCH",
                     &format!("/items/{coll}/{id}"),
                     Some(&doc.to_patch_json()),
+                    key,
                 )
                 .await
                 .map(|_| ()),
@@ -216,31 +286,38 @@ impl Api {
                     "mutation {{ update_{coll}(id: \"{id}\", data: {}) {{ id }} }}",
                     doc.graphql_patch()
                 );
-                self.graphql(node, &q).await.map(|_| ())
+                self.graphql(node, &q, key).await.map(|_| ())
             }
             Proto::Soap11 | Proto::Soap12 => {
                 let inner = format!(
                     "<o:update_{coll}><o:id>{id}</o:id><o:data>{}</o:data></o:update_{coll}>",
                     doc.soap_patch_fields()
                 );
-                self.soap(node, proto, &inner).await.map(|_| ())
+                self.soap(node, proto, &inner, key).await.map(|_| ())
             }
         }
     }
 
-    pub async fn delete(&self, node: usize, proto: Proto, coll: &str, id: &str) -> Res<()> {
+    pub async fn delete(
+        &self,
+        node: usize,
+        proto: Proto,
+        coll: &str,
+        id: &str,
+        key: Option<&str>,
+    ) -> Res<()> {
         match proto {
             Proto::Rest => self
-                .json(node, "DELETE", &format!("/items/{coll}/{id}"), None)
+                .json_keyed(node, "DELETE", &format!("/items/{coll}/{id}"), None, key)
                 .await
                 .map(|_| ()),
             Proto::Graphql => {
                 let q = format!("mutation {{ delete_{coll}(id: \"{id}\") {{ id }} }}");
-                self.graphql(node, &q).await.map(|_| ())
+                self.graphql(node, &q, key).await.map(|_| ())
             }
             Proto::Soap11 | Proto::Soap12 => {
                 let inner = format!("<o:delete_{coll}><o:id>{id}</o:id></o:delete_{coll}>");
-                self.soap(node, proto, &inner).await.map(|_| ())
+                self.soap(node, proto, &inner, key).await.map(|_| ())
             }
         }
     }
@@ -254,7 +331,7 @@ impl Api {
                 .map(|v| Some(Row::from_json(&v["data"]))),
             Proto::Graphql => {
                 let q = format!("{{ {coll}(id: \"{id}\") {{ id tok n body chk }} }}");
-                self.graphql(node, &q).await.map(|d| {
+                self.graphql(node, &q, None).await.map(|d| {
                     let item = &d[coll];
                     if item.is_null() {
                         None
@@ -265,7 +342,7 @@ impl Api {
             }
             Proto::Soap11 | Proto::Soap12 => {
                 let inner = format!("<o:get_{coll}><o:id>{id}</o:id></o:get_{coll}>");
-                self.soap(node, proto, &inner)
+                self.soap(node, proto, &inner, None)
                     .await
                     .map(|x| xml::items(&x).into_iter().next())
             }
@@ -303,7 +380,7 @@ impl Api {
                 let q = format!(
                     "{{ {coll}_list(limit: {limit}, offset: {offset}) {{ items {{ id tok n body chk }} }} }}"
                 );
-                self.graphql(node, &q).await.map(|d| {
+                self.graphql(node, &q, None).await.map(|d| {
                     d[format!("{coll}_list")]["items"]
                         .as_array()
                         .map(|a| a.iter().map(Row::from_json).collect())
@@ -314,7 +391,9 @@ impl Api {
                 let inner = format!(
                     "<o:list_{coll}><o:limit>{limit}</o:limit><o:offset>{offset}</o:offset></o:list_{coll}>"
                 );
-                self.soap(node, proto, &inner).await.map(|x| xml::items(&x))
+                self.soap(node, proto, &inner, None)
+                    .await
+                    .map(|x| xml::items(&x))
             }
         }
     }
@@ -323,10 +402,18 @@ impl Api {
     // transports
     // ------------------------------------------------------------------
 
-    async fn graphql(&self, node: usize, query: &str) -> Res<Value> {
+    async fn graphql(&self, node: usize, query: &str, key: Option<&str>) -> Res<Value> {
         let body = json!({ "query": query });
         let r = match self
-            .raw(node, "POST", "/graphql", Some(&body), true, self.timeout)
+            .raw_keyed(
+                node,
+                "POST",
+                "/graphql",
+                Some(&body),
+                true,
+                self.timeout,
+                key,
+            )
             .await
         {
             Err(NetError::NotSent(m)) => return Res::NotSent(m),
@@ -344,12 +431,14 @@ impl Api {
             return classify(status, &code, &r);
         }
         if r.status >= 400 {
-            return classify(r.status, "graphql_http_error", &r);
+            // an HTTP-level answer (the idempotency layer) in the REST envelope
+            let code = v["error"]["code"].as_str().unwrap_or("graphql_http_error");
+            return classify(r.status, code, &r);
         }
         Res::Ok(v["data"].clone())
     }
 
-    async fn soap(&self, node: usize, proto: Proto, inner: &str) -> Res<String> {
+    async fn soap(&self, node: usize, proto: Proto, inner: &str, key: Option<&str>) -> Res<String> {
         let (envelope_ns, content_type) = if proto == Proto::Soap12 {
             (
                 "http://www.w3.org/2003/05/soap-envelope",
@@ -367,11 +456,14 @@ impl Api {
              xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><e:Body>{inner}</e:Body></e:Envelope>"
         );
         let auth = self.auth();
-        let headers = [
+        let mut headers = vec![
             ("Authorization", auth.as_str()),
             ("Content-Type", content_type),
         ];
-        let r = match http::send(
+        if let Some(k) = key {
+            headers.push((IDEMPOTENCY_KEY, k));
+        }
+        let sent = http::send(
             self.addrs[node],
             &Request {
                 method: "POST",
@@ -381,8 +473,9 @@ impl Api {
             },
             self.timeout,
         )
-        .await
-        {
+        .await;
+        self.count_replay(&sent);
+        let r = match sent {
             Err(NetError::NotSent(m)) => return Res::NotSent(m),
             Err(NetError::Unknown(m)) => return Res::Unknown(m),
             Ok(r) => r,
@@ -396,7 +489,9 @@ impl Api {
             return classify(status, &code, &r);
         }
         if r.status >= 400 {
-            return classify(r.status, "soap_http_error", &r);
+            let v = r.json();
+            let code = v["error"]["code"].as_str().unwrap_or("soap_http_error");
+            return classify(r.status, code, &r);
         }
         Res::Ok(text)
     }
@@ -427,6 +522,11 @@ fn classify_rest(r: &Response) -> Res<Value> {
 }
 
 fn classify<T>(status: u16, code: &str, r: &Response) -> Res<T> {
+    if code == OUTCOME_LOST {
+        // the first attempt ran (or may have) and left no answer: whether it
+        // was applied is all the client can learn, so the outcome is unknown
+        return Res::Unknown(format!("HTTP {status} {OUTCOME_LOST} {}", r.text()));
+    }
     if (400..500).contains(&status) || (status == 503 && code == "schema_busy") {
         Res::Rejected {
             status,

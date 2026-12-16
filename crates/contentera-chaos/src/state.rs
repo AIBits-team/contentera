@@ -3,7 +3,7 @@
 use std::{
     sync::{
         Mutex,
-        atomic::{AtomicBool, AtomicI64},
+        atomic::{AtomicBool, AtomicI64, AtomicU64},
     },
     time::Instant,
 };
@@ -29,8 +29,27 @@ pub struct Sample {
     pub latency_ms: u64,
 }
 
+/// What the retrying client did (ADR-021): the load retries a share of its
+/// writes, with an `Idempotency-Key`, until their outcome is known.
+#[derive(Default)]
+pub struct RetryStats {
+    /// Writes sent by the retrying client.
+    pub writes: AtomicU64,
+    /// Of those, writes that needed more than one attempt.
+    pub retried: AtomicU64,
+    /// Attempts beyond the first.
+    pub attempts: AtomicU64,
+    /// Retried writes whose first answer was not definitive (connection lost,
+    /// timeout, 5xx, in flight) and whose last one was a success.
+    pub recovered: AtomicU64,
+    /// Retried writes that still had no definitive answer when the client
+    /// gave up (budget spent, or the run stopped).
+    pub gave_up: AtomicU64,
+}
+
 pub struct Shared {
     pub api: Api,
+    pub retry: RetryStats,
     pub ledger: Ledger,
     pub t0: Instant,
     pub stop: AtomicBool,
@@ -46,6 +65,7 @@ impl Shared {
     pub fn new(api: Api) -> Self {
         Shared {
             api,
+            retry: RetryStats::default(),
             ledger: Ledger::default(),
             t0: Instant::now(),
             stop: AtomicBool::new(false),
