@@ -3,7 +3,8 @@
 //! External AI agents (Claude Code, Claude Desktop, Cursor, ...) connect to
 //! `/mcp` over Streamable HTTP and get read-only tools and resources over
 //! the content model, plus `propose_changes` to submit change sets. Like the GraphQL and SOAP adapters this crate is thin:
-//! it translates MCP calls into reads through the [`Backend`] trait, which
+//! it renders the capability registry (`contentera-capability`) as MCP tools,
+//! and the registry runs every call through the [`Backend`] trait, which
 //! `contentera-server` implements on top of its `Enforcer` (the single enforcement
 //! point), and renders the results as JSON. It performs no authorisation.
 //!
@@ -17,13 +18,12 @@
 //! the backend plans, decides and applies only when the decision allows.
 
 pub mod backend;
-pub mod describe;
 pub mod options;
 pub mod server;
-pub mod shape;
 pub mod tools;
 
-pub use backend::{Backend, ReadParams, ToolError};
+pub use backend::{Backend, ReadParams, Reads, ToolError};
+pub use contentera_capability::{self as capability, describe, shape};
 pub use options::McpOptions;
 pub use server::{ContenteraMcp, INSTRUCTIONS, streamable_http_service};
 

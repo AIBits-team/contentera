@@ -3,7 +3,58 @@
 //! the byte budget. Every cut is reported in the result, so an agent knows it
 //! is not seeing everything and how to ask for less.
 
-use serde_json::Value;
+use serde_json::{Value, json};
+
+/// Default cap on the serialised size of one result (64 KiB).
+pub const DEFAULT_MAX_RESULT_BYTES: usize = 64 * 1024;
+/// Default cap on the length of one string value inside a result.
+pub const DEFAULT_MAX_VALUE_CHARS: usize = 4000;
+
+/// The size limits of one result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Most bytes of one serialised result.
+    pub max_result_bytes: usize,
+    /// Longest string value inside a result before it is cut.
+    pub max_value_chars: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            max_result_bytes: DEFAULT_MAX_RESULT_BYTES,
+            max_value_chars: DEFAULT_MAX_VALUE_CHARS,
+        }
+    }
+}
+
+/// Keep a single result under the byte budget by cutting long strings,
+/// progressively shorter, and say so.
+pub fn limit(v: Value, limits: Limits) -> Value {
+    let max = limits.max_result_bytes;
+    let size = |v: &Value| serde_json::to_vec(v).map(|b| b.len()).unwrap_or(0);
+    if size(&v) <= max {
+        return v;
+    }
+    let mut chars = limits.max_value_chars;
+    loop {
+        let mut cut = v.clone();
+        clip_strings(&mut cut, chars);
+        if size(&cut) <= max || chars <= 64 {
+            if let Value::Object(m) = &mut cut {
+                m.insert("truncated".into(), json!(true));
+                m.insert(
+                    "notes".into(),
+                    json!([format!(
+                        "The result exceeded {max} bytes; long text values were cut to {chars} characters."
+                    )]),
+                );
+            }
+            return cut;
+        }
+        chars /= 2;
+    }
+}
 
 /// Cut every string longer than `max_chars` characters (recursively), adding
 /// a visible marker. Returns how many values were cut.

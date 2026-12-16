@@ -15,12 +15,12 @@ The MCP (Model Context Protocol) adapter of Contentera ([ADR-011](https://github
 
 | File | What |
 | ---- | ---- |
-| `src/server.rs` | `ContenteraMcp` (the rmcp `ServerHandler`), tool dispatch, result limits, `streamable_http_service`. |
-| `src/tools.rs` | Tool definitions (JSON Schemas, annotations) and argument parsing. |
-| `src/describe.rs` | Rendering of collections and fields as the caller may see them; resource URIs. |
-| `src/backend.rs` | The `Backend` trait (the seam to the enforcement point), `ReadParams`, `ToolError`. |
-| `src/shape.rs` | Cutting long strings and fitting items into a byte budget. |
+| `src/server.rs` | `ContenteraMcp` (the rmcp `ServerHandler`), tool dispatch to the capability registry, `streamable_http_service`. |
+| `src/tools.rs` | The shortcut tools (`describe_schema`, ...): each wraps one capability and is rendered from its spec. |
+| `src/backend.rs` | `Backend` (= `contentera_capability::Host`, the seam to the enforcement point), `ReadParams`, `ToolError`. |
 | `src/options.rs` | `McpOptions` from `CONTENTERA_MCP_*`. |
+
+Capabilities, providers, argument checks and result size limits live in `contentera-capability`.
 
 ## Use
 
@@ -34,9 +34,8 @@ let app = axum::Router::new()
 
 ## Adding a tool
 
-Add the definition in `tools.rs::list` (with `read_only(...)` annotations unless it is the future `propose_changes`),
-its argument struct, a branch in `ContenteraMcp::run_tool`, and a method on `Backend` if it needs something new from the
-server. Never call the database or decide permissions in this crate.
+Add a capability to a provider in `contentera-capability` instead; agents find and call it through the registry. The
+shortcut tool list is frozen (`tests/tools_list.json`). Never call the database or decide permissions in this crate.
 
 ## Tests
 

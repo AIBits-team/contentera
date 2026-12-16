@@ -29,7 +29,7 @@ use contentera_auth::{Accountability, AuthService, Budget};
 use contentera_changeset::{
     ChangeOp, ChangeSet, ChangeSetService, Decision, ListFilter, PlanReport, Proposal, Status,
 };
-use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, ToolError};
+use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, Reads, ToolError};
 use contentera_query::Output;
 use contentera_schema::{SchemaService, SchemaSnapshot};
 use serde_json::{Value, json};
@@ -163,9 +163,13 @@ async fn tool_error(e: ApiError) -> ToolError {
 }
 
 #[async_trait]
-impl Backend for ServerBackend {
+impl Reads for ServerBackend {
     fn snapshot(&self) -> Arc<SchemaSnapshot> {
         self.schema.snapshot()
+    }
+
+    fn policy_version(&self) -> u64 {
+        self.auth.policy().snapshot().version
     }
 
     async fn readable_fields(
@@ -198,69 +202,6 @@ impl Backend for ServerBackend {
             Ok(o) => Ok(o),
             Err(e) => Err(tool_error(e).await),
         }
-    }
-
-    /// Every tool call of an agent counts against `max_tool_calls_per_day`
-    /// (ADR-015); the same refusal as REST gives, `429
-    /// agent_budget_exceeded`.
-    async fn before_tool(&self, who: &Accountability, _tool: &str) -> Result<(), ToolError> {
-        match crate::budget::consume(&self.auth, &self.audit, who, Budget::ToolCalls).await {
-            Ok(()) => Ok(()),
-            Err(e) => Err(tool_error(e).await),
-        }
-    }
-
-    async fn propose_changes(
-        &self,
-        who: &Accountability,
-        title: String,
-        reason: String,
-        ops: Vec<Value>,
-    ) -> Result<Value, ToolError> {
-        if who.is_anonymous() {
-            return Err(ToolError::new(
-                401,
-                "unauthenticated",
-                "proposing changes needs a credential",
-            ));
-        }
-        let ops = ops
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| {
-                serde_json::from_value::<ChangeOp>(v).map_err(|e| {
-                    ToolError::invalid_arguments(format!("ops[{i}] is not a valid operation: {e}"))
-                        .with_details(json!({ "op": i }))
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        // No headers here: a non-agent caller counts as a person, whose sets
-        // always wait for an explicit approval.
-        let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
-        // One proposal, whatever happens to it (ADR-015): the same budget as REST.
-        if let Err(e) =
-            crate::budget::consume(&self.auth, &self.audit, who, Budget::Proposals).await
-        {
-            return Err(tool_error(e).await);
-        }
-        let p = match self
-            .changesets
-            .propose(Proposal { title, reason, ops }, author)
-            .await
-        {
-            Ok(p) => p,
-            Err(e) => return Err(changeset_error(e).await),
-        };
-        Ok(json!({
-            "id": p.change_set.id,
-            "status": p.change_set.status,
-            "risk": p.plan.risk,
-            "applied": p.applied,
-            "decision": p.decision,
-            "next_step": next_step(&p.change_set, Some(&p.decision), p.applied),
-            "plan": plan_preview(&p.plan),
-            "change_set": change_set_view(&p.change_set),
-        }))
     }
 
     async fn get_change_set(&self, who: &Accountability, id: Uuid) -> Result<Value, ToolError> {
@@ -333,6 +274,62 @@ impl Backend for ServerBackend {
             })
             .collect();
         Ok(json!({ "change_sets": items }))
+    }
+}
+
+#[async_trait]
+impl Backend for ServerBackend {
+    /// Every tool call of an agent counts against `max_tool_calls_per_day`
+    /// (ADR-015); the same refusal as REST gives, `429
+    /// agent_budget_exceeded`.
+    async fn before_tool(&self, who: &Accountability, _tool: &str) -> Result<(), ToolError> {
+        match crate::budget::consume(&self.auth, &self.audit, who, Budget::ToolCalls).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(tool_error(e).await),
+        }
+    }
+
+    async fn propose(
+        &self,
+        who: &Accountability,
+        title: String,
+        reason: String,
+        ops: Vec<ChangeOp>,
+    ) -> Result<Value, ToolError> {
+        if who.is_anonymous() {
+            return Err(ToolError::new(
+                401,
+                "unauthenticated",
+                "proposing changes needs a credential",
+            ));
+        }
+        // No headers here: a non-agent caller counts as a person, whose sets
+        // always wait for an explicit approval.
+        let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
+        // One proposal, whatever happens to it (ADR-015): the same budget as REST.
+        if let Err(e) =
+            crate::budget::consume(&self.auth, &self.audit, who, Budget::Proposals).await
+        {
+            return Err(tool_error(e).await);
+        }
+        let p = match self
+            .changesets
+            .propose(Proposal { title, reason, ops }, author)
+            .await
+        {
+            Ok(p) => p,
+            Err(e) => return Err(changeset_error(e).await),
+        };
+        Ok(json!({
+            "id": p.change_set.id,
+            "status": p.change_set.status,
+            "risk": p.plan.risk,
+            "applied": p.applied,
+            "decision": p.decision,
+            "next_step": next_step(&p.change_set, Some(&p.decision), p.applied),
+            "plan": plan_preview(&p.plan),
+            "change_set": change_set_view(&p.change_set),
+        }))
     }
 }
 
