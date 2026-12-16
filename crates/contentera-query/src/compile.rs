@@ -761,8 +761,8 @@ impl<'a> Cx<'a> {
                         }
                         FieldSelector::Nested { field, .. } => {
                             return Err(QueryError::NotSupported(format!(
-                                "fields of related records ('{field}') are read by the enforcement point, level by level; \
-                                 the SQL compiler takes plain fields only"
+                                "fields of related records ('{field}') are read level by level by the adapters \
+                                 (REST `fields=author.name`, GraphQL selections); one statement reads one collection"
                             )));
                         }
                     }

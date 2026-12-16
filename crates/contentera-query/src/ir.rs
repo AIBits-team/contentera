@@ -81,10 +81,12 @@ impl ReadOp {
 ///
 /// JSON: a plain string selects a field (`"title"`); a single-key object
 /// selects fields of related records (`{"author": ["name", "email"]}`).
-/// [`FieldSelector::Nested`] is resolved by the enforcement point, which
-/// reads each level of relations as one more batched read with the caller's
-/// permissions on the related collection (ADR-019 B2); the SQL compiler takes
-/// plain fields only and answers `not_supported` for a nested selector.
+/// `{"author": ["name"]}` is the dotted path `author.name`
+/// ([`FieldSelector::paths`]), which the adapters resolve level by level:
+/// each level of relations is one more batched read through the enforcement
+/// point with the caller's permissions on the related collection (ADR-019
+/// B2, REST `fields=title,author.name`). The SQL compiler reads one
+/// collection and answers `not_supported` for a nested selector.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldSelector {
     Field(String),
@@ -97,6 +99,24 @@ pub enum FieldSelector {
 impl FieldSelector {
     pub fn field(name: impl Into<String>) -> Self {
         FieldSelector::Field(name.into())
+    }
+
+    /// The selection as dotted paths: `"title"` is `title`,
+    /// `{"author": ["name", {"org": ["name"]}]}` is `author.name` and
+    /// `author.org.name`; an empty nested list selects every field
+    /// (`author.*`).
+    pub fn paths(&self) -> Vec<String> {
+        match self {
+            FieldSelector::Field(f) => vec![f.clone()],
+            FieldSelector::Nested { field, fields } if fields.is_empty() => {
+                vec![format!("{field}.*")]
+            }
+            FieldSelector::Nested { field, fields } => fields
+                .iter()
+                .flat_map(FieldSelector::paths)
+                .map(|p| format!("{field}.{p}"))
+                .collect(),
+        }
     }
 }
 
@@ -316,6 +336,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn nested_selectors_are_dotted_paths() {
+        let sel: Vec<FieldSelector> = serde_json::from_value(
+            json!(["title", {"author": ["name", {"org": ["name"]}]}, {"tags": []}]),
+        )
+        .unwrap();
+        let paths: Vec<String> = sel.iter().flat_map(FieldSelector::paths).collect();
+        assert_eq!(paths, ["title", "author.name", "author.org.name", "tags.*"]);
+    }
 
     #[test]
     fn read_defaults() {

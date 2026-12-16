@@ -1,8 +1,8 @@
 //! Relation loading without N+1.
 //!
-//! The Operation IR cannot select related records yet (`FieldSelector::Nested`
-//! is `not_supported`, and the schema has no relation concept), so relations
-//! are resolved by the adapter, **batched per request** with a `DataLoader`:
+//! The SQL compiler reads one collection per statement (`FieldSelector::Nested`
+//! is `not_supported` there), so relations are resolved by the adapter,
+//! **batched per request and per level** with a `DataLoader`:
 //!
 //! * many-to-one: all foreign keys requested in one resolution round for the
 //!   same target collection and selection become one read
