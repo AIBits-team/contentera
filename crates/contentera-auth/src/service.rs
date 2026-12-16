@@ -27,7 +27,9 @@ use crate::{
 pub struct AuthService {
     pub(crate) pool: PgPool,
     pub(crate) cfg: Arc<AuthConfig>,
-    pub(crate) jwt: JwtCodec,
+    /// Shared: the service is cloned for every request and the keys are
+    /// heap buffers.
+    pub(crate) jwt: Arc<JwtCodec>,
     pub(crate) passwords: PasswordService,
     pub(crate) limiter: Arc<dyn LoginLimiter>,
     pub(crate) policy: PolicyEngine,
@@ -58,7 +60,7 @@ impl AuthService {
         Ok(AuthService {
             pool,
             cfg: Arc::new(cfg),
-            jwt,
+            jwt: Arc::new(jwt),
             passwords,
             limiter,
             policy: PolicyEngine::new(),
