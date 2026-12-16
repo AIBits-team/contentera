@@ -70,11 +70,17 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      # The server does not embed the admin (it is a separate static site), so no admin build is needed here.
+        with:
+          shared-key: clippy
+          cache-on-failure: false
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
-  rust-test:
-    name: tests (nextest, postgres 16)
+  partitions:
+    name: nextest partition ${{ matrix.shard }}/2
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -86,15 +92,15 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=3g
           --health-cmd "pg_isready -U contentera -d contentera"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # TODO: NATS JetStream and Valkey service containers when tests need them.
-      # NATS needs the `-js` flag, which service containers cannot pass; start it in a
-      # step with `docker run -d -p 4222:4222 nats:2-alpine -js` instead.
     env:
       # The integration tests read TEST_DATABASE_URL (they create throw-away schemas/databases in it).
+      # Reduce linker work and cache size while retaining debug assertions.
+      CARGO_PROFILE_TEST_DEBUG: "0"
       TEST_DATABASE_URL: postgres://contentera:contentera@localhost:5432/contentera
     steps:
       - name: Check out (SHA-256 repository)
@@ -115,12 +121,25 @@ jobs:
           git checkout --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: nextest
+          save-if: ${{ matrix.shard == 1 }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - run: cargo nextest run --workspace --all-features --locked
-      # Doctests are not run by nextest.
-      - run: cargo test --workspace --all-features --locked --doc
+      - run: cargo nextest run --workspace --all-features --locked --partition hash:${{ matrix.shard }}/2
+      - name: Doctests
+        if: matrix.shard == 1
+        run: cargo test --workspace --all-features --locked --doc
+
+  # Preserve the original required check and reject failed or cancelled partitions.
+  rust-test:
+    name: tests (nextest, postgres 16)
+    needs: partitions
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.partitions.result }}" = success
 
   cargo-deny:
     name: cargo-deny
@@ -179,7 +198,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: admin/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --prefer-offline
       - run: pnpm run check
       - run: pnpm run lint
       - run: pnpm run test
@@ -191,8 +210,40 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  changes:
+    name: Classify pull request
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      # The synthetic merge and its first parent give the complete PR diff,
+      # including both sides of renames, without the changed-files API limit.
+      - id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          git diff --no-renames --name-only -z FETCH_HEAD^1 FETCH_HEAD > "$RUNNER_TEMP/paths"
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              *.md|*.markdown|*.rst) ;;
+              *) exit 0 ;;
+            esac
+          done < "$RUNNER_TEMP/paths"
+          if [[ -s "$RUNNER_TEMP/paths" ]]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   docker:
     name: packaged first install
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Check out (SHA-256 repository)
@@ -232,10 +283,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
+          cache-dependency-path: admin/pnpm-lock.yaml
       - name: Publish in the admin and read through REST
         working-directory: admin
         run: |
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --prefer-offline
           node e2e/first-install.mjs
       - name: Compose logs
         if: failure()
