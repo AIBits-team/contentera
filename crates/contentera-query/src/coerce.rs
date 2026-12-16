@@ -23,6 +23,8 @@ pub enum Bind {
     Bool(bool),
     Uuid(Uuid),
     UuidArray(Vec<Uuid>),
+    /// Positions of many-to-many links (ADR-019).
+    I32Array(Vec<i32>),
     Json(Json),
     /// Validated decimal text, cast to `numeric` in SQL.
     Numeric(String),

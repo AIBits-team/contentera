@@ -148,6 +148,8 @@ pub async fn record_items(
         };
         entries.push((activity, Some(revision)));
     }
+    // A keyed request's write commits with its log entry (ADR-021).
+    crate::idempotency::mark_committed(conn).await?;
     audit
         .record_batch(conn, entries)
         .await
@@ -171,14 +173,7 @@ impl ApplyHook for SchemaAudit<'_> {
         change: &Change,
         report: &ChangeReport,
     ) -> contentera_core::Result<()> {
-        let name = match change {
-            Change::CreateCollection(def) => def.name.clone(),
-            Change::DropCollection { collection }
-            | Change::UpdateCollection { collection, .. }
-            | Change::AddField { collection, .. }
-            | Change::UpdateField { collection, .. }
-            | Change::DropField { collection, .. } => collection.clone(),
-        };
+        let name = change.collection().to_string();
         // Pending draft versions (ADR-017) follow the schema: a dropped
         // collection, or one that turned its workflow off, has none any
         // more; a dropped or renamed field is dropped or renamed in them.
@@ -239,6 +234,7 @@ impl ApplyHook for SchemaAudit<'_> {
             "class": report.class.as_str(),
             "operations": report.operations.iter().map(|o| o.kind.clone()).collect::<Vec<_>>(),
         });
+        crate::idempotency::mark_committed_core(tx).await?;
         let activity =
             ActivityRecord::new(Actor::from_accountability(self.who), actions::SCHEMA_APPLY)
                 .item(SCHEMA_COLLECTION, name.clone())

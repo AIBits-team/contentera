@@ -409,3 +409,65 @@ fn shared_acked(events: &[SchemaEvent]) -> Vec<i64> {
         .filter_map(|e| e.version)
         .collect()
 }
+
+/// No write of the load was applied twice: the activity log of the data
+/// collections holds at most one revision per item and `n` (every update
+/// writes a new `n`, so a second revision with the same one is a write applied
+/// twice, typically a retry) and at most one delete per item. Duplicated
+/// creates show up as `duplicate_row` in [`check_ledger`].
+pub async fn check_applied_once(shared: &Shared, main_url: &str) {
+    let colls: Vec<String> = ALL_DATA.iter().map(|c| c.to_string()).collect();
+    let mut c = match connect(main_url).await {
+        Ok(c) => c,
+        Err(e) => {
+            shared.violation("verify_failed", format!("activity log check: {e}"));
+            return;
+        }
+    };
+    let twice = sqlx::query(
+        "SELECT collection, item_key, data->>'n' AS n, count(*) AS times FROM ochna_revisions \
+         WHERE collection = ANY($1) AND data IS NOT NULL \
+         GROUP BY collection, item_key, data->>'n' HAVING count(*) > 1 \
+         ORDER BY collection, item_key LIMIT 50",
+    )
+    .bind(&colls)
+    .fetch_all(&mut c)
+    .await;
+    let deleted_twice = sqlx::query(
+        "SELECT collection, item_key, NULL::text AS n, count(*) AS times FROM ochna_activity \
+         WHERE collection = ANY($1) AND action = 'item.delete' \
+         GROUP BY collection, item_key HAVING count(*) > 1 \
+         ORDER BY collection, item_key LIMIT 50",
+    )
+    .bind(&colls)
+    .fetch_all(&mut c)
+    .await;
+    let mut found = 0;
+    for rows in [twice, deleted_twice] {
+        let rows = match rows {
+            Ok(r) => r,
+            Err(e) => {
+                shared.violation("verify_failed", format!("activity log check: {e}"));
+                continue;
+            }
+        };
+        for r in rows {
+            found += 1;
+            let coll: String = r.try_get("collection").unwrap_or_default();
+            let key: String = r.try_get("item_key").unwrap_or_default();
+            let n: Option<String> = r.try_get("n").unwrap_or_default();
+            let times: i64 = r.try_get("times").unwrap_or_default();
+            let what = match n {
+                Some(n) => format!("written with n={n}"),
+                None => "deleted".to_string(),
+            };
+            shared.violation(
+                "applied_twice",
+                format!("{coll}/{key} was {what} {times} times (activity log)"),
+            );
+        }
+    }
+    if found == 0 {
+        shared.log("activity log: no write applied twice");
+    }
+}

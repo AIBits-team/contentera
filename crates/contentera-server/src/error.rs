@@ -128,12 +128,13 @@ fn query_status(e: &QueryError) -> StatusCode {
         | QueryError::TooManyConditions { .. }
         | QueryError::FilterTooDeep { .. }
         | QueryError::LimitExceeded(_)
-        | QueryError::InvalidOperation(_) => StatusCode::BAD_REQUEST,
+        | QueryError::InvalidOperation(_)
+        | QueryError::InvalidReference { .. } => StatusCode::BAD_REQUEST,
         QueryError::UnresolvedVariable(_) | QueryError::FieldNotAllowed { .. } => {
             StatusCode::FORBIDDEN
         }
         QueryError::NotSupported(_) => StatusCode::NOT_IMPLEMENTED,
-        QueryError::Conflict { .. } => StatusCode::CONFLICT,
+        QueryError::Conflict { .. } | QueryError::RelationRestricted { .. } => StatusCode::CONFLICT,
         QueryError::Database(_) | QueryError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -174,7 +175,7 @@ impl IntoResponse for ApiError {
 /// `503 database_unavailable` with `Retry-After`: the database cannot be
 /// reached right now (a lost connection, a pool that timed out, a server that
 /// is restarting). Clients and load balancers can tell it from a bug (500).
-fn unavailable_response(cause: &sqlx::Error) -> Response {
+pub(crate) fn unavailable_response(cause: &sqlx::Error) -> Response {
     error!(error = %cause, "database unavailable");
     let mut resp = respond(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -250,6 +251,29 @@ fn query_response(e: QueryError) -> Response {
                 e.code(),
                 &e.to_string(),
                 Some(json!({ "field": field })),
+            );
+        }
+        QueryError::InvalidReference {
+            field,
+            relation,
+            target,
+        } => {
+            return respond(
+                status,
+                e.code(),
+                &e.to_string(),
+                Some(json!({ "field": field, "relation": relation, "target": target })),
+            );
+        }
+        QueryError::RelationRestricted {
+            relation,
+            constraint,
+        } => {
+            return respond(
+                status,
+                e.code(),
+                &e.to_string(),
+                Some(json!({ "relation": relation, "constraint": constraint })),
             );
         }
         _ => {}

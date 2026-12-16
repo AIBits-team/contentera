@@ -160,7 +160,95 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
         ],
         // Registry-only: the planner marks these `flex` and never compiles them.
         Operation::SetFlexOptions { .. } | Operation::PromoteCollection { .. } => Vec::new(),
+        Operation::SetRelationMeta { .. } => Vec::new(),
+        Operation::AddForeignKey {
+            table,
+            column,
+            constraint,
+            target_table,
+            on_delete,
+            validate,
+        } => vec![format!(
+            "ALTER TABLE {} ADD {}{}",
+            quote_ident(table),
+            fk_clause(constraint, column, target_table, *on_delete),
+            if *validate { "" } else { " NOT VALID" }
+        )],
+        Operation::DropForeignKey { table, constraint } => vec![format!(
+            "ALTER TABLE {} DROP CONSTRAINT {}",
+            quote_ident(table),
+            quote_ident(constraint)
+        )],
+        Operation::AlterForeignKey {
+            table,
+            column,
+            constraint,
+            target_table,
+            on_delete,
+        } => vec![format!(
+            "ALTER TABLE {} DROP CONSTRAINT {}, ADD {} NOT VALID",
+            quote_ident(table),
+            quote_ident(constraint),
+            fk_clause(constraint, column, target_table, *on_delete)
+        )],
+        Operation::CreateJunctionTable {
+            table,
+            source_table,
+            target_table,
+            on_delete,
+        } => {
+            use crate::relation::{JUNCTION_POSITION, JUNCTION_SOURCE, JUNCTION_TARGET};
+            let (src, tgt) = (JUNCTION_SOURCE, JUNCTION_TARGET);
+            vec![
+                format!(
+                    "CREATE TABLE {t} ({s} uuid NOT NULL, {g} uuid NOT NULL, {p} integer NOT NULL DEFAULT 0, \
+                     CONSTRAINT {pk} PRIMARY KEY ({s}, {g}), {sfk}, {tfk})",
+                    t = quote_ident(table),
+                    s = quote_ident(src),
+                    g = quote_ident(tgt),
+                    p = quote_ident(JUNCTION_POSITION),
+                    pk = quote_ident(&crate::ident::fit_ident(table, "_pkey")),
+                    sfk = fk_clause(
+                        &crate::relation::fk_constraint(table, src),
+                        src,
+                        source_table,
+                        crate::relation::OnDelete::Cascade
+                    ),
+                    tfk = fk_clause(
+                        &crate::relation::fk_constraint(table, tgt),
+                        tgt,
+                        target_table,
+                        *on_delete
+                    ),
+                ),
+                format!(
+                    "CREATE INDEX {} ON {} ({})",
+                    quote_ident(&index_name(table, tgt, "key")),
+                    quote_ident(table),
+                    quote_ident(tgt)
+                ),
+            ]
+        }
+        Operation::DropJunctionTable { table } => {
+            vec![format!("DROP TABLE {}", quote_ident(table))]
+        }
     })
+}
+
+/// `CONSTRAINT "c" FOREIGN KEY ("col") REFERENCES "target" ("id") ON DELETE ...`
+fn fk_clause(
+    constraint: &str,
+    column: &str,
+    target_table: &str,
+    on_delete: crate::relation::OnDelete,
+) -> String {
+    format!(
+        "CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} (\"id\") ON DELETE {}",
+        quote_ident(constraint),
+        quote_ident(column),
+        quote_ident(target_table),
+        on_delete.sql()
+    )
 }
 
 /// sea-query column definition for a user field.
@@ -505,6 +593,64 @@ mod tests {
         assert_eq!(using_expr(Integer, Boolean, "n").unwrap(), r#"("n" <> 0)"#);
         assert!(using_expr(Uuid, Timestamp, "n").is_err());
         assert!(using_expr(Uuid, Integer, "n").is_err());
+    }
+
+    #[test]
+    fn relation_statements() {
+        use crate::relation::OnDelete;
+        let add = Operation::AddForeignKey {
+            table: "c_article".into(),
+            column: "author_id".into(),
+            constraint: "c_article_author_id_fkey".into(),
+            target_table: "c_person".into(),
+            on_delete: OnDelete::SetNull,
+            validate: false,
+        };
+        assert_eq!(
+            sql(&add),
+            vec![
+                r#"ALTER TABLE "c_article" ADD CONSTRAINT "c_article_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "c_person" ("id") ON DELETE SET NULL NOT VALID"#
+            ]
+        );
+        let alter = Operation::AlterForeignKey {
+            table: "c_article".into(),
+            column: "author_id".into(),
+            constraint: "c_article_author_id_fkey".into(),
+            target_table: "c_person".into(),
+            on_delete: OnDelete::Cascade,
+        };
+        assert_eq!(
+            sql(&alter),
+            vec![
+                r#"ALTER TABLE "c_article" DROP CONSTRAINT "c_article_author_id_fkey", ADD CONSTRAINT "c_article_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "c_person" ("id") ON DELETE CASCADE NOT VALID"#
+            ]
+        );
+        assert_eq!(
+            sql(&Operation::DropForeignKey {
+                table: "c_article".into(),
+                constraint: "c_article_author_id_fkey".into()
+            }),
+            vec![r#"ALTER TABLE "c_article" DROP CONSTRAINT "c_article_author_id_fkey""#]
+        );
+        let j = Operation::CreateJunctionTable {
+            table: "j_post__tags".into(),
+            source_table: "c_post".into(),
+            target_table: "c_tag".into(),
+            on_delete: OnDelete::Restrict,
+        };
+        assert_eq!(
+            sql(&j),
+            vec![
+                r#"CREATE TABLE "j_post__tags" ("source_id" uuid NOT NULL, "target_id" uuid NOT NULL, "position" integer NOT NULL DEFAULT 0, CONSTRAINT "j_post__tags_pkey" PRIMARY KEY ("source_id", "target_id"), CONSTRAINT "j_post__tags_source_id_fkey" FOREIGN KEY ("source_id") REFERENCES "c_post" ("id") ON DELETE CASCADE, CONSTRAINT "j_post__tags_target_id_fkey" FOREIGN KEY ("target_id") REFERENCES "c_tag" ("id") ON DELETE RESTRICT)"#.to_string(),
+                r#"CREATE INDEX "j_post__tags_target_id_key" ON "j_post__tags" ("target_id")"#.to_string(),
+            ]
+        );
+        assert_eq!(
+            sql(&Operation::DropJunctionTable {
+                table: "j_post__tags".into()
+            }),
+            vec![r#"DROP TABLE "j_post__tags""#]
+        );
     }
 
     #[test]

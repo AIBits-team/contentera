@@ -23,6 +23,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 # Workspace members must exist for cargo to load the workspace, even though only contentera-server is built.
 COPY conformance/ conformance/
+ARG CONTENTERA_RELEASE_VERSION
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/app/target \

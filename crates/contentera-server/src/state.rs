@@ -36,6 +36,8 @@ pub struct AppState {
     pub omni: Option<contentera_omni::Omni>,
     /// This node runs the delivery worker.
     pub omni_worker: bool,
+    /// `Idempotency-Key` handling (ADR-021).
+    pub idempotency: crate::idempotency::Runtime,
 }
 
 impl AppState {
@@ -64,6 +66,7 @@ impl AppState {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             omni: None,
             omni_worker: false,
+            idempotency: crate::idempotency::Runtime::default(),
         }
     }
 
@@ -106,6 +109,20 @@ impl AppState {
     /// Abandon requests that take longer than this (zero: no limit).
     pub fn with_request_timeout(mut self, limit: std::time::Duration) -> Self {
         self.request_timeout = limit;
+        self
+    }
+
+    /// Keep idempotency records with these settings; buffer keyed request
+    /// bodies up to `body_limit`.
+    pub fn with_idempotency(
+        mut self,
+        settings: contentera_db::idempotency::Settings,
+        body_limit: usize,
+    ) -> Self {
+        self.idempotency = crate::idempotency::Runtime {
+            settings,
+            body_limit,
+        };
         self
     }
 

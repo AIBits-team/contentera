@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::{
     call::{Call, Reply},
     names::{NS_XSI, SoapVersion, TNS, Verb, operation_name, response_name},
-    types::{Scalar, field_info, fields_of, json_to_text},
+    types::{Scalar, field_info, fields_of, is_link_list, json_to_text, link_lists},
     writer::Writer,
 };
 
@@ -44,10 +44,31 @@ fn write_record(w: &mut Writer, c: &CollectionDef, name: &str, rec: &Record) {
             scalar(w, f.name, f.ty, v);
         }
     }
+    for name in link_lists(c) {
+        if let Some(v) = rec.get(name) {
+            links(w, name, v);
+        }
+    }
     for (k, v) in rec {
-        if field_info(c, k).is_none() {
+        if field_info(c, k).is_none() && !is_link_list(c, k) {
             scalar(w, k, FieldType::Text, v);
         }
+    }
+    w.close();
+}
+
+/// A many-to-many value: `<tags><id>...</id><id>...</id></tags>`; anything
+/// but a list as text (or nil), so that the server refuses it like REST.
+fn links(w: &mut Writer, name: &str, v: &Value) {
+    let Value::Array(ids) = v else {
+        return scalar(w, name, FieldType::Text, v);
+    };
+    w.open(name, &[]);
+    for id in ids {
+        match id {
+            Value::String(s) => w.leaf("id", &[], s),
+            other => w.leaf("id", &[], &other.to_string()),
+        };
     }
     w.close();
 }

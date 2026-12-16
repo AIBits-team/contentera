@@ -59,6 +59,12 @@ impl Cluster {
                 ADMIN_PASSWORD.to_string(),
             ),
             ("CONTENTERA_DB_MAX_CONNECTIONS".to_string(), "8".to_string()),
+            // A short lease, so that retries take over the claims of killed
+            // and frozen nodes within the run (and the fencing is exercised).
+            (
+                "CONTENTERA_IDEMPOTENCY_LEASE_SECS".to_string(),
+                "6".to_string(),
+            ),
             (
                 "CONTENTERA_FLEX_DB_MAX_CONNECTIONS".to_string(),
                 "8".to_string(),

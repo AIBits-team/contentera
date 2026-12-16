@@ -21,6 +21,8 @@ contentera-chaos: chaos test of three contentera-server processes (docs/resilien
   --server-bin P    contentera-server binary (default: cargo build -p contentera-server; or CONTENTERA_SERVER_BIN)
   --pg-bin DIR      PostgreSQL bin directory (default: PGBIN, pg_config, /usr/lib/postgresql/*)
   --pg-ports A,B    ports of the main and the flex PostgreSQL (default: free ports)
+  --unkeyed-retries negative control: the retrying client repeats writes without an Idempotency-Key
+                    (the run must then fail with duplicate_row / applied_twice)
 ";
 
 fn main() -> ExitCode {
@@ -78,6 +80,7 @@ fn main() -> ExitCode {
             "--rps" => cfg.rps = val().parse().unwrap_or(80),
             "--workdir" => cfg.workdir = Some(PathBuf::from(val())),
             "--keep" => cfg.keep = true,
+            "--unkeyed-retries" => cfg.retries = contentera_chaos::load::Retries::Unkeyed,
             "--server-bin" => cfg.server_bin = Some(PathBuf::from(val())),
             "--pg-bin" => cfg.pg_bin = Some(PathBuf::from(val())),
             "--pg-ports" => {

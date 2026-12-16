@@ -149,6 +149,8 @@ pub struct ServerOptions {
     pub omni: Option<contentera_omni::OmniSettings>,
     /// Scheduled publishing (`CONTENTERA_SCHEDULER_*`).
     pub scheduler: SchedulerOptions,
+    /// `Idempotency-Key` records (`CONTENTERA_IDEMPOTENCY_*`, ADR-021).
+    pub idempotency: crate::idempotency::IdempotencyOptions,
 }
 
 impl ServerOptions {
@@ -166,6 +168,7 @@ impl ServerOptions {
             flex: None,
             omni: None,
             scheduler: SchedulerOptions::default(),
+            idempotency: crate::idempotency::IdempotencyOptions::default(),
         }
     }
 
@@ -275,6 +278,7 @@ impl ServerOptions {
             flex,
             omni,
             scheduler: SchedulerOptions::from_lookup(&get)?,
+            idempotency: crate::idempotency::IdempotencyOptions::from_lookup(&get)?,
         })
     }
 }

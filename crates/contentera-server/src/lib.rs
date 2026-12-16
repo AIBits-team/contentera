@@ -14,6 +14,7 @@ pub mod error;
 pub mod extract;
 pub mod flex;
 pub mod graphql;
+pub mod idempotency;
 pub mod mcp;
 pub mod openapi;
 pub mod routes;
@@ -31,6 +32,7 @@ use contentera_schema::{
 use sqlx::PgPool;
 
 pub use config::{AdminBootstrap, CorsPolicy, SchedulerOptions, ServerOptions};
+pub use idempotency::IdempotencyOptions;
 pub use state::AppState;
 
 /// Fallback reload interval of the permission policy (changes normally arrive
@@ -119,6 +121,7 @@ pub struct Node {
     _sync: SyncTasks,
     _policy: ListenerHandle,
     _purge: Task,
+    _idempotency_purge: Task,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
 }
 
@@ -232,7 +235,11 @@ impl Node {
             .with_graphql(opts.graphql.clone())
             .with_soap(opts.soap.clone())
             .with_mcp(opts.mcp.clone())
-            .with_request_timeout(opts.request_timeout);
+            .with_request_timeout(opts.request_timeout)
+            .with_idempotency(
+                opts.idempotency.settings(opts.request_timeout),
+                opts.body_limit,
+            );
         let changesets = state.changesets.clone();
         let enforcer = state.enforcer();
         let scheduler = Task(opts.scheduler.interval.map(|every| {
@@ -254,6 +261,23 @@ impl Node {
                 }
             })
         }));
+        // Expired idempotency records (ADR-021). Every node purges; the
+        // statement skips rows another node is deleting.
+        let idempotency_purge = Task(opts.idempotency.purge_interval.map(|every| {
+            let pool = service.pool().clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(every);
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tick.tick().await;
+                    match idempotency::purge(&pool).await {
+                        Ok(0) => {}
+                        Ok(n) => tracing::debug!(deleted = n, "expired idempotency records purged"),
+                        Err(e) => tracing::warn!(error = %e, "purging idempotency records failed"),
+                    }
+                }
+            })
+        }));
         let router = routes::router(state, &opts.cors, opts.body_limit);
         Ok(Node {
             service,
@@ -267,6 +291,7 @@ impl Node {
             _sync: sync,
             _policy: policy,
             _purge: purge,
+            _idempotency_purge: idempotency_purge,
             _omni_worker: omni_worker,
         })
     }
@@ -294,6 +319,7 @@ impl Node {
             _sync: sync,
             _policy: policy,
             _purge: purge,
+            _idempotency_purge: idempotency_purge,
             _omni_worker: mut omni_worker,
             ..
         } = self;
@@ -314,6 +340,7 @@ impl Node {
             tokio::join!(
                 scheduler.stop(),
                 purge.stop(),
+                idempotency_purge.stop(),
                 sync.shutdown(),
                 policy.shutdown()
             );

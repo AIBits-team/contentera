@@ -48,8 +48,13 @@ fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
             HeaderName::from_static("mcp-protocol-version"),
             HeaderName::from_static("mcp-method"),
             HeaderName::from_static("mcp-name"),
+            HeaderName::from_static(crate::idempotency::HEADER),
         ])
-        .expose_headers([header::RETRY_AFTER, header::WWW_AUTHENTICATE])
+        .expose_headers([
+            header::RETRY_AFTER,
+            header::WWW_AUTHENTICATE,
+            HeaderName::from_static(crate::idempotency::REPLAYED),
+        ])
         .max_age(std::time::Duration::from_secs(600));
     match policy {
         CorsPolicy::None => None,
@@ -79,7 +84,7 @@ pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
         .fallback(no_such_route)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(body_limit))
-        // outermost of ours: bound every request, then make sure the schema is current
+        // bound every request, then make sure the schema is current
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             fresh_schema,
@@ -87,6 +92,11 @@ pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             request_timeout,
+        ))
+        // outside the timeout: a keyed request's 504 is seen and recorded
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::idempotency::middleware,
         ))
         .layer(TraceLayer::new_for_http());
     if let Some(layer) = cors_layer(cors) {

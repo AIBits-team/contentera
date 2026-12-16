@@ -11,7 +11,8 @@ use contentera_auth::{Action, PermissionInput};
 use contentera_core::Value;
 use contentera_query::Record;
 use contentera_schema::{
-    Change, CollectionDef, CollectionPatch, FieldDef, FieldPatch, FieldType, WorkflowMode,
+    Change, CollectionDef, CollectionPatch, FieldDef, FieldPatch, FieldType, OnDelete, RelationDef,
+    RelationPatch, WorkflowMode,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -89,6 +90,9 @@ pub enum SchemaOp {
         /// `draft_publish` gives the collection a content workflow (ADR-013).
         #[serde(default, skip_serializing_if = "is_no_workflow")]
         workflow: WorkflowMode,
+        /// Typed relations (ADR-019).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        relations: Vec<RelationDef>,
     },
     /// The annotations of `PATCH /schema/collections/{collection}` (metadata
     /// only, never DDL). Flex settings cannot be changed by a change set.
@@ -108,6 +112,65 @@ pub enum SchemaOp {
     },
     /// `DELETE /schema/collections/{collection}/fields/{field}`.
     DropField { collection: String, field: String },
+    /// `POST /schema/collections/{collection}/relations` with the relation
+    /// as `relation` (ADR-019).
+    AddRelation {
+        collection: String,
+        relation: RelationDef,
+    },
+    /// `PATCH /schema/collections/{collection}/relations/{relation}` with
+    /// the body as `patch`.
+    UpdateRelation {
+        collection: String,
+        relation: String,
+        patch: RelationPatchJson,
+    },
+    /// `DELETE /schema/collections/{collection}/relations/{relation}`.
+    DropRelation {
+        collection: String,
+        relation: String,
+    },
+}
+
+/// The body of `PATCH .../relations/{relation}`. `null` removes the inverse
+/// or clears an annotation; an absent key leaves it alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationPatchJson {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_delete: Option<OnDelete>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub inverse: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub description: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub agent_hint: Option<Option<String>>,
+}
+
+impl From<&RelationPatchJson> for RelationPatch {
+    fn from(p: &RelationPatchJson) -> Self {
+        RelationPatch {
+            on_delete: p.on_delete,
+            required: p.required,
+            inverse: p.inverse.clone(),
+            description: p.description.clone(),
+            agent_hint: p.agent_hint.clone(),
+        }
+    }
 }
 
 /// The body of `PATCH .../fields/{field}`. `"default": null` clears the
@@ -243,11 +306,13 @@ impl SchemaOp {
                 description,
                 agent_hint,
                 workflow,
+                relations,
             } => {
                 let mut def = CollectionDef::new(name.clone(), fields.clone());
                 def.description = description.clone();
                 def.agent_hint = agent_hint.clone();
                 def.workflow = *workflow;
+                def.relations = relations.clone();
                 Change::CreateCollection(def)
             }
             SchemaOp::UpdateCollection { collection, patch } => Change::UpdateCollection {
@@ -274,6 +339,29 @@ impl SchemaOp {
                 collection: collection.clone(),
                 field: field.clone(),
             },
+            SchemaOp::AddRelation {
+                collection,
+                relation,
+            } => Change::AddRelation {
+                collection: collection.clone(),
+                relation: relation.clone(),
+            },
+            SchemaOp::UpdateRelation {
+                collection,
+                relation,
+                patch,
+            } => Change::UpdateRelation {
+                collection: collection.clone(),
+                relation: relation.clone(),
+                patch: patch.into(),
+            },
+            SchemaOp::DropRelation {
+                collection,
+                relation,
+            } => Change::DropRelation {
+                collection: collection.clone(),
+                relation: relation.clone(),
+            },
         }
     }
 
@@ -284,7 +372,10 @@ impl SchemaOp {
             | SchemaOp::UpdateCollection { collection, .. }
             | SchemaOp::AddField { collection, .. }
             | SchemaOp::UpdateField { collection, .. }
-            | SchemaOp::DropField { collection, .. } => collection,
+            | SchemaOp::DropField { collection, .. }
+            | SchemaOp::AddRelation { collection, .. }
+            | SchemaOp::UpdateRelation { collection, .. }
+            | SchemaOp::DropRelation { collection, .. } => collection,
         }
     }
 
@@ -296,6 +387,9 @@ impl SchemaOp {
             SchemaOp::AddField { .. } => "add_field",
             SchemaOp::UpdateField { .. } => "update_field",
             SchemaOp::DropField { .. } => "drop_field",
+            SchemaOp::AddRelation { .. } => "add_relation",
+            SchemaOp::UpdateRelation { .. } => "update_relation",
+            SchemaOp::DropRelation { .. } => "drop_relation",
         }
     }
 }
@@ -355,6 +449,22 @@ impl ChangeOp {
                 SchemaOp::DropField { collection, field } => {
                     format!("drop field '{field}' of '{collection}'")
                 }
+                SchemaOp::AddRelation {
+                    collection,
+                    relation,
+                } => format!(
+                    "add relation '{}' ({} -> '{}') to '{collection}'",
+                    relation.name, relation.kind, relation.target
+                ),
+                SchemaOp::UpdateRelation {
+                    collection,
+                    relation,
+                    ..
+                } => format!("change relation '{relation}' of '{collection}'"),
+                SchemaOp::DropRelation {
+                    collection,
+                    relation,
+                } => format!("drop relation '{relation}' of '{collection}'"),
             },
             ChangeOp::ItemCreate {
                 collection, data, ..
@@ -421,6 +531,14 @@ mod tests {
                    "patch": {"description": "Articles", "agent_hint": null}}),
             json!({"kind": "schema", "action": "update_field", "collection": "a", "field": "b",
                    "patch": {"description": "Shown in lists", "agent_hint": null}}),
+            json!({"kind": "schema", "action": "create_collection", "name": "article",
+                   "relations": [{"name": "author", "kind": "many_to_one", "target": "person"}]}),
+            json!({"kind": "schema", "action": "add_relation", "collection": "article",
+                   "relation": {"name": "tags", "kind": "many_to_many", "target": "tag"}}),
+            json!({"kind": "schema", "action": "update_relation", "collection": "article",
+                   "relation": "author", "patch": {"on_delete": "cascade", "inverse": null}}),
+            json!({"kind": "schema", "action": "drop_relation", "collection": "article",
+                   "relation": "author"}),
         ] {
             let op = parse(v.clone());
             assert_eq!(op.kind(), OpKind::Schema);
@@ -489,5 +607,19 @@ mod tests {
             }))
             .is_err()
         );
+        assert!(
+            serde_json::from_value::<ChangeOp>(json!({
+                "kind": "schema", "action": "update_relation", "collection": "a", "relation": "b",
+                "patch": {"kind": "many_to_many"}
+            }))
+            .is_err()
+        );
+        let ChangeOp::Schema(SchemaOp::UpdateRelation { patch, .. }) = parse(json!({
+            "kind": "schema", "action": "update_relation", "collection": "a", "relation": "b",
+            "patch": {"inverse": null}
+        })) else {
+            panic!()
+        };
+        assert_eq!(RelationPatch::from(&patch).inverse, Some(None));
     }
 }
