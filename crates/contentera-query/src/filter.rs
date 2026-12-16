@@ -258,7 +258,7 @@ impl Parser {
                     }
                 }
             } else {
-                self.field(key, val, &mut parts)?;
+                self.field(key, val, &mut parts, depth)?;
             }
         }
         Ok(match parts.len() {
@@ -267,7 +267,13 @@ impl Parser {
         })
     }
 
-    fn field(&mut self, field: &str, val: &Json, out: &mut Vec<Filter>) -> Result<()> {
+    fn field(
+        &mut self,
+        field: &str,
+        val: &Json,
+        out: &mut Vec<Filter>,
+        depth: usize,
+    ) -> Result<()> {
         let push = |this: &mut Self, op: Op, out: &mut Vec<Filter>| -> Result<()> {
             this.bump()?;
             out.push(Filter::Cond(Condition {
@@ -284,13 +290,19 @@ impl Parser {
                     )));
                 }
                 for (name, operand) in ops {
-                    if name.starts_with('_') {
+                    if matches!(name.as_str(), "_and" | "_or" | "_not") {
+                        // `{"author": {"_or": [{"name": ...}, ...]}}`: a
+                        // logical group inside a relation, every field of
+                        // which is a path below `author` (ADR-019, B2).
+                        let group = self.object(&single(name, operand.clone()), depth + 1)?;
+                        out.push(prefix_fields(group, field));
+                    } else if name.starts_with('_') {
                         let op = parse_op(field, name, operand)?;
                         push(self, op, out)?;
                     } else {
                         // `{"author": {"name": {...}}}` is `{"author.name": {...}}`:
                         // a path through a relation (ADR-019, B2).
-                        self.field(&format!("{field}.{name}"), operand, out)?;
+                        self.field(&format!("{field}.{name}"), operand, out, depth)?;
                     }
                 }
                 Ok(())
@@ -473,6 +485,20 @@ impl Filter {
     }
 }
 
+/// `f` with every condition's field put below `prefix` (`name` becomes
+/// `prefix.name`).
+fn prefix_fields(f: Filter, prefix: &str) -> Filter {
+    match f {
+        Filter::And(v) => Filter::And(v.into_iter().map(|c| prefix_fields(c, prefix)).collect()),
+        Filter::Or(v) => Filter::Or(v.into_iter().map(|c| prefix_fields(c, prefix)).collect()),
+        Filter::Not(c) => Filter::Not(Box::new(prefix_fields(*c, prefix))),
+        Filter::Cond(c) => Filter::Cond(Condition {
+            field: format!("{prefix}.{}", c.field),
+            op: c.op,
+        }),
+    }
+}
+
 fn single(key: &str, v: Json) -> Json {
     let mut m = Map::new();
     m.insert(key.to_string(), v);
@@ -595,6 +621,18 @@ mod tests {
         );
         let f = parse(json!({"tags": {"_contains": "x", "label": {"_in": ["a"]}}})).unwrap();
         assert_eq!(f.fields(), vec!["tags", "tags.label"]);
+        // logical groups inside a relation object apply below it
+        assert_eq!(
+            parse(json!({"author": {"_or": [{"name": "Ada"}, {"org": {"name": "x"}}]}})).unwrap(),
+            Filter::Or(vec![
+                cond("author.name", Op::Eq(json!("Ada"))),
+                cond("author.org.name", Op::Eq(json!("x"))),
+            ])
+        );
+        assert_eq!(
+            parse(json!({"tags": {"_not": {"label": "go"}}})).unwrap(),
+            Filter::Not(Box::new(cond("tags.label", Op::Eq(json!("go")))))
+        );
         // the canonical form uses the dotted name
         assert_eq!(
             parse(json!({"a": {"b": {"c": 1}}})).unwrap().to_json(),

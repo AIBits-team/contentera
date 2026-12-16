@@ -209,6 +209,9 @@ impl Enforcer {
         op: WorkflowOp,
     ) -> Result<Vec<Record>, ApiError> {
         let mut cx = self.prepare_workflow(self.schema.snapshot(), who, collection, &op, true)?;
+        if let Target::Filter(f) = &target {
+            self.relate(who, &mut cx, collection, Some(f))?;
+        }
         let mut tx = cx.backend.begin().await?;
         // Typed collections: publishing applies a pending draft version,
         // unpublishing folds it in (ADR-017).
@@ -268,6 +271,9 @@ impl Enforcer {
         change_set: Option<Uuid>,
     ) -> Result<Vec<Record>, ApiError> {
         let mut cx = self.prepare_workflow(snapshot, who, collection, &op, false)?;
+        if let Target::Filter(f) = &target {
+            self.relate(who, &mut cx, collection, Some(f))?;
+        }
         if matches!(cx.backend, Backend::Flex(_)) {
             return Err(ApiError::http(
                 StatusCode::NOT_IMPLEMENTED,

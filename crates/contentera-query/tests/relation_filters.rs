@@ -31,7 +31,8 @@ async fn blog(db: &TestDb) {
     .with_relation(RelationDef::many_to_one("org", "org").with_inverse("members"));
     let article = CollectionDef::new("article", vec![FieldDef::new("title", FieldType::String)])
         .with_relation(RelationDef::many_to_one("author", "person").with_inverse("articles"))
-        .with_relation(RelationDef::many_to_many("tags", "tag").with_inverse("articles"));
+        .with_relation(RelationDef::many_to_many("tags", "tag").with_inverse("articles"))
+        .with_relation(RelationDef::many_to_one("reviewer", "person"));
     for c in [person, article] {
         db.service
             .apply(
@@ -80,13 +81,13 @@ async fn data(db: &TestDb) -> Data {
         json!({"name": "Bob", "secret": "s-bob", "hidden": true, "org_id": init}),
     )
     .await;
-    create(db, "person", json!({"name": "Cy", "hidden": false})).await;
+    let cy = create(db, "person", json!({"name": "Cy", "hidden": false})).await;
     let t_rust = create(db, "tag", json!({"label": "rust"})).await;
     let t_go = create(db, "tag", json!({"label": "go"})).await;
     create(
         db,
         "article",
-        json!({"title": "a1", "author_id": ada, "tags": [t_rust, t_go]}),
+        json!({"title": "a1", "author_id": ada, "tags": [t_rust, t_go], "reviewer_id": cy}),
     )
     .await;
     create(
@@ -165,6 +166,18 @@ async fn paths_through_every_kind_of_relation() {
             "org",
             json!({"members.articles.tags.label": "rust"}),
             vec!["acme"],
+        ),
+        // an inverse without a declared name: `<source>_by_<key>`
+        (
+            "person",
+            json!({"article_by_reviewer_id.title": "a1"}),
+            vec!["Cy"],
+        ),
+        // a logical group inside a relation object
+        (
+            "article",
+            json!({"author": {"_or": [{"name": "Bob"}, {"org": {"name": "acme"}}]}}),
+            vec!["a1", "a2"],
         ),
         // combined with plain conditions and `_or`
         (

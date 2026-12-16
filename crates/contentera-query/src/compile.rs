@@ -118,10 +118,7 @@ pub fn related_collections(
             };
             let next = match c.relation(seg) {
                 Some(r) => r.target.clone(),
-                None => match relation::incoming(schema, &here)
-                    .into_iter()
-                    .find(|i| i.relation.inverse.as_deref() == Some(seg))
-                {
+                None => match inverse_named(schema, &here, seg) {
                     Some(i) => i.source.to_string(),
                     None => break,
                 },
@@ -131,6 +128,29 @@ pub fn related_collections(
         }
     }
     out
+}
+
+/// The relation of another collection whose inverse on `collection` is
+/// called `name`: its declared `inverse`, or, for a many-to-one without one,
+/// `<source>_by_<key field>` (the name REST `expand` and GraphQL use).
+fn inverse_named<'s>(
+    schema: &'s SchemaSnapshot,
+    collection: &str,
+    name: &str,
+) -> Option<relation::Incoming<'s>> {
+    let all = relation::incoming(schema, collection);
+    let declared = all
+        .iter()
+        .position(|i| i.relation.inverse.as_deref() == Some(name));
+    let i = declared.or_else(|| {
+        all.iter().position(|i| {
+            i.relation.inverse.is_none()
+                && i.relation
+                    .fk_field()
+                    .is_some_and(|fk| format!("{}_by_{fk}", i.source) == name)
+        })
+    })?;
+    all.into_iter().nth(i)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -570,10 +590,7 @@ impl<'a> Cx<'a> {
                 target,
             ));
         }
-        let inverse = relation::incoming(self.schema, &self.coll.name)
-            .into_iter()
-            .find(|i| i.relation.inverse.as_deref() == Some(name));
-        let Some(i) = inverse else {
+        let Some(i) = inverse_named(self.schema, &self.coll.name, name) else {
             return Err(QueryError::UnknownField {
                 collection: self.coll.name.clone(),
                 field: name.to_string(),
