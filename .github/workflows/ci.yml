@@ -120,6 +120,18 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$REF"
           git checkout --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
+      # The conformance suite opens thousands of authenticated connections.
+      # Optimize SCRAM hashing in dependencies while testing workspace code in debug.
+      - name: Optimize PostgreSQL connection setup
+        run: |
+          mkdir -p .cargo
+          cat >> .cargo/config.toml <<'TOML'
+
+          [profile.test.package.sqlx-postgres]
+          opt-level = 2
+          [profile.test.package.sha2]
+          opt-level = 3
+          TOML
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: nextest
