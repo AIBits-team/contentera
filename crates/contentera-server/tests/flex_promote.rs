@@ -499,9 +499,13 @@ async fn revisions_workflow_state_and_permissions_survive_the_move() {
         .post(&format!("/items/post/{live}/publish"), json!({}))
         .await;
     assert_eq!(s, StatusCode::OK, "{b}");
-    env.admin
+    // A published flex item that is edited gets a pending draft version
+    // (ADR-023); the draft moves with the promotion.
+    let (s, b) = env
+        .admin
         .patch(&format!("/items/post/{live}"), json!({"title": "live v2"}))
         .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
 
     let anon_sees = |env: &Env| {
         let anon = env.anon.clone();
@@ -531,7 +535,7 @@ async fn revisions_workflow_state_and_permissions_survive_the_move() {
         revs(&env, live.clone()).await,
         revs(&env, draft.clone()).await,
     );
-    assert_eq!(vis0, vec!["live v2"]);
+    assert_eq!(vis0, vec!["live"]);
     assert!(revs0.len() >= 3, "{revs0:?}");
 
     let (s, b) = env
@@ -550,12 +554,21 @@ async fn revisions_workflow_state_and_permissions_survive_the_move() {
         "revisions of the live item"
     );
     assert_eq!(revs(&env, draft.clone()).await, draft_revs0);
+    // the pending version is still there, over the typed row now
+    let (s, b) = env
+        .admin
+        .get(&format!("/items/post/{live}?version=draft"))
+        .await;
+    assert_eq!(
+        (s, &b["data"]["title"]),
+        (StatusCode::OK, &json!("live v2"))
+    );
     // the workflow keeps working on the typed table
     let (s, b) = editor
         .post(&format!("/items/post/{draft}/publish"), json!({}))
         .await;
     assert_eq!(s, StatusCode::OK, "{b}");
-    assert_eq!(anon_sees(&env).await, vec!["draft", "live v2"]);
+    assert_eq!(anon_sees(&env).await, vec!["draft", "live"]);
     // the schema change is in the activity log
     let (_, all) = env.admin.get("/activity?limit=200").await;
     assert!(
