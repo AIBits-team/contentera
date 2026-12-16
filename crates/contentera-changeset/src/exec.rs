@@ -178,23 +178,6 @@ impl Executor<'_> {
                 });
                 continue;
             }
-            if let ChangeOp::Permission { .. } = op {
-                let what = "permission changes";
-                if mode == Mode::Apply {
-                    return Err(ChangeSetError::NotSupported(format!(
-                        "operation {seq}: applying {what} through a change set is not supported yet"
-                    )));
-                }
-                plan.warnings.push(format!(
-                    "applying {what} through a change set is not supported yet"
-                ));
-                out.push(Outcome {
-                    plan,
-                    inverse: None,
-                });
-                continue;
-            }
-
             if mode == Mode::Trial {
                 savepoint(conn, "SAVEPOINT").await?;
             }
@@ -464,8 +447,26 @@ impl Executor<'_> {
                     false,
                 ))
             }
-            ChangeOp::Permission { .. } => {
-                Err(OpFailure::new("not_supported", "not supported yet"))
+            // Replace a role's permissions like `PUT /roles/{id}/permissions`,
+            // on this transaction; the inverse puts the old ones back. The
+            // service reloads the policy after the commit.
+            ChangeOp::Permission { role, permissions } => {
+                let auth = |e: contentera_auth::AuthError| OpFailure::new(e.code(), e.to_string());
+                let before = contentera_auth::permission_inputs_in(conn, *role)
+                    .await
+                    .map_err(auth)?;
+                let after =
+                    contentera_auth::replace_permissions_in(conn, *role, permissions.clone())
+                        .await
+                        .map_err(auth)?;
+                plan.affected_rows = (before.len() + after.len()) as u64;
+                Ok((
+                    Some(vec![ChangeOp::Permission {
+                        role: *role,
+                        permissions: before,
+                    }]),
+                    false,
+                ))
             }
         }
     }

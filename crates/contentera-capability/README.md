@@ -18,6 +18,8 @@ tools (`contentera-mcp`).
 | `src/registry.rs` | `CapabilityRegistry`: catalogue per caller (cached), keyword search, `invoke`. |
 | `src/host.rs` | The `Reads` / `Host` traits: the seam to the server. |
 | `src/providers/` | The core providers (`schema.*`, `items.*`, `change_sets.*`). |
+| `src/providers/rest.rs` | Reads of roles, users, tokens, agents and activity, answered by their REST route (`Reads::rest_get`). |
+| `src/providers/roles.rs` | `roles.permissions.set` (a permission operation in a change set). |
 | `src/providers/derive.rs` | JSON Schemas derived from field definitions (`items.<collection>.*`). |
 | `src/toolsets.rs` | Built-in toolsets: capability patterns shown as direct MCP tools at `/mcp/t/<name>`. |
 | `src/validate.rs` | Argument check against a capability's input schema. |

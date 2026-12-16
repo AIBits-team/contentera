@@ -507,7 +507,7 @@ async fn administrative_reads_answer_like_rest() {
     assert!(
         !hits
             .iter()
-            .any(|h| h.starts_with("roles.") || h == "users.list"),
+            .any(|h| h == "roles.list" || h == "roles.permissions.get" || h == "users.list"),
         "{hits:?}"
     );
     assert!(hits.iter().any(|h| h == "activity.search"), "{hits:?}");
@@ -597,6 +597,85 @@ async fn versions_restore_and_publish_are_change_sets() {
     let hits = find(&publisher, json!({"query": "publish", "domain": "items"})).await;
     assert!(
         hits.iter().all(|h| h.starts_with("items.page.")),
+        "{hits:?}"
+    );
+
+    env.cleanup().await;
+}
+
+// ------------------------------------------------------------------ M2 gate
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_sets_up_field_limited_permissions_and_nothing_applies_until_a_person_approves() {
+    let env = Env::new().await;
+    env.article_collection().await;
+    env.article(json!({"title": "alpha", "secret": "s3cret"}))
+        .await;
+    let role = env.role("contributor").await;
+    let (_, person) = env.user("contributor", Some(&role)).await;
+    let (s, _) = person.get("/items/article").await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "no permissions yet");
+
+    // Even at the highest autonomy level, a permission change waits.
+    let cap = admin_role(&env).await;
+    let (_, claude) = agent(
+        &env,
+        json!({"name": "Admin helper", "cap_role_id": cap, "autonomy_level": "publish"}),
+    )
+    .await;
+    let hits = find(&claude, json!({"query": "permissions"})).await;
+    assert!(
+        hits.iter().any(|h| h == "roles.permissions.set"),
+        "{hits:?}"
+    );
+    let d = ok(
+        &claude,
+        "describe_capability",
+        json!({"names": ["roles.permissions.set"]}),
+    )
+    .await;
+    assert_eq!(d["capabilities"][0]["risk"], "security", "{d}");
+    let p = invoke(
+        &claude,
+        "roles.permissions.set",
+        json!({"role": role, "reason": "contributors read titles", "permissions": [
+            {"collection": "article", "action": "read", "fields": ["title", "views"]}
+        ]}),
+    )
+    .await;
+    assert_eq!(p["applied"], false, "{p}");
+    assert_eq!(p["decision"]["outcome"], "needs_approval", "{p}");
+    assert_eq!(p["change_set"]["ops"][0]["kind"], "permission", "{p}");
+    let id = p["id"].as_str().unwrap().to_string();
+    let (s, _) = person.get("/items/article").await;
+    assert_eq!(
+        s,
+        StatusCode::FORBIDDEN,
+        "nothing applied before the approval"
+    );
+    // The agent cannot approve its own proposal.
+    let (s, _) = claude
+        .post(&format!("/change-sets/{id}/approve"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // A person approves: the permissions are live, limited to the fields.
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{id}/approve"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["data"]["status"], "applied", "{b}");
+    let (s, b) = person.get("/items/article").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["data"][0]["title"], "alpha", "{b}");
+    assert!(b["data"][0].get("secret").is_none(), "{b}");
+
+    // An agent without administrator rights does not see the capability.
+    let (_, plain) = agent(&env, json!({"name": "Plain", "cap_role_id": role})).await;
+    let hits = find(&plain, json!({"query": "permissions"})).await;
+    assert!(
+        !hits.iter().any(|h| h == "roles.permissions.set"),
         "{hits:?}"
     );
 

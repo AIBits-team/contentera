@@ -49,7 +49,7 @@ pub use policy::{
 };
 pub use scope::CapabilityScope;
 pub use secret::SecretString;
-pub use service::AuthService;
+pub use service::{AuthService, permission_inputs_in, replace_permissions_in};
 pub use session::{RefreshDecision, RefreshState, evaluate_refresh};
 pub use sessions::bearer_from_header;
 pub use throttle::{LoginLimiter, MemoryLoginThrottle, NoLimit, ThrottleConfig};

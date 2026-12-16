@@ -105,10 +105,6 @@ const EXCLUDED: &[(&str, &str)] = &[
         "DELETE /roles/{id}",
         "Security: managing roles needs an Ext operation (follow-up)",
     ),
-    (
-        "PUT /roles/{id}/permissions",
-        "Security: needs applying permission operations in change sets (follow-up)",
-    ),
     ("POST /users", "Security: people manage people"),
     ("PATCH /users/{id}", "Security: people manage people"),
     ("DELETE /users/{id}", "Security: people manage people"),
