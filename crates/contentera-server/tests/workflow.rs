@@ -959,7 +959,7 @@ async fn the_background_task_publishes_by_itself() {
 // -------------------------------------------------------------------- flex
 
 #[tokio::test(flavor = "multi_thread")]
-async fn flex_collections_publish_and_hide_drafts_but_do_not_schedule() {
+async fn flex_collections_publish_hide_drafts_and_schedule() {
     let env = Env::with_flex().await;
     let (s, b) = env
         .admin
@@ -1013,17 +1013,33 @@ async fn flex_collections_publish_and_hide_drafts_but_do_not_schedule() {
     let (_, b) = env.anon.get("/items/page").await;
     assert_eq!(titles(&b), Vec::<String>::new());
 
-    // scheduling needs the typed store's row locks
+    // scheduling works on flex collections too (ADR-023): the item is
+    // locked in the flex database while the scheduler applies it
     let (s, b) = editor
         .put(
             &format!("/items/page/{id}/schedule"),
             json!({"publish_at": in_future(3600)}),
         )
         .await;
-    assert_eq!(
-        (s, code(&b)),
-        (StatusCode::NOT_IMPLEMENTED, "not_supported")
-    );
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert!(b["data"]["publish_at"].is_string(), "{b}");
+    let enf = &env.node.enforcer;
+    let run = enf.run_scheduled(Utc::now(), 100).await.unwrap();
+    assert_eq!(run.total(), 0);
+    let run = enf
+        .run_scheduled(Utc::now() + Duration::hours(2), 100)
+        .await
+        .unwrap();
+    assert_eq!((run.published, run.unpublished), (1, 0));
+    let (_, b) = env.anon.get("/items/page").await;
+    assert_eq!(titles(&b), ["one"]);
+    let (_, b) = env.admin.get(&format!("/items/page/{id}")).await;
+    assert!(b["data"]["publish_at"].is_null(), "{b}");
+    let run = enf
+        .run_scheduled(Utc::now() + Duration::hours(2), 100)
+        .await
+        .unwrap();
+    assert_eq!(run.total(), 0);
     env.cleanup().await;
 }
 

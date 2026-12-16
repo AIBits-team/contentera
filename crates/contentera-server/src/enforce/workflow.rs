@@ -264,7 +264,7 @@ impl Enforcer {
                 StatusCode::NOT_IMPLEMENTED,
                 "not_supported",
                 format!(
-                    "'{collection}' is a flex collection; change sets cannot write flex collections yet"
+                    "'{collection}' has a flex part; change sets cannot write flex or hybrid collections yet"
                 ),
             ));
         }
