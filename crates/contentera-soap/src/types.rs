@@ -48,6 +48,19 @@ pub fn fields_of(c: &CollectionDef) -> Vec<FieldInfo<'_>> {
     out
 }
 
+/// The many-to-many relations of a collection (ADR-019): an element holding
+/// the linked ids as `<id>` children, in link order.
+pub fn link_lists(c: &CollectionDef) -> impl Iterator<Item = &str> {
+    c.relations
+        .iter()
+        .filter(|r| r.is_many_to_many())
+        .map(|r| r.name.as_str())
+}
+
+pub fn is_link_list(c: &CollectionDef, name: &str) -> bool {
+    link_lists(c).any(|n| n == name)
+}
+
 pub fn field_info<'a>(c: &'a CollectionDef, name: &str) -> Option<FieldInfo<'a>> {
     fields_of(c).into_iter().find(|f| f.name == name)
 }

@@ -132,6 +132,22 @@ fn collection_schemas(c: &CollectionDef) -> [(String, Value); 3] {
             required.push(Value::String(f.name.clone()));
         }
     }
+    // A many-to-many relation (ADR-019): the linked ids, in order; a write
+    // replaces the whole list.
+    for r in c.relations.iter().filter(|r| r.is_many_to_many()) {
+        let mut s = json!({
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" },
+            "description": format!(
+                "Ids of the linked `{}` items (relation `{}`), in order. A write replaces the whole list; `[]` removes every link.",
+                r.target, r.name
+            ),
+        });
+        read_props.insert(r.name.clone(), s.clone());
+        s["maxItems"] = json!(contentera_query::MAX_BATCH);
+        s["uniqueItems"] = json!(true);
+        write_props.insert(r.name.clone(), s);
+    }
     let generic = "A stored item. A role may see only a subset of the fields; the system columns are always present.";
     let mut read = json!({
         "type": "object",
@@ -179,7 +195,7 @@ fn item_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
     let id_param = json!({ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } });
     let fields_param = json!({ "name": "fields", "in": "query", "description": "comma separated field names; `*` = all readable", "schema": { "type": "string" } });
 
-    let expand_param = json!({ "name": "expand", "in": "query", "description": "comma separated relations to embed: `<collection>` for a many-to-one through a `uuid` field `<collection>_id`, `<source>_by_<field>` for the reverse (one level; the related collection's permissions apply)", "schema": { "type": "string" } });
+    let expand_param = json!({ "name": "expand", "in": "query", "description": "comma separated relations to embed (one level; the related collection's permissions apply): a typed relation by its name (many-to-one: the item or null; many-to-many: the items replace the ids, in order) or its inverse (an array); and by convention `<collection>` for a many-to-one through a `uuid` field `<collection>_id`, `<source>_by_<field>` for the reverse", "schema": { "type": "string" } });
     let list_params = json!([
         fields_param,
         expand_param,

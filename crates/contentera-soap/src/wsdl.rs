@@ -26,7 +26,7 @@ use crate::{
         NS_SOAP_HTTP, NS_WSDL, NS_WSDL_SOAP11, NS_WSDL_SOAP12, NS_XS, TNS, Verb, operation_name,
         response_name,
     },
-    types::{MAX_IN_VALUES, OperandShape, Scalar, fields_of, operand_shape, xsd_type},
+    types::{MAX_IN_VALUES, OperandShape, Scalar, fields_of, link_lists, operand_shape, xsd_type},
     writer::Writer,
 };
 
@@ -344,6 +344,23 @@ fn write_shared(w: &mut Writer) {
     w.close();
     w.close();
 
+    w.open("xs:complexType", &[("name", "IdList")]);
+    doc(
+        w,
+        "The value of a many-to-many relation: the ids of the linked items, in order. In a write it replaces the whole list; an empty element removes every link.",
+    );
+    w.open("xs:sequence", &[]);
+    element(
+        w,
+        "id",
+        "tns:Uuid",
+        Some("0"),
+        Some(&MAX_BATCH.to_string()),
+        false,
+    );
+    w.close();
+    w.close();
+
     w.open("xs:complexType", &[("name", "FaultDetail")]);
     doc(
         w,
@@ -413,6 +430,9 @@ fn write_collection_types(w: &mut Writer, c: &CollectionDef) {
     for f in &fields {
         w.empty("xs:enumeration", &[("value", f.name)]);
     }
+    for name in link_lists(c) {
+        w.empty("xs:enumeration", &[("value", name)]);
+    }
     w.close();
     w.close();
 
@@ -425,6 +445,9 @@ fn write_collection_types(w: &mut Writer, c: &CollectionDef) {
     w.open("xs:sequence", &[]);
     for f in &fields {
         element(w, f.name, xsd_type(f.ty), Some("0"), None, f.nullable);
+    }
+    for name in link_lists(c) {
+        element(w, name, "tns:IdList", Some("0"), None, false);
     }
     w.close();
     w.close();
@@ -446,6 +469,9 @@ fn write_collection_types(w: &mut Writer, c: &CollectionDef) {
             f.nullable,
         );
     }
+    for name in link_lists(c) {
+        element(w, name, "tns:IdList", Some("0"), None, false);
+    }
     w.close();
     w.close();
 
@@ -458,6 +484,9 @@ fn write_collection_types(w: &mut Writer, c: &CollectionDef) {
     w.open("xs:all", &[]);
     for f in fields.iter().filter(|f| !f.system) {
         element(w, f.name, xsd_type(f.ty), Some("0"), None, f.nullable);
+    }
+    for name in link_lists(c) {
+        element(w, name, "tns:IdList", Some("0"), None, false);
     }
     w.close();
     w.close();

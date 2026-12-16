@@ -149,6 +149,38 @@ pub fn collection_detail(c: &CollectionDef, readable: &Option<Vec<String>>) -> V
         fields.push(Value::Object(fm));
     }
     m.insert("fields".into(), Value::Array(fields));
+    // Typed relations (ADR-019): a many-to-one is written through its key
+    // field `<name>_id`, a many-to-many as the list of linked ids under its
+    // name. Relation values the caller may not read are not described.
+    let relations: Vec<Value> = c
+        .relations
+        .iter()
+        .filter(|r| {
+            let value = r.fk_field().unwrap_or_else(|| r.name.clone());
+            readable.as_ref().is_none_or(|l| l.contains(&value))
+        })
+        .map(|r| {
+            let mut rm = Map::new();
+            rm.insert("name".into(), json!(r.name));
+            rm.insert("kind".into(), json!(r.kind.as_str()));
+            rm.insert("target".into(), json!(r.target));
+            rm.insert("on_delete".into(), json!(r.delete_rule().as_str()));
+            match r.fk_field() {
+                Some(fk) => {
+                    rm.insert("required".into(), json!(r.required));
+                    rm.insert("key_field".into(), json!(fk));
+                }
+                None => {
+                    rm.insert("value".into(), json!("array of linked ids, in order"));
+                }
+            }
+            put_annotations(&mut rm, &r.description, &r.agent_hint);
+            Value::Object(rm)
+        })
+        .collect();
+    if !relations.is_empty() {
+        m.insert("relations".into(), Value::Array(relations));
+    }
     m.insert("resource_uri".into(), json!(collection_uri(&c.name)));
     Value::Object(m)
 }
