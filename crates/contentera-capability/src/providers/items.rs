@@ -4,7 +4,7 @@
 use contentera_auth::Action;
 use contentera_changeset::ChangeOp;
 use contentera_query::{Filter, Record};
-use contentera_schema::{CollectionDef, CollectionMode, SchemaSnapshot};
+use contentera_schema::{CollectionDef, CollectionMode, SchemaSnapshot, WorkflowMode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -161,6 +161,91 @@ struct WriteArgs {
     reason: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionsArgs {
+    id: String,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IdArgs {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreArgs {
+    id: String,
+    version: i64,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishArgs {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// How many revisions `restore_version` looks through (one REST page).
+const RESTORE_WINDOW: u32 = 100;
+
+/// The data of version `version` of an item, read through the REST route of
+/// its revisions (so only what the caller may read), restricted to the
+/// fields the collection has now and an agent may write.
+async fn version_data(
+    cx: &InvokeCx<'_>,
+    collection: &str,
+    key: uuid::Uuid,
+    version: i64,
+) -> Result<Record, ToolError> {
+    let page = cx
+        .reads
+        .rest_get(
+            cx.who,
+            &format!("/items/{collection}/{key}/revisions?limit={RESTORE_WINDOW}"),
+        )
+        .await?;
+    let rev = page["data"]
+        .as_array()
+        .and_then(|l| l.iter().find(|r| r["version"].as_i64() == Some(version)))
+        .ok_or_else(|| {
+            ToolError::not_found(format!(
+                "version {version} of item {key} not found among its last {RESTORE_WINDOW} revisions"
+            ))
+        })?;
+    let Some(Value::Object(stored)) = rev.get("data") else {
+        return Err(ToolError::new(
+            409,
+            "invalid_operation",
+            format!("version {version} has no data to restore"),
+        ));
+    };
+    let def = cx
+        .snapshot
+        .collection(collection)
+        .ok_or_else(|| ToolError::not_found(format!("collection '{collection}' does not exist")))?;
+    let writable: Vec<&str> = derive::writable_fields(def)
+        .map(|f| f.name.as_str())
+        .collect();
+    Ok(stored
+        .iter()
+        .filter(|(k, _)| writable.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect())
+}
+
 fn title_prop() -> Value {
     json!({"type": "string", "maxLength": 200, "description": "Title of the change set for a person reviewing it (optional)."})
 }
@@ -202,7 +287,7 @@ pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
     fields_enum.extend(c.fields.iter().map(|f| json!(f.name)));
     let fields_prop = json!({"type": "array", "items": {"type": "string", "enum": fields_enum},
         "description": "Fields to return; omit for every field you may read."});
-    vec![
+    let mut specs = vec![
         CapabilitySpec::new(
             &name("search"),
             &format!("Search {n}"),
@@ -309,22 +394,121 @@ pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
         .risk(RiskHint::Destructive)
         .requires(req(Action::Delete))
         .rest(&["DELETE /items/{collection}/{id}"]),
-    ]
-    .into_iter()
-    // Change sets cannot write flex collections yet (their rows live in the
-    // flex database, outside the change set's transaction): a flex
-    // collection has the reads only, until they can.
-    .filter(|s| c.mode == CollectionMode::Typed || s.effect == Effect::Read)
-    .map(|s| s.collection(n).tags(&["content", "items"]))
-    .collect()
+        // Content versions (ADR-009, ADR-017).
+        CapabilitySpec::new(
+            &name("versions"),
+            &format!("Versions of a {n}"),
+            format!(
+                "The stored revisions of one item of '{n}', newest first: version number, action, who and when, and \
+                 the data after each change (only fields you may read). Use restore_version to go back to one.{about}"
+            ),
+            Effect::Read,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": id_prop(),
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                    "offset": {"type": "integer", "minimum": 0}
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Read))
+        .rest(&["GET /items/{collection}/{id}/revisions"]),
+        CapabilitySpec::new(
+            &name("restore_version"),
+            &format!("Restore a version of a {n}"),
+            format!(
+                "Propose to set one item of '{n}' back to the data of an earlier version (a version number from \
+                 versions).{propose_note}{about}"
+            ),
+            Effect::Propose,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": id_prop(),
+                    "version": {"type": "integer", "minimum": 1, "description": "The version to go back to."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["id", "version"],
+                "additionalProperties": false
+            }),
+        )
+        .risk(RiskHint::Rewrite)
+        .requires(req(Action::Update)),
+    ];
+    if c.workflow != WorkflowMode::None {
+        let publish = |verb: &str, title: &str, what: &str, route: &'static str| {
+            CapabilitySpec::new(
+                &name(verb),
+                &format!("{title} a {n}"),
+                format!(
+                    "{what} one item of '{n}' (content workflow, ADR-013). Needs the publish permission; applies on \
+                     its own only at autonomy level 'publish'.{propose_note}{about}"
+                ),
+                Effect::Propose,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop(), "title": title_prop(), "reason": reason_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .risk(RiskHint::Publish)
+            .requires(req(Action::Publish))
+            .rest(&[route])
+        };
+        specs.push(publish(
+            "publish",
+            "Publish",
+            "Publish",
+            "POST /items/{collection}/{id}/publish",
+        ));
+        specs.push(publish(
+            "unpublish",
+            "Unpublish",
+            "Take back to draft",
+            "POST /items/{collection}/{id}/unpublish",
+        ));
+        specs.push(
+            CapabilitySpec::new(
+                &name("get_draft"),
+                &format!("Get the pending draft of a {n}"),
+                format!(
+                    "The pending draft version of a published item of '{n}' (ADR-017), for those who may edit or \
+                     publish it; not_found when there is none.{about}"
+                ),
+                Effect::Read,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .requires(req(Action::Read))
+            .rest(&["GET /items/{collection}/{id}/draft"]),
+        );
+    }
+    specs
+        .into_iter()
+        // Change sets cannot write flex collections yet (their rows live in the
+        // flex database, outside the change set's transaction): a flex
+        // collection has the reads only, until they can.
+        .filter(|s| c.mode == CollectionMode::Typed || s.effect == Effect::Read)
+        .map(|s| s.collection(n).tags(&["content", "items"]))
+        .collect()
 }
 
 /// The action a derived item capability needs.
 fn action_of(verb: &str) -> Option<Action> {
     Some(match verb {
-        "search" | "get" | "count" => Action::Read,
+        "search" | "get" | "count" | "versions" | "get_draft" => Action::Read,
         "create" => Action::Create,
-        "update" => Action::Update,
+        "update" | "restore_version" => Action::Update,
+        "publish" | "unpublish" => Action::Publish,
         "delete" => Action::Delete,
         _ => return None,
     })
@@ -416,6 +600,64 @@ async fn derived_invoke(
                 title: w.title.unwrap_or(default_title),
                 reason: w.reason.unwrap_or_default(),
                 ops: vec![op],
+            })
+        }
+        "versions" => {
+            let a: VersionsArgs = args::parse(&what, a)?;
+            let id = args::parse_id(&a.id)?;
+            let mut path = format!(
+                "/items/{collection}/{id}/revisions?limit={}",
+                a.limit.unwrap_or(20)
+            );
+            if let Some(o) = a.offset {
+                path.push_str(&format!("&offset={o}"));
+            }
+            data(cx.reads.rest_get(cx.who, &path).await?)
+        }
+        "get_draft" => {
+            let a: IdArgs = args::parse(&what, a)?;
+            let id = args::parse_id(&a.id)?;
+            data(
+                cx.reads
+                    .rest_get(cx.who, &format!("/items/{collection}/{id}/draft"))
+                    .await?,
+            )
+        }
+        "restore_version" => {
+            let a: RestoreArgs = args::parse(&what, a)?;
+            let key = args::parse_id(&a.id)?;
+            let data = version_data(cx, collection, key, a.version).await?;
+            Ok(Outcome::Propose {
+                title: a.title.unwrap_or_else(|| {
+                    format!(
+                        "Restore version {} of item {key} of '{collection}'",
+                        a.version
+                    )
+                }),
+                reason: a.reason.unwrap_or_default(),
+                ops: vec![ChangeOp::ItemUpdate {
+                    collection: collection.to_string(),
+                    key,
+                    data,
+                    draft: false,
+                }],
+            })
+        }
+        "publish" | "unpublish" => {
+            let a: PublishArgs = args::parse(&what, a)?;
+            let key = args::parse_id(&a.id)?;
+            let unpublish = verb == "unpublish";
+            let action = if unpublish { "Unpublish" } else { "Publish" };
+            Ok(Outcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("{action} item {key} of '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops: vec![ChangeOp::Publish {
+                    collection: collection.to_string(),
+                    key,
+                    unpublish,
+                }],
             })
         }
         other => Err(ToolError::not_found(format!(

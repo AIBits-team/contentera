@@ -266,7 +266,12 @@ async fn an_agent_with_only_the_discovery_tools_models_fills_and_reads_content()
     let hits = find(&claude, json!({"collection": "note"})).await;
     assert_eq!(
         hits,
-        ["items.note.count", "items.note.get", "items.note.search"],
+        [
+            "items.note.count",
+            "items.note.get",
+            "items.note.search",
+            "items.note.versions"
+        ],
         "{hits:?}"
     );
     let s = invoke(
@@ -329,7 +334,8 @@ async fn the_catalogue_follows_the_role_and_the_capability_scope() {
         [
             "items.article.count",
             "items.article.get",
-            "items.article.search"
+            "items.article.search",
+            "items.article.versions"
         ],
         "reads only"
     );
@@ -465,5 +471,134 @@ async fn toolsets_expose_capabilities_as_direct_tools() {
     // The default endpoint lists no capability tools.
     let tools = rpc_at(&env.admin, "/mcp", "tools/list", json!({})).await;
     assert_eq!(tools["tools"].as_array().unwrap().len(), 11);
+    env.cleanup().await;
+}
+
+// ------------------------------------------------------------------ M2 reads
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrative_reads_answer_like_rest() {
+    let env = Env::new().await;
+    // A person who is an administrator reads roles, users and activity.
+    let roles = invoke(&env.admin, "roles.list", json!({})).await;
+    let (_, rest) = env.admin.get("/roles").await;
+    assert_eq!(roles, rest, "same answer as REST");
+    let id = roles["data"][0]["id"].as_str().unwrap();
+    let perms = invoke(&env.admin, "roles.permissions.get", json!({"id": id})).await;
+    assert!(perms["data"].is_array(), "{perms}");
+    let me = invoke(&env.admin, "users.me.get", json!({})).await;
+    assert!(me["data"]["email"].is_string(), "{me}");
+    let a = invoke(
+        &env.admin,
+        "activity.search",
+        json!({"action": "capability.invoke", "limit": 5}),
+    )
+    .await;
+    assert!(a["data"].as_array().unwrap().len() >= 3, "{a}");
+    // REST errors come back as they are.
+    let e = invoke_fails(&env.admin, "roles.get", json!({"id": "not-a-uuid"})).await;
+    assert_eq!(e["status"], 400, "{e}");
+
+    // An agent, even with administrator rights, does not see the identity
+    // routes (people only, as REST), but sees itself.
+    let cap = admin_role(&env).await;
+    let (agent_id, claude) = agent(&env, json!({"name": "Reader", "cap_role_id": cap})).await;
+    let hits = find(&claude, json!({"limit": 100})).await;
+    assert!(
+        !hits
+            .iter()
+            .any(|h| h.starts_with("roles.") || h == "users.list"),
+        "{hits:?}"
+    );
+    assert!(hits.iter().any(|h| h == "activity.search"), "{hits:?}");
+    let e = invoke_fails(&claude, "roles.list", json!({})).await;
+    assert_eq!(e["code"], "not_found", "{e}");
+    let me = invoke(&claude, "agents.me.get", json!({})).await;
+    assert_eq!(me["data"]["id"], agent_id.as_str(), "{me}");
+
+    env.cleanup().await;
+}
+
+// ------------------------------------------------- M2 versions and workflow
+
+#[tokio::test(flavor = "multi_thread")]
+async fn versions_restore_and_publish_are_change_sets() {
+    let env = Env::new().await;
+    let (s, b) = env
+        .admin
+        .post(
+            "/schema/collections",
+            json!({"name": "page", "workflow": "draft_publish",
+                   "fields": [{"name": "title", "type": "string", "nullable": false}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (s, b) = env
+        .admin
+        .post("/items/page", json!({"title": "First"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["data"]["id"].as_str().unwrap().to_string();
+    let (s, b) = env
+        .admin
+        .patch(&format!("/items/page/{id}"), json!({"title": "Second"}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    let cap = admin_role(&env).await;
+    let (_, editor) = agent(
+        &env,
+        json!({"name": "Editor", "cap_role_id": cap, "autonomy_level": "edit"}),
+    )
+    .await;
+    let v = invoke(&editor, "items.page.versions", json!({"id": id})).await;
+    let versions: Vec<i64> = v["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["version"].as_i64().unwrap())
+        .collect();
+    assert_eq!(versions, [2, 1], "{v}");
+
+    // Going back to version 1 is an update, proposed as a change set.
+    let p = invoke(
+        &editor,
+        "items.page.restore_version",
+        json!({"id": id, "version": 1}),
+    )
+    .await;
+    assert_eq!(p["change_set"]["ops"][0]["kind"], "item_update", "{p}");
+    assert_eq!(p["applied"], true, "{p}");
+    let (_, b) = env.admin.get(&format!("/items/page/{id}")).await;
+    assert_eq!(b["data"]["title"], "First", "{b}");
+    let e = invoke_fails(
+        &editor,
+        "items.page.restore_version",
+        json!({"id": id, "version": 99}),
+    )
+    .await;
+    assert_eq!(e["code"], "not_found", "{e}");
+
+    // Publishing: level `edit` proposes, a person approves; level
+    // `publish` applies it.
+    let p = invoke(&editor, "items.page.publish", json!({"id": id})).await;
+    assert_eq!(p["change_set"]["ops"][0]["kind"], "publish", "{p}");
+    assert_eq!(p["applied"], false, "{p}");
+    let (_, publisher) = agent(
+        &env,
+        json!({"name": "Publisher", "cap_role_id": cap, "autonomy_level": "publish"}),
+    )
+    .await;
+    let p = invoke(&publisher, "items.page.publish", json!({"id": id})).await;
+    assert_eq!(p["applied"], true, "{p}");
+    let (_, b) = env.admin.get(&format!("/items/page/{id}")).await;
+    assert_eq!(b["data"]["status"], "published", "{b}");
+    // Only collections with a workflow have publish capabilities.
+    let hits = find(&publisher, json!({"query": "publish", "domain": "items"})).await;
+    assert!(
+        hits.iter().all(|h| h.starts_with("items.page.")),
+        "{hits:?}"
+    );
+
     env.cleanup().await;
 }

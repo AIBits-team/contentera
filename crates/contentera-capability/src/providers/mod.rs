@@ -3,13 +3,33 @@
 pub mod change_sets;
 pub mod derive;
 pub mod items;
+pub mod rest;
 pub mod schema;
 
 pub use change_sets::ChangeSetsProvider;
 pub use items::ItemsProvider;
 pub use schema::SchemaProvider;
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
+
+use crate::CapabilityProvider;
+
+/// The core providers, in catalogue order.
+pub fn core() -> Vec<Arc<dyn CapabilityProvider>> {
+    let mut out: Vec<Arc<dyn CapabilityProvider>> = vec![
+        Arc::new(SchemaProvider),
+        Arc::new(ItemsProvider),
+        Arc::new(ChangeSetsProvider),
+    ];
+    out.extend(
+        rest::ALL
+            .iter()
+            .map(|r| Arc::new(**r) as Arc<dyn CapabilityProvider>),
+    );
+    out
+}
 
 pub(crate) fn collection_prop() -> Value {
     json!({

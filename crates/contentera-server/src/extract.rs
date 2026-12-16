@@ -21,12 +21,22 @@ use serde::de::DeserializeOwned;
 
 use crate::{error::ApiError, state::AppState};
 
+/// A caller the server has already authenticated, for a request it makes to
+/// its own REST handlers (the capability framework's reads, ADR-020). Only
+/// this crate can construct it, and it lives in the request extensions, which
+/// no client can set: an incoming HTTP request never carries one.
+#[derive(Clone)]
+pub(crate) struct Preauthenticated(pub Accountability);
+
 /// Authenticate a request: no header = anonymous, otherwise the bearer token
 /// must be valid (a bad token is never downgraded to anonymous).
 pub(crate) async fn authenticate(
     parts: &Parts,
     state: &AppState,
 ) -> Result<Accountability, ApiError> {
+    if let Some(Preauthenticated(who)) = parts.extensions.get::<Preauthenticated>() {
+        return Ok(who.clone());
+    }
     let ip = parts
         .extensions
         .get::<ConnectInfo<SocketAddr>>()

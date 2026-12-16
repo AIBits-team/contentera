@@ -120,10 +120,9 @@ impl CapabilityRegistry {
 
     /// The registry with the core providers.
     pub fn with_core(host: Arc<dyn Host>, limits: Limits) -> Self {
-        Self::new(host, limits)
-            .with_provider(Arc::new(crate::providers::SchemaProvider))
-            .with_provider(Arc::new(crate::providers::ItemsProvider))
-            .with_provider(Arc::new(crate::providers::ChangeSetsProvider))
+        crate::providers::core()
+            .into_iter()
+            .fold(Self::new(host, limits), |r, p| r.with_provider(p))
     }
 
     pub fn with_provider(mut self, p: Arc<dyn CapabilityProvider>) -> Self {

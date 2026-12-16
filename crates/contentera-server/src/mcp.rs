@@ -45,6 +45,9 @@ use crate::{
 
 /// The adapter's [`Backend`]: every call goes through the [`Enforcer`].
 pub struct ServerBackend {
+    /// The REST handlers, for [`Reads::rest_get`] (`None` in setups
+    /// without them).
+    rest: Option<Router>,
     enforcer: Enforcer,
     schema: SchemaService,
     changesets: ChangeSetService,
@@ -61,12 +64,21 @@ impl ServerBackend {
         audit: AuditService,
     ) -> Self {
         ServerBackend {
+            rest: None,
             enforcer,
             schema,
             changesets,
             auth,
             audit,
         }
+    }
+}
+
+impl ServerBackend {
+    /// Answer [`Reads::rest_get`] with these REST routes.
+    pub fn with_rest(mut self, rest: Router) -> Self {
+        self.rest = Some(rest);
+        self
     }
 }
 
@@ -203,6 +215,44 @@ impl Reads for ServerBackend {
             Ok(o) => Ok(o),
             Err(e) => Err(tool_error(e).await),
         }
+    }
+
+    /// The REST handler's answer for `who`: the request carries the caller
+    /// as already authenticated, so the handler's own extractors and checks
+    /// decide, exactly as for a REST client with the same credential.
+    async fn rest_get(&self, who: &Accountability, path: &str) -> Result<Value, ToolError> {
+        use tower::ServiceExt;
+        let Some(rest) = self.rest.clone() else {
+            return Err(ToolError::not_supported("this server has no REST reads"));
+        };
+        let mut req = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .map_err(|e| ToolError::internal(e.to_string()))?;
+        req.extensions_mut()
+            .insert(crate::extract::Preauthenticated(who.clone()));
+        let resp = rest
+            .oneshot(req)
+            .await
+            .map_err(|e| ToolError::internal(e.to_string()))?;
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 16 << 20)
+            .await
+            .map_err(|e| ToolError::internal(e.to_string()))?;
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if status.is_success() {
+            return Ok(body);
+        }
+        let err = &body["error"];
+        let mut out = ToolError::new(
+            status.as_u16(),
+            err["code"].as_str().unwrap_or("internal_error"),
+            err["message"].as_str().unwrap_or("internal error"),
+        );
+        if let Some(d) = err.get("details") {
+            out = out.with_details(d.clone());
+        }
+        Err(out)
     }
 
     fn access(&self, who: &Accountability, collection: &str, action: Action) -> Access {
@@ -389,13 +439,16 @@ pub fn routes(state: &AppState) -> Router<AppState> {
     if !options.enabled {
         return Router::new();
     }
-    let backend = Arc::new(ServerBackend::new(
-        state.enforcer(),
-        state.schema.clone(),
-        state.changesets.clone(),
-        state.auth.clone(),
-        state.audit.clone(),
-    ));
+    let backend = Arc::new(
+        ServerBackend::new(
+            state.enforcer(),
+            state.schema.clone(),
+            state.changesets.clone(),
+            state.auth.clone(),
+            state.audit.clone(),
+        )
+        .with_rest(crate::routes::rest_only(state.clone())),
+    );
     let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
     let handler = contentera_mcp::ContenteraMcp::with_registry(registry, options);
     let mut router =

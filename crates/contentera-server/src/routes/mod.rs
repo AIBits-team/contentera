@@ -95,6 +95,21 @@ pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
     app.with_state(state)
 }
 
+/// The REST routes the capability framework reads through (ADR-020), with
+/// their own handlers and checks, without the other protocols.
+pub(crate) fn rest_only(state: AppState) -> Router {
+    Router::new()
+        .merge(schema::routes())
+        .merge(auth::routes())
+        .merge(items::routes())
+        .merge(change_sets::routes())
+        .merge(admin::routes())
+        .merge(activity::routes())
+        .merge(agents::routes())
+        .fallback(no_such_route)
+        .with_state(state)
+}
+
 impl AppState {
     pub fn enforcer(&self) -> Enforcer {
         Enforcer::new(self.schema.clone(), self.auth.clone())

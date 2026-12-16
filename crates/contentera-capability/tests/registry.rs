@@ -157,6 +157,7 @@ async fn catalogue_and_search() {
         [
             "items.article.create",
             "items.article.delete",
+            "items.article.restore_version",
             "items.article.update"
         ]
     );
