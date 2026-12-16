@@ -64,6 +64,24 @@ pub enum QueryError {
         message: String,
     },
 
+    /// A relation value names no item of the target collection (a foreign
+    /// key violation on a create or update, ADR-019).
+    #[error("invalid reference in field '{field}': no item of '{target}' has that id")]
+    InvalidReference {
+        field: String,
+        relation: String,
+        target: String,
+    },
+
+    /// A delete was refused because items still reference the deleted item
+    /// through a `restrict` relation (ADR-019). `relation` is
+    /// `<source>.<relation>`.
+    #[error("the item is still referenced through relation '{relation}' (on_delete: restrict)")]
+    RelationRestricted {
+        relation: String,
+        constraint: String,
+    },
+
     #[error("database error: {0}")]
     Database(sqlx::Error),
 
@@ -89,6 +107,8 @@ impl QueryError {
             QueryError::InvalidOperation(_) => "invalid_operation",
             QueryError::NotSupported(_) => "not_supported",
             QueryError::Conflict { .. } => "conflict",
+            QueryError::InvalidReference { .. } => "invalid_reference",
+            QueryError::RelationRestricted { .. } => "relation_restricted",
             QueryError::Database(_) => "database_error",
             QueryError::Internal(_) => "internal_error",
         }
@@ -154,6 +174,7 @@ impl From<QueryError> for CoreError {
                 CoreError::NotFound(e.to_string())
             }
             QueryError::Conflict { message, .. } => CoreError::Conflict(message),
+            QueryError::RelationRestricted { .. } => CoreError::Conflict(e.to_string()),
             QueryError::Database(err) => CoreError::Database(err),
             QueryError::Internal(m) => CoreError::Internal(m),
             other => CoreError::Validation(other.to_string()),

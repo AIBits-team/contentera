@@ -1,10 +1,13 @@
 //! `?expand=` on `GET /items/{collection}` and `GET /items/{collection}/{id}`:
 //! related items embedded in the answer.
 //!
-//! Relations are the ones the GraphQL adapter derives by convention
-//! ([`contentera_graphql::relations`]; a `uuid` field `<collection>_id` references
-//! that collection): `expand=author` (many-to-one, the related item or `null`)
-//! and `expand=post_by_author_id` (one-to-many, an array). They work the same
+//! Relations are the ones the GraphQL adapter knows
+//! ([`contentera_graphql::relations`]): typed relations (ADR-019) and the
+//! convention (a `uuid` field `<collection>_id` references that collection).
+//! `expand=author` (many-to-one, the related item or `null`),
+//! `expand=articles` / `expand=post_by_author_id` (one-to-many, an array) and
+//! `expand=tags` (many-to-many: the id list is replaced by the items, in link
+//! order, leaving out those the caller may not see). They work the same
 //! whichever store (typed table or flex, ADR-008) either side lives in, because
 //! every related read is one more read through the enforcement point with the
 //! caller's own permissions, field list, row filter and workflow visibility on
@@ -37,12 +40,17 @@ pub enum Expansion {
         source: String,
         fk: String,
     },
+    /// The id list under `name` (a many-to-many relation) is replaced by the
+    /// `target` items.
+    ToList { name: String, target: String },
 }
 
 impl Expansion {
     pub fn name(&self) -> &str {
         match self {
-            Expansion::ToOne { name, .. } | Expansion::ToMany { name, .. } => name,
+            Expansion::ToOne { name, .. }
+            | Expansion::ToMany { name, .. }
+            | Expansion::ToList { name, .. } => name,
         }
     }
 
@@ -51,6 +59,7 @@ impl Expansion {
         match self {
             Expansion::ToOne { fk, .. } => fk,
             Expansion::ToMany { .. } => "id",
+            Expansion::ToList { name, .. } => name,
         }
     }
 }
@@ -66,11 +75,7 @@ pub fn parse(st: &AppState, collection: &str, raw: &str) -> Result<Vec<Expansion
         return Ok(Vec::new());
     }
     let snapshot = st.schema.snapshot();
-    let relations = if st.graphql.options().infer_relations {
-        Relations::derive(&snapshot)
-    } else {
-        Relations::default()
-    };
+    let relations = Relations::new(&snapshot, st.graphql.options().infer_relations);
     let mut out: Vec<Expansion> = Vec::new();
     for n in names {
         let found = relations
@@ -92,6 +97,16 @@ pub fn parse(st: &AppState, collection: &str, raw: &str) -> Result<Vec<Expansion
                         source: r.source.clone(),
                         fk: r.fk.clone(),
                     })
+            })
+            .or_else(|| {
+                relations
+                    .m2m_of(collection)
+                    .iter()
+                    .find(|r| r.name == n)
+                    .map(|r| Expansion::ToList {
+                        name: r.name.clone(),
+                        target: r.target.clone(),
+                    })
             });
         let Some(e) = found else {
             let known: Vec<&str> = relations
@@ -99,6 +114,7 @@ pub fn parse(st: &AppState, collection: &str, raw: &str) -> Result<Vec<Expansion
                 .iter()
                 .map(|r| r.name.as_str())
                 .chain(relations.o2m_of(collection).iter().map(|r| r.name.as_str()))
+                .chain(relations.m2m_of(collection).iter().map(|r| r.name.as_str()))
                 .collect();
             return Err(ApiError::BadRequest(format!(
                 "unknown relation '{n}' of '{collection}' (expandable: {})",
@@ -130,7 +146,10 @@ pub fn plan_fields(
         let j = e.join_field();
         if !fields.iter().any(|f| f == j) {
             fields.push(j.to_string());
-            extra.push(j.to_string());
+            // A many-to-many list is replaced by its items under the same key.
+            if j != e.name() {
+                extra.push(j.to_string());
+            }
         }
     }
     (Some(fields), extra)
@@ -138,6 +157,37 @@ pub fn plan_fields(
 
 fn in_filter(field: &str, values: &[String]) -> Result<Filter, ApiError> {
     Ok(Filter::from_json(&json!({ field: { "_in": values } }))?)
+}
+
+/// The items of `target` with these ids that the caller may read, by id
+/// (one read per 1000 ids).
+async fn load_by_id(
+    st: &AppState,
+    who: &Accountability,
+    target: &str,
+    ids: &[String],
+) -> Result<HashMap<String, Record>, ApiError> {
+    let mut found: HashMap<String, Record> = HashMap::new();
+    for chunk in ids.chunks(MAX_IN_VALUES) {
+        let out = st
+            .enforcer()
+            .read(
+                who,
+                target,
+                ReadParams {
+                    filter: Some(in_filter("id", chunk)?),
+                    limit: Some(u32::try_from(chunk.len()).unwrap_or(MAX_LIMIT)),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        for r in out.rows {
+            if let Some(Value::String(id)) = r.get("id") {
+                found.insert(id.clone(), r);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Load every expansion for `rows` and embed it; then drop the `extra` join
@@ -155,34 +205,35 @@ pub async fn apply(
         let mut keys: Vec<String> = Vec::new();
         let mut seen = BTreeSet::new();
         for r in rows.iter() {
-            if let Some(Value::String(v)) = r.get(e.join_field())
-                && seen.insert(v.clone())
-            {
-                keys.push(v.clone());
+            let values: Vec<&str> = match r.get(e.join_field()) {
+                Some(Value::String(v)) => vec![v.as_str()],
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+                _ => continue,
+            };
+            for v in values {
+                if seen.insert(v.to_string()) {
+                    keys.push(v.to_string());
+                }
             }
         }
         match e {
-            Expansion::ToOne { name, target, .. } => {
-                let mut found: HashMap<String, Record> = HashMap::new();
-                for chunk in keys.chunks(MAX_IN_VALUES) {
-                    let out = st
-                        .enforcer()
-                        .read(
-                            who,
-                            target,
-                            ReadParams {
-                                filter: Some(in_filter("id", chunk)?),
-                                limit: Some(u32::try_from(chunk.len()).unwrap_or(MAX_LIMIT)),
-                                ..Default::default()
-                            },
-                        )
-                        .await?;
-                    for r in out.rows {
-                        if let Some(Value::String(id)) = r.get("id") {
-                            found.insert(id.clone(), r);
-                        }
-                    }
+            Expansion::ToList { name, target } => {
+                let found = load_by_id(st, who, target, &keys).await?;
+                for r in rows.iter_mut() {
+                    let items: Vec<Value> = match r.get(name.as_str()) {
+                        Some(Value::Array(ids)) => ids
+                            .iter()
+                            .filter_map(|id| id.as_str().and_then(|id| found.get(id)))
+                            .cloned()
+                            .map(Value::Object)
+                            .collect(),
+                        _ => continue,
+                    };
+                    r.insert(name.clone(), Value::Array(items));
                 }
+            }
+            Expansion::ToOne { name, target, .. } => {
+                let found = load_by_id(st, who, target, &keys).await?;
                 for r in rows.iter_mut() {
                     let rel = match r.get(e.join_field()) {
                         Some(Value::String(v)) => found.get(v).cloned().map(Value::Object),

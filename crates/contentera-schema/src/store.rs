@@ -13,7 +13,43 @@ use uuid::Uuid;
 use crate::{
     field::{FieldDef, FieldType},
     model::{CollectionDef, CollectionMode, FlexSettings, SchemaSnapshot, WorkflowMode},
+    relation::{OnDelete, RelationDef, RelationKind},
 };
+
+/// What `ochna_relations.config` holds (the columns hold the rest).
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct RelationConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on_delete: Option<OnDelete>,
+    #[serde(default)]
+    required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inverse: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    junction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_hint: Option<String>,
+}
+
+fn relation_from_row(row: &sqlx::postgres::PgRow) -> Result<RelationDef> {
+    let kind: String = row.try_get("kind")?;
+    let config: serde_json::Value = row.try_get("config")?;
+    let c: RelationConfig = serde_json::from_value(config)?;
+    Ok(RelationDef {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        kind: RelationKind::parse(&kind)?,
+        target: row.try_get("target")?,
+        on_delete: c.on_delete,
+        required: c.required,
+        inverse: c.inverse,
+        junction: c.junction,
+        description: c.description,
+        agent_hint: c.agent_hint,
+    })
+}
 
 fn field_from_row(row: &sqlx::postgres::PgRow) -> Result<FieldDef> {
     let ty: String = row.try_get("field_type")?;
@@ -47,6 +83,7 @@ fn collection_from_row(r: &sqlx::postgres::PgRow) -> Result<CollectionDef> {
         },
         workflow: WorkflowMode::parse(&workflow)?,
         fields: Vec::new(),
+        relations: Vec::new(),
     })
 }
 
@@ -108,6 +145,19 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
             collections[i].fields.push(field_from_row(r)?);
         }
     }
+    let relation_rows = sqlx::query(
+        "SELECT r.source_collection_id, r.id, r.name, r.kind, r.config, t.name AS target \
+         FROM ochna_relations r JOIN ochna_collections t ON t.id = r.target_collection_id \
+         ORDER BY r.source_collection_id, r.position, r.name",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for r in &relation_rows {
+        let cid: Uuid = r.try_get("source_collection_id")?;
+        if let Some(&i) = index.get(&cid) {
+            collections[i].relations.push(relation_from_row(r)?);
+        }
+    }
     Ok(SchemaSnapshot::new(version, collections))
 }
 
@@ -135,6 +185,18 @@ pub async fn load_collection(conn: &mut PgConnection, name: &str) -> Result<Opti
     def.fields = rows
         .iter()
         .map(field_from_row)
+        .collect::<Result<Vec<_>>>()?;
+    let rows = sqlx::query(
+        "SELECT r.source_collection_id, r.id, r.name, r.kind, r.config, t.name AS target \
+         FROM ochna_relations r JOIN ochna_collections t ON t.id = r.target_collection_id \
+         WHERE r.source_collection_id = $1 ORDER BY r.position, r.name",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    def.relations = rows
+        .iter()
+        .map(relation_from_row)
         .collect::<Result<Vec<_>>>()?;
     Ok(Some(def))
 }
@@ -280,6 +342,59 @@ pub async fn sync_fields(
         .bind(&f.agent_hint)
         .execute(&mut *conn)
         .await?;
+    }
+    Ok(())
+}
+
+/// Make the registry's relations of a collection equal `relations`, like
+/// [`sync_fields`]. Targets are looked up by name; they exist (the service
+/// checked) or are the collection itself.
+pub async fn sync_relations(
+    conn: &mut PgConnection,
+    collection_id: Uuid,
+    relations: &[RelationDef],
+) -> Result<()> {
+    let keep: Vec<Uuid> = relations.iter().map(|r| r.id).collect();
+    sqlx::query(
+        "DELETE FROM ochna_relations WHERE source_collection_id = $1 AND NOT (id = ANY($2))",
+    )
+    .bind(collection_id)
+    .bind(&keep)
+    .execute(&mut *conn)
+    .await?;
+    for (pos, r) in relations.iter().enumerate() {
+        let pos = i32::try_from(pos).map_err(|_| Error::Internal("too many relations".into()))?;
+        let config = serde_json::to_value(RelationConfig {
+            on_delete: r.on_delete,
+            required: r.required,
+            inverse: r.inverse.clone(),
+            junction: r.junction.clone(),
+            description: r.description.clone(),
+            agent_hint: r.agent_hint.clone(),
+        })?;
+        let done = sqlx::query(
+            "INSERT INTO ochna_relations \
+               (id, name, source_collection_id, target_collection_id, kind, config, position) \
+             SELECT $1, $2, $3, t.id, $5, $6, $7 FROM ochna_collections t WHERE t.name = $4 \
+             ON CONFLICT (id) DO UPDATE SET \
+               name = EXCLUDED.name, target_collection_id = EXCLUDED.target_collection_id, \
+               kind = EXCLUDED.kind, config = EXCLUDED.config, position = EXCLUDED.position",
+        )
+        .bind(r.id)
+        .bind(&r.name)
+        .bind(collection_id)
+        .bind(&r.target)
+        .bind(r.kind.as_str())
+        .bind(config)
+        .bind(pos)
+        .execute(&mut *conn)
+        .await?;
+        if done.rows_affected() != 1 {
+            return Err(Error::validation(format!(
+                "relation '{}': target collection '{}' does not exist",
+                r.name, r.target
+            )));
+        }
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ use contentera_core::{Error, Result};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use uuid::Uuid;
 
-use crate::{field::FieldDef, ident};
+use crate::{field::FieldDef, ident, relation::RelationDef};
 
 /// Upper bound on fields per collection (Postgres allows 1600 columns; we stay
 /// far below to keep rows and registry sane).
@@ -135,6 +135,9 @@ pub struct CollectionDef {
     /// the setting, never by hand.
     pub workflow: WorkflowMode,
     pub fields: Vec<FieldDef>,
+    /// Typed relations declared on this collection (ADR-019). Serialised as
+    /// `relations` only when there is at least one.
+    pub relations: Vec<RelationDef>,
 }
 
 impl Serialize for CollectionDef {
@@ -144,7 +147,8 @@ impl Serialize for CollectionDef {
         let len = if flex { 6 } else { 4 }
             + usize::from(self.description.is_some())
             + usize::from(self.agent_hint.is_some())
-            + usize::from(workflow);
+            + usize::from(workflow)
+            + usize::from(!self.relations.is_empty());
         let mut st = s.serialize_struct("CollectionDef", len)?;
         st.serialize_field("id", &self.id)?;
         st.serialize_field("name", &self.name)?;
@@ -163,6 +167,9 @@ impl Serialize for CollectionDef {
             st.serialize_field("workflow", &self.workflow)?;
         }
         st.serialize_field("fields", &self.fields)?;
+        if !self.relations.is_empty() {
+            st.serialize_field("relations", &self.relations)?;
+        }
         st.end()
     }
 }
@@ -178,6 +185,7 @@ impl CollectionDef {
             flex: FlexSettings::default(),
             workflow: WorkflowMode::None,
             fields,
+            relations: Vec::new(),
         }
     }
 
@@ -212,6 +220,10 @@ impl CollectionDef {
         for f in &mut self.fields {
             f.normalize_annotations();
         }
+        let source = self.name.clone();
+        for r in &mut self.relations {
+            r.normalize(&source);
+        }
     }
 
     /// A flex collection (no table; stored in the EAV engine, ADR-008).
@@ -242,6 +254,22 @@ impl CollectionDef {
 
     pub fn field(&self, name: &str) -> Option<&FieldDef> {
         self.fields.iter().find(|f| f.name == name)
+    }
+
+    pub fn relation(&self, name: &str) -> Option<&RelationDef> {
+        self.relations.iter().find(|r| r.name == name)
+    }
+
+    /// Declare a relation (builder). A many-to-one also needs its foreign key
+    /// field, which this adds when it is missing.
+    pub fn with_relation(mut self, r: RelationDef) -> Self {
+        if let Some(f) = r.new_fk_field()
+            && self.field(&f.name).is_none()
+        {
+            self.fields.push(f);
+        }
+        self.relations.push(r);
+        self
     }
 
     /// Validate the whole definition: names, defaults, duplicates.
@@ -281,6 +309,7 @@ impl CollectionDef {
             }
         }
         crate::workflow::validate(self)?;
+        crate::relation::validate_own(self)?;
         Ok(())
     }
 
@@ -292,6 +321,11 @@ impl CollectionDef {
         for f in &mut self.fields {
             if f.id.is_nil() {
                 f.id = Uuid::new_v4();
+            }
+        }
+        for r in &mut self.relations {
+            if r.id.is_nil() {
+                r.id = Uuid::new_v4();
             }
         }
     }

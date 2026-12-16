@@ -36,6 +36,7 @@ use crate::{
         CollectionDef, CollectionMode, FlexSettings, SchemaHandle, SchemaSnapshot, WorkflowMode,
     },
     planner::{self, CompiledOp, OpClass, Plan},
+    relation::{self, RelationDef, RelationPatch},
     store, workflow,
 };
 
@@ -74,9 +75,43 @@ pub enum Change {
         collection: String,
         field: String,
     },
+    /// Declare a relation on `collection` (ADR-019). A many-to-one also adds
+    /// its foreign key field `<name>_id`, or adopts an existing `uuid` field
+    /// of that name.
+    AddRelation {
+        collection: String,
+        relation: RelationDef,
+    },
+    UpdateRelation {
+        collection: String,
+        relation: String,
+        patch: RelationPatch,
+    },
+    /// Remove a relation. A many-to-one keeps its foreign key column (with
+    /// its data) as an ordinary `uuid` field; a many-to-many drops its
+    /// junction table.
+    DropRelation {
+        collection: String,
+        relation: String,
+    },
 }
 
 impl Change {
+    /// The collection the change applies to.
+    pub fn collection(&self) -> &str {
+        match self {
+            Change::CreateCollection(def) => &def.name,
+            Change::DropCollection { collection }
+            | Change::UpdateCollection { collection, .. }
+            | Change::AddField { collection, .. }
+            | Change::UpdateField { collection, .. }
+            | Change::DropField { collection, .. }
+            | Change::AddRelation { collection, .. }
+            | Change::UpdateRelation { collection, .. }
+            | Change::DropRelation { collection, .. } => collection,
+        }
+    }
+
     /// Stable name of the change kind (`create_collection`, `add_field`, ...).
     pub fn name(&self) -> &'static str {
         match self {
@@ -86,6 +121,9 @@ impl Change {
             Change::AddField { .. } => "add_field",
             Change::UpdateField { .. } => "update_field",
             Change::DropField { .. } => "drop_field",
+            Change::AddRelation { .. } => "add_relation",
+            Change::UpdateRelation { .. } => "update_relation",
+            Change::DropRelation { .. } => "drop_relation",
         }
     }
 }
@@ -495,6 +533,7 @@ impl SchemaService {
 
         // Decide against the registry as it is now (under the lock).
         let (old, new) = resolve(tx, change).await?;
+        check_relations(tx, change, old.as_ref(), new.as_ref()).await?;
         let flex_change = old.as_ref().or(new.as_ref()).is_some_and(|c| c.is_flex());
         if flex_change && self.flex.is_none() {
             return Err(Error::validation(
@@ -576,6 +615,8 @@ fn precheck(change: &Change) -> Result<()> {
             if c.has_workflow() {
                 add_workflow_fields(&mut c)?;
             }
+            server_assigned_junctions(&mut c);
+            attach_fk_fields(&mut c);
             c.validate()
         }
         Change::AddField { collection, field } => {
@@ -601,6 +642,34 @@ fn precheck(change: &Change) -> Result<()> {
         Change::DropCollection { collection } | Change::UpdateCollection { collection, .. } => {
             crate::ident::validate_collection_name(collection)
         }
+        Change::AddRelation {
+            collection,
+            relation,
+        } => {
+            crate::ident::validate_collection_name(collection)?;
+            relation.validate()
+        }
+        Change::UpdateRelation {
+            collection,
+            relation,
+            patch,
+        } => {
+            crate::ident::validate_collection_name(collection)?;
+            crate::ident::validate_field_name(relation)?;
+            if patch.is_empty() {
+                return Err(Error::validation(
+                    "nothing to change: give on_delete, required, inverse, description and/or agent_hint",
+                ));
+            }
+            Ok(())
+        }
+        Change::DropRelation {
+            collection,
+            relation,
+        } => {
+            crate::ident::validate_collection_name(collection)?;
+            crate::ident::validate_field_name(relation)
+        }
     }
 }
 
@@ -619,10 +688,12 @@ async fn resolve(
                 )));
             }
             let mut new = def.clone();
+            server_assigned_junctions(&mut new);
             new.normalize_annotations();
             if new.has_workflow() {
                 add_workflow_fields(&mut new)?;
             }
+            attach_fk_fields(&mut new);
             new.validate()?;
             new.assign_ids();
             Ok((None, Some(new)))
@@ -726,6 +797,7 @@ async fn resolve(
                     Error::not_found(format!("field '{field}' does not exist in '{collection}'"))
                 })?;
             refuse_managed(&old, field)?;
+            refuse_fk_field(&old, field, patch)?;
             let mut new = old.clone();
             apply_patch(&mut new.fields[idx], patch);
             new.fields[idx].normalize_annotations();
@@ -742,11 +814,167 @@ async fn resolve(
                 )));
             }
             refuse_managed(&old, field)?;
+            refuse_fk_field(&old, field, &FieldPatch::default())?;
             let mut new = old.clone();
             new.fields.retain(|f| &f.name != field);
             Ok((Some(old), Some(new)))
         }
+        Change::AddRelation {
+            collection,
+            relation,
+        } => {
+            let old = store::load_collection(tx, collection)
+                .await?
+                .ok_or_else(|| not_found(collection))?;
+            if old.relation(&relation.name).is_some() {
+                return Err(Error::conflict(format!(
+                    "relation '{}' already exists in '{collection}'",
+                    relation.name
+                )));
+            }
+            let mut new = old.clone();
+            let mut r = relation.clone();
+            r.id = Uuid::new_v4();
+            r.junction = None;
+            r.normalize(collection);
+            new.relations.push(r);
+            attach_fk_fields(&mut new);
+            new.validate()?;
+            new.assign_ids();
+            Ok((Some(old), Some(new)))
+        }
+        Change::UpdateRelation {
+            collection,
+            relation,
+            patch,
+        } => {
+            let old = store::load_collection(tx, collection)
+                .await?
+                .ok_or_else(|| not_found(collection))?;
+            let idx = old
+                .relations
+                .iter()
+                .position(|r| &r.name == relation)
+                .ok_or_else(|| relation_not_found(collection, relation))?;
+            let mut new = old.clone();
+            patch.apply(&mut new.relations[idx]);
+            new.relations[idx].normalize(collection);
+            new.relations[idx].validate()?;
+            attach_fk_fields(&mut new);
+            new.validate()?;
+            Ok((Some(old), Some(new)))
+        }
+        Change::DropRelation {
+            collection,
+            relation,
+        } => {
+            let old = store::load_collection(tx, collection)
+                .await?
+                .ok_or_else(|| not_found(collection))?;
+            if old.relation(relation).is_none() {
+                return Err(relation_not_found(collection, relation));
+            }
+            let mut new = old.clone();
+            new.relations.retain(|r| &r.name != relation);
+            Ok((Some(old), Some(new)))
+        }
     }
+}
+
+fn relation_not_found(collection: &str, relation: &str) -> Error {
+    Error::not_found(format!(
+        "relation '{relation}' does not exist in '{collection}'"
+    ))
+}
+
+/// The junction tables of a new collection are named by the server: a name
+/// sent by the client (for example a definition copied from `GET /schema`)
+/// is ignored.
+fn server_assigned_junctions(def: &mut CollectionDef) {
+    let source = def.name.clone();
+    for r in &mut def.relations {
+        r.junction = None;
+        r.normalize(&source);
+    }
+}
+
+/// Give every many-to-one relation of `def` its foreign key field: an
+/// existing field of that name is adopted (its nullability follows
+/// `required`; a wrong type is refused by validation), otherwise a new
+/// nullable or `NOT NULL` `uuid` field is added.
+fn attach_fk_fields(def: &mut CollectionDef) {
+    let mut add = Vec::new();
+    for r in def.relations.iter().filter(|r| r.is_many_to_one()) {
+        let fk = r.fk_field().expect("many_to_one");
+        match def.fields.iter_mut().find(|f| f.name == fk) {
+            Some(f) => f.nullable = !r.required,
+            None => add.push(r.new_fk_field().expect("many_to_one")),
+        }
+    }
+    for mut f in add {
+        f.id = Uuid::new_v4();
+        def.fields.push(f);
+    }
+}
+
+/// The foreign key field of a many-to-one relation is managed by it: only
+/// its annotations can be changed directly (`required` is the relation's).
+fn refuse_fk_field(c: &CollectionDef, field: &str, patch: &FieldPatch) -> Result<()> {
+    let Some(r) = relation::managing_relation(c, field) else {
+        return Ok(());
+    };
+    let annotations_only = patch.name.is_none()
+        && patch.field_type.is_none()
+        && patch.nullable.is_none()
+        && patch.unique.is_none()
+        && patch.default.is_none()
+        && (patch.description.is_some() || patch.agent_hint.is_some());
+    if annotations_only {
+        return Ok(());
+    }
+    Err(Error::validation(format!(
+        "field '{field}' is the foreign key of relation '{}' of '{}': change the relation instead \
+         (drop the relation to turn the field into an ordinary uuid field)",
+        r.name, c.name
+    )))
+}
+
+/// The checks of ADR-019 that need the rest of the schema: targets exist and
+/// are typed, a collection that others point to cannot be dropped, and
+/// inverse names do not clash. Skipped (one cheap query) while no relation
+/// exists anywhere and the change declares none.
+async fn check_relations(
+    tx: &mut PgConnection,
+    change: &Change,
+    old: Option<&CollectionDef>,
+    new: Option<&CollectionDef>,
+) -> Result<()> {
+    let declares = new.is_some_and(|n| !n.relations.is_empty());
+    if !declares {
+        let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ochna_relations)")
+            .fetch_one(&mut *tx)
+            .await?;
+        if !any {
+            return Ok(());
+        }
+    }
+    let Some(name) = new.or(old).map(|c| c.name.clone()) else {
+        return Ok(());
+    };
+    let mut schema = store::load_snapshot_in(tx).await?;
+    match new {
+        Some(n) => {
+            schema.collections.insert(name.clone(), n.clone());
+        }
+        None => {
+            schema.collections.remove(&name);
+        }
+    }
+    relation::validate_in_schema(&schema, &name).map_err(|e| match (change, e) {
+        // a clash introduced by a field is the field's conflict
+        (Change::AddField { .. }, Error::Validation(m)) => Error::conflict(m),
+        (_, e) => e,
+    })
 }
 
 /// The managed workflow fields cannot be changed or dropped one by one.
@@ -839,10 +1067,14 @@ async fn write_registry(
         (None, Some(n)) => {
             store::insert_collection(tx, n, version).await?;
             store::sync_fields(tx, n.id, &n.fields).await?;
+            store::sync_relations(tx, n.id, &n.relations).await?;
         }
         (Some(o), None) => store::delete_collection(tx, o.id).await?,
-        (Some(_), Some(n)) => {
+        (Some(o), Some(n)) => {
             store::sync_fields(tx, n.id, &n.fields).await?;
+            if o.relations != n.relations {
+                store::sync_relations(tx, n.id, &n.relations).await?;
+            }
             if n.is_flex() {
                 store::update_flex_settings(tx, n).await?;
             }

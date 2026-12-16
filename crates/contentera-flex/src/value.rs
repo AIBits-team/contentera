@@ -51,7 +51,7 @@ pub fn bind_to_json(b: &Bind) -> Json {
         Bind::Bool(v) => Json::Bool(*v),
         Bind::Uuid(u) => Json::String(u.to_string()),
         Bind::Json(j) => j.clone(),
-        Bind::UuidArray(_) | Bind::Null(_) => Json::Null,
+        Bind::UuidArray(_) | Bind::I32Array(_) | Bind::Null(_) => Json::Null,
     }
 }
 

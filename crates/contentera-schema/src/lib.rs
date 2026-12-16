@@ -8,6 +8,7 @@ pub mod field;
 pub mod ident;
 pub mod model;
 pub mod planner;
+pub mod relation;
 pub mod service;
 pub mod store;
 pub mod sync;
@@ -19,6 +20,7 @@ pub use model::{
     FlexSettings, SchemaHandle, SchemaSnapshot, WorkflowMode,
 };
 pub use planner::{CompiledOp, OpClass, Operation, Plan, PlannedOp};
+pub use relation::{OnDelete, RelationDef, RelationKind, RelationPatch};
 pub use service::{
     ApplyHook, ApplyOptions, Change, ChangeReport, CollectionPatch, FieldPatch, FlexHook,
     HookFuture, NoHook, SchemaService,
