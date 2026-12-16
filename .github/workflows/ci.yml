@@ -305,3 +305,8 @@ jobs:
       - name: Compose logs
         if: failure()
         run: docker compose -f infra/docker-compose.yml --profile app logs --tail=100
+
+  benchmarks:
+    uses: ./.github/workflows/benchmark.yml
+    with:
+      mode: smoke
