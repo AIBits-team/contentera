@@ -28,6 +28,22 @@ const MAX_INFLIGHT: usize = 2500;
 const RETRY_SHARE: usize = 50;
 /// How long the retrying client keeps repeating one write.
 const RETRY_BUDGET: Duration = Duration::from_secs(45);
+/// Share (percent) of the retrying client's writes whose first attempt hangs
+/// up after a few milliseconds, while the server is still working on it: a
+/// lost answer after the write may have committed, the case an
+/// `Idempotency-Key` exists for (and the one the negative control must fail
+/// on).
+const HANG_UP_SHARE: u64 = 15;
+
+/// Whether the first attempt of the write with this key hangs up, and after
+/// how long (5 to 64 ms). Derived from the key, so a seed repeats it.
+fn hang_up(key: &str) -> Option<Duration> {
+    // FNV-1a
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    (h % 100 < HANG_UP_SHARE).then(|| Duration::from_millis(5 + (h / 100) % 60))
+}
 
 /// How the retrying client repeats a write whose outcome it does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,6 +341,7 @@ impl Ctx {
     ) -> Res<String> {
         let api = &self.shared.api;
         let stats = &self.shared.retry;
+        let key_name = key;
         let key = (retry && self.retries == Retries::Keyed).then_some(key);
         if retry {
             stats.writes.fetch_add(1, Ordering::Relaxed);
@@ -332,17 +349,23 @@ impl Ctx {
         let deadline = Instant::now() + RETRY_BUDGET;
         let mut node = first;
         let mut attempt = 0u32;
+        let impatient = if retry { hang_up(key_name) } else { None };
         loop {
-            let r = w.send(api, node, proto, key).await;
+            let r = match impatient {
+                Some(after) if attempt == 0 => {
+                    stats.hung_up.fetch_add(1, Ordering::Relaxed);
+                    let api = crate::api::Api {
+                        timeout: after,
+                        ..api.clone()
+                    };
+                    w.send(&api, node, proto, key).await
+                }
+                _ => w.send(api, node, proto, key).await,
+            };
             if attempt == 0 {
-                self.sample(
-                    t_ms,
-                    node,
-                    w.coll(),
-                    true,
-                    r.is_availability_error(),
-                    started,
-                );
+                // A hang-up is the client's doing, not the server's.
+                let error = impatient.is_none() && r.is_availability_error();
+                self.sample(t_ms, node, w.coll(), true, error, started);
             }
             let again = retry
                 && unsettled(&r)
@@ -699,5 +722,18 @@ mod tests {
         assert!(!unsettled(&Res::<()>::Unknown(format!(
             "HTTP 409 {OUTCOME_LOST}"
         ))));
+    }
+
+    #[test]
+    fn a_share_of_first_attempts_hangs_up_and_a_key_always_decides_the_same() {
+        let keys: Vec<String> = (0..2000).map(|i| format!("t7-{i:06}-create")).collect();
+        let hung = keys.iter().filter(|k| hang_up(k).is_some()).count();
+        assert!((200..400).contains(&hung), "{hung} of 2000");
+        for k in &keys {
+            assert_eq!(hang_up(k), hang_up(k));
+            if let Some(d) = hang_up(k) {
+                assert!((5..65).contains(&d.as_millis()), "{d:?}");
+            }
+        }
     }
 }

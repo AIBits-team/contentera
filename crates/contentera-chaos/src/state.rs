@@ -45,6 +45,8 @@ pub struct RetryStats {
     /// Retried writes that still had no definitive answer when the client
     /// gave up (budget spent, or the run stopped).
     pub gave_up: AtomicU64,
+    /// Writes whose first attempt hung up on purpose (see `load::hang_up`).
+    pub hung_up: AtomicU64,
 }
 
 pub struct Shared {

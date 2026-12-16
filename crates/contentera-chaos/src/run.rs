@@ -405,13 +405,14 @@ async fn run_inner(
     let r = &shared.retry;
     let n = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
     env.summary.push(format!(
-        "retrying client ({}): {} writes, {} retried ({} extra attempts), {} recovered from an unsettled first answer, \
-         {} still unsettled when it gave up, {} answers replayed by the server",
+        "retrying client ({}): {} writes, {} hung up on their first attempt, {} retried ({} extra attempts), \
+         {} recovered from an unsettled first answer, {} still unsettled when it gave up, {} answers replayed by the server",
         match cfg.retries {
             load::Retries::Keyed => "Idempotency-Key",
             load::Retries::Unkeyed => "no key, negative control",
         },
         n(&r.writes),
+        n(&r.hung_up),
         n(&r.retried),
         n(&r.attempts),
         n(&r.recovered),
