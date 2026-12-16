@@ -235,6 +235,7 @@ impl Enforcer {
                     tx.commit().await.map_err(db_error)?;
                 }
                 Backend::Flex(_) => {
+                    crate::idempotency::mark_possible(self.audit.pool()).await?;
                     let mut log = self.audit.pool().begin().await.map_err(db_error)?;
                     record_items(&self.audit, &mut log, w).await?;
                     tx.commit().await.map_err(db_error)?;
