@@ -108,13 +108,15 @@ impl Extension for FieldErrorsExt {
         info: ResolveInfo<'_>,
         next: NextResolve<'_>,
     ) -> async_graphql::ServerResult<Option<Value>> {
-        let mut path = vec![segment(info.path_node.segment)];
-        path.extend(info.path_node.parents().map(|p| segment(p.segment)));
-        path.reverse();
+        // The path is built only for an error: this runs for every field.
+        let node = info.path_node;
         let nullable = !info.return_type.ends_with('!');
         match next.run(ctx, info).await {
             Err(mut e) => {
                 if e.path.is_empty() {
+                    let mut path = vec![segment(node.segment)];
+                    path.extend(node.parents().map(|p| segment(p.segment)));
+                    path.reverse();
                     e.path = path;
                 }
                 if nullable {
