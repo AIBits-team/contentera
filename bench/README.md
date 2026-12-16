@@ -9,6 +9,8 @@ bash bench/run.sh full > full.json
 
 Each invocation builds the locked release server and launches a fresh PostgreSQL 16 container on a random loopback port. The server binds to 127.0.0.1 on `BENCH_PORT` (default 18880). The script stops both processes on exit. Use a clean checkout and an idle machine with consistent power and Docker settings.
 
+Without Docker, set `BENCH_DATABASE_URL` to an existing, empty PostgreSQL 16 database; the script then uses it instead of starting a container and leaves it in place.
+
 | Mode | Seed posts | Seconds per workload | Measured total |
 | --- | ---: | ---: | ---: |
 | smoke | 1,000 | 7.5 | 30s |
