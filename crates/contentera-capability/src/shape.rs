@@ -134,3 +134,55 @@ mod tests {
         assert!(!dropped);
     }
 }
+
+/// Longest string kept as is in a recorded argument list.
+const MAX_RECORDED_CHARS: usize = 200;
+
+/// The arguments of a call as the activity log keeps them: values of keys
+/// that look like secrets are removed, long strings are replaced by their
+/// length, deep structures are cut.
+pub fn summarise_args(v: &Value) -> Value {
+    fn walk(v: &Value, depth: usize) -> Value {
+        match v {
+            Value::String(s) if s.chars().count() > MAX_RECORDED_CHARS => {
+                Value::String(format!("<{} characters>", s.chars().count()))
+            }
+            Value::Array(a) if depth >= 4 => Value::String(format!("<array of {}>", a.len())),
+            Value::Object(o) if depth >= 4 => Value::String(format!("<object of {}>", o.len())),
+            Value::Array(a) => Value::Array(a.iter().map(|x| walk(x, depth + 1)).collect()),
+            Value::Object(o) => Value::Object(
+                o.iter()
+                    .map(|(k, x)| {
+                        let secret = ["password", "secret", "token", "credential"]
+                            .iter()
+                            .any(|s| k.to_lowercase().contains(s));
+                        let x = if secret {
+                            Value::String("<removed>".into())
+                        } else {
+                            walk(x, depth + 1)
+                        };
+                        (k.clone(), x)
+                    })
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    walk(v, 0)
+}
+
+#[cfg(test)]
+mod summarise_tests {
+    use serde_json::json;
+
+    #[test]
+    fn secrets_and_long_values_are_not_recorded() {
+        let v = super::summarise_args(&json!({
+            "data": {"title": "x".repeat(300), "password": "hunter2"},
+            "n": 1
+        }));
+        assert_eq!(v["data"]["title"], "<300 characters>");
+        assert_eq!(v["data"]["password"], "<removed>");
+        assert_eq!(v["n"], 1);
+    }
+}

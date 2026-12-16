@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use contentera_auth::Accountability;
+use contentera_auth::{Accountability, Action, CapabilityScope};
 use contentera_changeset::ChangeOp;
 use contentera_query::{Filter, Output, SortSpec};
 use contentera_schema::SchemaSnapshot;
@@ -33,6 +33,57 @@ pub struct ReadParams {
     pub limit: Option<u32>,
     pub offset: u64,
     pub total_count: bool,
+}
+
+/// What a caller may do with one collection, as the enforcement point
+/// resolves it (for tailoring the catalogue; every call is checked again).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Access {
+    /// The action is not allowed at all.
+    Denied,
+    Allowed {
+        /// The fields the action may read or write (`None` = all).
+        fields: Option<Vec<String>>,
+        /// Fields the server sets itself (permission presets): not writable.
+        presets: Vec<String>,
+    },
+}
+
+impl Access {
+    pub fn all() -> Self {
+        Access::Allowed {
+            fields: None,
+            presets: Vec::new(),
+        }
+    }
+
+    /// May `field` be used?
+    pub fn allows(&self, field: &str) -> bool {
+        match self {
+            Access::Denied => false,
+            Access::Allowed { fields, presets } => {
+                !presets.iter().any(|p| p == field)
+                    && fields.as_ref().is_none_or(|f| f.iter().any(|x| x == field))
+            }
+        }
+    }
+}
+
+/// One `capability.invoke` entry for the activity log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InvokeRecord {
+    pub capability: String,
+    /// The schema version of the catalogue.
+    pub catalogue_version: i64,
+    /// The arguments, large values replaced by their size.
+    pub arguments: Value,
+    /// `ok`, the error code, or `change_set` for a proposal.
+    pub outcome: String,
+    /// The change set a proposal created.
+    pub change_set: Option<Uuid>,
+    pub read_only: bool,
+    pub duration_ms: u64,
+    pub result_bytes: usize,
 }
 
 /// Read-only access to the enforcement point.
@@ -63,6 +114,19 @@ pub trait Reads: Send + Sync + 'static {
         collection: &str,
         params: ReadParams,
     ) -> Result<Output, ToolError>;
+
+    /// What `who` may do with `collection` (sync: used to tailor the
+    /// catalogue). The default allows everything.
+    fn access(&self, _who: &Accountability, _collection: &str, _action: Action) -> Access {
+        Access::all()
+    }
+
+    /// A REST `GET` (path and query) answered exactly as the REST API would
+    /// answer `who`: same handler, same checks, same body. Used for the
+    /// reads of administrative resources.
+    async fn rest_get(&self, _who: &Accountability, _path: &str) -> Result<Value, ToolError> {
+        Err(ToolError::not_supported("this server has no REST reads"))
+    }
 
     /// One change set `who` may see, or `not_found`.
     async fn get_change_set(&self, _who: &Accountability, _id: Uuid) -> Result<Value, ToolError> {
@@ -103,6 +167,17 @@ pub trait Host: Reads {
     ) -> Result<Value, ToolError> {
         Err(change_sets_unsupported())
     }
+
+    /// The capability scope of the caller (agents), if it has one.
+    async fn capability_scope(
+        &self,
+        _who: &Accountability,
+    ) -> Result<Option<CapabilityScope>, ToolError> {
+        Ok(None)
+    }
+
+    /// Record one `capability.invoke` entry. Never fails the call.
+    async fn record_invoke(&self, _who: &Accountability, _entry: InvokeRecord) {}
 }
 
 fn change_sets_unsupported() -> ToolError {

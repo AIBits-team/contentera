@@ -1,16 +1,19 @@
 //! `items.*`: reading the items of any collection through the enforcement
 //! point.
 
-use contentera_query::Filter;
-use contentera_schema::SchemaSnapshot;
+use contentera_auth::Action;
+use contentera_changeset::ChangeOp;
+use contentera_query::{Filter, Record};
+use contentera_schema::{CollectionDef, CollectionMode, SchemaSnapshot};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::DATA_NOTICE;
+use super::{DATA_NOTICE, derive};
 use crate::{
-    CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx, Outcome, ReadParams,
-    ToolError,
+    Access, CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx,
+    Outcome, ReadParams, Requirement, RiskHint, ToolError,
     args::{self, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
+    describe::SYSTEM_FIELDS,
     shape,
 };
 
@@ -142,6 +145,285 @@ impl ItemsProvider {
     }
 }
 
+/// Arguments of a derived write (`items.<c>.create/update/delete`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WriteArgs {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    data: Option<Record>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn title_prop() -> Value {
+    json!({"type": "string", "maxLength": 200, "description": "Title of the change set for a person reviewing it (optional)."})
+}
+
+fn reason_prop() -> Value {
+    json!({"type": "string", "maxLength": 4000, "description": "Why the change is needed; shown to the approver (optional)."})
+}
+
+fn id_prop() -> Value {
+    json!({"type": "string", "format": "uuid", "description": "The item's id."})
+}
+
+fn about(c: &CollectionDef) -> String {
+    let mut s = String::new();
+    if let Some(d) = &c.description {
+        s.push_str(&format!(" The collection holds: {d}"));
+    }
+    if let Some(h) = &c.agent_hint {
+        s.push_str(&format!(" Hint: {h}"));
+    }
+    s
+}
+
+/// The derived capabilities of one collection.
+pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
+    let n = &c.name;
+    let name = |verb: &str| format!("items.{n}.{verb}");
+    if CapabilityName::parse(&name("search")).is_err() {
+        return Vec::new();
+    }
+    let about = about(c);
+    let req = |action| Requirement::Collection {
+        collection: n.clone(),
+        action,
+    };
+    let propose_note = " The write is proposed as a change set: it applies at once only within your autonomy \
+                        level, otherwise a person approves it first (see the result's decision and next_step).";
+    let mut fields_enum: Vec<Value> = SYSTEM_FIELDS.iter().map(|(f, _, _)| json!(f)).collect();
+    fields_enum.extend(c.fields.iter().map(|f| json!(f.name)));
+    let fields_prop = json!({"type": "array", "items": {"type": "string", "enum": fields_enum},
+        "description": "Fields to return; omit for every field you may read."});
+    vec![
+        CapabilitySpec::new(
+            &name("search"),
+            &format!("Search {n}"),
+            format!(
+                "Search the items of '{n}'. Returns one page (at most {MAX_PAGE_SIZE}), the total number of matches \
+                 and whether more pages exist; only rows and fields you may read.{about}"
+            ),
+            Effect::Read,
+            json!({
+                "type": "object",
+                "properties": {
+                    "filter": super::filter_prop(),
+                    "fields": fields_prop,
+                    "sort": {"type": "array", "items": {"type": "string"},
+                             "description": "Sort keys; prefix - for descending."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE_SIZE, "default": DEFAULT_PAGE_SIZE},
+                    "page": {"type": "integer", "minimum": 1, "default": 1}
+                },
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Read))
+        .rest(&["GET /items/{collection}"]),
+        CapabilitySpec::new(
+            &name("get"),
+            &format!("Get one {n}"),
+            format!("Fetch one item of '{n}' by id; not_found when it does not exist or you may not read it.{about}"),
+            Effect::Read,
+            json!({
+                "type": "object",
+                "properties": {"id": id_prop(), "fields": fields_prop},
+                "required": ["id"],
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Read))
+        .rest(&["GET /items/{collection}/{id}"]),
+        CapabilitySpec::new(
+            &name("count"),
+            &format!("Count {n}"),
+            format!("Count the items of '{n}' matching an optional filter (only rows you may read).{about}"),
+            Effect::Read,
+            json!({
+                "type": "object",
+                "properties": {"filter": super::filter_prop()},
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Read)),
+        CapabilitySpec::new(
+            &name("create"),
+            &format!("Create a {n}"),
+            format!(
+                "Create one item in '{n}'. Set draft to true for a draft (the only writes autonomy level 'draft' \
+                 applies on its own).{propose_note}{about}"
+            ),
+            Effect::Propose,
+            json!({
+                "type": "object",
+                "properties": {
+                    "data": derive::data_schema(c, true),
+                    "draft": {"type": "boolean", "default": false, "description": "Mark the write as a draft."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["data"],
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Create))
+        .rest(&["POST /items/{collection}"]),
+        CapabilitySpec::new(
+            &name("update"),
+            &format!("Update a {n}"),
+            format!("Change some fields of one item of '{n}' (only the fields given).{propose_note}{about}"),
+            Effect::Propose,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": id_prop(),
+                    "data": derive::data_schema(c, false),
+                    "draft": {"type": "boolean", "default": false, "description": "Mark the write as a draft."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["id", "data"],
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Update))
+        .rest(&["PATCH /items/{collection}/{id}"]),
+        CapabilitySpec::new(
+            &name("delete"),
+            &format!("Delete a {n}"),
+            format!("Delete one item of '{n}'. Destructive: a person always approves it first.{about}"),
+            Effect::Propose,
+            json!({
+                "type": "object",
+                "properties": {"id": id_prop(), "title": title_prop(), "reason": reason_prop()},
+                "required": ["id"],
+                "additionalProperties": false
+            }),
+        )
+        .risk(RiskHint::Destructive)
+        .requires(req(Action::Delete))
+        .rest(&["DELETE /items/{collection}/{id}"]),
+    ]
+    .into_iter()
+    // Change sets cannot write flex collections yet (their rows live in the
+    // flex database, outside the change set's transaction): a flex
+    // collection has the reads only, until they can.
+    .filter(|s| c.mode == CollectionMode::Typed || s.effect == Effect::Read)
+    .map(|s| s.collection(n).tags(&["content", "items"]))
+    .collect()
+}
+
+/// The action a derived item capability needs.
+fn action_of(verb: &str) -> Option<Action> {
+    Some(match verb {
+        "search" | "get" | "count" => Action::Read,
+        "create" => Action::Create,
+        "update" => Action::Update,
+        "delete" => Action::Delete,
+        _ => return None,
+    })
+}
+
+/// Narrow a derived item capability to what the caller may do.
+fn tailor_item(spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<CapabilitySpec> {
+    let (Some(c), Some(action)) = (spec.collection.as_deref(), action_of(spec.name.verb())) else {
+        return Some(spec.clone());
+    };
+    let access = view.reads.access(view.who, c, action);
+    if access == Access::Denied {
+        return None;
+    }
+    let mut out = spec.clone();
+    match action {
+        Action::Read => {
+            if let Some(list) =
+                out.input_schema["properties"]["fields"]["items"]["enum"].as_array_mut()
+            {
+                list.retain(|f| {
+                    f.as_str().is_some_and(|f| {
+                        SYSTEM_FIELDS.iter().any(|(s, _, _)| *s == f) || access.allows(f)
+                    })
+                });
+            }
+            if let Some(def) = view.snapshot.collection(c) {
+                out.description.push_str(&format!(
+                    " Fields (type: filter operators): {}.",
+                    derive::field_lines(def, &access)
+                ));
+            }
+        }
+        Action::Create | Action::Update => {
+            derive::narrow_data(&mut out.input_schema["properties"]["data"], &access);
+        }
+        _ => {}
+    }
+    Some(out)
+}
+
+async fn derived_invoke(
+    cx: &InvokeCx<'_>,
+    collection: &str,
+    verb: &str,
+    a: Value,
+) -> Result<Outcome, ToolError> {
+    let what = format!("items.{collection}.{verb}");
+    let with_collection = |mut a: Value| {
+        if let Some(m) = a.as_object_mut() {
+            m.insert("collection".into(), json!(collection));
+        }
+        a
+    };
+    let data = |v: Value| Ok(Outcome::Data(v));
+    match verb {
+        "search" => data(search(cx, args::parse(&what, with_collection(a))?).await?),
+        "get" => data(get(cx, args::parse(&what, with_collection(a))?).await?),
+        "count" => data(count(cx, args::parse(&what, with_collection(a))?).await?),
+        "create" | "update" | "delete" => {
+            let w: WriteArgs = args::parse(&what, a)?;
+            let key = w.id.as_deref().map(args::parse_id).transpose()?;
+            let c = collection.to_string();
+            let (op, default_title) = match (verb, key) {
+                ("create", _) => (
+                    ChangeOp::ItemCreate {
+                        collection: c,
+                        data: w.data.unwrap_or_default(),
+                        draft: w.draft,
+                    },
+                    format!("Create an item in '{collection}'"),
+                ),
+                ("update", Some(key)) => (
+                    ChangeOp::ItemUpdate {
+                        collection: c,
+                        key,
+                        data: w.data.unwrap_or_default(),
+                        draft: w.draft,
+                    },
+                    format!("Update item {key} of '{collection}'"),
+                ),
+                ("delete", Some(key)) => (
+                    ChangeOp::ItemDelete { collection: c, key },
+                    format!("Delete item {key} of '{collection}'"),
+                ),
+                _ => return Err(ToolError::invalid_arguments("id is required")),
+            };
+            Ok(Outcome::Propose {
+                title: w.title.unwrap_or(default_title),
+                reason: w.reason.unwrap_or_default(),
+                ops: vec![op],
+            })
+        }
+        other => Err(ToolError::not_found(format!(
+            "unknown capability 'items.{collection}.{other}'"
+        ))),
+    }
+}
+
 pub(crate) async fn search(cx: &InvokeCx<'_>, a: SearchArgs) -> Result<Value, ToolError> {
     let (limit, page, offset) = args::page_window(a.limit, a.page)?;
     let params = ReadParams {
@@ -240,8 +522,16 @@ impl CapabilityProvider for ItemsProvider {
         "items"
     }
 
-    fn capabilities(&self, _snap: &SchemaSnapshot) -> Vec<CapabilitySpec> {
-        Self::fixed()
+    fn capabilities(&self, snap: &SchemaSnapshot) -> Vec<CapabilitySpec> {
+        let mut out = Self::fixed();
+        for c in snap.collections.values() {
+            out.extend(derived(c));
+        }
+        out
+    }
+
+    fn tailor(&self, spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<CapabilitySpec> {
+        tailor_item(spec, view)
     }
 
     async fn invoke(
@@ -250,6 +540,10 @@ impl CapabilityProvider for ItemsProvider {
         name: &CapabilityName,
         a: Value,
     ) -> Result<Outcome, ToolError> {
+        let parts: Vec<&str> = name.as_str().split('.').collect();
+        if let [_, collection, verb] = parts[..] {
+            return derived_invoke(cx, collection, verb, a).await;
+        }
         let v = match name.as_str() {
             SEARCH => search(cx, args::parse(SEARCH, a)?).await?,
             GET => get(cx, args::parse(GET, a)?).await?,

@@ -4,9 +4,10 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
-use contentera_auth::Accountability;
+use contentera_auth::{Accountability, CapabilityScope};
 use contentera_schema::SchemaSnapshot;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -14,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, Host, InvokeCx,
-    Outcome, ToolError,
+    InvokeRecord, Outcome, ToolError,
     shape::{self, Limits},
     validate,
 };
@@ -146,7 +147,11 @@ impl CapabilityRegistry {
         if let Some(c) = self.cache.lock().expect("catalogue cache").get(&key) {
             return c.clone();
         }
-        let view = CallerView { who };
+        let view = CallerView {
+            who,
+            snapshot: &snap,
+            reads: self.host.as_ref(),
+        };
         let mut specs = Vec::new();
         let mut by_name = HashMap::new();
         for (pi, p) in self.providers.iter().enumerate() {
@@ -178,12 +183,26 @@ impl CapabilityRegistry {
         cat
     }
 
+    /// The caller's catalogue narrowed by its capability scope (agents):
+    /// what [`find`](Self::find), [`describe`](Self::describe) and
+    /// [`invoke`](Self::invoke) work on.
+    pub async fn visible(&self, who: &Accountability) -> Result<Visible, ToolError> {
+        let catalogue = self.catalogue(who);
+        let scope = self.host.capability_scope(who).await?;
+        Ok(Visible { catalogue, scope })
+    }
+
     /// Keyword search over the caller's catalogue: name, title, tags and
     /// description, best first. An empty query lists everything (by name).
-    pub fn find(&self, who: &Accountability, query: &str, f: &Filters) -> Vec<Hit> {
-        let cat = self.catalogue(who);
+    pub async fn find(
+        &self,
+        who: &Accountability,
+        query: &str,
+        f: &Filters,
+    ) -> Result<Vec<Hit>, ToolError> {
+        let vis = self.visible(who).await?;
         let words = tokens(query);
-        let mut scored: Vec<(u32, &CapabilitySpec)> = cat
+        let mut scored: Vec<(u32, &CapabilitySpec)> = vis
             .specs()
             .filter(|s| f.domain.as_deref().is_none_or(|d| s.name.domain() == d))
             .filter(|s| f.effect.is_none_or(|e| s.effect == e))
@@ -198,7 +217,7 @@ impl CapabilityRegistry {
             })
             .collect();
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-        scored
+        Ok(scored
             .into_iter()
             .take(f.limit.unwrap_or(20))
             .map(|(_, s)| Hit {
@@ -208,23 +227,44 @@ impl CapabilityRegistry {
                 effect: s.effect,
                 may_need_approval: s.effect == Effect::Propose,
             })
-            .collect()
+            .collect())
+    }
+
+    /// The full specs of some capabilities, as the caller sees them. Unknown
+    /// and hidden names are listed in `unknown` (they look the same).
+    pub async fn describe(
+        &self,
+        who: &Accountability,
+        names: &[String],
+    ) -> Result<(Vec<CapabilitySpec>, Vec<String>), ToolError> {
+        let vis = self.visible(who).await?;
+        let mut found = Vec::new();
+        let mut unknown = Vec::new();
+        for n in names {
+            match vis.get(n) {
+                Some(s) => found.push(s.clone()),
+                None => unknown.push(n.clone()),
+            }
+        }
+        Ok((found, unknown))
     }
 
     /// Run a capability by name, for `who`: look it up in the caller's
-    /// catalogue (unknown and hidden give the same `not_found`), check the
-    /// arguments against its input schema, count the call (`before_tool`),
-    /// run the provider, hand a proposal to the change set service, and
-    /// shape the result with the size limits.
+    /// catalogue and scope (unknown and hidden give the same `not_found`),
+    /// check the arguments against its input schema, count the call
+    /// (`before_tool`), run the provider, hand a proposal to the change set
+    /// service, record one `capability.invoke` activity and shape the result
+    /// with the size limits.
     pub async fn invoke(
         &self,
         who: &Accountability,
         name: &str,
         args: Value,
     ) -> Result<Value, ToolError> {
-        let cat = self.catalogue(who);
+        let started = Instant::now();
+        let vis = self.visible(who).await?;
         let unknown = || ToolError::not_found(format!("unknown capability '{name}'"));
-        let (spec, provider) = match (cat.get(name), cat.provider_of(name)) {
+        let (spec, provider) = match (vis.get(name), vis.catalogue.provider_of(name)) {
             (Some(s), Some(p)) => (s, &self.providers[p]),
             _ => return Err(unknown()),
         };
@@ -233,25 +273,74 @@ impl CapabilityRegistry {
             ToolError::invalid_arguments(format!("invalid arguments for {name}: {e}"))
         })?;
         self.host.before_tool(who, name).await?;
+        let recorded_args = shape::summarise_args(&args);
         let cx = InvokeCx {
             who,
-            snapshot: cat.snapshot.clone(),
+            snapshot: vis.catalogue.snapshot.clone(),
             reads: self.host.as_ref(),
             limits: self.limits,
         };
         let cap = CapabilityName::parse(name)?;
-        match provider.invoke(&cx, &cap, args).await? {
-            Outcome::Data(v) => Ok(shape::limit(v, self.limits)),
-            Outcome::Propose { title, reason, ops } => {
+        let result = match provider.invoke(&cx, &cap, args).await {
+            Ok(Outcome::Data(v)) => Ok((shape::limit(v, self.limits), None)),
+            Ok(Outcome::Propose { title, reason, ops }) => {
                 if spec.effect != Effect::Propose {
-                    return Err(ToolError::internal(format!(
+                    Err(ToolError::internal(format!(
                         "{name} is declared read-only but proposed changes"
-                    )));
+                    )))
+                } else {
+                    self.host.propose(who, title, reason, ops).await.map(|v| {
+                        let id = v["id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+                        (shape::limit(v, self.limits), id)
+                    })
                 }
-                let v = self.host.propose(who, title, reason, ops).await?;
-                Ok(shape::limit(v, self.limits))
             }
-        }
+            Err(e) => Err(e),
+        };
+        let (outcome, change_set, bytes) = match &result {
+            Ok((v, Some(id))) => ("change_set".to_string(), Some(*id), v.to_string().len()),
+            Ok((v, None)) => ("ok".to_string(), None, v.to_string().len()),
+            Err(e) => (e.code.clone(), None, 0),
+        };
+        self.host
+            .record_invoke(
+                who,
+                InvokeRecord {
+                    capability: name.to_string(),
+                    catalogue_version: vis.catalogue.version,
+                    arguments: recorded_args,
+                    outcome,
+                    change_set,
+                    read_only: spec.effect == Effect::Read,
+                    duration_ms: started.elapsed().as_millis() as u64,
+                    result_bytes: bytes,
+                },
+            )
+            .await;
+        result.map(|(v, _)| v)
+    }
+}
+
+/// A caller's catalogue and capability scope together.
+pub struct Visible {
+    pub catalogue: Arc<Catalogue>,
+    pub scope: Option<CapabilityScope>,
+}
+
+impl Visible {
+    fn allowed(&self, name: &str) -> bool {
+        self.scope.as_ref().is_none_or(|s| s.allows(name))
+    }
+
+    /// The capabilities the caller may use.
+    pub fn specs(&self) -> impl Iterator<Item = &CapabilitySpec> {
+        self.catalogue
+            .specs()
+            .filter(|s| self.allowed(s.name.as_str()))
+    }
+
+    pub fn get(&self, name: &str) -> Option<&CapabilitySpec> {
+        self.catalogue.get(name).filter(|_| self.allowed(name))
     }
 }
 

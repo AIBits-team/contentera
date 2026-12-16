@@ -1,12 +1,13 @@
 //! `schema.*`: the data model as the caller may see it.
 
-use contentera_schema::SchemaSnapshot;
+use contentera_changeset::ChangeOp;
+use contentera_schema::{FieldType, SchemaSnapshot};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx, Outcome, ToolError, args,
-    describe,
+    CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx, Outcome,
+    RiskHint, ToolError, args, describe,
 };
 
 pub const DESCRIBE: &str = "schema.describe";
@@ -22,6 +23,117 @@ struct NoArgs {}
 #[serde(deny_unknown_fields)]
 struct CollectionArgs {
     collection: String,
+}
+
+/// The schema writes: (capability, change set action, title, risk, REST route).
+const WRITES: [(&str, &str, &str, RiskHint, &str); 6] = [
+    (
+        "schema.collection.create",
+        "create_collection",
+        "Create a collection",
+        RiskHint::Instant,
+        "POST /schema/collections",
+    ),
+    (
+        "schema.collection.update",
+        "update_collection",
+        "Change a collection",
+        RiskHint::Instant,
+        "PATCH /schema/collections/{name}",
+    ),
+    (
+        "schema.collection.drop",
+        "drop_collection",
+        "Drop a collection",
+        RiskHint::Destructive,
+        "DELETE /schema/collections/{name}",
+    ),
+    (
+        "schema.field.add",
+        "add_field",
+        "Add a field",
+        RiskHint::Instant,
+        "POST /schema/collections/{name}/fields",
+    ),
+    (
+        "schema.field.update",
+        "update_field",
+        "Change a field",
+        RiskHint::Rewrite,
+        "PATCH /schema/collections/{name}/fields/{field}",
+    ),
+    (
+        "schema.field.drop",
+        "drop_field",
+        "Drop a field",
+        RiskHint::Destructive,
+        "DELETE /schema/collections/{name}/fields/{field}",
+    ),
+];
+
+fn field_def_schema() -> Value {
+    let types: Vec<&str> = FieldType::ALL.iter().map(|t| t.as_str()).collect();
+    json!({
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Lower case, letters, digits and _."},
+            "type": {"type": "string", "enum": types},
+            "nullable": {"type": "boolean", "default": true},
+            "unique": {"type": "boolean", "default": false},
+            "default": {"description": "Default value for new items."},
+            "description": {"type": "string"},
+            "agent_hint": {"type": "string", "description": "Guidance for AI agents about this field."}
+        },
+        "required": ["name", "type"],
+        "additionalProperties": false
+    })
+}
+
+fn write_schema(action: &str) -> Value {
+    let collection = json!({"type": "string", "description": "The collection."});
+    let mut props = match action {
+        "create_collection" => json!({
+            "name": {"type": "string", "description": "Name of the new collection (lower case)."},
+            "fields": {"type": "array", "items": field_def_schema(), "maxItems": 200},
+            "description": {"type": "string", "description": "What the collection holds."},
+            "agent_hint": {"type": "string", "description": "Guidance for AI agents."},
+            "workflow": {"type": "string", "enum": ["none", "draft_publish"], "default": "none",
+                         "description": "draft_publish gives the collection a content workflow."}
+        }),
+        "update_collection" => json!({
+            "collection": collection,
+            "patch": {"type": "object", "additionalProperties": false, "properties": {
+                "description": {"type": ["string", "null"]},
+                "agent_hint": {"type": ["string", "null"]},
+                "workflow": {"type": "string", "enum": ["none", "draft_publish"]}
+            }}
+        }),
+        "add_field" => json!({"collection": collection, "field": field_def_schema()}),
+        "update_field" => json!({
+            "collection": collection,
+            "field": {"type": "string", "description": "The field to change."},
+            "patch": {"type": "object", "additionalProperties": false, "properties": {
+                "name": {"type": "string"},
+                "type": field_def_schema()["properties"]["type"].clone(),
+                "nullable": {"type": "boolean"},
+                "unique": {"type": "boolean"},
+                "default": {},
+                "description": {"type": ["string", "null"]},
+                "agent_hint": {"type": ["string", "null"]}
+            }}
+        }),
+        "drop_field" => json!({"collection": collection, "field": {"type": "string"}}),
+        _ => json!({"collection": collection}),
+    };
+    let required: Vec<&str> = match action {
+        "create_collection" => vec!["name"],
+        "update_collection" | "update_field" => vec!["collection", "patch"],
+        "add_field" | "drop_field" => vec!["collection", "field"],
+        _ => vec!["collection"],
+    };
+    props["title"] = json!({"type": "string", "maxLength": 200, "description": "Title of the change set (optional)."});
+    props["reason"] = json!({"type": "string", "maxLength": 4000, "description": "Why; shown to the approver (optional)."});
+    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
 
 impl SchemaProvider {
@@ -60,6 +172,47 @@ impl SchemaProvider {
             .tags(&["schema", "model", "fields"]),
         ]
     }
+
+    /// The schema writes, as change sets.
+    pub fn writes() -> Vec<CapabilitySpec> {
+        WRITES
+            .iter()
+            .map(|(name, action, title, risk, route)| {
+                CapabilitySpec::new(
+                    name,
+                    title,
+                    format!(
+                        "{title} (change set operation schema/{action}, the same body as {route}). {}",
+                        args::CHANGE_SET_HELP
+                    ),
+                    Effect::Propose,
+                    write_schema(action),
+                )
+                .risk(*risk)
+                .tags(&["schema", "model", "write"])
+                .rest(std::slice::from_ref(route))
+            })
+            .collect()
+    }
+}
+
+/// Turn the arguments of a schema write into its change set operation.
+fn schema_op(action: &str, a: Value) -> Result<(ChangeOp, Option<String>, String), ToolError> {
+    let Value::Object(mut m) = a else {
+        return Err(ToolError::invalid_arguments("arguments must be an object"));
+    };
+    let title = m
+        .remove("title")
+        .and_then(|v| v.as_str().map(str::to_string));
+    let reason = m
+        .remove("reason")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    m.insert("kind".into(), json!("schema"));
+    m.insert("action".into(), json!(action));
+    let op: ChangeOp = serde_json::from_value(Value::Object(m))
+        .map_err(|e| ToolError::invalid_arguments(format!("not a valid {action}: {e}")))?;
+    Ok((op, title, reason))
 }
 
 /// `schema.describe` for one caller.
@@ -103,7 +256,20 @@ impl CapabilityProvider for SchemaProvider {
     }
 
     fn capabilities(&self, _snap: &SchemaSnapshot) -> Vec<CapabilitySpec> {
-        Self::fixed()
+        let mut out = Self::fixed();
+        out.extend(Self::writes());
+        out
+    }
+
+    /// Schema writes are shown to administrators, and to agents, which may
+    /// propose them for a person to approve (ADR-012); the change set service
+    /// decides either way.
+    fn tailor(&self, spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<CapabilitySpec> {
+        if spec.effect == Effect::Propose && !view.who.is_effective_admin() && !view.who.is_agent()
+        {
+            return None;
+        }
+        Some(spec.clone())
     }
 
     async fn invoke(
@@ -121,9 +287,19 @@ impl CapabilityProvider for SchemaProvider {
                 let a: CollectionArgs = args::parse(COLLECTION_DESCRIBE, a)?;
                 Ok(Outcome::Data(describe_collection(cx, &a.collection).await?))
             }
-            other => Err(ToolError::not_found(format!(
-                "unknown capability '{other}'"
-            ))),
+            other => match WRITES.iter().find(|w| w.0 == other) {
+                Some((_, action, title, _, _)) => {
+                    let (op, t, reason) = schema_op(action, a)?;
+                    Ok(Outcome::Propose {
+                        title: t.unwrap_or_else(|| title.to_string()),
+                        reason,
+                        ops: vec![op],
+                    })
+                }
+                None => Err(ToolError::not_found(format!(
+                    "unknown capability '{other}'"
+                ))),
+            },
         }
     }
 }

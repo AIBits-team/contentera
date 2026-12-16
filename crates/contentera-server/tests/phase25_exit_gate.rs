@@ -229,6 +229,8 @@ async fn exit_gate_agent_adds_a_collection_via_mcp_a_person_approves_and_undo_re
     assert_eq!(
         actions(&log),
         vec![
+            // The MCP call itself (ADR-020), tied to the change set it made.
+            "capability.invoke",
             "change_set.apply",
             "change_set.approve",
             "change_set.propose",
@@ -310,6 +312,7 @@ async fn edit_agent_auto_applies_instant_schema_steps_but_never_destructive_ones
     assert_eq!(
         actions(&log),
         vec![
+            "capability.invoke",
             "change_set.apply",
             "change_set.propose",
             "item.update",

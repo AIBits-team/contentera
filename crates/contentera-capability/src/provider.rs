@@ -24,6 +24,9 @@ pub struct InvokeCx<'a> {
 /// The caller, for [`CapabilityProvider::tailor`].
 pub struct CallerView<'a> {
     pub who: &'a Accountability,
+    pub snapshot: &'a SchemaSnapshot,
+    /// For [`Reads::access`] (what the role allows per collection).
+    pub reads: &'a dyn Reads,
 }
 
 /// What a call produced.

@@ -24,11 +24,12 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use contentera_audit::AuditService;
-use contentera_auth::{Accountability, AuthService, Budget};
+use contentera_audit::{ActivityRecord, Actor, AuditService, actions};
+use contentera_auth::{Accountability, Action, AuthService, Budget, CapabilityScope};
 use contentera_changeset::{
     ChangeOp, ChangeSet, ChangeSetService, Decision, ListFilter, PlanReport, Proposal, Status,
 };
+use contentera_mcp::capability::{Access, CapabilityRegistry, InvokeRecord, toolsets};
 use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, Reads, ToolError};
 use contentera_query::Output;
 use contentera_schema::{SchemaService, SchemaSnapshot};
@@ -204,6 +205,13 @@ impl Reads for ServerBackend {
         }
     }
 
+    fn access(&self, who: &Accountability, collection: &str, action: Action) -> Access {
+        match self.enforcer.access(who, collection, action) {
+            None => Access::Denied,
+            Some((fields, presets)) => Access::Allowed { fields, presets },
+        }
+    }
+
     async fn get_change_set(&self, who: &Accountability, id: Uuid) -> Result<Value, ToolError> {
         let set = match self.changesets.get(id).await {
             Ok(s) => s,
@@ -331,6 +339,48 @@ impl Backend for ServerBackend {
             "change_set": change_set_view(&p.change_set),
         }))
     }
+
+    /// An agent's capability scope, read fresh on every call so that a
+    /// change applies at once.
+    async fn capability_scope(
+        &self,
+        who: &Accountability,
+    ) -> Result<Option<CapabilityScope>, ToolError> {
+        let Some(agent) = who.agent_id else {
+            return Ok(None);
+        };
+        match self.auth.get_agent(agent).await {
+            Ok(a) => Ok(a.capability_scope),
+            Err(e) => Err(tool_error(ApiError::from(e)).await),
+        }
+    }
+
+    async fn record_invoke(&self, who: &Accountability, e: InvokeRecord) {
+        let activity =
+            ActivityRecord::new(Actor::from_accountability(who), actions::CAPABILITY_INVOKE)
+                .ip(who.ip.clone())
+                .change_set(e.change_set)
+                .summary(json!({
+                    "capability": e.capability,
+                    "catalogue_version": e.catalogue_version,
+                    "arguments": e.arguments,
+                    "outcome": e.outcome,
+                    "read_only": e.read_only,
+                    "duration_ms": e.duration_ms,
+                    "result_bytes": e.result_bytes,
+                }));
+        let logged = async {
+            let mut tx = self.audit.pool().begin().await?;
+            self.audit.record(&mut tx, activity, None).await?;
+            tx.commit()
+                .await
+                .map_err(contentera_audit::AuditError::from)
+        }
+        .await;
+        if let Err(err) = logged {
+            tracing::warn!(error = %err, "could not record a capability call");
+        }
+    }
 }
 
 /// The routes, or nothing when MCP is disabled.
@@ -346,10 +396,18 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         state.auth.clone(),
         state.audit.clone(),
     ));
-    let service = contentera_mcp::streamable_http_service(backend, options);
-    Router::new()
-        .route_service("/mcp", service)
-        .route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))
+    let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
+    let handler = contentera_mcp::ContenteraMcp::with_registry(registry, options);
+    let mut router =
+        Router::new().route_service("/mcp", contentera_mcp::service_for(handler.clone()));
+    // Toolsets (ADR-020): the same server, with chosen capabilities as tools.
+    for t in toolsets::BUILT_IN {
+        router = router.route_service(
+            &format!("/mcp/t/{}", t.name),
+            contentera_mcp::service_for(handler.clone().with_toolset(t)),
+        );
+    }
+    router.route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))
 }
 
 /// A 401 with a `WWW-Authenticate: Bearer` challenge, which MCP clients use

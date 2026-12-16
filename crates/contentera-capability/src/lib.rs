@@ -26,13 +26,15 @@ pub mod providers;
 mod registry;
 pub mod shape;
 mod spec;
+pub mod toolsets;
 pub mod validate;
 
 pub use error::ToolError;
-pub use host::{Host, ReadParams, Reads};
+pub use host::{Access, Host, InvokeRecord, ReadParams, Reads};
 pub use provider::{CallerView, CapabilityProvider, InvokeCx, Outcome};
-pub use registry::{CapabilityRegistry, Catalogue, Filters, Hit};
+pub use registry::{CapabilityRegistry, Catalogue, Filters, Hit, Visible};
 pub use shape::Limits;
 pub use spec::{
     CapabilityName, CapabilitySpec, Effect, MAX_NAME_LEN, Requirement, RiskHint, Stability, VERBS,
 };
+pub use toolsets::Toolset;

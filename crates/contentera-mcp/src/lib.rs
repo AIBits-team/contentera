@@ -25,7 +25,7 @@ pub mod tools;
 pub use backend::{Backend, ReadParams, Reads, ToolError};
 pub use contentera_capability::{self as capability, describe, shape};
 pub use options::McpOptions;
-pub use server::{ContenteraMcp, INSTRUCTIONS, streamable_http_service};
+pub use server::{ContenteraMcp, INSTRUCTIONS, service_for, streamable_http_service};
 
 /// The newest MCP protocol revision this server implements. Older revisions
 /// (down to 2024-11-05, with the `initialize` handshake) are negotiated too.

@@ -1,6 +1,7 @@
 //! The core providers.
 
 pub mod change_sets;
+pub mod derive;
 pub mod items;
 pub mod schema;
 

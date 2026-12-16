@@ -1,0 +1,469 @@
+//! The capability framework over `/mcp` (ADR-020), against a real
+//! PostgreSQL. The M1 gate: an agent that knows only the three discovery
+//! tools (`find_capabilities`, `describe_capability`, `invoke`) creates a
+//! collection, adds a field, fills it with items and reads them back, on
+//! typed and flex collections, with the permissions REST would give it.
+//! Plus: the catalogue is tailored to the role, capability scopes narrow
+//! it, toolsets expose capabilities as direct tools, and every call leaves
+//! a `capability.invoke` activity.
+
+mod common;
+
+use axum::{
+    body::Body,
+    http::{Method, StatusCode},
+};
+use common::*;
+use serde_json::{Value, json};
+
+async fn rpc_at(c: &Client, path: &str, method: &str, params: Value) -> Value {
+    let headers = [
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        ("mcp-protocol-version", "2025-11-25"),
+        ("host", "localhost:8080"),
+    ];
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let r = c
+        .request(Method::POST, path, &headers, Body::from(msg.to_string()))
+        .await;
+    assert_eq!(
+        r.status,
+        StatusCode::OK,
+        "{method}: {}",
+        String::from_utf8_lossy(&r.body)
+    );
+    let body = r.json();
+    assert!(body.get("error").is_none(), "{method}: {body}");
+    body["result"].clone()
+}
+
+async fn tool_at(c: &Client, path: &str, name: &str, args: Value) -> (Value, bool) {
+    let res = rpc_at(
+        c,
+        path,
+        "tools/call",
+        json!({"name": name, "arguments": args}),
+    )
+    .await;
+    (res["structuredContent"].clone(), res["isError"] == true)
+}
+
+async fn ok(c: &Client, name: &str, args: Value) -> Value {
+    let (v, err) = tool_at(c, "/mcp", name, args.clone()).await;
+    assert!(!err, "{name}({args}) failed: {v}");
+    v
+}
+
+async fn invoke(c: &Client, capability: &str, args: Value) -> Value {
+    ok(c, "invoke", json!({"name": capability, "arguments": args})).await
+}
+
+async fn invoke_fails(c: &Client, capability: &str, args: Value) -> Value {
+    let (v, err) = tool_at(
+        c,
+        "/mcp",
+        "invoke",
+        json!({"name": capability, "arguments": args}),
+    )
+    .await;
+    assert!(err, "{capability} should fail: {v}");
+    v["error"].clone()
+}
+
+async fn find(c: &Client, args: Value) -> Vec<String> {
+    let v = ok(c, "find_capabilities", args).await;
+    v["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+async fn admin_role(env: &Env) -> String {
+    let (_, roles) = env.admin.get("/roles").await;
+    roles["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["admin_access"] == true)
+        .expect("an administrator role")["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// An agent with a token: (agent id, client).
+async fn agent(env: &Env, body: Value) -> (String, Client) {
+    let (s, b) = env.admin.post("/agents", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["data"]["id"].as_str().unwrap().to_string();
+    let (s, t) = env
+        .admin
+        .post(&format!("/agents/{id}/tokens"), json!({"name": "run"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let secret = t["data"]["token"].as_str().unwrap().to_string();
+    (id, Client::bearer(&env.node, secret))
+}
+
+// ----------------------------------------------------------------- M1 gate
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_with_only_the_discovery_tools_models_fills_and_reads_content() {
+    let env = Env::with_flex().await;
+    let cap = admin_role(&env).await;
+    let (agent_id, claude) = agent(
+        &env,
+        json!({"name": "Modeller", "cap_role_id": cap, "autonomy_level": "edit"}),
+    )
+    .await;
+
+    // The default tool list has the three discovery tools.
+    let tools = rpc_at(&claude, "/mcp", "tools/list", json!({})).await;
+    let names: Vec<&str> = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for t in ["find_capabilities", "describe_capability", "invoke"] {
+        assert!(names.contains(&t), "{names:?}");
+    }
+
+    // 1. Find and describe how to create a collection.
+    let hits = find(&claude, json!({"query": "create collection"})).await;
+    assert_eq!(hits[0], "schema.collection.create", "{hits:?}");
+    let d = ok(
+        &claude,
+        "describe_capability",
+        json!({"names": ["schema.collection.create", "nope.nope"]}),
+    )
+    .await;
+    assert_eq!(d["capabilities"][0]["effect"], "propose", "{d}");
+    assert_eq!(d["unknown"], json!(["nope.nope"]), "{d}");
+
+    // 2. Create a collection and add a field: instant steps, applied at
+    // level `edit`, each as a change set.
+    let p = invoke(
+        &claude,
+        "schema.collection.create",
+        json!({"name": "product", "description": "Things we sell",
+               "fields": [{"name": "name", "type": "string", "nullable": false}]}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    let p = invoke(
+        &claude,
+        "schema.field.add",
+        json!({"collection": "product", "field": {"name": "price", "type": "decimal",
+               "agent_hint": "in EUR"}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+
+    // 3. The new collection has capabilities at once, typed from its fields.
+    let hits = find(&claude, json!({"collection": "product"})).await;
+    for c in [
+        "items.product.search",
+        "items.product.get",
+        "items.product.count",
+        "items.product.create",
+        "items.product.update",
+        "items.product.delete",
+    ] {
+        assert!(hits.iter().any(|h| h == c), "{c} in {hits:?}");
+    }
+    let d = ok(
+        &claude,
+        "describe_capability",
+        json!({"names": ["items.product.create"]}),
+    )
+    .await;
+    let data = &d["capabilities"][0]["input_schema"]["properties"]["data"];
+    assert_eq!(data["required"], json!(["name"]), "{d}");
+    assert_eq!(
+        data["properties"]["price"]["type"],
+        json!(["string", "null"])
+    );
+    assert!(
+        data["properties"]["price"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("in EUR"),
+        "{d}"
+    );
+
+    // 4. Fill it: every write is a change set.
+    let mut ids = Vec::new();
+    for (name, price) in [("Mug", "9.50"), ("Plate", "12.00")] {
+        let p = invoke(
+            &claude,
+            "items.product.create",
+            json!({"data": {"name": name, "price": price}}),
+        )
+        .await;
+        assert_eq!(p["applied"], true, "{p}");
+        assert_eq!(p["change_set"]["ops"][0]["kind"], "item_create", "{p}");
+        assert_eq!(p["change_set"]["author"]["id"], agent_id.as_str(), "{p}");
+        ids.push(p["id"].as_str().unwrap().to_string());
+    }
+    // A field the collection does not have is refused before anything runs.
+    let e = invoke_fails(
+        &claude,
+        "items.product.create",
+        json!({"data": {"name": "x", "colour": "red"}}),
+    )
+    .await;
+    assert_eq!(e["code"], "invalid_arguments", "{e}");
+
+    // 5. Read it back.
+    let s = invoke(&claude, "items.product.search", json!({"sort": ["name"]})).await;
+    assert_eq!(s["total_count"], 2, "{s}");
+    assert_eq!(s["items"][0]["name"], "Mug", "{s}");
+    assert_eq!(s["items"][0]["price"], "9.50", "{s}");
+    let item = s["items"][1]["id"].as_str().unwrap().to_string();
+    let g = invoke(&claude, "items.product.get", json!({"id": item})).await;
+    assert_eq!(g["item"]["name"], "Plate", "{g}");
+    let p = invoke(
+        &claude,
+        "items.product.update",
+        json!({"id": item, "data": {"price": "11.00"}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    let c = invoke(
+        &claude,
+        "items.product.count",
+        json!({"filter": {"price": {"_gt": "10"}}}),
+    )
+    .await;
+    assert_eq!(c["count"], 1, "{c}");
+    // Deleting is destructive: it waits for a person.
+    let p = invoke(&claude, "items.product.delete", json!({"id": item})).await;
+    assert_eq!(p["applied"], false, "{p}");
+    assert_eq!(p["decision"]["outcome"], "needs_approval", "{p}");
+
+    // 6. A flex collection gets the same reads. Change sets cannot write
+    // flex collections yet, so it has no write capabilities until they can.
+    let (s, b) = env
+        .admin
+        .post(
+            "/schema/collections",
+            json!({"name": "note", "mode": "flex", "fields": [
+                {"name": "title", "type": "string", "nullable": false},
+                {"name": "stars", "type": "integer"}
+            ]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (s, b) = env
+        .admin
+        .post("/items/note", json!({"title": "Hello flex", "stars": 4}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let hits = find(&claude, json!({"collection": "note"})).await;
+    assert_eq!(
+        hits,
+        ["items.note.count", "items.note.get", "items.note.search"],
+        "{hits:?}"
+    );
+    let s = invoke(
+        &claude,
+        "items.note.search",
+        json!({"filter": {"stars": {"_gte": 3}}}),
+    )
+    .await;
+    assert_eq!(s["items"][0]["title"], "Hello flex", "{s}");
+    let c = invoke(&claude, "items.note.count", json!({})).await;
+    assert_eq!(c["count"], 1, "{c}");
+
+    // Every call left one capability.invoke activity; proposals name their
+    // change set.
+    let (st, b) = env
+        .admin
+        .get("/activity?action=capability.invoke&limit=100")
+        .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let entries = b["data"].as_array().unwrap();
+    assert_eq!(entries.len(), 11, "{b}");
+    let create = entries
+        .iter()
+        .find(|e| {
+            e["summary"]["capability"] == "items.product.create"
+                && e["summary"]["outcome"] == "change_set"
+        })
+        .unwrap_or_else(|| panic!("no create entry: {b}"));
+    assert!(
+        ids.iter().any(|i| create["change_set_id"] == i.as_str()),
+        "{create}"
+    );
+    assert_eq!(create["actor"]["kind"], "agent", "{create}");
+
+    env.cleanup().await;
+}
+
+// ------------------------------------------------- tailoring, scope, toolsets
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_catalogue_follows_the_role_and_the_capability_scope() {
+    let env = Env::new().await;
+    env.article_collection().await;
+    let a = env
+        .article(json!({"title": "alpha", "secret": "s3cret"}))
+        .await;
+
+    // A role that may read the title and the views of articles, nothing else.
+    let role = env.role("reader").await;
+    env.permissions(
+        &role,
+        json!([{"collection": "article", "action": "read", "fields": ["title", "views"]}]),
+    )
+    .await;
+    let (_, reader) = env.user("reader", Some(&role)).await;
+
+    let hits = find(&reader, json!({"collection": "article"})).await;
+    assert_eq!(
+        hits,
+        [
+            "items.article.count",
+            "items.article.get",
+            "items.article.search"
+        ],
+        "reads only"
+    );
+    let d = ok(
+        &reader,
+        "describe_capability",
+        json!({"names": ["items.article.search"]}),
+    )
+    .await;
+    let fields =
+        d["capabilities"][0]["input_schema"]["properties"]["fields"]["items"]["enum"].clone();
+    assert!(fields.as_array().unwrap().contains(&json!("title")), "{d}");
+    assert!(
+        !fields.as_array().unwrap().contains(&json!("secret")),
+        "{d}"
+    );
+    // A write the role cannot do looks like an unknown capability; REST
+    // refuses it too.
+    let e = invoke_fails(
+        &reader,
+        "items.article.create",
+        json!({"data": {"title": "x"}}),
+    )
+    .await;
+    assert_eq!(e["code"], "not_found", "{e}");
+    let (s, _) = reader.post("/items/article", json!({"title": "x"})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // Reads see what REST sees.
+    let g = invoke(&reader, "items.article.get", json!({"id": a})).await;
+    assert_eq!(g["item"]["title"], "alpha", "{g}");
+    assert!(g["item"].get("secret").is_none(), "{g}");
+    let (s, b) = reader.get(&format!("/items/article/{a}")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(b["data"].get("secret").is_none(), "{b}");
+
+    // An agent with a capability scope sees less than its role allows.
+    let cap = admin_role(&env).await;
+    let (id, claude) = agent(&env, json!({"name": "Scoped", "cap_role_id": cap})).await;
+    assert!(find(&claude, json!({})).await.len() > 3);
+    let (s, b) = env
+        .admin
+        .patch(
+            &format!("/agents/{id}"),
+            json!({"capability_scope": {"allow": ["items.article.*"], "deny": ["items.*.delete"]}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        b["data"]["capability_scope"]["deny"],
+        json!(["items.*.delete"])
+    );
+    let hits = find(&claude, json!({"limit": 100})).await;
+    assert!(
+        hits.iter().all(|h| h.starts_with("items.article.")),
+        "{hits:?}"
+    );
+    assert!(
+        !hits.iter().any(|h| h == "items.article.delete"),
+        "{hits:?}"
+    );
+    let e = invoke_fails(&claude, "items.article.delete", json!({"id": a})).await;
+    assert_eq!(e["code"], "not_found", "{e}");
+    // The shortcuts are capabilities too: out of scope, out of reach.
+    let (v, err) = tool_at(&claude, "/mcp", "describe_schema", json!({})).await;
+    assert!(err, "{v}");
+    // A bad pattern is refused.
+    let (s, _) = env
+        .admin
+        .patch(
+            &format!("/agents/{id}"),
+            json!({"capability_scope": {"allow": ["Items.*"]}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    // Clearing the scope gives back the role's catalogue.
+    let (s, _) = env
+        .admin
+        .patch(&format!("/agents/{id}"), json!({"capability_scope": null}))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        find(&claude, json!({"limit": 100}))
+            .await
+            .iter()
+            .any(|h| h == "schema.describe")
+    );
+
+    env.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn toolsets_expose_capabilities_as_direct_tools() {
+    let env = Env::new().await;
+    env.article_collection().await;
+    env.article(json!({"title": "alpha"})).await;
+    let tools = rpc_at(&env.admin, "/mcp/t/content-editor", "tools/list", json!({})).await;
+    let names: Vec<&str> = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"invoke"), "{names:?}");
+    assert!(names.contains(&"items.article.create"), "{names:?}");
+    assert!(!names.contains(&"items.article.delete"), "{names:?}");
+    let (v, err) = tool_at(
+        &env.admin,
+        "/mcp/t/content-editor",
+        "items.article.search",
+        json!({}),
+    )
+    .await;
+    assert!(!err, "{v}");
+    assert_eq!(v["items"][0]["title"], "alpha", "{v}");
+    // Not in the toolset: not a tool.
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": "items.article.delete", "arguments": {}}});
+    let r = env
+        .admin
+        .request(
+            Method::POST,
+            "/mcp/t/content-editor",
+            &[
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("mcp-protocol-version", "2025-11-25"),
+                ("host", "localhost:8080"),
+            ],
+            Body::from(msg.to_string()),
+        )
+        .await;
+    assert!(r.json().get("error").is_some(), "{}", r.json());
+    // The default endpoint lists no capability tools.
+    let tools = rpc_at(&env.admin, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 11);
+    env.cleanup().await;
+}

@@ -3,9 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use contentera_auth::Accountability;
+use contentera_auth::{Accountability, Action, CapabilityScope};
 use contentera_capability::{
-    CapabilityRegistry, Effect, Filters, Host, Limits, ReadParams, Reads, ToolError,
+    Access, CapabilityRegistry, Effect, Filters, Host, InvokeRecord, Limits, ReadParams, Reads,
+    ToolError,
 };
 use contentera_changeset::ChangeOp;
 use contentera_query::Output;
@@ -17,6 +18,8 @@ use uuid::Uuid;
 struct FakeHost {
     calls: Mutex<Vec<String>>,
     proposed: Mutex<Vec<ChangeOp>>,
+    scope: Mutex<Option<CapabilityScope>>,
+    records: Mutex<Vec<InvokeRecord>>,
 }
 
 #[async_trait::async_trait]
@@ -26,7 +29,10 @@ impl Reads for FakeHost {
             3,
             [CollectionDef::new(
                 "article",
-                vec![FieldDef::new("title", FieldType::String)],
+                vec![
+                    FieldDef::new("title", FieldType::String),
+                    FieldDef::new("notes", FieldType::Text),
+                ],
             )],
         ))
     }
@@ -40,6 +46,18 @@ impl Reads for FakeHost {
             return Err(ToolError::new(401, "unauthenticated", "no"));
         }
         Ok(None)
+    }
+
+    /// Administrators may do everything; others may read `title` only.
+    fn access(&self, who: &Accountability, _collection: &str, action: Action) -> Access {
+        match (who.is_effective_admin(), action) {
+            (true, _) => Access::all(),
+            (false, Action::Read) => Access::Allowed {
+                fields: Some(vec!["title".into()]),
+                presets: vec![],
+            },
+            _ => Access::Denied,
+        }
     }
 
     async fn read(
@@ -74,6 +92,17 @@ impl Host for FakeHost {
         self.proposed.lock().unwrap().extend(ops);
         Ok(json!({"id": Uuid::nil(), "title": title, "status": "proposed"}))
     }
+
+    async fn capability_scope(
+        &self,
+        _who: &Accountability,
+    ) -> Result<Option<CapabilityScope>, ToolError> {
+        Ok(self.scope.lock().unwrap().clone())
+    }
+
+    async fn record_invoke(&self, _who: &Accountability, entry: InvokeRecord) {
+        self.records.lock().unwrap().push(entry);
+    }
 }
 
 fn admin() -> Accountability {
@@ -105,19 +134,34 @@ async fn catalogue_and_search() {
     ] {
         assert!(cat.get(n).is_some(), "{n}");
     }
-    let hits = reg.find(&who, "search items", &Filters::default());
+    let hits = reg
+        .find(&who, "search items", &Filters::default())
+        .await
+        .unwrap();
     assert_eq!(hits[0].name, "items.search");
-    let writes = reg.find(
-        &who,
-        "",
-        &Filters {
-            effect: Some(Effect::Propose),
-            ..Default::default()
-        },
+    let writes = reg
+        .find(
+            &who,
+            "",
+            &Filters {
+                effect: Some(Effect::Propose),
+                collection: Some("article".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let names: Vec<&str> = writes.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "items.article.create",
+            "items.article.delete",
+            "items.article.update"
+        ]
     );
-    assert_eq!(writes.len(), 1);
     assert!(writes[0].may_need_approval);
-    let none = reg.find(&who, "zebra", &Filters::default());
+    let none = reg.find(&who, "zebra", &Filters::default()).await.unwrap();
     assert!(none.is_empty());
 }
 
@@ -194,4 +238,125 @@ async fn results_are_limited() {
         .await
         .unwrap_err();
     assert_eq!(e.code, "unauthenticated");
+}
+
+fn user() -> Accountability {
+    Accountability::user(Uuid::new_v4(), Some(Uuid::new_v4()), false, true)
+}
+
+#[tokio::test]
+async fn derived_item_capabilities_propose_change_sets() {
+    let (host, reg) = registry();
+    let who = admin();
+    let spec = reg
+        .catalogue(&who)
+        .get("items.article.create")
+        .cloned()
+        .unwrap();
+    assert_eq!(spec.effect, Effect::Propose);
+    assert_eq!(spec.collection.as_deref(), Some("article"));
+    let v = reg
+        .invoke(
+            &who,
+            "items.article.create",
+            json!({"data": {"title": "Hello"}, "draft": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(v["status"], "proposed");
+    let ops = host.proposed.lock().unwrap().clone();
+    assert!(matches!(
+        &ops[0],
+        ChangeOp::ItemCreate { collection, draft: true, data } if collection == "article" && data["title"] == "Hello"
+    ));
+    // An unknown field is refused before anything runs.
+    let e = reg
+        .invoke(&who, "items.article.create", json!({"data": {"nope": 1}}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "invalid_arguments");
+    // One activity entry per call that got past the argument check.
+    let rec = host.records.lock().unwrap().clone();
+    assert_eq!(rec.len(), 1);
+    assert_eq!(rec[0].capability, "items.article.create");
+    assert_eq!(rec[0].outcome, "change_set");
+    assert_eq!(rec[0].change_set, Some(Uuid::nil()));
+    assert_eq!(rec[0].catalogue_version, 3);
+    assert!(!rec[0].read_only);
+
+    // Derived reads fill in the collection.
+    let v = reg
+        .invoke(&who, "items.article.count", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(v["count"], 7);
+
+    // Schema writes are proposals too.
+    reg.invoke(
+        &who,
+        "schema.field.add",
+        json!({"collection": "article", "field": {"name": "views", "type": "integer"}, "title": "views"}),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        host.proposed.lock().unwrap().last(),
+        Some(ChangeOp::Schema(_))
+    ));
+}
+
+#[tokio::test]
+async fn the_catalogue_is_tailored_to_the_role() {
+    let (_, reg) = registry();
+    let cat = reg.catalogue(&user());
+    // Read-only role: no writes of article, no schema writes.
+    for hidden in [
+        "items.article.create",
+        "items.article.update",
+        "items.article.delete",
+        "schema.field.add",
+    ] {
+        assert!(cat.get(hidden).is_none(), "{hidden}");
+    }
+    let search = cat.get("items.article.search").unwrap();
+    let fields = &search.input_schema["properties"]["fields"]["items"]["enum"];
+    assert!(fields.as_array().unwrap().contains(&json!("title")));
+    assert!(!fields.as_array().unwrap().contains(&json!("notes")));
+    assert!(search.description.contains("title (string"));
+    assert!(!search.description.contains("notes"));
+    // A hidden capability and an unknown one look the same.
+    let e = reg
+        .invoke(&user(), "items.article.create", json!({"data": {}}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "not_found");
+}
+
+#[tokio::test]
+async fn a_capability_scope_narrows_the_catalogue() {
+    let (host, reg) = registry();
+    *host.scope.lock().unwrap() = Some(CapabilityScope {
+        allow: vec!["items.article.*".into()],
+        deny: vec!["items.*.delete".into()],
+    });
+    let who = admin();
+    let hits = reg.find(&who, "", &Filters::default()).await.unwrap();
+    let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
+    assert!(names.contains(&"items.article.create"));
+    assert!(!names.contains(&"items.article.delete"));
+    assert!(!names.contains(&"schema.describe"));
+    let e = reg
+        .invoke(&who, "items.article.delete", json!({"id": Uuid::nil()}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "not_found");
+    let (found, unknown) = reg
+        .describe(
+            &who,
+            &["items.article.get".into(), "schema.describe".into()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(unknown, ["schema.describe"]);
 }

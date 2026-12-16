@@ -6,7 +6,7 @@
 fn shortcut_tools_are_unchanged() {
     let golden: serde_json::Value =
         serde_json::from_str(include_str!("tools_list.json")).expect("golden file");
-    let tools = contentera_mcp::tools::list();
+    let tools = contentera_mcp::tools::shortcuts();
     assert_eq!(serde_json::to_value(&tools).unwrap(), golden);
     assert_eq!(
         serde_json::to_string_pretty(&tools).unwrap() + "\n",

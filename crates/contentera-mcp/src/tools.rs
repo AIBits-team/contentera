@@ -15,7 +15,7 @@ use contentera_capability::{
     providers::{ChangeSetsProvider, ItemsProvider, SchemaProvider},
 };
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub use contentera_capability::args::{CHANGE_SET_HELP, FILTER_HELP};
 
@@ -27,6 +27,9 @@ pub const COUNT_ITEMS: &str = "count_items";
 pub const PROPOSE_CHANGES: &str = "propose_changes";
 pub const GET_CHANGE_SET: &str = "get_change_set";
 pub const LIST_CHANGE_SETS: &str = "list_change_sets";
+pub const FIND_CAPABILITIES: &str = "find_capabilities";
+pub const DESCRIBE_CAPABILITY: &str = "describe_capability";
+pub const INVOKE: &str = "invoke";
 
 /// The shortcut tools, in listing order: (tool name, capability it wraps).
 pub const SHORTCUTS: [(&str, &str); 8] = [
@@ -73,9 +76,9 @@ pub fn tool_for(name: &str, spec: &CapabilitySpec) -> Tool {
     .annotate(annotations(spec))
 }
 
-/// The shortcut tool list (the same for every caller; what each tool returns
-/// depends on the caller's permissions).
-pub fn list() -> Vec<Tool> {
+/// The shortcut tools, rendered from their capabilities (byte-identical to
+/// the tools listed before the capability framework).
+pub fn shortcuts() -> Vec<Tool> {
     let specs: Vec<CapabilitySpec> = SchemaProvider::fixed()
         .into_iter()
         .chain(ItemsProvider::fixed())
@@ -93,19 +96,105 @@ pub fn list() -> Vec<Tool> {
         .collect()
 }
 
+fn read_only(title: &str) -> ToolAnnotations {
+    ToolAnnotations::with_title(title)
+        .read_only(true)
+        .destructive(false)
+        .idempotent(true)
+        .open_world(false)
+}
+
+/// The three discovery tools (ADR-020): search the caller's capabilities,
+/// describe some, run one.
+pub fn discovery() -> Vec<Tool> {
+    vec![
+        Tool::new(
+            FIND_CAPABILITIES,
+            "Search the capabilities you may use in this Contentera: one per thing you can do, for example \
+             items.article.search, items.article.create, schema.field.add. Capabilities are derived from the \
+             data model and from your role, so this list is the complete, current set of your options. Returns \
+             names, one-line summaries, whether a call reads or proposes a change set, and whether it may need a \
+             person's approval. Next, call describe_capability for the input schema, then invoke.",
+            object(json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "maxLength": 200,
+                              "description": "Keywords, e.g. \"create article\" or \"add field\". Empty lists everything."},
+                    "domain": {"type": "string", "description": "Only this domain: items, schema, change_sets, ..."},
+                    "collection": {"type": "string", "description": "Only capabilities about this collection."},
+                    "effect": {"type": "string", "enum": ["read", "propose"],
+                               "description": "read: changes nothing; propose: submits a change set."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
+                },
+                "additionalProperties": false
+            })),
+        )
+        .annotate(read_only("Find capabilities")),
+        Tool::new(
+            DESCRIBE_CAPABILITY,
+            "Describe one or more capabilities in full: what they do, the JSON Schema of their arguments (typed from \
+             the collection's fields and narrowed to what your role may read or write), their effect and risk class. \
+             Call it before invoke.",
+            object(json!({
+                "type": "object",
+                "properties": {
+                    "names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20,
+                              "description": "Capability names from find_capabilities."}
+                },
+                "required": ["names"],
+                "additionalProperties": false
+            })),
+        )
+        .annotate(read_only("Describe capabilities")),
+        Tool::new(
+            INVOKE,
+            format!(
+                "Run one capability by name with its arguments (see describe_capability). Reads return data; writes \
+                 are proposed as a change set. {CHANGE_SET_HELP}"
+            ),
+            object(json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "The capability, e.g. items.article.create."},
+                    "arguments": {"type": "object", "additionalProperties": true,
+                                  "description": "Its arguments, as its input schema describes them."}
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            })),
+        )
+        .annotate(
+            ToolAnnotations::with_title("Invoke a capability")
+                .read_only(false)
+                .destructive(false)
+                .idempotent(false)
+                .open_world(false),
+        ),
+    ]
+}
+
+/// The default tool list, the same for every caller (what each tool returns
+/// depends on the caller's permissions): the shortcuts, then the discovery
+/// tools.
+pub fn list() -> Vec<Tool> {
+    let mut out = shortcuts();
+    out.extend(discovery());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_tool_but_propose_is_read_only_with_an_object_schema() {
+    fn every_tool_but_propose_and_invoke_is_read_only_with_an_object_schema() {
         let tools = list();
-        assert_eq!(tools.len(), 8);
+        assert_eq!(tools.len(), 11);
         for t in &tools {
             let a = t.annotations.as_ref().unwrap();
             assert_eq!(
                 a.read_only_hint,
-                Some(t.name != PROPOSE_CHANGES),
+                Some(t.name != PROPOSE_CHANGES && t.name != INVOKE),
                 "{}",
                 t.name
             );
