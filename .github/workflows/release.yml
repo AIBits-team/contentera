@@ -111,11 +111,15 @@ jobs:
           tar -xzf admin.tar.gz -C bundle/admin
           cp LICENSE target/release/contentera-server bundle/
           test "$(bundle/contentera-server --version)" = "contentera-server ${TAG#v}"
-          tar -czf "contentera-$TAG-$TARGET.tar.gz" -C bundle .
+          archive="contentera-$TAG-$TARGET.tar.gz"
+          tar -czf "$archive" -C bundle .
+          shasum -a 256 "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.target }}
-          path: contentera-*.tar.gz
+          path: |
+            contentera-*.tar.gz
+            contentera-*.tar.gz.sha256
           if-no-files-found: error
 
   verify:
@@ -153,8 +157,11 @@ jobs:
           set -euo pipefail
           cd packages
           test "$(find . -name '*.tar.gz' | wc -l)" -eq 3
-          sha256sum *.tar.gz > SHA256SUMS
-          sha256sum -c SHA256SUMS
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
+            archive="contentera-$TAG-$target.tar.gz"
+            sha256sum --check "$archive.sha256"
+            sha256sum "$archive" >> SHA256SUMS
+          done
           mkdir ../bundle
           tar -xzf "contentera-$TAG-x86_64-unknown-linux-gnu.tar.gz" -C ../bundle
           cd ..
@@ -179,7 +186,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-files
-          path: packages/
+          path: |
+            packages/*.tar.gz
+            packages/SHA256SUMS
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
