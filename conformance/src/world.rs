@@ -217,7 +217,7 @@ impl World {
             .expect("connect to the conformance database");
         let mut opts = test_options();
         let mut flex = None;
-        if fixture.flex {
+        if fixture.needs_flex() {
             let name = format!("contentera_conf_flex_{}", Uuid::new_v4().simple());
             sqlx::query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
                 .execute(&admin_pool)
@@ -274,9 +274,7 @@ impl World {
     async fn apply(&mut self, f: &Fixture, anon: &Client, admin: &Client) {
         for c in &f.collections {
             let mut body = json!({"name": c.name, "fields": c.fields});
-            if f.flex {
-                body["mode"] = json!("flex");
-            }
+            f.shape_collection(&mut body);
             if c.workflow {
                 body["workflow"] = json!("draft_publish");
             }
@@ -376,6 +374,26 @@ impl World {
                 self.seed_flex(row.collection, &data, row.key).await;
                 continue;
             }
+            if let Some(flex_fields) = f.hybrid {
+                // The flex part on its own entity with the same id; the
+                // typed part below.
+                let all = data.as_object().expect("object").clone();
+                let mut part = serde_json::Map::new();
+                let mut typed = serde_json::Map::new();
+                for (k, v) in all {
+                    let system = ["id", "created_at", "updated_at"].contains(&k.as_str());
+                    if system || flex_fields.contains(&k.as_str()) {
+                        part.insert(k.clone(), v.clone());
+                    }
+                    if system || !flex_fields.contains(&k.as_str()) {
+                        typed.insert(k, v);
+                    }
+                }
+                self.seed_flex(row.collection, &Json::Object(part), row.key)
+                    .await;
+                data = Json::Object(typed);
+            }
+            let cols: Vec<&String> = data.as_object().expect("object").keys().collect();
             let col_list = cols
                 .iter()
                 .map(|c| format!("\"{c}\""))
@@ -454,7 +472,12 @@ impl World {
     async fn finish_seeding(&self) {
         let Some((fpool, _)) = &self.flex else { return };
         let store = FlexStore::new(fpool.clone(), std::time::Duration::from_millis(50));
-        for c in self.snapshot().collections.values().filter(|c| c.is_flex()) {
+        for c in self
+            .snapshot()
+            .collections
+            .values()
+            .filter(|c| c.has_flex_part())
+        {
             store
                 .set_projection(&c.name, true)
                 .await

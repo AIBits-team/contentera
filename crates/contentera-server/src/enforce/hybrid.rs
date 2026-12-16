@@ -326,6 +326,10 @@ enum Store {
 fn store_of(def: &CollectionDef, field: &str) -> Store {
     if field == "id" {
         Store::Any
+    } else if def.field(field).is_none() && !def.flex.infer_attributes {
+        // Unknown to a collection that infers nothing: the typed side
+        // reports it as it would for a typed collection.
+        Store::Typed
     } else if def.stores_in_flex(field) {
         Store::Flex
     } else {
@@ -480,6 +484,11 @@ pub(super) async fn read(
     scope: Scope,
     vars: VarContext,
 ) -> Result<Output, QueryError> {
+    if op.fields.as_ref().is_some_and(Vec::is_empty) {
+        return Err(QueryError::InvalidOperation(
+            "fields must not be empty (omit it to select everything)".into(),
+        ));
+    }
     let (t_scope, f_scope) = split_scope(def, scope)?;
     let (t_filter, f_filter) = split_filter(def, op.filter.clone())?;
     // Field selection by store; `id` on both sides to join them.
@@ -654,6 +663,21 @@ async fn typed_parts(
     vars: &VarContext,
 ) -> Result<HashMap<Uuid, Record>, QueryError> {
     let mut out = HashMap::new();
+    if ids.is_empty() {
+        // Nothing to fetch, but the selection is still checked.
+        let mut op = ReadOp::new(&def.name);
+        op.fields = sel;
+        op.limit = 0;
+        contentera_query::execute_in(
+            main,
+            snapshot,
+            Operation::Read(op),
+            scope.clone(),
+            vars.clone(),
+        )
+        .await?;
+        return Ok(out);
+    }
     for chunk in ids.chunks(MAX_ID_SET) {
         let mut op = ReadOp::new(&def.name);
         op.fields = sel.clone();
@@ -687,6 +711,14 @@ async fn flex_parts(
     vars: &VarContext,
 ) -> Result<HashMap<Uuid, Record>, QueryError> {
     let mut out = HashMap::new();
+    if ids.is_empty() {
+        // Nothing to fetch, but the selection is still checked.
+        let mut op = ReadOp::new(&def.name);
+        op.fields = sel;
+        op.limit = 0;
+        flex_read(fc, store, op, scope.clone(), vars).await?;
+        return Ok(out);
+    }
     for chunk in ids.chunks(MAX_ID_SET) {
         let mut op = ReadOp::new(&def.name);
         op.fields = sel.clone();
