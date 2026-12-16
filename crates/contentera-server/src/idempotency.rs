@@ -310,9 +310,20 @@ pub async fn middleware(State(st): State<AppState>, req: Request, next: Next) ->
         Err(e) => return e.into_response(),
     };
     let (parts, body) = req.into_parts();
-    // A caller who cannot be authenticated gets the handler's own 401.
-    let Ok(who) = authenticate(&parts, &st).await else {
-        return next.run(Request::from_parts(parts, body)).await;
+    let who = match authenticate(&parts, &st).await {
+        Ok(who) => who,
+        Err(e) => {
+            let refused = e.into_response();
+            // The caller could not be checked (the database is unreachable,
+            // say): the request must not run unkeyed, or a retry would
+            // execute it a second time.
+            if refused.status().is_server_error() {
+                return refused;
+            }
+            // A caller who cannot be authenticated gets the handler's own
+            // answer (401, or 404 for an unknown route).
+            return next.run(Request::from_parts(parts, body)).await;
+        }
     };
     let bytes = match to_bytes(body, st.idempotency.body_limit).await {
         Ok(b) => b,
