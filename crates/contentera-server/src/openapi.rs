@@ -193,9 +193,9 @@ fn item_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
     let create = schema_ref(&format!("{name}Create"));
     let update = schema_ref(&format!("{name}Update"));
     let id_param = json!({ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } });
-    let fields_param = json!({ "name": "fields", "in": "query", "description": "comma separated field names; `*` = all readable", "schema": { "type": "string" } });
+    let fields_param = json!({ "name": "fields", "in": "query", "description": "comma separated field names; `*` = all readable; a dotted name selects fields of related items and embeds them (`title,author.name`)", "schema": { "type": "string" } });
 
-    let expand_param = json!({ "name": "expand", "in": "query", "description": "comma separated relations to embed (one level; the related collection's permissions apply): a typed relation by its name (many-to-one: the item or null; many-to-many: the items replace the ids, in order) or its inverse (an array); and by convention `<collection>` for a many-to-one through a `uuid` field `<collection>_id`, `<source>_by_<field>` for the reverse", "schema": { "type": "string" } });
+    let expand_param = json!({ "name": "expand", "in": "query", "description": "comma separated relations to embed, or dotted paths of them (`author.articles`, at most CONTENTERA_MAX_EXPAND_DEPTH relations, default 3, else 400 expand_too_deep; the related collection's permissions apply): a typed relation by its name (many-to-one: the item or null; many-to-many: the items replace the ids, in order) or its inverse (an array); and by convention `<collection>` for a many-to-one through a `uuid` field `<collection>_id`, `<source>_by_<field>` for the reverse", "schema": { "type": "string" } });
     let list_params = json!([
         fields_param,
         expand_param,

@@ -7,7 +7,8 @@
 //!   its key `<relation>_id`) and a one-to-many on the target, named by the
 //!   relation's `inverse` or, without one, `<source>_by_<relation>_id`; a
 //!   `many_to_many` gives a field `<relation>` on the source (the linked
-//!   items, in link order). These are always present.
+//!   items, in link order) and, when it names an `inverse`, a `linked`
+//!   one-to-many on the target. These are always present.
 //! * **the convention** of ADR-006 / ADR-018, when enabled: a `uuid` field
 //!   called `<collection>_id` that no typed relation manages, where
 //!   `<collection>` is an existing collection, is a many-to-one reference to
