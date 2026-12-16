@@ -17,7 +17,7 @@ Each invocation builds the locked release server and launches a fresh PostgreSQL
 Each workload warms up for two seconds. Eight clients by default (`BENCH_CONCURRENCY`, 1–64) each issue a request immediately after the previous response. This measures closed-loop throughput. It does not enforce a specific arrival rate. Compare results at the same concurrency.
 
 - **list** filters posts by score, sorts descending and returns 20 rows.
-- **graphql** requests 20 posts with nested author names.
+- **graphql** requests 20 posts with nested author names through a typed many-to-one relation.
 - **write** inserts one event per request.
 - **mixed** cycles through two lists, one nested query and one insert. Halfway through, one client adds a nullable field to posts. The report records migration duration and completed request counts at its start and end. The harness verifies the field through REST afterward.
 

@@ -31,16 +31,17 @@ async function seed() {
     password: process.env.CONTENTERA_ADMIN_PASSWORD,
   });
   headers.authorization = 'Bearer ' + login.access_token;
-  const collections = {
-    author: { name: 'string' },
-    post: { title: 'string', score: 'integer', author_id: 'uuid' },
-    event_log: { sequence: 'integer' },
-  };
-  for (const [name, fields] of Object.entries(collections)) {
-    await request('/schema/collections', {
-      name, fields: Object.entries(fields).map(([name, type]) => ({ name, type })),
-    });
-  }
+  await request('/schema/collections', {
+    name: 'author', fields: [{ name: 'name', type: 'string' }],
+  });
+  await request('/schema/collections', {
+    name: 'post',
+    fields: [{ name: 'title', type: 'string' }, { name: 'score', type: 'integer' }],
+    relations: [{ name: 'author', kind: 'many_to_one', target: 'author', inverse: 'posts' }],
+  });
+  await request('/schema/collections', {
+    name: 'event_log', fields: [{ name: 'sequence', type: 'integer' }],
+  });
   const authors = await request('/items/author',
     Array.from({ length: 50 }, (_, i) => ({ name: 'Author ' + i })));
   for (let offset = 0; offset < rows; offset += 500) {
@@ -56,7 +57,7 @@ const listPath = '/items/post?' + new URLSearchParams({ filter, limit: 20, sort:
 async function list() {
   const items = await request(listPath);
   assert.equal(items.length, 20);
-  assert.ok(items.every(item => item.score >= 80));
+  assert.ok(items.every((item, i) => item.score >= 80 && (!i || item.score <= items[i - 1].score)));
 }
 
 async function graphql() {
