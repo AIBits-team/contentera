@@ -144,6 +144,10 @@ impl ItemGate for Enforcer {
         event: Event,
         summary: Value,
     ) -> Result<(), GateError> {
+        // A keyed request's lifecycle step commits with its log entry.
+        if let Err(e) = crate::idempotency::mark_committed(conn).await {
+            return Err(gate_error(e).await);
+        }
         let activity = ActivityRecord::new(Actor::from_accountability(who), event.action())
             .item(CHANGE_SET_COLLECTION, change_set.to_string())
             .change_set(Some(change_set))

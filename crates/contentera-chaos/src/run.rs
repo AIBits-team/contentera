@@ -49,6 +49,9 @@ pub struct Config {
     pub pg_bin: Option<PathBuf>,
     /// Ports of the main and the flex PostgreSQL (free ports when `None`).
     pub pg_ports: Option<(u16, u16)>,
+    /// How the load's retrying client repeats a write whose outcome it does
+    /// not know.
+    pub retries: load::Retries,
 }
 
 impl Config {
@@ -66,6 +69,7 @@ impl Config {
             server_bin: None,
             pg_bin: None,
             pg_ports: None,
+            retries: load::Retries::Keyed,
         }
     }
 
@@ -87,6 +91,7 @@ impl Config {
             server_bin: None,
             pg_bin: None,
             pg_ports: None,
+            retries: load::Retries::Keyed,
         }
     }
 }
@@ -304,6 +309,7 @@ async fn run_inner(
     let rng = Rng::new(cfg.seed);
     let load_task = tokio::spawn(load::run(
         shared.clone(),
+        cfg.retries,
         cfg.rps,
         rng.fork("load"),
         format!("t{:x}", cfg.seed),
@@ -362,6 +368,7 @@ async fn run_inner(
         ),
     }
     verify::check_ledger(&shared, &env.main_url).await;
+    verify::check_applied_once(&shared, &env.main_url).await;
     verify::check_schema_ledger(&shared, &ctl.events(), &api).await;
     match verify::registry_vs_physical(&env.main_url).await {
         Ok(d) if d.is_empty() => shared.log("registry and physical tables agree"),
@@ -394,6 +401,23 @@ async fn run_inner(
     env.summary.push(format!(
         "writes: {acked} acknowledged, {refused} refused, {unknown} unknown outcome; schema changes acknowledged: {}",
         ctl.acked_count()
+    ));
+    let r = &shared.retry;
+    let n = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
+    env.summary.push(format!(
+        "retrying client ({}): {} writes, {} hung up on their first attempt, {} retried ({} extra attempts), \
+         {} recovered from an unsettled first answer, {} still unsettled when it gave up, {} answers replayed by the server",
+        match cfg.retries {
+            load::Retries::Keyed => "Idempotency-Key",
+            load::Retries::Unkeyed => "no key, negative control",
+        },
+        n(&r.writes),
+        n(&r.hung_up),
+        n(&r.retried),
+        n(&r.attempts),
+        n(&r.recovered),
+        n(&r.gave_up),
+        shared.api.replays.load(Ordering::Relaxed),
     ));
     let report = Report {
         seed: cfg.seed,
@@ -463,7 +487,7 @@ async fn setup_collections(shared: &Shared, api: &Api, main_url: &str) -> Result
         for coll in model::ALL_DATA {
             let tok = format!("warm-{node}-{coll}");
             let doc = Doc::make(&tok, 1);
-            let r = api.create(node, Proto::Rest, coll, &doc).await;
+            let r = api.create(node, Proto::Rest, coll, &doc, None).await;
             shared.record_probe(
                 coll,
                 &tok,
