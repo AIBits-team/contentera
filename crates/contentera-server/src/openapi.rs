@@ -940,6 +940,30 @@ fn agent_paths(paths: &mut Map<String, Value>) {
             "responses": responses(vec![("200", many("agents", "Agent"))]) } }),
     );
     paths.insert(
+        "/agents/me".into(),
+        json!({ "get": { "operationId": "getAgentMe",
+            "summary": "The calling agent with its budgets and today's usage (agent tokens only)",
+            "tags": ["agents"],
+            "responses": responses(vec![("200", one("the agent", "Agent")),
+                ("403", error_response("not an agent token"))]) } }),
+    );
+    paths.insert(
+        "/agents/me/usage".into(),
+        json!({ "post": { "operationId": "reportAgentUsage",
+            "summary": "Report model tokens the calling agent spent (agent tokens only); always recorded. Once today's total reaches max_tokens_per_day, proposals and MCP tool calls answer 429 agent_budget_exceeded until 00:00 UTC",
+            "tags": ["agents"],
+            "requestBody": { "required": true, "content": json_content(json!({
+                "type": "object",
+                "properties": { "tokens": { "type": "integer", "format": "int64", "minimum": 0,
+                    "description": "tokens spent since the last report, input and output together" } },
+                "required": ["tokens"], "additionalProperties": false })) },
+            "responses": responses(vec![
+                ("200", one("where the agent stands against its token budget", "AgentTokenUsage")),
+                ("403", error_response("not an agent token")),
+                ("422", error_response("invalid input")),
+            ]) } }),
+    );
+    paths.insert(
         "/agents/{id}".into(),
         json!({
             "parameters": [id_param.clone()],
@@ -1023,19 +1047,36 @@ fn agent_schemas(schemas: &mut Map<String, Value>) {
                 "autonomy_level": autonomy,
                 "cap_role_id": nullable_uuid,
                 "max_runs_per_day": { "type": ["integer", "null"], "description": "change set proposals per UTC day (enforced)" },
-                "max_tokens_per_day": { "type": ["integer", "null"], "format": "int64", "description": "stored only: Contentera cannot see model tokens" },
+                "max_tokens_per_day": { "type": ["integer", "null"], "format": "int64", "description": "model tokens per UTC day, as the agent's runtime reports them (POST /agents/me/usage); enforced once reached" },
                 "max_tool_calls_per_day": { "type": ["integer", "null"], "description": "MCP tool calls per UTC day (enforced)" },
                 "usage": { "type": "object", "description": "today's counters (UTC day)", "properties": {
                     "day": { "type": "string", "format": "date" },
                     "resets_at": { "type": "string", "format": "date-time" },
                     "proposals": { "type": "integer" }, "tool_calls": { "type": "integer" },
                     "proposals_denied": { "type": "integer" }, "tool_calls_denied": { "type": "integer" },
+                    "tokens": { "type": "integer", "format": "int64", "description": "model tokens reported today" },
+                    "tokens_denied": { "type": "integer", "description": "calls refused today because the token budget was spent" },
                 } },
                 "created_at": { "type": "string", "format": "date-time" },
                 "updated_at": { "type": "string", "format": "date-time" },
             },
             "required": ["id", "name", "description", "owner_user_id", "status", "autonomy_level",
                 "cap_role_id", "created_at", "updated_at"],
+        }),
+    );
+    schemas.insert(
+        "AgentTokenUsage".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "budget": { "type": "string", "enum": ["max_tokens_per_day"] },
+                "limit": { "type": ["integer", "null"], "format": "int64", "description": "null: unlimited" },
+                "used": { "type": "integer", "format": "int64", "description": "tokens reported today, this report included" },
+                "remaining": { "type": ["integer", "null"], "format": "int64" },
+                "exceeded": { "type": "boolean", "description": "true: proposals and tool calls are refused until resets_at" },
+                "resets_at": { "type": "string", "format": "date-time" },
+            },
+            "required": ["budget", "limit", "used", "remaining", "exceeded", "resets_at"],
         }),
     );
     schemas.insert(
@@ -1482,6 +1523,8 @@ mod tests {
         for p in [
             "/agents",
             "/agents/mine",
+            "/agents/me",
+            "/agents/me/usage",
             "/agents/{id}",
             "/change-sets/{id}/activity",
             "/agents/{id}/tokens",

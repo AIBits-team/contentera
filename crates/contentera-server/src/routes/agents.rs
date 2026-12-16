@@ -4,7 +4,9 @@
 //!
 //! Administrators only (the [`HumanAdmin`] extractor comes first in every handler),
 //! and never through an agent token: an agent cannot create or change agents
-//! or mint tokens, even when it is itself an admin.
+//! or mint tokens, even when it is itself an admin. The exceptions are the
+//! agent's own `GET /agents/me` and `POST /agents/me/usage`, where its runtime
+//! reads its budgets and reports the model tokens it spent.
 
 use axum::{
     Json, Router,
@@ -29,6 +31,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/agents", get(list_agents).post(create_agent))
         .route("/agents/mine", get(my_agents))
+        .route("/agents/me", get(agent_me))
+        .route("/agents/me/usage", post(report_usage))
         .route(
             "/agents/{id}",
             get(get_agent).patch(update_agent).delete(delete_agent),
@@ -84,6 +88,63 @@ async fn my_agents(
     }
     let agents = st.auth.list_agents(Some(who.user_id)).await?;
     Ok(data(with_usage(&st, agents).await?))
+}
+
+/// The calling agent itself, with today's usage: what its runtime checks
+/// before it spends model tokens. Agent credentials only.
+async fn agent_me(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(id) = who.agent_id else {
+        return Err(ApiError::forbidden(
+            "only an agent token can ask for /agents/me",
+        ));
+    };
+    let agent = with_usage(&st, vec![st.auth.get_agent(id).await?]).await?;
+    Ok(data(agent[0].clone()))
+}
+
+/// The most tokens one report may carry (a guard against a garbage number,
+/// far above any single model call).
+const MAX_TOKENS_PER_REPORT: i64 = 100_000_000;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UsageReportBody {
+    /// Model tokens spent since the last report (input and output together).
+    tokens: i64,
+}
+
+/// `POST /agents/me/usage`: the agent's runtime reports the model tokens it
+/// spent (ADR-015). Always recorded, even past the limit (they are spent);
+/// once today's total reaches `max_tokens_per_day`, proposals and MCP tool
+/// calls answer `429 agent_budget_exceeded` until 00:00 UTC.
+async fn report_usage(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    ApiJson(b): ApiJson<UsageReportBody>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(id) = who.agent_id else {
+        return Err(ApiError::forbidden(
+            "only an agent token reports token usage",
+        ));
+    };
+    if !(0..=MAX_TOKENS_PER_REPORT).contains(&b.tokens) {
+        return Err(ApiError::invalid_value(
+            "tokens",
+            format!("tokens must be between 0 and {MAX_TOKENS_PER_REPORT}"),
+        ));
+    }
+    let u = st.auth.record_agent_tokens(id, b.tokens).await?;
+    Ok(data(json!({
+        "budget": u.budget.field(),
+        "limit": u.limit,
+        "used": u.used,
+        "remaining": u.limit.map(|l| (l - u.used).max(0)),
+        "exceeded": u.limit.is_some_and(|l| u.used >= l),
+        "resets_at": u.resets_at,
+    })))
 }
 
 #[derive(Deserialize)]

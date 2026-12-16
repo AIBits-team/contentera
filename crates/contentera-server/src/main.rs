@@ -37,8 +37,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(contentera_server::DEFAULT_SHUTDOWN_GRACE);
     let (stop_tx, stop_for_server) = tokio::sync::watch::channel(false);
     let mut stop_for_deadline = stop_for_server.clone();
+    // When the signal came: the whole shutdown (draining requests, stopping
+    // background tasks, closing the pools) fits in `grace` from then.
+    let signalled_at = std::sync::Arc::new(std::sync::OnceLock::new());
+    let signalled = signalled_at.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
+        let _ = signalled.set(tokio::time::Instant::now());
         let _ = stop_tx.send(true);
     });
     let admin = if let Some(dir) = std::env::var_os("CONTENTERA_ADMIN_DIR") {
@@ -85,14 +90,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         grace,
     )
     .await;
-    match finished {
-        Some(result) => result?,
-        None => tracing::warn!(
-            grace_secs = grace.as_secs(),
-            "requests still in flight after the grace period; exiting anyway"
-        ),
-    }
-    info!("shut down");
+    let served = match finished {
+        Some(result) => result,
+        None => {
+            tracing::warn!(
+                grace_secs = grace.as_secs(),
+                "requests still in flight after the grace period; exiting anyway"
+            );
+            Ok(())
+        }
+    };
+    let left = signalled_at
+        .get()
+        .map_or(grace, |at| grace.saturating_sub(at.elapsed()));
+    let report = node.shutdown(left).await;
+    info!(
+        tasks_stopped = report.tasks_stopped,
+        pools_closed = report.pools_closed,
+        "shut down"
+    );
+    served?;
     Ok(())
 }
 

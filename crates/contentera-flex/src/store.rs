@@ -216,6 +216,9 @@ impl FlexStore {
                 let msg = l.try_recv().await;
                 let Some(inner) = weak.upgrade() else { return };
                 match msg {
+                    // The pool is shutting down: give the connection back, or
+                    // `PgPool::close` would wait for it forever.
+                    Err(sqlx::Error::PoolClosed) => return,
                     Ok(Some(n)) => inner.cache.invalidate(n.payload()),
                     // Reconnected under us: notifications may have been missed.
                     Ok(None) => inner.cache.clear(),

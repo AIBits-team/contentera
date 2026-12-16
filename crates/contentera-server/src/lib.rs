@@ -66,19 +66,34 @@ pub async fn with_shutdown_deadline<T>(
     }
 }
 
-/// Deletes expired refresh tokens now and then; stops when dropped.
-struct PurgeTask(tokio::task::JoinHandle<()>);
+/// What [`Node::shutdown`] managed before its deadline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownReport {
+    /// Every background task stopped in time (the omni worker finished its
+    /// pass instead of being aborted).
+    pub tasks_stopped: bool,
+    /// Every connection came back and the pools are closed. `false`: some
+    /// connection was still out at the deadline (a request abandoned after
+    /// the grace period), and the process exits without waiting for it.
+    pub pools_closed: bool,
+}
 
-impl Drop for PurgeTask {
-    fn drop(&mut self) {
-        self.0.abort();
+/// A background task of the node (the refresh token purge, the scheduler);
+/// aborted when dropped.
+struct Task(Option<tokio::task::JoinHandle<()>>);
+
+impl Task {
+    /// Abort the task and wait until it is gone (and its connection, if it
+    /// held one, is back in the pool).
+    async fn stop(mut self) {
+        if let Some(t) = self.0.take() {
+            t.abort();
+            let _ = t.await;
+        }
     }
 }
 
-/// Runs the scheduler (publish / unpublish on schedule); stops when dropped.
-struct SchedulerTask(Option<tokio::task::JoinHandle<()>>);
-
-impl Drop for SchedulerTask {
+impl Drop for Task {
     fn drop(&mut self) {
         if let Some(t) = &self.0 {
             t.abort();
@@ -99,10 +114,11 @@ pub struct Node {
     pub router: Router,
     /// This node's enforcement point (tests drive the scheduler through it).
     pub enforcer: enforce::Enforcer,
-    _scheduler: SchedulerTask,
+    flex: Option<std::sync::Arc<flex::FlexRuntime>>,
+    _scheduler: Task,
     _sync: SyncTasks,
     _policy: ListenerHandle,
-    _purge: PurgeTask,
+    _purge: Task,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
 }
 
@@ -170,7 +186,7 @@ impl Node {
         }
         let purge = {
             let auth = auth.clone();
-            PurgeTask(tokio::spawn(async move {
+            Task(Some(tokio::spawn(async move {
                 let mut tick = tokio::time::interval(TOKEN_PURGE_INTERVAL);
                 loop {
                     tick.tick().await;
@@ -178,7 +194,7 @@ impl Node {
                         tracing::warn!(error = %e, "purging expired tokens failed");
                     }
                 }
-            }))
+            })))
         };
 
         let mut service = SchemaService::start(pool, node_id)
@@ -212,14 +228,14 @@ impl Node {
         };
         let state = AppState::new(service.clone(), auth.clone())
             .with_omni(omni.clone(), omni_worker.is_some())
-            .with_flex(flex)
+            .with_flex(flex.clone())
             .with_graphql(opts.graphql.clone())
             .with_soap(opts.soap.clone())
             .with_mcp(opts.mcp.clone())
             .with_request_timeout(opts.request_timeout);
         let changesets = state.changesets.clone();
         let enforcer = state.enforcer();
-        let scheduler = SchedulerTask(opts.scheduler.interval.map(|every| {
+        let scheduler = Task(opts.scheduler.interval.map(|every| {
             let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
             tokio::spawn(async move {
                 let mut tick = tokio::time::interval(every);
@@ -246,12 +262,84 @@ impl Node {
             omni,
             router,
             enforcer,
+            flex,
             _scheduler: scheduler,
             _sync: sync,
             _policy: policy,
             _purge: purge,
             _omni_worker: omni_worker,
         })
+    }
+}
+
+impl Node {
+    /// Stop the node's background work and close its database pools, all
+    /// within `within` (call it once the HTTP servers have drained).
+    ///
+    /// The omni worker may finish the pass it is in; every other task is
+    /// aborted and awaited, so the connections it held (the `LISTEN`
+    /// connections in particular) are back in the pool before it is closed.
+    /// `PgPool::close` waits for every connection, so it is bounded too: a
+    /// request still running past the grace period must not keep the process
+    /// alive.
+    pub async fn shutdown(self, within: Duration) -> ShutdownReport {
+        let deadline = tokio::time::Instant::now() + within;
+        let left = || deadline.saturating_duration_since(tokio::time::Instant::now());
+        let Node {
+            service,
+            auth,
+            flex,
+            omni,
+            _scheduler: scheduler,
+            _sync: sync,
+            _policy: policy,
+            _purge: purge,
+            _omni_worker: mut omni_worker,
+            ..
+        } = self;
+        let mut tasks_stopped = match omni_worker.as_mut() {
+            // at most half the time for the pass in flight, the rest for the pools
+            Some(w) => w.stop_within(left() / 2).await,
+            None => true,
+        };
+        // Mark the pools closed before anything is aborted: a connection
+        // dropped in the middle of a query is then closed, where it would
+        // otherwise be pinged, and the ping waits for that query to end.
+        let pool = service.pool().clone();
+        let flex_pool = flex.as_ref().map(|f| f.store().pool().clone());
+        let close_main = pool.close();
+        let close_flex = flex_pool.as_ref().map(|p| p.close());
+        drop((omni_worker, omni, auth));
+        let stop_tasks = async {
+            tokio::join!(
+                scheduler.stop(),
+                purge.stop(),
+                sync.shutdown(),
+                policy.shutdown()
+            );
+        };
+        if tokio::time::timeout(left(), stop_tasks).await.is_err() {
+            tasks_stopped = false;
+        }
+        let close = async {
+            match close_flex {
+                Some(f) => {
+                    tokio::join!(close_main, f);
+                }
+                None => close_main.await,
+            }
+        };
+        let pools_closed = tokio::time::timeout(left(), close).await.is_ok();
+        if !pools_closed {
+            tracing::warn!(
+                in_use = (pool.size() as usize).saturating_sub(pool.num_idle()),
+                "database connections still in use at the end of the shutdown grace; exiting anyway"
+            );
+        }
+        ShutdownReport {
+            tasks_stopped,
+            pools_closed,
+        }
     }
 }
 
