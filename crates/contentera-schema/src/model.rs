@@ -7,7 +7,11 @@ use contentera_core::{Error, Result};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use uuid::Uuid;
 
-use crate::{field::FieldDef, ident, relation::RelationDef};
+use crate::{
+    field::{FieldDef, FieldStorage},
+    ident,
+    relation::RelationDef,
+};
 
 /// Upper bound on fields per collection (Postgres allows 1600 columns; we stay
 /// far below to keep rows and registry sane).
@@ -30,6 +34,10 @@ pub enum CollectionMode {
     /// Schema-flexible: entity-attribute-value rows in the flex database
     /// (ADR-008). No DDL; fields are mirrored as flex attributes.
     Flex,
+    /// A typed table for the fields declared `storage: typed` plus a flex
+    /// part (same item id) for the fields declared `storage: flex` and, with
+    /// `infer_attributes`, inferred ones (ADR-023).
+    Hybrid,
 }
 
 impl CollectionMode {
@@ -37,6 +45,7 @@ impl CollectionMode {
         match self {
             CollectionMode::Typed => "typed",
             CollectionMode::Flex => "flex",
+            CollectionMode::Hybrid => "hybrid",
         }
     }
 
@@ -44,8 +53,9 @@ impl CollectionMode {
         match s {
             "typed" => Ok(CollectionMode::Typed),
             "flex" => Ok(CollectionMode::Flex),
+            "hybrid" => Ok(CollectionMode::Hybrid),
             other => Err(Error::validation(format!(
-                "unknown collection mode '{other}' (expected 'typed' or 'flex')"
+                "unknown collection mode '{other}' (expected 'typed', 'flex' or 'hybrid')"
             ))),
         }
     }
@@ -142,7 +152,7 @@ pub struct CollectionDef {
 
 impl Serialize for CollectionDef {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        let flex = self.mode == CollectionMode::Flex;
+        let flex = self.has_flex_part();
         let workflow = self.workflow != WorkflowMode::None;
         let len = if flex { 6 } else { 4 }
             + usize::from(self.description.is_some())
@@ -239,11 +249,78 @@ impl CollectionDef {
         self.mode == CollectionMode::Flex
     }
 
+    /// A typed table with a flex part (ADR-023).
+    pub fn is_hybrid(&self) -> bool {
+        self.mode == CollectionMode::Hybrid
+    }
+
+    /// The collection keeps (some of) its data in the flex database: a flex
+    /// or a hybrid collection.
+    pub fn has_flex_part(&self) -> bool {
+        matches!(self.mode, CollectionMode::Flex | CollectionMode::Hybrid)
+    }
+
+    /// The collection has a table `c_<name>` in the main database.
+    pub fn has_table(&self) -> bool {
+        !self.is_flex()
+    }
+
+    /// The fields whose values live in the flex database: every field of a
+    /// flex collection, the `storage: flex` fields of a hybrid one.
+    pub fn flex_fields(&self) -> impl Iterator<Item = &FieldDef> {
+        self.fields.iter().filter(move |f| match self.mode {
+            CollectionMode::Typed => false,
+            CollectionMode::Flex => true,
+            CollectionMode::Hybrid => f.storage == FieldStorage::Flex,
+        })
+    }
+
+    /// The fields that are columns of the table (none for a flex collection).
+    pub fn typed_fields(&self) -> impl Iterator<Item = &FieldDef> {
+        self.fields.iter().filter(move |f| match self.mode {
+            CollectionMode::Typed => true,
+            CollectionMode::Flex => false,
+            CollectionMode::Hybrid => f.storage == FieldStorage::Typed,
+        })
+    }
+
+    /// Whether a value of field `name` is stored in the flex part (a declared
+    /// flex field, or any name a hybrid collection does not declare as a
+    /// typed field: inferred attributes live there too). System columns are
+    /// in the table.
+    pub fn stores_in_flex(&self, name: &str) -> bool {
+        match self.mode {
+            CollectionMode::Typed => false,
+            CollectionMode::Flex => true,
+            CollectionMode::Hybrid => {
+                !crate::ident::is_system_column(name)
+                    && self
+                        .field(name)
+                        .is_none_or(|f| f.storage == FieldStorage::Flex)
+            }
+        }
+    }
+
+    /// The definition of the table part of a hybrid collection: its typed
+    /// fields only, as a typed collection (what the query engine compiles
+    /// against). Other collections are returned unchanged.
+    pub fn typed_part(&self) -> CollectionDef {
+        if !self.is_hybrid() {
+            return self.clone();
+        }
+        let mut c = self.clone();
+        c.mode = CollectionMode::Typed;
+        c.flex = FlexSettings::default();
+        c.fields.retain(|f| f.storage == FieldStorage::Typed);
+        c
+    }
+
     /// Most fields (attributes) this collection may have.
     pub fn max_fields(&self) -> usize {
         match self.mode {
             CollectionMode::Typed => MAX_FIELDS,
             CollectionMode::Flex => self.flex.max_attributes as usize,
+            CollectionMode::Hybrid => MAX_FIELDS + self.flex.max_attributes as usize,
         }
     }
 
@@ -278,7 +355,7 @@ impl CollectionDef {
         let what = format!("collection '{}'", self.name);
         crate::annotation::validate(&what, "description", self.description.as_deref())?;
         crate::annotation::validate(&what, "agent_hint", self.agent_hint.as_deref())?;
-        if self.mode == CollectionMode::Flex
+        if self.has_flex_part()
             && (self.flex.max_attributes == 0
                 || self.flex.max_attributes > FLEX_MAX_ATTRIBUTES_LIMIT)
         {
@@ -291,13 +368,15 @@ impl CollectionDef {
                 CollectionMode::Typed => {
                     format!("a collection can have at most {MAX_FIELDS} fields")
                 }
-                CollectionMode::Flex => format!(
-                    "a flex collection with max_attributes {} cannot declare {} fields",
+                CollectionMode::Flex | CollectionMode::Hybrid => format!(
+                    "a {} collection with max_attributes {} cannot declare {} fields",
+                    self.mode,
                     self.flex.max_attributes,
                     self.fields.len()
                 ),
             }));
         }
+        self.validate_storage()?;
         let mut seen = std::collections::HashSet::new();
         for f in &self.fields {
             f.validate()?;
@@ -310,6 +389,63 @@ impl CollectionDef {
         }
         crate::workflow::validate(self)?;
         crate::relation::validate_own(self)?;
+        Ok(())
+    }
+
+    /// `storage: flex` exists only in hybrid collections; there the typed
+    /// part keeps the typed limit, the flex part `max_attributes`, and the
+    /// managed workflow fields and relation keys stay typed.
+    fn validate_storage(&self) -> Result<()> {
+        let flex: Vec<&FieldDef> = self
+            .fields
+            .iter()
+            .filter(|f| f.storage == FieldStorage::Flex)
+            .collect();
+        if !self.is_hybrid() {
+            if let Some(f) = flex.first() {
+                return Err(Error::validation(format!(
+                    "field '{}': storage \"flex\" is for hybrid collections (mode: \"hybrid\"); in a {} collection every field is stored {}",
+                    f.name,
+                    self.mode,
+                    if self.is_flex() {
+                        "in the flex database"
+                    } else {
+                        "in the table"
+                    }
+                )));
+            }
+            return Ok(());
+        }
+        if self.fields.len() - flex.len() > MAX_FIELDS {
+            return Err(Error::validation(format!(
+                "a collection can have at most {MAX_FIELDS} typed fields"
+            )));
+        }
+        if flex.len() > self.flex.max_attributes as usize {
+            return Err(Error::validation(format!(
+                "a hybrid collection with max_attributes {} cannot declare {} flex fields",
+                self.flex.max_attributes,
+                flex.len()
+            )));
+        }
+        for f in flex {
+            if crate::workflow::is_managed(&f.name) {
+                return Err(Error::validation(format!(
+                    "field '{}' is managed by the content workflow and is stored in the table",
+                    f.name
+                )));
+            }
+            if self
+                .relations
+                .iter()
+                .any(|r| r.fk_field().as_deref() == Some(f.name.as_str()))
+            {
+                return Err(Error::validation(format!(
+                    "field '{}' is the key of a relation and must be stored in the table (storage: typed)",
+                    f.name
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -527,7 +663,11 @@ mod tests {
     fn modes_parse_and_print() {
         assert_eq!(CollectionMode::parse("flex").unwrap(), CollectionMode::Flex);
         assert_eq!(CollectionMode::parse("typed").unwrap().to_string(), "typed");
-        assert!(CollectionMode::parse("hybrid").is_err());
+        assert_eq!(
+            CollectionMode::parse("hybrid").unwrap(),
+            CollectionMode::Hybrid
+        );
+        assert!(CollectionMode::parse("eav").is_err());
         assert_eq!(CollectionMode::default(), CollectionMode::Typed);
     }
 

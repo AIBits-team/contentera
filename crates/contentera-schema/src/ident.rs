@@ -187,6 +187,11 @@ pub fn validate_collection_name(s: &str) -> Result<()> {
     Ok(())
 }
 
+/// `id`, `created_at` or `updated_at`.
+pub fn is_system_column(s: &str) -> bool {
+    SYSTEM_COLUMNS.contains(&s)
+}
+
 pub fn is_reserved(s: &str) -> bool {
     RESERVED.contains(&s)
 }

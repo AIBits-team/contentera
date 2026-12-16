@@ -11,7 +11,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::{
-    field::{FieldDef, FieldType},
+    field::{FieldDef, FieldStorage, FieldType},
     model::{CollectionDef, CollectionMode, FlexSettings, SchemaSnapshot, WorkflowMode},
     relation::{OnDelete, RelationDef, RelationKind},
 };
@@ -63,6 +63,7 @@ fn field_from_row(row: &sqlx::postgres::PgRow) -> Result<FieldDef> {
         default: default.map(Value::from),
         description: row.try_get("description")?,
         agent_hint: row.try_get("agent_hint")?,
+        storage: FieldStorage::parse(&row.try_get::<String, _>("storage")?)?,
     })
 }
 
@@ -134,7 +135,7 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
 
     let field_rows = sqlx::query(
         "SELECT collection_id, id, name, field_type, nullable, is_unique, default_value, \
-                description, agent_hint \
+                description, agent_hint, storage \
          FROM ochna_fields ORDER BY collection_id, position",
     )
     .fetch_all(&mut *conn)
@@ -176,7 +177,8 @@ pub async fn load_collection(conn: &mut PgConnection, name: &str) -> Result<Opti
     let mut def = collection_from_row(&row)?;
     let id = def.id;
     let rows = sqlx::query(
-        "SELECT id, name, field_type, nullable, is_unique, default_value, description, agent_hint \
+        "SELECT id, name, field_type, nullable, is_unique, default_value, description, agent_hint, \
+                storage \
          FROM ochna_fields WHERE collection_id = $1 ORDER BY position",
     )
     .bind(id)
@@ -322,13 +324,13 @@ pub async fn sync_fields(
         sqlx::query(
             "INSERT INTO ochna_fields \
                (id, collection_id, name, position, field_type, nullable, is_unique, default_value, \
-                description, agent_hint) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+                description, agent_hint, storage) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
              ON CONFLICT (id) DO UPDATE SET \
                name = EXCLUDED.name, position = EXCLUDED.position, field_type = EXCLUDED.field_type, \
                nullable = EXCLUDED.nullable, is_unique = EXCLUDED.is_unique, \
                default_value = EXCLUDED.default_value, description = EXCLUDED.description, \
-               agent_hint = EXCLUDED.agent_hint",
+               agent_hint = EXCLUDED.agent_hint, storage = EXCLUDED.storage",
         )
         .bind(f.id)
         .bind(collection_id)
@@ -340,6 +342,7 @@ pub async fn sync_fields(
         .bind(default)
         .bind(&f.description)
         .bind(&f.agent_hint)
+        .bind(f.storage.as_str())
         .execute(&mut *conn)
         .await?;
     }

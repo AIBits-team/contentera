@@ -127,6 +127,15 @@ pub enum Operation {
     PromoteCollection {
         collection: String,
     },
+    /// Move a flex field of a hybrid collection into the table (ADR-023): the
+    /// column is added as a plain nullable column, the flex hook copies the
+    /// values in the registry transaction and then installs what the field
+    /// declares (default, `NOT NULL`, unique index); the flex values are
+    /// removed after the commit.
+    PromoteField {
+        table: String,
+        field: FieldDef,
+    },
     /// A many-to-one foreign key (ADR-019). `validate: false` adds it
     /// `NOT VALID`: used for a column created in the same change, which holds
     /// only NULLs, so nothing needs to be checked and no table scan happens.
@@ -189,6 +198,7 @@ impl Operation {
             Operation::SetAnnotations { .. } => "set_annotations",
             Operation::SetFlexOptions { .. } => "set_flex_options",
             Operation::PromoteCollection { .. } => "promote_collection",
+            Operation::PromoteField { .. } => "promote_field",
             Operation::AddForeignKey { .. } => "add_foreign_key",
             Operation::DropForeignKey { .. } => "drop_foreign_key",
             Operation::AlterForeignKey { .. } => "alter_foreign_key",
@@ -271,6 +281,14 @@ impl Operation {
                  every item with its id and timestamps in the same transaction, then remove the \
                  flex data after the commit"
             ),
+            Operation::PromoteField { table, field } => format!(
+                "promote flex field {table}.{name} ({ty}) to a column: add the column, copy every value \
+                 from the flex part in the same transaction{constraints}, then remove the flex values after \
+                 the commit",
+                name = field.name,
+                ty = field.field_type,
+                constraints = promoted_constraints(field),
+            ),
             Operation::AddForeignKey {
                 table,
                 column,
@@ -311,6 +329,54 @@ impl Operation {
             } => format!("update relation {table}.{relation} (metadata only)"),
         }
     }
+}
+
+/// What a promoted field installs after its values are copied, for the plan's
+/// description.
+fn promoted_constraints(f: &FieldDef) -> String {
+    let mut parts = Vec::new();
+    if f.default.is_some() {
+        parts.push("set its default");
+    }
+    if !f.nullable {
+        parts.push("set NOT NULL");
+    }
+    if f.unique {
+        parts.push("add its unique index");
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(", {}", parts.join(", "))
+    }
+}
+
+/// The operations that give a promoted field, copied into a plain nullable
+/// column, what it declares (run by the flex hook after the copy).
+pub fn promotion_constraints(table: &str, f: &FieldDef) -> Vec<Operation> {
+    let mut ops = Vec::new();
+    if f.default.is_some() {
+        ops.push(Operation::SetDefault {
+            table: table.to_string(),
+            column: f.name.clone(),
+            field_type: f.field_type,
+            default: f.default.clone(),
+        });
+    }
+    if !f.nullable {
+        ops.push(Operation::SetNotNull {
+            table: table.to_string(),
+            column: f.name.clone(),
+        });
+    }
+    if f.unique {
+        ops.push(Operation::AddIndex {
+            table: table.to_string(),
+            column: f.name.clone(),
+            unique: true,
+        });
+    }
+    ops
 }
 
 /// An operation together with its classification.
@@ -412,6 +478,9 @@ pub fn diff(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Result<
     {
         return promotion_plan(o, n);
     }
+    if new.or(old).is_some_and(CollectionDef::is_hybrid) {
+        return diff_hybrid(old, new);
+    }
     let flex = new.or(old).is_some_and(CollectionDef::is_flex);
     let mut plan = diff_typed(old, new)?;
     if flex {
@@ -431,6 +500,96 @@ pub fn diff(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Result<
         }
     }
     Ok(plan)
+}
+
+/// A hybrid collection: the table part is planned like a typed collection,
+/// changes of flex fields are flex operations (no DDL), and a flex field that
+/// becomes typed is a [`Operation::PromoteField`] (ADR-023).
+fn diff_hybrid(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Result<Plan> {
+    use crate::field::FieldStorage;
+    let same = |a: &FieldDef, b: &FieldDef| {
+        if b.id.is_nil() {
+            a.name == b.name
+        } else {
+            a.id == b.id
+        }
+    };
+    // Flex fields of `old` that are typed in `new`.
+    let promoted: Vec<&FieldDef> = match (old, new) {
+        (Some(o), Some(n)) => n
+            .fields
+            .iter()
+            .filter(|nf| {
+                nf.storage == FieldStorage::Typed
+                    && o.fields
+                        .iter()
+                        .any(|of| of.storage == FieldStorage::Flex && same(of, nf))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let typed_view = |c: &CollectionDef, skip: &[&FieldDef]| {
+        let mut t = c.typed_part();
+        t.fields.retain(|f| !skip.iter().any(|p| p.id == f.id));
+        t
+    };
+    let old_t = old.map(|o| typed_view(o, &[]));
+    let new_t = new.map(|n| typed_view(n, &promoted));
+    let mut plan = diff_typed(old_t.as_ref(), new_t.as_ref())?;
+    for f in &promoted {
+        plan.operations.push(PlannedOp {
+            operation: Operation::PromoteField {
+                table: f_table(new),
+                field: (*f).clone(),
+            },
+            class: OpClass::Rewrite,
+            flex: false,
+        });
+    }
+    match (old, new) {
+        (Some(o), Some(n)) => {
+            let flex_view = |c: &CollectionDef| {
+                let mut v = c.clone();
+                v.fields.retain(|f| {
+                    f.storage == FieldStorage::Flex && !promoted.iter().any(|p| p.id == f.id)
+                });
+                v.relations.clear();
+                v
+            };
+            let mut flex = Plan::default();
+            diff_fields(&mut flex, &flex_view(o), &flex_view(n))?;
+            plan.operations.extend(flex.into_flex().operations);
+            if o.flex != n.flex {
+                plan.operations.push(PlannedOp {
+                    operation: Operation::SetFlexOptions {
+                        collection: n.name.clone(),
+                        infer_attributes: n.flex.infer_attributes,
+                        max_attributes: n.flex.max_attributes,
+                    },
+                    class: OpClass::Instant,
+                    flex: true,
+                });
+            }
+        }
+        (None, Some(n)) => {
+            // The flex part is created with its attributes by the flex hook.
+            plan.operations.push(PlannedOp {
+                operation: Operation::SetFlexOptions {
+                    collection: n.name.clone(),
+                    infer_attributes: n.flex.infer_attributes,
+                    max_attributes: n.flex.max_attributes,
+                },
+                class: OpClass::Instant,
+                flex: true,
+            });
+        }
+        _ => {}
+    }
+    Ok(plan)
+}
+
+fn f_table(c: Option<&CollectionDef>) -> String {
+    c.map(CollectionDef::table_name).unwrap_or_default()
 }
 
 /// Flex to typed: the table is created like a new collection's, and the items

@@ -11,8 +11,8 @@ use axum::{
 use contentera_core::{Error, Value};
 use contentera_schema::{
     ApplyOptions, Change, ChangeReport, CollectionDef, CollectionMode, CollectionPatch, FieldDef,
-    FieldPatch, FieldType, FlexSettings, OnDelete, RelationDef, RelationPatch, SchemaService,
-    SchemaSnapshot, WorkflowMode,
+    FieldPatch, FieldStorage, FieldType, FlexSettings, OnDelete, RelationDef, RelationPatch,
+    SchemaService, SchemaSnapshot, WorkflowMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -180,19 +180,21 @@ async fn create_collection(
             }
             CollectionDef::new(body.name, body.fields)
         }
-        CollectionMode::Flex => {
+        CollectionMode::Flex | CollectionMode::Hybrid => {
             if !st.schema.flex_enabled() {
                 return Err(flex_not_configured());
             }
             let defaults = FlexSettings::default();
-            CollectionDef::new_flex(
+            let mut def = CollectionDef::new_flex(
                 body.name,
                 body.fields,
                 FlexSettings {
                     infer_attributes: body.infer_attributes.unwrap_or(defaults.infer_attributes),
                     max_attributes: body.max_attributes.unwrap_or(defaults.max_attributes),
                 },
-            )
+            );
+            def.mode = body.mode;
+            def
         }
     };
     def.description = body.description;
@@ -360,6 +362,9 @@ struct PatchFieldBody {
     description: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option_text")]
     agent_hint: Option<Option<String>>,
+    /// Hybrid collections: `typed` promotes a flex field to a column
+    /// (ADR-023), a `rewrite` change on its own.
+    storage: Option<FieldStorage>,
     #[serde(default)]
     confirm: bool,
 }
@@ -383,6 +388,7 @@ async fn update_field(
         default: body.default,
         description: body.description,
         agent_hint: body.agent_hint,
+        storage: body.storage,
     };
     let report = st
         .schema
