@@ -551,6 +551,7 @@ name = "contentera-graphql"
 version = "0.0.1"
 dependencies = [
  "async-graphql",
+ "async-graphql-value",
  "async-trait",
  "contentera-auth",
  "contentera-query",

@@ -1032,6 +1032,62 @@ pub fn scenarios() -> Vec<Scenario> {
         .step(Step::op("delete", "nobody", delete("article", "$row:pub")).fails("forbidden", 403)),
     );
 
+    // -------------------------------- hidden and missing collections (Q2)
+    // A caller who may not use a collection cannot tell whether it exists:
+    // `memo` exists and is hidden, `nope` does not exist, and both answer
+    // like any collection the caller has no permission for, on every verb and
+    // on every protocol. A field that does not exist changes nothing either.
+    let mut hidden = Scenario::new(
+        "perm.hidden_or_missing",
+        "a hidden and a missing collection answer alike",
+        principals()
+            .collection("memo", json!([{"name": "note", "type": "string"}]))
+            .row("m1", "memo", json!({"note": "private"})),
+    );
+    for (who, code, status) in [
+        ("anon", "unauthenticated", 401),
+        ("nobody", "forbidden", 403),
+    ] {
+        for c in ["memo", "nope"] {
+            hidden = hidden
+                .step(Step::op("list", who, list(c, &["id"]).op()).fails(code, status))
+                .step(
+                    Step::op(
+                        "list an unknown field",
+                        who,
+                        list(c, &["id", "no_such_field"]).op(),
+                    )
+                    .fails(code, status),
+                )
+                .step(Step::op("get", who, get(c, "$row:m1", &["id"])).fails(code, status))
+                .step(
+                    Step::op("create", who, create(c, &["id"], json!({"note": "x"})))
+                        .fails(code, status),
+                )
+                .step(
+                    Step::op(
+                        "update",
+                        who,
+                        update(c, "$row:m1", &["id"], json!({"note": "x"})),
+                    )
+                    .fails(code, status),
+                )
+                .step(Step::op("delete", who, delete(c, "$row:m1")).fails(code, status))
+                .step(
+                    Step::op(
+                        "update-many",
+                        who,
+                        update_keys(c, &["$row:m1"], &["id"], json!({"note": "x"})),
+                    )
+                    .fails(code, status),
+                )
+                .step(
+                    Step::op("delete-many", who, delete_keys(c, &["$row:m1"])).fails(code, status),
+                );
+        }
+    }
+    v.push(hidden);
+
     // ----------------------------------------------------- authentication
     v.push(
         Scenario::new(

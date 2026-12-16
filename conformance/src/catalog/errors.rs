@@ -352,21 +352,9 @@ pub fn scenarios() -> Vec<Scenario> {
             "an unknown collection does not leak to callers without access",
             principals(),
         )
-        .step(
-            Step::op("restricted", "rita", list("nope", &["id"]).op())
-                .fails("forbidden", 403)
-                .gql_validation(),
-        )
-        .step(
-            Step::op("public", "anon", list("nope", &["id"]).op())
-                .fails("unauthenticated", 401)
-                .gql_validation(),
-        )
-        .step(
-            Step::op("empty role", "nobody", list("nope", &["id"]).op())
-                .fails("forbidden", 403)
-                .gql_validation(),
-        ),
+        .step(Step::op("restricted", "rita", list("nope", &["id"]).op()).fails("forbidden", 403))
+        .step(Step::op("public", "anon", list("nope", &["id"]).op()).fails("unauthenticated", 401))
+        .step(Step::op("empty role", "nobody", list("nope", &["id"]).op()).fails("forbidden", 403)),
         Scenario::new(
             "err.restricted.unknown_field",
             "unknown field as restricted principals",
