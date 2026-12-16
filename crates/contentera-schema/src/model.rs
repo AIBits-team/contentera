@@ -660,6 +660,30 @@ mod tests {
     }
 
     #[test]
+    fn flex_storage_is_for_hybrid_collections() {
+        let fields = vec![
+            FieldDef::new("a", FieldType::String),
+            FieldDef::new("b", FieldType::Integer).flex(),
+        ];
+        let mut c = CollectionDef::new("x", fields.clone());
+        assert!(c.validate().is_err(), "typed");
+        c.mode = CollectionMode::Flex;
+        assert!(c.validate().is_err(), "flex");
+        c.mode = CollectionMode::Hybrid;
+        c.validate().unwrap();
+        assert!(c.stores_in_flex("b") && !c.stores_in_flex("a"));
+        assert!(c.stores_in_flex("inferred") && !c.stores_in_flex("id"));
+        assert_eq!(c.typed_part().fields.len(), 1);
+        assert_eq!(c.flex_fields().count(), 1);
+        assert!(c.has_table() && c.has_flex_part());
+        // the managed workflow fields stay in the table
+        let mut w = c.clone();
+        w.fields
+            .push(FieldDef::new(crate::workflow::STATUS, FieldType::String).flex());
+        assert!(w.validate().is_err());
+    }
+
+    #[test]
     fn modes_parse_and_print() {
         assert_eq!(CollectionMode::parse("flex").unwrap(), CollectionMode::Flex);
         assert_eq!(CollectionMode::parse("typed").unwrap().to_string(), "typed");

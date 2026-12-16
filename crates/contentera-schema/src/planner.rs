@@ -1394,6 +1394,72 @@ mod tests {
         assert!(diff(Some(&old), Some(&old)).unwrap().is_empty());
     }
 
+    fn hybrid(fields: Vec<FieldDef>) -> CollectionDef {
+        let mut c = coll(fields);
+        c.mode = crate::model::CollectionMode::Hybrid;
+        c
+    }
+
+    #[test]
+    fn a_hybrid_collection_creates_a_table_of_its_typed_fields() {
+        let c = hybrid(vec![
+            FieldDef::new("a", FieldType::String),
+            FieldDef::new("b", FieldType::Integer).flex(),
+        ]);
+        let plan = diff(None, Some(&c)).unwrap();
+        let compiled = plan.compile().unwrap();
+        let sql = compiled
+            .iter()
+            .flat_map(|o| o.sql.iter())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(";");
+        assert!(sql.contains("\"a\""), "{sql}");
+        assert!(!sql.contains("\"b\""), "a flex field is no column: {sql}");
+        assert!(plan.operations.iter().any(|o| o.flex));
+    }
+
+    #[test]
+    fn flex_fields_of_a_hybrid_collection_need_no_ddl() {
+        let old = hybrid(vec![FieldDef::new("a", FieldType::String)]);
+        let mut new = old.clone();
+        new.fields
+            .push(FieldDef::new("b", FieldType::Integer).flex());
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert!(!plan.is_empty());
+        assert!(plan.operations.iter().all(|o| o.flex), "{plan:?}");
+        assert!(plan.compile().unwrap().iter().all(|o| o.sql.is_empty()));
+        // a typed field is a column
+        let mut typed = old.clone();
+        typed.fields.push(FieldDef::new("c", FieldType::Integer));
+        let plan = diff(Some(&old), Some(&typed)).unwrap();
+        assert_eq!(classes(&plan), vec![("add_column", OpClass::Instant)]);
+    }
+
+    #[test]
+    fn promoting_a_flex_field_is_a_rewrite_that_adds_a_plain_column() {
+        let old = hybrid(vec![
+            FieldDef::new("a", FieldType::String),
+            FieldDef::new("b", FieldType::String).unique().flex(),
+        ]);
+        let mut new = old.clone();
+        new.fields[1].storage = crate::field::FieldStorage::Typed;
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert_eq!(classes(&plan), vec![("promote_field", OpClass::Rewrite)]);
+        assert!(plan.requires_confirmation());
+        let compiled = plan.compile().unwrap();
+        // the column comes plain; the unique index follows the copy
+        assert_eq!(compiled[0].sql.len(), 1, "{compiled:?}");
+        assert!(
+            compiled[0].sql[0].contains("ADD COLUMN \"b\" varchar(255)"),
+            "{compiled:?}"
+        );
+        assert!(!compiled[0].sql[0].contains("UNIQUE"));
+        let after = promotion_constraints("c_x", &new.fields[1]);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].kind(), "add_index");
+    }
+
     #[test]
     fn a_typed_collection_cannot_become_flex() {
         let typed = coll(vec![FieldDef::new("a", FieldType::String)]);
