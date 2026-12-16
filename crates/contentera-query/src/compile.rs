@@ -171,6 +171,15 @@ pub fn compile(
     let coll = schema
         .collection(name)
         .ok_or_else(|| QueryError::UnknownCollection(name.to_string()))?;
+    // A hybrid collection's table holds its typed fields only; the server
+    // runs the flex part through the flex store (ADR-023).
+    let typed_part;
+    let coll = if coll.is_hybrid() {
+        typed_part = coll.typed_part();
+        &typed_part
+    } else {
+        coll
+    };
     let cx = Cx {
         schema,
         coll,

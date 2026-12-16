@@ -14,7 +14,7 @@ pub mod store;
 pub mod sync;
 pub mod workflow;
 
-pub use field::{FieldDef, FieldType};
+pub use field::{FieldDef, FieldStorage, FieldType};
 pub use model::{
     CollectionDef, CollectionMode, DEFAULT_FLEX_MAX_ATTRIBUTES, FLEX_MAX_ATTRIBUTES_LIMIT,
     FlexSettings, SchemaHandle, SchemaSnapshot, WorkflowMode,

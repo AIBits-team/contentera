@@ -115,7 +115,7 @@ impl Enforcer {
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
-        op: &WorkflowOp,
+        _op: &WorkflowOp,
         direct: bool,
     ) -> Result<Ctx, ApiError> {
         let cx = self.prepare_with(snapshot, who, collection, Action::Publish)?;
@@ -138,15 +138,6 @@ impl Enforcer {
                 "autonomy_too_low",
                 format!(
                     "this agent's autonomy level is '{level}': publishing needs level 'publish'; propose a change set with a publish operation instead"
-                ),
-            ));
-        }
-        if matches!(op, WorkflowOp::Schedule { .. }) && matches!(cx.backend, Backend::Flex(_)) {
-            return Err(ApiError::http(
-                StatusCode::NOT_IMPLEMENTED,
-                "not_supported",
-                format!(
-                    "'{collection}' is a flex collection: scheduled publishing is not supported there yet"
                 ),
             ));
         }
@@ -225,7 +216,7 @@ impl Enforcer {
                 // Idempotence: nothing changed, show the item.
                 rows = current_row(&mut tx, &cx, collection, id).await?;
             }
-            tx.commit().await.map_err(db_error)?;
+            cx.backend.commit(tx).await?;
             return Ok(rows);
         }
         Self::with_precondition(&mut cx, &op)?;
@@ -233,9 +224,9 @@ impl Enforcer {
         let mut rows = applied.rows.clone();
         if let Some(w) = applied.write(who, collection, None, None, &op) {
             match &cx.backend {
-                Backend::Typed(_) => {
+                Backend::Typed(_) | Backend::Split(..) => {
                     record_items(&self.audit, &mut tx, w).await?;
-                    tx.commit().await.map_err(db_error)?;
+                    cx.backend.commit(tx).await?;
                 }
                 Backend::Flex(_) => {
                     crate::idempotency::mark_possible(self.audit.pool()).await?;
@@ -251,7 +242,7 @@ impl Enforcer {
             if let Target::Id(id) = target {
                 rows = current_row(&mut tx, &cx, collection, id).await?;
             }
-            tx.commit().await.map_err(db_error)?;
+            cx.backend.commit(tx).await?;
         }
         Ok(rows)
     }
@@ -274,12 +265,12 @@ impl Enforcer {
         if let Target::Filter(f) = &target {
             self.relate(who, &mut cx, collection, Some(f))?;
         }
-        if matches!(cx.backend, Backend::Flex(_)) {
+        if matches!(cx.backend, Backend::Flex(_) | Backend::Split(..)) {
             return Err(ApiError::http(
                 StatusCode::NOT_IMPLEMENTED,
                 "not_supported",
                 format!(
-                    "'{collection}' is a flex collection; change sets cannot write flex collections yet"
+                    "'{collection}' has a flex part; change sets cannot write flex or hybrid collections yet"
                 ),
             ));
         }
@@ -307,8 +298,10 @@ impl Enforcer {
     /// that changes them, so a node that finds an item locked by another one
     /// skips it, and an item that was already handled no longer matches. Each
     /// item is therefore published exactly once, and its activity entry and
-    /// revision (actor `system`) commit with the change. Flex collections are
-    /// not scheduled. At most `batch` items are claimed per transaction.
+    /// revision (actor `system`) commit with the change. The items of a flex
+    /// collection are found on the flex side and locked there by the
+    /// transition, which skips what another node already changed. At most
+    /// `batch` items are claimed per transaction.
     pub async fn run_scheduled(
         &self,
         as_of: DateTime<Utc>,
@@ -317,11 +310,7 @@ impl Enforcer {
         let batch = batch.clamp(1, MAX_SCHEDULE_BATCH);
         let snapshot = self.schema.snapshot();
         let mut run = ScheduleRun::default();
-        for def in snapshot
-            .collections
-            .values()
-            .filter(|c| c.has_workflow() && !c.is_flex())
-        {
+        for def in snapshot.collections.values().filter(|c| c.has_workflow()) {
             for publish in [true, false] {
                 loop {
                     let n = self
@@ -352,6 +341,11 @@ impl Enforcer {
         let def = snapshot
             .collection(collection)
             .ok_or_else(|| ApiError::internal("scheduled collection vanished"))?;
+        if def.is_flex() {
+            return self
+                .claim_flex(snapshot, collection, publish, as_of, batch)
+                .await;
+        }
         let quote = contentera_schema::ident::quote_ident;
         // Identifiers come from the validated registry, values are bound.
         // Publishing claims drafts that are due and published items whose
@@ -394,7 +388,7 @@ impl Enforcer {
         let mut vars = VarContext::anonymous();
         vars.now = as_of;
         let who = Accountability::anonymous();
-        let backend = Backend::Typed(self.schema.pool().clone());
+        let backend = self.backend(snapshot, collection)?;
         let t = Transition {
             snapshot,
             backend: &backend,
@@ -411,7 +405,72 @@ impl Enforcer {
             Step::Unpublish { archive: false }
         };
         let rows = transition(&mut tx, &t, collection, &ids, step, None).await?;
-        tx.commit().await.map_err(db_error)?;
+        backend.commit(tx).await?;
+        Ok(rows.len() as u64)
+    }
+
+    /// [`claim_and_apply`](Self::claim_and_apply) for a flex collection: the
+    /// due items are read from the flex side, then locked and re-checked by
+    /// the transition (an item another node handled meanwhile is skipped).
+    async fn claim_flex(
+        &self,
+        snapshot: &Arc<SchemaSnapshot>,
+        collection: &str,
+        publish: bool,
+        as_of: DateTime<Utc>,
+        batch: u32,
+    ) -> Result<u64, ApiError> {
+        let at = as_of.to_rfc3339_opts(SecondsFormat::Micros, true);
+        let (filter, by) = if publish {
+            (
+                json!({ (PUBLISH_AT): { "_lte": at }, (STATUS): { "_in": [DRAFT, PUBLISHED] } }),
+                PUBLISH_AT,
+            )
+        } else {
+            (
+                json!({ (UNPUBLISH_AT): { "_lte": at }, (STATUS): PUBLISHED }),
+                UNPUBLISH_AT,
+            )
+        };
+        let backend = self.backend(snapshot, collection)?;
+        let mut op = ReadOp::new(collection);
+        op.fields = Some(vec![FieldSelector::field("id")]);
+        op.filter = Some(Filter::from_json(&filter)?);
+        op.sort = vec![contentera_query::SortSpec::asc(by)];
+        op.limit = batch;
+        let found = backend
+            .run(snapshot, Operation::Read(op), Scope::unrestricted(), {
+                let mut v = VarContext::anonymous();
+                v.now = as_of;
+                v
+            })
+            .await
+            .map_err(ApiError::Query)?;
+        let ids = row_ids(&found.rows)?;
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut vars = VarContext::anonymous();
+        vars.now = as_of;
+        let who = Accountability::anonymous();
+        let t = Transition {
+            snapshot,
+            backend: &backend,
+            audit: &self.audit,
+            scope: Scope::unrestricted(),
+            vars,
+            who: &who,
+            actor: Some(Actor::system()),
+            change_set: None,
+        };
+        let step = if publish {
+            Step::Publish
+        } else {
+            Step::Unpublish { archive: false }
+        };
+        let mut tx = backend.begin().await?;
+        let rows = transition(&mut tx, &t, collection, &ids, step, None).await?;
+        backend.commit(tx).await?;
         Ok(rows.len() as u64)
     }
 }

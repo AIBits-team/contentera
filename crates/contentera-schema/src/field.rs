@@ -92,6 +92,40 @@ impl std::fmt::Display for FieldType {
     }
 }
 
+/// Where the values of a field of a hybrid collection live (ADR-023).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldStorage {
+    /// A column of the collection's table (every field of a typed collection).
+    #[default]
+    Typed,
+    /// An attribute of the collection's flex part in the flex database.
+    Flex,
+}
+
+impl FieldStorage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldStorage::Typed => "typed",
+            FieldStorage::Flex => "flex",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self> {
+        match s {
+            "typed" => Ok(FieldStorage::Typed),
+            "flex" => Ok(FieldStorage::Flex),
+            other => Err(Error::validation(format!(
+                "unknown field storage '{other}' (expected 'typed' or 'flex')"
+            ))),
+        }
+    }
+
+    fn is_typed(&self) -> bool {
+        *self == FieldStorage::Typed
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -121,6 +155,10 @@ pub struct FieldDef {
     /// Metadata only, shown to agents as data, never executed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_hint: Option<String>,
+    /// Hybrid collections only: `flex` keeps the values in the flex part.
+    /// Serialised only when it is `flex`.
+    #[serde(default, skip_serializing_if = "FieldStorage::is_typed")]
+    pub storage: FieldStorage,
 }
 
 impl FieldDef {
@@ -134,7 +172,14 @@ impl FieldDef {
             default: None,
             description: None,
             agent_hint: None,
+            storage: FieldStorage::Typed,
         }
+    }
+
+    /// Store the field in the flex part of a hybrid collection.
+    pub fn flex(mut self) -> Self {
+        self.storage = FieldStorage::Flex;
+        self
     }
 
     pub fn with_description(mut self, description: impl Into<String>) -> Self {

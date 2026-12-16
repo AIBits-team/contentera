@@ -102,6 +102,34 @@ pub struct Fixture {
     /// Every collection of the fixture is created with `"mode": "flex"` (the
     /// node gets a flex database next to the main one, ADR-008).
     pub flex: bool,
+    /// Every collection is created with `"mode": "hybrid"` and the fields of
+    /// these names stored in its flex part (ADR-023); the others are columns.
+    pub hybrid: Option<&'static [&'static str]>,
+}
+
+impl Fixture {
+    /// The node needs a flex database.
+    pub fn needs_flex(&self) -> bool {
+        self.flex || self.hybrid.is_some()
+    }
+
+    /// Set `mode` (and the storage of each field) of a collection body for
+    /// this fixture's storage mode.
+    pub fn shape_collection(&self, body: &mut Json) {
+        if self.flex {
+            body["mode"] = Json::from("flex");
+        }
+        if let Some(flex_fields) = self.hybrid {
+            body["mode"] = Json::from("hybrid");
+            if let Some(fields) = body["fields"].as_array_mut() {
+                for f in fields {
+                    if f["name"].as_str().is_some_and(|n| flex_fields.contains(&n)) {
+                        f["storage"] = Json::from("flex");
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Fixture {

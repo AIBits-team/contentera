@@ -176,6 +176,7 @@ fn group_title(group: &str) -> String {
         "schema" => "Schema changes without a restart",
         "workflow" => "Content workflow: draft/publish, visibility, scheduling (ADR-013)",
         "flex" => "Flex collections: every scenario above on EAV storage, unique attributes, promotion to typed (ADR-008, ADR-018)",
+        "hybrid" => "Hybrid collections: every scenario above on a typed table with a flex part, queries across both parts, promotion of a flex field (ADR-023)",
         other => other,
     }
     .to_string()

@@ -161,6 +161,18 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
         // Registry-only: the planner marks these `flex` and never compiles them.
         Operation::SetFlexOptions { .. } | Operation::PromoteCollection { .. } => Vec::new(),
         Operation::SetRelationMeta { .. } => Vec::new(),
+        // The plain column the values are copied into (the hook installs
+        // the field's default, NOT NULL and unique index after the copy).
+        Operation::PromoteField { table, field } => {
+            let mut column = field.clone();
+            column.nullable = true;
+            column.unique = false;
+            column.default = None;
+            compile(&Operation::AddColumn {
+                table: table.clone(),
+                field: column,
+            })?
+        }
         Operation::AddForeignKey {
             table,
             column,

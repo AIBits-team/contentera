@@ -35,8 +35,11 @@ use crate::{
     error::ApiError,
 };
 
+mod hybrid;
 mod versions;
 mod workflow;
+
+pub use hybrid::{MAX_ID_SET as HYBRID_MAX_ID_SET, testing as hybrid_testing};
 
 pub use contentera_query::{ItemVersion, WorkflowOp};
 pub use versions::Updated;
@@ -73,6 +76,9 @@ pub struct Enforcer {
 enum Backend {
     Typed(PgPool),
     Flex(FlexStore),
+    /// A main transaction plus a flex side transaction: hybrid collections
+    /// and flex collections with content versions ([`hybrid`]).
+    Split(hybrid::Split, Arc<SchemaSnapshot>),
 }
 
 impl Backend {
@@ -80,6 +86,22 @@ impl Backend {
         let pool = match self {
             Backend::Typed(p) => p,
             Backend::Flex(f) => f.pool(),
+            Backend::Split(s, snapshot) => {
+                if s.hybrid {
+                    // Committed writes whose flex part is still pending are
+                    // replayed before anything else touches the collection.
+                    hybrid::repair(&s.main, &s.flex, snapshot, Some(&s.collection))
+                        .await
+                        .map_err(|e| match e {
+                            QueryError::Database(d) => {
+                                self.note_failure(&d);
+                                flex_down(&s.collection)
+                            }
+                            other => ApiError::Query(other),
+                        })?;
+                }
+                &s.main
+            }
         };
         pool.begin().await.map_err(|e| {
             self.note_failure(&e);
@@ -90,11 +112,35 @@ impl Backend {
     /// A connection failure on the flex database makes later flex requests
     /// fail at once (until the health probe sees it answer again).
     fn note_failure(&self, e: &sqlx::Error) {
-        if let Backend::Flex(f) = self
-            && contentera_db::is_unavailable(e)
-        {
+        let f = match self {
+            Backend::Flex(f) => f,
+            Backend::Split(s, _) => &s.flex,
+            Backend::Typed(_) => return,
+        };
+        if contentera_db::is_unavailable(e) {
             f.set_available(false);
         }
+    }
+
+    /// Commit the request's transaction (and, for a split backend, its flex
+    /// side, in the order its consistency model needs).
+    async fn commit(&self, tx: Transaction<'static, Postgres>) -> Result<(), ApiError> {
+        match self {
+            Backend::Split(s, _) => s.commit(tx).await,
+            _ => tx.commit().await.map_err(db_error),
+        }
+    }
+
+    /// Run a savepoint statement on the request's transaction(s).
+    async fn savepoint_sql(&self, conn: &mut PgConnection, sql: &str) -> Result<(), ApiError> {
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut *conn)
+            .await
+            .map_err(db_error)?;
+        if let Backend::Split(s, _) = self {
+            s.side_sql(sql).await?;
+        }
+        Ok(())
     }
 
     /// Run `op` in its own statement(s) (reads).
@@ -111,6 +157,13 @@ impl Backend {
             }
             Backend::Flex(flex) => {
                 let r = flex.execute(op, scope, vars).await;
+                if let Err(QueryError::Database(e)) = &r {
+                    self.note_failure(e);
+                }
+                r
+            }
+            Backend::Split(s, _) => {
+                let r = s.run(snapshot, op, scope, vars).await;
                 if let Err(QueryError::Database(e)) = &r {
                     self.note_failure(e);
                 }
@@ -133,6 +186,13 @@ impl Backend {
                 contentera_query::execute_in(conn, snapshot, op, scope, vars).await
             }
             Backend::Flex(flex) => flex.execute_in(conn, op, scope, vars).await,
+            Backend::Split(s, _) => {
+                let r = s.run_in(conn, snapshot, op, scope, vars).await;
+                if let Err(QueryError::Database(e)) = &r {
+                    self.note_failure(e);
+                }
+                r
+            }
         }
     }
 }
@@ -166,6 +226,18 @@ impl Enforcer {
     pub fn with_flex(mut self, flex: Option<FlexStore>) -> Self {
         self.flex = flex;
         self
+    }
+
+    /// Replay the flex part of committed hybrid writes whose flex commit was
+    /// lost (ADR-023); returns how many items were repaired.
+    pub async fn repair_hybrid(&self) -> Result<u64, ApiError> {
+        let Some(flex) = &self.flex else {
+            return Ok(0);
+        };
+        let snapshot = self.schema.snapshot();
+        hybrid::repair(self.schema.pool(), flex, &snapshot, None)
+            .await
+            .map_err(ApiError::Query)
     }
 
     /// Check that the caller may attempt `action` on `collection` at all
@@ -399,7 +471,7 @@ impl Enforcer {
                     None,
                 )
                 .await?;
-            tx.commit().await.map_err(db_error)?;
+            cx.backend.commit(tx).await?;
             return Ok(r);
         }
         if expected_draft_version.is_some() {
@@ -420,7 +492,7 @@ impl Enforcer {
             .await?;
         let out = run_write(&mut tx, &cx, who, collection, action, op).await?;
         if out.rows.is_empty() {
-            tx.commit().await.map_err(db_error)?;
+            cx.backend.commit(tx).await?;
             return Ok((out, None));
         }
         // Record the write in the activity log (ADR-009). The full rows are
@@ -457,10 +529,10 @@ impl Enforcer {
         match &cx.backend {
             // Typed items live in the main database: the log is written in
             // the same transaction and commits or rolls back with the write.
-            Backend::Typed(_) => {
+            Backend::Typed(_) | Backend::Split(..) => {
                 record_items(&self.audit, &mut tx, w).await?;
                 // Dropping `tx` on any error above rolls everything back.
-                tx.commit().await.map_err(db_error)?;
+                cx.backend.commit(tx).await?;
             }
             // Flex items live in another database. The log rows are written
             // (uncommitted) first, the flex write commits, then the log: a
@@ -500,12 +572,12 @@ impl Enforcer {
     ) -> Result<Output, ApiError> {
         let mut cx = self.prepare_with(snapshot, who, collection, action)?;
         self.relate(who, &mut cx, collection, target_filter(&op))?;
-        if matches!(cx.backend, Backend::Flex(_)) {
+        if matches!(cx.backend, Backend::Flex(_) | Backend::Split(..)) {
             return Err(ApiError::http(
                 StatusCode::NOT_IMPLEMENTED,
                 "not_supported",
                 format!(
-                    "'{collection}' is a flex collection; change sets cannot write flex collections yet"
+                    "'{collection}' has a flex part; change sets cannot write flex or hybrid collections yet"
                 ),
             ));
         }
@@ -788,15 +860,32 @@ impl Enforcer {
 
     /// The backend of `collection`. An unknown collection is served by the
     /// typed backend, which answers `404 unknown_collection` as it always did.
-    fn backend(&self, snapshot: &SchemaSnapshot, collection: &str) -> Result<Backend, ApiError> {
-        match snapshot.collection(collection).map(|c| c.mode) {
-            Some(CollectionMode::Flex) => match &self.flex {
+    fn backend(
+        &self,
+        snapshot: &Arc<SchemaSnapshot>,
+        collection: &str,
+    ) -> Result<Backend, ApiError> {
+        let def = snapshot.collection(collection);
+        // Hybrid collections, and flex collections whose content workflow
+        // keeps draft versions in the main database, need both databases.
+        let split = def.is_some_and(|c| c.is_hybrid() || (c.is_flex() && c.has_workflow()));
+        match def.map(|c| c.mode) {
+            Some(CollectionMode::Flex | CollectionMode::Hybrid) => match &self.flex {
                 Some(f) if !f.is_available() => Err(ApiError::http(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "flex_unavailable",
                     format!(
                         "'{collection}' is a flex collection and the flex database is unreachable right now, retry shortly"
                     ),
+                )),
+                Some(f) if split => Ok(Backend::Split(
+                    hybrid::Split::new(
+                        self.schema.pool().clone(),
+                        f.clone(),
+                        def.is_some_and(|c| c.is_hybrid()),
+                        collection,
+                    ),
+                    snapshot.clone(),
                 )),
                 Some(f) => Ok(Backend::Flex(f.clone())),
                 None => Err(ApiError::http(
@@ -810,6 +899,17 @@ impl Enforcer {
             _ => Ok(Backend::Typed(self.schema.pool().clone())),
         }
     }
+}
+
+/// The answer when the flex database is unreachable.
+fn flex_down(collection: &str) -> ApiError {
+    ApiError::http(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "flex_unavailable",
+        format!(
+            "'{collection}' keeps its data in the flex database, which is unreachable right now, retry shortly"
+        ),
+    )
 }
 
 /// The write itself and its post-write checks, on the caller's transaction.

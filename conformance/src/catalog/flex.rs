@@ -16,9 +16,11 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
-/// Groups whose scenarios are replayed on flex. The content workflow is left
-/// out: its scheduler is not implemented for flex collections (docs/flex.md).
-const GROUPS: [&str; 6] = ["list", "get", "write", "err", "perm", "schema"];
+/// Groups whose scenarios are replayed on flex, the content workflow and
+/// content versions included (ADR-023).
+const GROUPS: [&str; 8] = [
+    "list", "get", "write", "err", "perm", "schema", "workflow", "versions",
+];
 
 /// `scenario` on flex collections.
 pub fn as_flex(scenario: &Scenario) -> Scenario {
