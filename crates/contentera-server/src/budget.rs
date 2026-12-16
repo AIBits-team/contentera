@@ -18,6 +18,7 @@ pub fn exceeded_error(u: &BudgetUse) -> ApiError {
     let what = match u.budget {
         Budget::Proposals => "change set proposals",
         Budget::ToolCalls => "tool calls",
+        Budget::Tokens => "model tokens",
     };
     let limit = u.limit.unwrap_or(0);
     let retry_after = (u.resets_at - chrono::Utc::now()).num_seconds().max(1);

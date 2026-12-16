@@ -740,6 +740,11 @@ impl Omni {
         let task = tokio::spawn(async move {
             let mut listener = connect_listener(&me).await;
             loop {
+                // The pool is shutting down: stop, and give the LISTEN
+                // connection back (`PgPool::close` waits for it).
+                if me.pool.is_closed() {
+                    return;
+                }
                 if let Err(e) = me.tick(&node).await {
                     tracing::error!(error = %e, "delivery worker pass failed");
                 }
@@ -751,6 +756,7 @@ impl Omni {
                         Some(l) => {
                             if let Ok(Err(e)) =
                                 tokio::time::timeout(me.cfg.poll_interval, l.recv()).await
+                                && !matches!(e, sqlx::Error::PoolClosed)
                             {
                                 tracing::warn!(error = %e, "omni worker lost its LISTEN connection");
                                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -807,6 +813,22 @@ impl WorkerHandle {
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
+    }
+
+    /// Ask the worker to stop after the current pass and wait for it at most
+    /// `grace`. `true`: it stopped; `false`: the pass is still running, and
+    /// dropping the handle aborts it (its deliveries are recovered by their
+    /// lease).
+    pub async fn stop_within(&mut self, grace: Duration) -> bool {
+        self.stop.notify_one();
+        let Some(task) = self.task.as_mut() else {
+            return true;
+        };
+        if tokio::time::timeout(grace, task).await.is_ok() {
+            self.task = None;
+            return true;
+        }
+        false
     }
 }
 

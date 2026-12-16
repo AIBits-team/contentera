@@ -50,6 +50,15 @@ impl SyncTasks {
             t.abort();
         }
     }
+
+    /// Stop the tasks and wait until they are gone, so the connections they
+    /// held are back in the pool.
+    pub async fn shutdown(mut self) {
+        self.abort();
+        for t in std::mem::take(&mut self.tasks) {
+            let _ = t.await;
+        }
+    }
 }
 
 impl Drop for SyncTasks {
@@ -89,6 +98,8 @@ async fn listen_loop(pool: PgPool, wake: Arc<Notify>) {
                             warn!("schema listener reconnected; checking the schema version");
                             wake.notify_one();
                         }
+                        // The pool is shutting down: stop listening.
+                        Err(sqlx::Error::PoolClosed) => return,
                         Err(e) => {
                             warn!(error = %e, "schema listener lost; reconnecting");
                             break;
@@ -96,6 +107,7 @@ async fn listen_loop(pool: PgPool, wake: Arc<Notify>) {
                     }
                 }
             }
+            Err(sqlx::Error::PoolClosed) => return,
             Err(e) => {
                 error!(error = %e, "cannot start schema listener; retrying (polling continues)");
             }

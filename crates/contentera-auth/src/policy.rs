@@ -402,6 +402,9 @@ impl PolicyEngine {
                 // reload in both cases.
                 match listener.try_recv().await {
                     Ok(_) => wake.notify_one(),
+                    // The pool is shutting down: give the connection back, or
+                    // `PgPool::close` would wait for it forever.
+                    Err(sqlx::Error::PoolClosed) => return,
                     Err(e) => {
                         tracing::warn!(error = %e, "policy listener error; retrying");
                         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -427,7 +430,7 @@ impl PolicyEngine {
             }
         });
         Ok(ListenerHandle {
-            tasks: [receiver, reloader],
+            tasks: vec![receiver, reloader],
         })
     }
 }
@@ -435,13 +438,22 @@ impl PolicyEngine {
 /// Keeps the background listener alive; aborts it on drop.
 #[derive(Debug)]
 pub struct ListenerHandle {
-    tasks: [tokio::task::JoinHandle<()>; 2],
+    tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl ListenerHandle {
     pub fn stop(&self) {
         for t in &self.tasks {
             t.abort();
+        }
+    }
+
+    /// Stop the listener and wait until its tasks are gone, so the
+    /// connection they held is back in the pool.
+    pub async fn shutdown(mut self) {
+        self.stop();
+        for t in std::mem::take(&mut self.tasks) {
+            let _ = t.await;
         }
     }
 }
