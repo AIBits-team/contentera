@@ -949,13 +949,10 @@ pub(super) async fn lock_rows(
     ids: &[Uuid],
 ) -> Result<Vec<(Uuid, String)>, ApiError> {
     // A flex collection's items are entities in the flex database.
-    if let Backend::Split(s, snapshot) = backend
+    if let Backend::Split(s, _) = backend
         && !s.hybrid
     {
-        return s
-            .lock_entities(snapshot, ids)
-            .await
-            .map_err(ApiError::Query);
+        return s.lock_entities(ids).await.map_err(ApiError::Query);
     }
     let sql = format!(
         "SELECT \"id\", {s} FROM {t} WHERE \"id\" = ANY($1) ORDER BY \"id\" FOR UPDATE",

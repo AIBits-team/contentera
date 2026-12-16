@@ -93,11 +93,10 @@ impl Split {
     async fn side(&self) -> Result<MutexGuard<'_, Side>, QueryError> {
         let mut g = self.side.lock().await;
         if g.tx.is_none() {
-            let tx = self.flex.pool().begin().await.map_err(|e| {
-                if contentera_db::is_unavailable(&e) {
+            let tx = self.flex.pool().begin().await.inspect_err(|e| {
+                if contentera_db::is_unavailable(e) {
                     self.flex.set_available(false);
                 }
-                e
             })?;
             g.tx = Some(tx);
         }
@@ -120,11 +119,10 @@ impl Split {
         }
         let def = hybrid_def(snapshot, &r.collection)?;
         let mut main = self.main.acquire().await?;
-        let mut fc = self.flex.pool().acquire().await.map_err(|e| {
-            if contentera_db::is_unavailable(&e) {
+        let mut fc = self.flex.pool().acquire().await.inspect_err(|e| {
+            if contentera_db::is_unavailable(e) {
                 self.flex.set_available(false);
             }
-            e
         })?;
         let mut out = read(
             &mut main, &mut fc, &self.flex, snapshot, def, r, scope, vars,
@@ -173,11 +171,7 @@ impl Split {
     /// Lock the flex entities `ids` (flex collections with versions) and
     /// return their ids and statuses (no status: `published`, as the
     /// workflow's visibility reads it).
-    pub async fn lock_entities(
-        &self,
-        snapshot: &SchemaSnapshot,
-        ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, QueryError> {
+    pub async fn lock_entities(&self, ids: &[Uuid]) -> Result<Vec<(Uuid, String)>, QueryError> {
         let mut g = self.side().await?;
         let locked = self
             .flex
@@ -186,7 +180,6 @@ impl Split {
         if locked.is_empty() {
             return Ok(Vec::new());
         }
-        let _ = snapshot;
         let mut op = ReadOp::new(&self.collection);
         op.filter = Some(Filter::from_json(&json!({ "id": { "_in": locked } }))?);
         op.fields = Some(vec![
@@ -196,9 +189,12 @@ impl Split {
         op.limit = locked.len() as u32;
         let rows = self
             .flex
-            .execute_in(g.conn(), Operation::Read(op), Scope::unrestricted(), {
-                VarContext::anonymous()
-            })
+            .execute_in(
+                g.conn(),
+                Operation::Read(op),
+                Scope::unrestricted(),
+                VarContext::anonymous(),
+            )
             .await?
             .rows;
         let mut out: Vec<(Uuid, String)> = rows
@@ -383,7 +379,7 @@ fn split_filter(
             _ => typed.push(c),
         }
     }
-    let wrap = |v: Vec<Filter>| (!v.is_empty()).then(|| Filter::And(v));
+    let wrap = |v: Vec<Filter>| (!v.is_empty()).then_some(Filter::And(v));
     Ok((wrap(typed), wrap(flex)))
 }
 
@@ -836,6 +832,7 @@ fn target_filter(t: &Target) -> Result<Filter, QueryError> {
 }
 
 /// The ids `target` selects within the scope's row filter.
+#[allow(clippy::too_many_arguments)]
 async fn resolve(
     main: &mut PgConnection,
     fc: &mut PgConnection,
@@ -874,6 +871,7 @@ async fn resolve(
 }
 
 /// The items `ids` as the scope may read them, in that order.
+#[allow(clippy::too_many_arguments)]
 async fn load(
     main: &mut PgConnection,
     fc: &mut PgConnection,
