@@ -80,6 +80,9 @@ pub struct ShutdownReport {
     pub pools_closed: bool,
 }
 
+/// How often a node replays pending hybrid redo rows.
+const HYBRID_REPAIR_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A background task of the node (the refresh token purge, the scheduler);
 /// aborted when dropped.
 struct Task(Option<tokio::task::JoinHandle<()>>);
@@ -122,6 +125,7 @@ pub struct Node {
     _policy: ListenerHandle,
     _purge: Task,
     _idempotency_purge: Task,
+    _hybrid_repair: Task,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
 }
 
@@ -278,6 +282,24 @@ impl Node {
                 }
             })
         }));
+        // Replays the flex part of committed hybrid writes whose flex commit
+        // was lost (ADR-023). Every node runs it; replays are serialised by
+        // row locks.
+        let hybrid_repair = Task(flex.is_some().then(|| {
+            let enforcer = enforcer.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(HYBRID_REPAIR_INTERVAL);
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tick.tick().await;
+                    match enforcer.repair_hybrid().await {
+                        Ok(0) => {}
+                        Ok(n) => tracing::info!(replayed = n, "hybrid flex parts repaired"),
+                        Err(e) => tracing::warn!(error = ?e, "repairing hybrid flex parts failed"),
+                    }
+                }
+            })
+        }));
         let router = routes::router(state, &opts.cors, opts.body_limit);
         Ok(Node {
             service,
@@ -292,6 +314,7 @@ impl Node {
             _policy: policy,
             _purge: purge,
             _idempotency_purge: idempotency_purge,
+            _hybrid_repair: hybrid_repair,
             _omni_worker: omni_worker,
         })
     }
@@ -320,6 +343,7 @@ impl Node {
             _policy: policy,
             _purge: purge,
             _idempotency_purge: idempotency_purge,
+            _hybrid_repair: hybrid_repair,
             _omni_worker: mut omni_worker,
             ..
         } = self;
@@ -341,6 +365,7 @@ impl Node {
                 scheduler.stop(),
                 purge.stop(),
                 idempotency_purge.stop(),
+                hybrid_repair.stop(),
                 sync.shutdown(),
                 policy.shutdown()
             );
