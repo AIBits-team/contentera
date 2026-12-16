@@ -14,6 +14,7 @@ use crate::{
     ddl,
     field::{FieldDef, FieldType},
     model::{CollectionDef, CollectionMode},
+    relation::{self, OnDelete, RelationDef},
     workflow,
 };
 
@@ -126,6 +127,49 @@ pub enum Operation {
     PromoteCollection {
         collection: String,
     },
+    /// A many-to-one foreign key (ADR-019). `validate: false` adds it
+    /// `NOT VALID`: used for a column created in the same change, which holds
+    /// only NULLs, so nothing needs to be checked and no table scan happens.
+    AddForeignKey {
+        table: String,
+        column: String,
+        constraint: String,
+        target_table: String,
+        on_delete: OnDelete,
+        validate: bool,
+    },
+    DropForeignKey {
+        table: String,
+        constraint: String,
+    },
+    /// Change the `ON DELETE` rule: the constraint is dropped and added again
+    /// `NOT VALID` in one statement (the data were valid under the old one).
+    AlterForeignKey {
+        table: String,
+        column: String,
+        constraint: String,
+        target_table: String,
+        on_delete: OnDelete,
+    },
+    /// The junction table of a many-to-many relation.
+    CreateJunctionTable {
+        table: String,
+        source_table: String,
+        target_table: String,
+        on_delete: OnDelete,
+    },
+    DropJunctionTable {
+        table: String,
+    },
+    /// Change the inverse name or the annotations of a relation. Registry
+    /// metadata only: compiles to no SQL.
+    SetRelationMeta {
+        table: String,
+        relation: String,
+        inverse: Option<String>,
+        description: Option<String>,
+        agent_hint: Option<String>,
+    },
 }
 
 impl Operation {
@@ -145,6 +189,12 @@ impl Operation {
             Operation::SetAnnotations { .. } => "set_annotations",
             Operation::SetFlexOptions { .. } => "set_flex_options",
             Operation::PromoteCollection { .. } => "promote_collection",
+            Operation::AddForeignKey { .. } => "add_foreign_key",
+            Operation::DropForeignKey { .. } => "drop_foreign_key",
+            Operation::AlterForeignKey { .. } => "alter_foreign_key",
+            Operation::CreateJunctionTable { .. } => "create_junction_table",
+            Operation::DropJunctionTable { .. } => "drop_junction_table",
+            Operation::SetRelationMeta { .. } => "set_relation_meta",
         }
     }
 
@@ -221,6 +271,44 @@ impl Operation {
                  every item with its id and timestamps in the same transaction, then remove the \
                  flex data after the commit"
             ),
+            Operation::AddForeignKey {
+                table,
+                column,
+                target_table,
+                on_delete,
+                validate,
+                ..
+            } => format!(
+                "add foreign key {table}.{column} -> {target_table}.id on delete {on_delete}{}",
+                if *validate {
+                    " (checks the existing rows)"
+                } else {
+                    " (new column, nothing to check)"
+                }
+            ),
+            Operation::DropForeignKey { table, constraint } => {
+                format!("drop foreign key {constraint} of {table} (the column and its data stay)")
+            }
+            Operation::AlterForeignKey {
+                table,
+                column,
+                on_delete,
+                ..
+            } => format!("set on delete {on_delete} for foreign key {table}.{column}"),
+            Operation::CreateJunctionTable {
+                table,
+                source_table,
+                target_table,
+                on_delete,
+            } => format!(
+                "create junction table {table} ({source_table} <-> {target_table}, on delete of a target: {on_delete})"
+            ),
+            Operation::DropJunctionTable { table } => {
+                format!("drop junction table {table} with every link it holds")
+            }
+            Operation::SetRelationMeta {
+                table, relation, ..
+            } => format!("update relation {table}.{relation} (metadata only)"),
         }
     }
 }
@@ -400,20 +488,40 @@ fn diff_typed(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Resul
             if new.has_workflow() {
                 plan.push(status_index(&table), OpClass::Instant);
             }
+            // The table is empty: the foreign keys check nothing.
+            for r in &new.relations {
+                add_relation(&mut plan, new, r, true, true);
+            }
         }
-        (Some(old), None) => plan.push(
-            Operation::DropTable {
-                table: old.table_name(),
-            },
-            OpClass::Destructive,
-        ),
+        (Some(old), None) => {
+            for r in old.relations.iter().filter(|r| r.is_many_to_many()) {
+                plan.push(
+                    Operation::DropJunctionTable {
+                        table: r.junction_table(&old.name).expect("many_to_many"),
+                    },
+                    OpClass::Destructive,
+                );
+            }
+            plan.push(
+                Operation::DropTable {
+                    table: old.table_name(),
+                },
+                OpClass::Destructive,
+            );
+        }
         (Some(old), Some(new)) => {
             if old.name != new.name {
                 return Err(Error::validation(
                     "renaming a collection is not supported yet",
                 ));
             }
+            let added = drop_relations(&mut plan, old, new)?;
             diff_fields(&mut plan, old, new)?;
+            for r in added {
+                // A foreign key column added by this change holds only NULLs.
+                let fresh = r.fk_field().is_some_and(|fk| old.field(&fk).is_none());
+                add_relation(&mut plan, new, r, fresh, false);
+            }
             if !old.has_workflow() && new.has_workflow() {
                 enable_workflow(&mut plan, &new.table_name());
             }
@@ -431,6 +539,163 @@ fn diff_typed(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Resul
         }
     }
     Ok(plan)
+}
+
+/// Plan a new relation of `c`. `fresh`: its foreign key column is new (or the
+/// whole table is), so adding the constraint and its index checks nothing;
+/// otherwise both scan existing rows and the constraint fails on an id that
+/// has no target item (`rewrite`). `new_table`: the table is created by the
+/// same plan.
+fn add_relation(plan: &mut Plan, c: &CollectionDef, r: &RelationDef, fresh: bool, new_table: bool) {
+    let table = c.table_name();
+    let target_table = crate::ident::table_name(&r.target);
+    let class = if fresh {
+        OpClass::Instant
+    } else {
+        OpClass::Rewrite
+    };
+    match r.fk_field() {
+        Some(fk) => {
+            plan.push(
+                Operation::AddForeignKey {
+                    table: table.clone(),
+                    column: fk.clone(),
+                    constraint: relation::fk_constraint(&table, &fk),
+                    target_table,
+                    on_delete: r.delete_rule(),
+                    // NOT VALID only where there is something to skip.
+                    validate: !fresh || new_table,
+                },
+                class,
+            );
+            // A unique field already has an index that serves the key.
+            if !c.field(&fk).is_some_and(|f| f.unique) {
+                plan.push(
+                    Operation::AddIndex {
+                        table,
+                        column: fk,
+                        unique: false,
+                    },
+                    class,
+                );
+            }
+        }
+        None => plan.push(
+            Operation::CreateJunctionTable {
+                table: r.junction_table(&c.name).expect("many_to_many"),
+                source_table: table,
+                target_table,
+                on_delete: r.delete_rule(),
+            },
+            OpClass::Instant,
+        ),
+    }
+}
+
+/// Diff the relations of two versions of a collection. Removals and changes
+/// are planned at once (before the field changes, so a foreign key is gone
+/// before anything touches its column); the added relations are returned,
+/// to be planned after the fields (their foreign key column must exist).
+fn drop_relations<'a>(
+    plan: &mut Plan,
+    old: &CollectionDef,
+    new: &'a CollectionDef,
+) -> Result<Vec<&'a RelationDef>> {
+    let table = new.table_name();
+    for o in &old.relations {
+        if new.relations.iter().any(|x| same_relation(x, o)) {
+            continue;
+        }
+        match o.fk_field() {
+            Some(fk) => {
+                plan.push(
+                    Operation::DropForeignKey {
+                        table: table.clone(),
+                        constraint: relation::fk_constraint(&table, &fk),
+                    },
+                    OpClass::Instant,
+                );
+                if !old.field(&fk).is_some_and(|f| f.unique) {
+                    plan.push(
+                        Operation::DropIndex {
+                            table: table.clone(),
+                            column: fk,
+                            unique: false,
+                        },
+                        OpClass::Instant,
+                    );
+                }
+            }
+            None => plan.push(
+                Operation::DropJunctionTable {
+                    table: o.junction_table(&old.name).expect("many_to_many"),
+                },
+                OpClass::Destructive,
+            ),
+        }
+    }
+    let mut added = Vec::new();
+    for n in &new.relations {
+        let Some(o) = old.relations.iter().find(|x| same_relation(x, n)) else {
+            added.push(n);
+            continue;
+        };
+        if o.name != n.name || o.kind != n.kind || o.target != n.target {
+            return Err(Error::validation(format!(
+                "the name, kind and target of relation '{}' cannot change: drop the relation and add it again",
+                o.name
+            )));
+        }
+        if o.junction_table(&old.name) != n.junction_table(&new.name) {
+            return Err(Error::validation(format!(
+                "the junction table of relation '{}' cannot change",
+                o.name
+            )));
+        }
+        if o.delete_rule() != n.delete_rule() {
+            let target_table = crate::ident::table_name(&n.target);
+            let (t, column) = match n.fk_field() {
+                Some(fk) => (table.clone(), fk),
+                None => (
+                    n.junction_table(&new.name).expect("many_to_many"),
+                    relation::JUNCTION_TARGET.to_string(),
+                ),
+            };
+            plan.push(
+                Operation::AlterForeignKey {
+                    constraint: relation::fk_constraint(&t, &column),
+                    table: t,
+                    column,
+                    target_table,
+                    on_delete: n.delete_rule(),
+                },
+                OpClass::Instant,
+            );
+        }
+        if o.inverse != n.inverse || o.description != n.description || o.agent_hint != n.agent_hint
+        {
+            plan.push(
+                Operation::SetRelationMeta {
+                    table: table.clone(),
+                    relation: n.name.clone(),
+                    inverse: n.inverse.clone(),
+                    description: n.description.clone(),
+                    agent_hint: n.agent_hint.clone(),
+                },
+                OpClass::Instant,
+            );
+        }
+    }
+    Ok(added)
+}
+
+/// Relations are matched by their stable id, or by name when one has none.
+fn same_relation(a: &RelationDef, b: &RelationDef) -> bool {
+    if a.id.is_nil() || b.id.is_nil() {
+        a.name == b.name
+    } else {
+        a.id == b.id
+    }
 }
 
 /// The index that serves "only published items" reads.
@@ -1044,6 +1309,176 @@ mod tests {
         new.fields[0].field_type = FieldType::Bigint;
         let plan = diff(Some(&old), Some(&new)).unwrap();
         assert_eq!(plan.class(), OpClass::Rewrite);
+    }
+
+    impl CollectionDef {
+        fn field_mut_for_test(&mut self, name: &str) -> &mut FieldDef {
+            self.fields.iter_mut().find(|f| f.name == name).unwrap()
+        }
+    }
+
+    fn with_rel(c: CollectionDef, r: RelationDef) -> CollectionDef {
+        let mut c = c.with_relation(r);
+        c.normalize_annotations();
+        c.assign_ids();
+        c
+    }
+
+    #[test]
+    fn relations_on_a_new_collection_are_instant() {
+        let new = with_rel(
+            with_rel(
+                coll(vec![FieldDef::new("title", FieldType::String)]),
+                RelationDef::many_to_one("author", "person"),
+            ),
+            RelationDef::many_to_many("tags", "tag"),
+        );
+        let plan = diff(None, Some(&new)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("create_table", OpClass::Instant),
+                ("add_foreign_key", OpClass::Instant),
+                ("add_index", OpClass::Instant),
+                ("create_junction_table", OpClass::Instant),
+            ]
+        );
+        let sql = plan.compile().unwrap();
+        assert!(
+            sql[0].sql[0].contains(r#""author_id" uuid"#),
+            "{:?}",
+            sql[0]
+        );
+        assert_eq!(
+            sql[1].sql,
+            vec![
+                r#"ALTER TABLE "c_post" ADD CONSTRAINT "c_post_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "c_person" ("id") ON DELETE RESTRICT"#
+            ]
+        );
+        assert_eq!(
+            sql[2].sql,
+            vec![r#"CREATE INDEX "c_post_author_id_key" ON "c_post" ("author_id")"#]
+        );
+        assert!(sql[3].sql[0].starts_with(r#"CREATE TABLE "j_post__tags""#));
+    }
+
+    #[test]
+    fn adding_relations_to_an_existing_collection() {
+        let old = coll(vec![
+            FieldDef::new("title", FieldType::String),
+            FieldDef::new("editor_id", FieldType::Uuid),
+        ]);
+        // a new optional many-to-one: new column, NOT VALID key, all instant
+        let new = with_rel(old.clone(), RelationDef::many_to_one("author", "person"));
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("add_column", OpClass::Instant),
+                ("add_foreign_key", OpClass::Instant),
+                ("add_index", OpClass::Instant),
+            ]
+        );
+        assert!(plan.compile().unwrap()[1].sql[0].ends_with("NOT VALID"));
+        // required: the NOT NULL column without default may fail on rows
+        let new = with_rel(
+            old.clone(),
+            RelationDef::many_to_one("author", "person").required(),
+        );
+        assert_eq!(
+            diff(Some(&old), Some(&new)).unwrap().class(),
+            OpClass::Rewrite
+        );
+        // adopting an existing uuid field checks its values: rewrite
+        let new = with_rel(old.clone(), RelationDef::many_to_one("editor", "person"));
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("add_foreign_key", OpClass::Rewrite),
+                ("add_index", OpClass::Rewrite),
+            ]
+        );
+        assert!(!plan.compile().unwrap()[0].sql[0].contains("NOT VALID"));
+        // a many-to-many is a new table
+        let new = with_rel(old.clone(), RelationDef::many_to_many("tags", "tag"));
+        assert_eq!(
+            classes(&diff(Some(&old), Some(&new)).unwrap()),
+            vec![("create_junction_table", OpClass::Instant)]
+        );
+    }
+
+    #[test]
+    fn changing_and_dropping_relations() {
+        let base = with_rel(
+            with_rel(
+                coll(vec![FieldDef::new("title", FieldType::String)]),
+                RelationDef::many_to_one("author", "person"),
+            ),
+            RelationDef::many_to_many("tags", "tag"),
+        );
+        // on_delete: the constraint is replaced, instant
+        let mut new = base.clone();
+        new.relations[0].on_delete = Some(OnDelete::SetNull);
+        new.relations[1].on_delete = Some(OnDelete::Restrict);
+        let plan = diff(Some(&base), Some(&new)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("alter_foreign_key", OpClass::Instant),
+                ("alter_foreign_key", OpClass::Instant),
+            ]
+        );
+        let sql = plan.compile().unwrap();
+        assert!(sql[1].sql[0].starts_with(
+            r#"ALTER TABLE "j_post__tags" DROP CONSTRAINT "j_post__tags_target_id_fkey""#
+        ));
+        // required: SET NOT NULL on the key column is a rewrite
+        let mut new = base.clone();
+        new.relations[0].required = true;
+        new.field_mut_for_test("author_id").nullable = false;
+        assert_eq!(
+            classes(&diff(Some(&base), Some(&new)).unwrap()),
+            vec![("set_not_null", OpClass::Rewrite)]
+        );
+        // inverse and annotations: metadata only
+        let mut new = base.clone();
+        new.relations[0].inverse = Some("posts".into());
+        let plan = diff(Some(&base), Some(&new)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![("set_relation_meta", OpClass::Instant)]
+        );
+        assert!(plan.compile().unwrap()[0].sql.is_empty());
+        // dropping a many-to-one keeps the column: instant
+        let mut new = base.clone();
+        new.relations.remove(0);
+        assert_eq!(
+            classes(&diff(Some(&base), Some(&new)).unwrap()),
+            vec![
+                ("drop_foreign_key", OpClass::Instant),
+                ("drop_index", OpClass::Instant)
+            ]
+        );
+        // dropping a many-to-many loses the links: destructive
+        let mut new = base.clone();
+        new.relations.remove(1);
+        assert_eq!(
+            classes(&diff(Some(&base), Some(&new)).unwrap()),
+            vec![("drop_junction_table", OpClass::Destructive)]
+        );
+        // kind and target cannot change in place
+        let mut new = base.clone();
+        new.relations[0].target = "other".into();
+        assert!(diff(Some(&base), Some(&new)).is_err());
+        // dropping the collection drops its junction tables first
+        assert_eq!(
+            classes(&diff(Some(&base), None).unwrap()),
+            vec![
+                ("drop_junction_table", OpClass::Destructive),
+                ("drop_table", OpClass::Destructive)
+            ]
+        );
     }
 
     #[test]

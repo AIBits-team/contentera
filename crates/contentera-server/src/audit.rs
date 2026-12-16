@@ -171,14 +171,7 @@ impl ApplyHook for SchemaAudit<'_> {
         change: &Change,
         report: &ChangeReport,
     ) -> contentera_core::Result<()> {
-        let name = match change {
-            Change::CreateCollection(def) => def.name.clone(),
-            Change::DropCollection { collection }
-            | Change::UpdateCollection { collection, .. }
-            | Change::AddField { collection, .. }
-            | Change::UpdateField { collection, .. }
-            | Change::DropField { collection, .. } => collection.clone(),
-        };
+        let name = change.collection().to_string();
         // Pending draft versions (ADR-017) follow the schema: a dropped
         // collection, or one that turned its workflow off, has none any
         // more; a dropped or renamed field is dropped or renamed in them.

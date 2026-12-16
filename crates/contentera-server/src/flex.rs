@@ -324,6 +324,11 @@ async fn mirror(
                 ensure_attribute(store, collection, f).await?;
             }
         }
+        // Flex collections have no typed relations (ADR-019): the schema
+        // service refuses these before they reach the hook.
+        Change::AddRelation { .. }
+        | Change::UpdateRelation { .. }
+        | Change::DropRelation { .. } => {}
         Change::DropField { collection, field } => {
             match store.retire_attribute(collection, field).await {
                 Ok(()) | Err(QueryError::UnknownField { .. }) => {}
