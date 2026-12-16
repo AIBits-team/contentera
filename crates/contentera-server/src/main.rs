@@ -11,6 +11,11 @@ use contentera_server::{Node, ServerOptions};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
+// The server allocates many short-lived JSON values per request on every
+// worker thread; glibc malloc serialises those threads on its arena locks.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {

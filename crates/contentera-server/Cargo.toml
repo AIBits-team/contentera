@@ -30,6 +30,7 @@ contentera-audit.workspace = true
 contentera-omni.workspace = true
 axum.workspace = true
 chrono = { workspace = true, features = ["serde"] }
+mimalloc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
