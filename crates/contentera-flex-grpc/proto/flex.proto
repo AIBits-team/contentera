@@ -1,0 +1,94 @@
+syntax = "proto3";
+package contentera.flex.v1;
+
+// Internal storage API. Only trusted callers may supply an enforcement scope.
+service Flex {
+  rpc Execute(ExecuteRequest) returns (Output);
+  rpc ListCollections(Empty) returns (Collections);
+  rpc GetCollection(CollectionName) returns (Collection);
+  rpc CreateCollection(CreateCollectionRequest) returns (Collection);
+  rpc UpdateCollection(UpdateCollectionRequest) returns (Empty);
+  rpc DropCollection(CollectionName) returns (Empty);
+  rpc DefineAttribute(DefineAttributeRequest) returns (Attribute);
+  rpc AlterAttribute(AlterAttributeRequest) returns (Attribute);
+  rpc RetireAttribute(AttributeName) returns (Empty);
+  rpc AttributeHistory(AttributeName) returns (History);
+}
+
+message Empty {}
+message ExecuteRequest {
+  // JSON-encoded Operation IR. Numeric values retain their integer precision.
+  string operation_json = 1;
+  // Required. Explicit {} grants unrestricted storage access.
+  string scope_json = 2;
+  optional string user_id = 3;
+  optional string role_id = 4;
+}
+message Output {
+  repeated string rows_json = 1;
+  optional uint64 total_count = 2;
+}
+message Collections { repeated string names = 1; }
+message CollectionName { string name = 1; }
+message Collection {
+  string name = 1;
+  int64 schema_version = 2;
+  bool infer_attributes = 3;
+  uint32 max_attributes = 4;
+  bool projection = 5;
+  repeated Attribute attributes = 6;
+}
+message CreateCollectionRequest {
+  string name = 1;
+  optional bool infer_attributes = 2;
+  optional bool projection = 3;
+}
+message UpdateCollectionRequest {
+  string name = 1;
+  optional bool infer_attributes = 2;
+  optional uint32 max_attributes = 3;
+}
+message AttributeName {
+  string collection = 1;
+  string name = 2;
+}
+message Attribute {
+  int32 id = 1;
+  string name = 2;
+  string value_type = 3;
+  bool required = 4;
+  bool unique = 5;
+  optional string default_json = 6;
+  int32 version = 7;
+  bool inferred = 8;
+}
+message DefineAttributeRequest {
+  string collection = 1;
+  string name = 2;
+  string value_type = 3;
+  bool required = 4;
+  bool unique = 5;
+  optional string default_json = 6;
+}
+message AlterAttributeRequest {
+  string collection = 1;
+  string name = 2;
+  optional string new_name = 3;
+  optional string value_type = 4;
+  optional bool required = 5;
+  optional bool unique = 6;
+  oneof default_change {
+    string default_json = 7;
+    Empty clear_default = 8;
+  }
+}
+message History { repeated AttributeVersion versions = 1; }
+message AttributeVersion {
+  int32 version = 1;
+  string name = 2;
+  string value_type = 3;
+  bool required = 4;
+  bool unique = 5;
+  optional string default_json = 6;
+  string change = 7;
+}

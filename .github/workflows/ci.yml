@@ -140,6 +140,19 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo nextest run --workspace --all-features --locked --partition hash:${{ matrix.shard }}/2
+      - name: Flex gRPC smoke with grpcurl
+        if: matrix.shard == 1
+        env:
+          CONTENTERA_FLEX_DATABASE_URL: postgres://contentera:contentera@localhost:5432/flex_smoke
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/fullstorydev/grpcurl/releases/download/v1.9.4/grpcurl_1.9.4_linux_x86_64.tar.gz -o "$RUNNER_TEMP/grpcurl.tar.gz"
+          echo "97e13d58d2733a0e62cd2571d1d5f0c02823f0d25282f08bddedf1ad9c5d1736  $RUNNER_TEMP/grpcurl.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/grpcurl.tar.gz" -C "$RUNNER_TEMP" grpcurl
+          export PATH="$RUNNER_TEMP:$PATH"
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE flex_smoke'
+          cargo build --locked -p contentera-flex-grpc
+          bash crates/contentera-flex-grpc/smoke.sh
       - name: Doctests
         if: matrix.shard == 1
         run: cargo test --workspace --all-features --locked --doc
