@@ -7,7 +7,7 @@ tags: [scope]
 fixture: blog
 principal:
   scope:
-    allow: [items.post.*, schema.describe, schema.collection.describe]
+    allow: [items.post.*, "items.{search,get,count}", schema.describe, schema.collection.describe]
     deny: [schema.field.*, schema.collection.create, change_sets.create]
 autonomy: edit
 surface: discovery
