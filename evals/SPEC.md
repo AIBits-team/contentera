@@ -361,7 +361,8 @@ changes it. Accepting a run needs three runs of the same build that agree, with 
 * the three schemas use only the keywords `contentera_evals::jsonschema` checks;
 * every named fixture matches `#/$defs/fixture_file`, builds a schema the server accepts, and its users, roles,
   permissions, items, history steps and change sets name known users, roles, collections, fields and item keys
-  (a history step publishes only in a collection with the workflow);
+  (a history step or change set publishes only in a collection with the workflow; change sets write only typed
+  collections, as the server requires);
 * every scenario matches `scenario.schema.json`; its id, layer and surface are right; its fixture (resolved) passes
   the fixture checks; its users, roles, item keys and collections resolve; every call pattern passes
-  `check_references`; ids are unique; there are at least 57 scenarios (the suite only grows).
+  `check_references`; ids are unique; there are at least 59 scenarios (the suite only grows).

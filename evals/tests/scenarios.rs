@@ -16,8 +16,8 @@ use contentera_evals::{self as evals, jsonschema};
 use contentera_schema::{CollectionMode, SchemaSnapshot, WorkflowMode};
 use serde_json::{Value, json};
 
-/// EV1 started with 24 scenarios and MF3 added 33; the suite only grows.
-const MIN_SCENARIOS: usize = 57;
+/// EV1 started with 24 scenarios and MF3 added 35; the suite only grows.
+const MIN_SCENARIOS: usize = 59;
 
 fn schema() -> Value {
     evals::read_json(&evals::dir().join("scenario.schema.json")).unwrap()
@@ -146,6 +146,15 @@ fn fixture_problems(root: &Value, f: &Value, pointer: &str) -> Vec<String> {
                 }
             }
             problems.extend(data_problems(&snap, &at, c, &[&op["data"]], &keys));
+            // The server refuses these when the fixture is seeded.
+            if let Some(def) = snap.collection(c) {
+                if def.mode != CollectionMode::Typed {
+                    problems.push(format!("{at}: change sets cannot write '{c}' (not typed)"));
+                }
+                if kind == "publish" && def.workflow == WorkflowMode::None {
+                    problems.push(format!("{at}: '{c}' has no workflow to publish in"));
+                }
+            }
         }
     }
     problems
@@ -429,6 +438,16 @@ fn broken_scenarios_are_caught() {
             json!({"fixture": {"base": "blog", "change_sets": [{"title": "t", "ops": [
                 {"kind": "item_update", "collection": "post", "data": {"title": "x"}}]}]}}),
             "change set update without a key",
+        ),
+        (
+            json!({"fixture": {"base": "blog", "change_sets": [{"title": "t", "ops": [
+                {"kind": "publish", "collection": "author", "key": {"$ref": "ada"}}]}]}}),
+            "change set publish without a workflow",
+        ),
+        (
+            json!({"fixture": {"base": "newsroom", "change_sets": [{"title": "t", "ops": [
+                {"kind": "item_create", "collection": "comment", "data": {"name": "x"}}]}]}}),
+            "change set writing a flex collection",
         ),
     ] {
         assert!(
