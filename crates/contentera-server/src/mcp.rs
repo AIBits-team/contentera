@@ -48,6 +48,9 @@ pub struct ServerBackend {
     /// The REST handlers, for [`Reads::rest_get`] (`None` in setups
     /// without them).
     rest: Option<Router>,
+    /// The server state, for embedding related items (`expand`, dotted
+    /// `fields`) exactly as REST does (`None` in setups without it).
+    state: Option<AppState>,
     enforcer: Enforcer,
     schema: SchemaService,
     changesets: ChangeSetService,
@@ -65,6 +68,7 @@ impl ServerBackend {
     ) -> Self {
         ServerBackend {
             rest: None,
+            state: None,
             enforcer,
             schema,
             changesets,
@@ -78,6 +82,13 @@ impl ServerBackend {
     /// Answer [`Reads::rest_get`] with these REST routes.
     pub fn with_rest(mut self, rest: Router) -> Self {
         self.rest = Some(rest);
+        self
+    }
+
+    /// Embed related items in reads with this state's relations, as REST's
+    /// `expand` and dotted `fields` do (ADR-019).
+    pub fn with_state(mut self, state: AppState) -> Self {
+        self.state = Some(state);
         self
     }
 }
@@ -202,7 +213,12 @@ impl Reads for ServerBackend {
         collection: &str,
         p: McpReadParams,
     ) -> Result<Output, ToolError> {
-        let params = ReadParams {
+        let expand = p.expand.filter(|e| !e.is_empty()).map(|e| e.join(","));
+        let dotted = p
+            .fields
+            .as_ref()
+            .is_some_and(|f| f.iter().any(|x| x.contains('.')));
+        let mut params = ReadParams {
             fields: p.fields,
             filter: p.filter,
             sort: p.sort,
@@ -211,7 +227,31 @@ impl Reads for ServerBackend {
             total_count: p.total_count,
             ..Default::default()
         };
-        match self.enforcer.read(who, collection, params).await {
+        if expand.is_none() && !dotted {
+            return match self.enforcer.read(who, collection, params).await {
+                Ok(o) => Ok(o),
+                Err(e) => Err(tool_error(e).await),
+            };
+        }
+        // Related items: planned, read and embedded exactly as REST's
+        // `expand` and dotted `fields` (one more read through the
+        // enforcement point per relation and level, with the caller's own
+        // permissions on the related collection).
+        let Some(st) = &self.state else {
+            return Err(ToolError::not_supported(
+                "this server cannot embed related items",
+            ));
+        };
+        let fields = params.fields.as_ref().map(|f| f.join(","));
+        let embedded = async {
+            let tree =
+                crate::routes::expand::plan(st, collection, fields.as_deref(), expand.as_deref())?;
+            params.fields = tree.read_fields();
+            let mut out = self.enforcer.read(who, collection, params).await?;
+            crate::routes::expand::apply(st, who, &mut out.rows, &tree).await?;
+            Ok::<_, ApiError>(out)
+        };
+        match embedded.await {
             Ok(o) => Ok(o),
             Err(e) => Err(tool_error(e).await),
         }
@@ -447,7 +487,8 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             state.auth.clone(),
             state.audit.clone(),
         )
-        .with_rest(crate::routes::rest_only(state.clone())),
+        .with_rest(crate::routes::rest_only(state.clone()))
+        .with_state(state.clone()),
     );
     let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
     let handler = contentera_mcp::ContenteraMcp::with_registry(registry, options);

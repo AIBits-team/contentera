@@ -13,7 +13,7 @@ use crate::{
     Access, CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx,
     Outcome, ReadParams, Requirement, RiskHint, ToolError,
     args::{self, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
-    describe::SYSTEM_FIELDS,
+    describe::{self, SYSTEM_FIELDS},
     shape,
 };
 
@@ -40,6 +40,9 @@ pub(crate) struct SearchArgs {
     pub limit: Option<u32>,
     #[serde(default)]
     pub page: Option<u64>,
+    /// Relations to embed (derived capabilities only).
+    #[serde(default)]
+    pub expand: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +52,9 @@ pub(crate) struct GetArgs {
     pub id: String,
     #[serde(default)]
     pub fields: Option<Vec<String>>,
+    /// Relations to embed (derived capabilities only).
+    #[serde(default)]
+    pub expand: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -269,13 +275,22 @@ fn about(c: &CollectionDef) -> String {
     s
 }
 
-/// The derived capabilities of one collection.
-pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
+/// The derived capabilities of one collection of `snap`.
+pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> {
     let n = &c.name;
     let name = |verb: &str| format!("items.{n}.{verb}");
     if CapabilityName::parse(&name("search")).is_err() {
         return Vec::new();
     }
+    let paths = derive::relation_paths(snap, c);
+    let relations = derive::relations_sentence(&paths);
+    // Flex and hybrid collections have the reads only (see below); say so
+    // where an agent looks.
+    let reads_only = if c.mode == CollectionMode::Typed {
+        String::new()
+    } else {
+        format!(" {}", describe::NO_AGENT_WRITES)
+    };
     let about = about(c);
     let req = |action| Requirement::Collection {
         collection: n.clone(),
@@ -285,15 +300,22 @@ pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
                         level, otherwise a person approves it first (see the result's decision and next_step).";
     let mut fields_enum: Vec<Value> = SYSTEM_FIELDS.iter().map(|(f, _, _)| json!(f)).collect();
     fields_enum.extend(c.fields.iter().map(|f| json!(f.name)));
-    let fields_prop = json!({"type": "array", "items": {"type": "string", "enum": fields_enum},
-        "description": "Fields to return; omit for every field you may read."});
+    fields_enum.extend(
+        c.relations
+            .iter()
+            .filter(|r| r.is_many_to_many())
+            .map(|r| json!(r.name)),
+    );
+    let fields_prop = derive::fields_schema(fields_enum, &paths);
+    let expand_prop = derive::expand_schema(&paths);
     let mut specs = vec![
         CapabilitySpec::new(
             &name("search"),
             &format!("Search {n}"),
             format!(
                 "Search the items of '{n}'. Returns one page (at most {MAX_PAGE_SIZE}), the total number of matches \
-                 and whether more pages exist; only rows and fields you may read.{about}"
+                 and whether more pages exist; only rows and fields you may read. Filters may follow relations \
+                 (author.name) and expand embeds related items.{relations}{reads_only}{about}"
             ),
             Effect::Read,
             json!({
@@ -301,6 +323,7 @@ pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
                 "properties": {
                     "filter": super::filter_prop(),
                     "fields": fields_prop,
+                    "expand": expand_prop,
                     "sort": {"type": "array", "items": {"type": "string"},
                              "description": "Sort keys; prefix - for descending."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE_SIZE, "default": DEFAULT_PAGE_SIZE},
@@ -314,11 +337,14 @@ pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
         CapabilitySpec::new(
             &name("get"),
             &format!("Get one {n}"),
-            format!("Fetch one item of '{n}' by id; not_found when it does not exist or you may not read it.{about}"),
+            format!(
+                "Fetch one item of '{n}' by id; not_found when it does not exist or you may not read it. expand \
+                 embeds related items.{relations}{reads_only}{about}"
+            ),
             Effect::Read,
             json!({
                 "type": "object",
-                "properties": {"id": id_prop(), "fields": fields_prop},
+                "properties": {"id": id_prop(), "fields": fields_prop, "expand": expand_prop},
                 "required": ["id"],
                 "additionalProperties": false
             }),
@@ -328,7 +354,10 @@ pub fn derived(c: &CollectionDef) -> Vec<CapabilitySpec> {
         CapabilitySpec::new(
             &name("count"),
             &format!("Count {n}"),
-            format!("Count the items of '{n}' matching an optional filter (only rows you may read).{about}"),
+            format!(
+                "Count the items of '{n}' matching an optional filter (only rows you may read); filters may \
+                 follow relations (author.name).{reads_only}{about}"
+            ),
             Effect::Read,
             json!({
                 "type": "object",
@@ -526,8 +555,10 @@ fn tailor_item(spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<Capabilit
     let mut out = spec.clone();
     match action {
         Action::Read => {
-            if let Some(list) =
-                out.input_schema["properties"]["fields"]["items"]["enum"].as_array_mut()
+            if let Some(list) = out
+                .input_schema
+                .pointer_mut("/properties/fields")
+                .and_then(derive::plain_fields_mut)
             {
                 list.retain(|f| {
                     f.as_str().is_some_and(|f| {
@@ -543,7 +574,9 @@ fn tailor_item(spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<Capabilit
             }
         }
         Action::Create | Action::Update => {
-            derive::narrow_data(&mut out.input_schema["properties"]["data"], &access);
+            if let Some(data) = out.input_schema.pointer_mut("/properties/data") {
+                derive::narrow_data(data, &access);
+            }
         }
         _ => {}
     }
@@ -675,6 +708,7 @@ pub(crate) async fn search(cx: &InvokeCx<'_>, a: SearchArgs) -> Result<Value, To
         limit: Some(limit),
         offset,
         total_count: true,
+        expand: a.expand,
     };
     let out = cx.reads.read(cx.who, &a.collection, params).await?;
     let returned = out.rows.len() as u64;
@@ -728,6 +762,7 @@ pub(crate) async fn get(cx: &InvokeCx<'_>, a: GetArgs) -> Result<Value, ToolErro
                 fields: args::parse_fields(a.fields),
                 filter: Some(filter),
                 limit: Some(1),
+                expand: a.expand,
                 ..Default::default()
             },
         )
@@ -767,7 +802,7 @@ impl CapabilityProvider for ItemsProvider {
     fn capabilities(&self, snap: &SchemaSnapshot) -> Vec<CapabilitySpec> {
         let mut out = Self::fixed();
         for c in snap.collections.values() {
-            out.extend(derived(c));
+            out.extend(derived(snap, c));
         }
         out
     }

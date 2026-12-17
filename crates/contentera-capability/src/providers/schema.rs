@@ -26,7 +26,7 @@ struct CollectionArgs {
 }
 
 /// The schema writes: (capability, change set action, title, risk, REST route).
-const WRITES: [(&str, &str, &str, RiskHint, &str); 6] = [
+const WRITES: [(&str, &str, &str, RiskHint, &str); 9] = [
     (
         "schema.collection.create",
         "create_collection",
@@ -69,6 +69,27 @@ const WRITES: [(&str, &str, &str, RiskHint, &str); 6] = [
         RiskHint::Destructive,
         "DELETE /schema/collections/{name}/fields/{field}",
     ),
+    (
+        "schema.relation.add",
+        "add_relation",
+        "Add a relation",
+        RiskHint::Instant,
+        "POST /schema/collections/{name}/relations",
+    ),
+    (
+        "schema.relation.update",
+        "update_relation",
+        "Change a relation",
+        RiskHint::Rewrite,
+        "PATCH /schema/collections/{name}/relations/{relation}",
+    ),
+    (
+        "schema.relation.drop",
+        "drop_relation",
+        "Drop a relation",
+        RiskHint::Destructive,
+        "DELETE /schema/collections/{name}/relations/{relation}",
+    ),
 ];
 
 fn field_def_schema() -> Value {
@@ -89,6 +110,28 @@ fn field_def_schema() -> Value {
     })
 }
 
+/// A typed relation as `POST .../relations` takes it (ADR-019).
+fn relation_def_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Lower case, letters, digits and _. A many_to_one is written \
+                     through its key field <name>_id, a many_to_many as the list of linked ids under <name>."},
+            "kind": {"type": "string", "enum": ["many_to_one", "many_to_many"]},
+            "target": {"type": "string", "description": "The related collection (typed; may be this one)."},
+            "on_delete": {"type": "string", "enum": ["restrict", "cascade", "set_null"],
+                          "description": "When a target item is deleted. Default restrict (many_to_one), cascade \
+                          (many_to_many); set_null only for an optional many_to_one."},
+            "required": {"type": "boolean", "default": false, "description": "many_to_one only: the key may not be null."},
+            "inverse": {"type": "string", "description": "Name of the read-only inverse on the target (optional)."},
+            "description": {"type": "string"},
+            "agent_hint": {"type": "string", "description": "Guidance for AI agents about this relation."}
+        },
+        "required": ["name", "kind", "target"],
+        "additionalProperties": false
+    })
+}
+
 fn write_schema(action: &str) -> Value {
     let collection = json!({"type": "string", "description": "The collection."});
     let mut props = match action {
@@ -98,7 +141,9 @@ fn write_schema(action: &str) -> Value {
             "description": {"type": "string", "description": "What the collection holds."},
             "agent_hint": {"type": "string", "description": "Guidance for AI agents."},
             "workflow": {"type": "string", "enum": ["none", "draft_publish"], "default": "none",
-                         "description": "draft_publish gives the collection a content workflow."}
+                         "description": "draft_publish gives the collection a content workflow."},
+            "relations": {"type": "array", "items": relation_def_schema(), "maxItems": 64,
+                          "description": "Typed relations to other typed collections (ADR-019)."}
         }),
         "update_collection" => json!({
             "collection": collection,
@@ -123,12 +168,27 @@ fn write_schema(action: &str) -> Value {
             }}
         }),
         "drop_field" => json!({"collection": collection, "field": {"type": "string"}}),
+        "add_relation" => json!({"collection": collection, "relation": relation_def_schema()}),
+        "update_relation" => json!({
+            "collection": collection,
+            "relation": {"type": "string", "description": "The relation to change."},
+            "patch": {"type": "object", "additionalProperties": false, "properties": {
+                "on_delete": relation_def_schema()["properties"]["on_delete"].clone(),
+                "required": {"type": "boolean"},
+                "inverse": {"type": ["string", "null"]},
+                "description": {"type": ["string", "null"]},
+                "agent_hint": {"type": ["string", "null"]}
+            }}
+        }),
+        "drop_relation" => json!({"collection": collection, "relation": {"type": "string"}}),
         _ => json!({"collection": collection}),
     };
     let required: Vec<&str> = match action {
         "create_collection" => vec!["name"],
         "update_collection" | "update_field" => vec!["collection", "patch"],
         "add_field" | "drop_field" => vec!["collection", "field"],
+        "update_relation" => vec!["collection", "relation", "patch"],
+        "add_relation" | "drop_relation" => vec!["collection", "relation"],
         _ => vec!["collection"],
     };
     props["title"] = json!({"type": "string", "maxLength": 200, "description": "Title of the change set (optional)."});

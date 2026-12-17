@@ -33,6 +33,9 @@ pub struct ReadParams {
     pub limit: Option<u32>,
     pub offset: u64,
     pub total_count: bool,
+    /// Related items to embed, by relation name or dotted path, as REST's
+    /// `expand` (ADR-019). Dotted `fields` embed too.
+    pub expand: Option<Vec<String>>,
 }
 
 /// What a caller may do with one collection, as the enforcement point

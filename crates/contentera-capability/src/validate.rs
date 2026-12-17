@@ -2,9 +2,10 @@
 //!
 //! Supports the subset of JSON Schema the capability schemas use: `type`
 //! (one or a list), `properties`, `required`, `additionalProperties` (bool or
-//! schema), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`,
-//! `minItems`, `maxItems`. Other keywords (`format`, `pattern`,
-//! `description`, ...) are annotations here; providers parse values fully.
+//! schema), `items`, `enum`, `anyOf`, `pattern`, `minimum`, `maximum`,
+//! `minLength`, `maxLength`, `minItems`, `maxItems`, `uniqueItems`. Other
+//! keywords (`format`, `description`, ...) are annotations here; providers
+//! parse values fully.
 
 use serde_json::Value;
 
@@ -47,6 +48,18 @@ fn walk(s: &Value, v: &Value, path: &str) -> Result<(), String> {
             Value::Array(allowed.clone())
         ));
     }
+    if let Some(Value::Array(branches)) = s.get("anyOf")
+        && !branches.iter().any(|b| walk(b, v, path).is_ok())
+    {
+        return Err(format!("{path} does not match any allowed form"));
+    }
+    if let (Some(Value::String(p)), Some(text)) = (s.get("pattern"), v.as_str()) {
+        // A pattern that does not compile is the schema's fault, not the
+        // caller's: the catalogue lint keeps them valid.
+        if regex::Regex::new(p).is_ok_and(|re| !re.is_match(text)) {
+            return Err(format!("{path} must match {p}"));
+        }
+    }
     let num = |k: &str| s.get(k).and_then(Value::as_f64);
     if let Some(x) = v.as_f64() {
         if let Some(min) = num("minimum")
@@ -84,6 +97,11 @@ fn walk(s: &Value, v: &Value, path: &str) -> Result<(), String> {
             && list.len() > max
         {
             return Err(format!("{path} must have at most {max} items"));
+        }
+        if s.get("uniqueItems") == Some(&Value::Bool(true))
+            && list.iter().enumerate().any(|(i, x)| list[..i].contains(x))
+        {
+            return Err(format!("{path} must not repeat an item"));
         }
         if let Some(item) = s.get("items") {
             for (i, x) in list.iter().enumerate() {
@@ -156,5 +174,17 @@ mod tests {
         assert_eq!(e, "args.limit must be at most 100");
         // additionalProperties: true / absent accepts anything
         assert!(check(&json!({"type": "object"}), &json!({"a": 1})).is_ok());
+    }
+
+    #[test]
+    fn any_of_pattern_and_unique_items() {
+        let s = json!({"type": "array", "uniqueItems": true, "items": {"anyOf": [
+            {"type": "string", "enum": ["title", "tags"]},
+            {"type": "string", "pattern": "^[a-z]+(\\.[a-z]+)+$"}
+        ]}});
+        assert!(check(&s, &json!(["title", "author.name"])).is_ok());
+        assert!(check(&s, &json!(["colour"])).is_err());
+        assert!(check(&s, &json!(["Author.name"])).is_err());
+        assert!(check(&s, &json!(["title", "title"])).is_err());
     }
 }

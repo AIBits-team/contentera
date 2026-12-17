@@ -681,3 +681,160 @@ async fn an_agent_sets_up_field_limited_permissions_and_nothing_applies_until_a_
 
     env.cleanup().await;
 }
+
+// ------------------------------------------------- relations, hybrid
+
+#[tokio::test(flavor = "multi_thread")]
+async fn relations_are_typed_writable_filterable_and_expandable() {
+    let env = Env::with_flex().await;
+    let cap = admin_role(&env).await;
+    let (_, claude) = agent(
+        &env,
+        json!({"name": "Editor", "cap_role_id": cap, "autonomy_level": "edit"}),
+    )
+    .await;
+    env.collection("person", json!([{"name": "name", "type": "string"}]))
+        .await;
+    env.collection("tag", json!([{"name": "label", "type": "string"}]))
+        .await;
+    // The relations are added through capabilities too.
+    let p = invoke(
+        &claude,
+        "schema.collection.create",
+        json!({"name": "post", "fields": [{"name": "title", "type": "string"}],
+               "relations": [{"name": "author", "kind": "many_to_one", "target": "person",
+                              "inverse": "posts"}]}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    let p = invoke(
+        &claude,
+        "schema.relation.add",
+        json!({"collection": "post",
+               "relation": {"name": "tags", "kind": "many_to_many", "target": "tag"}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    let (_, ada) = env
+        .admin
+        .post("/items/person", json!({"name": "Ada"}))
+        .await;
+    let ada = ada["data"]["id"].as_str().unwrap().to_string();
+    let (_, t) = env.admin.post("/items/tag", json!({"label": "rust"})).await;
+    let tag = t["data"]["id"].as_str().unwrap().to_string();
+
+    // The item capabilities know the relations.
+    let d = ok(
+        &claude,
+        "describe_capability",
+        json!({"names": ["items.post.create", "items.post.search", "items.person.get"]}),
+    )
+    .await;
+    let data = &d["capabilities"][0]["input_schema"]["properties"]["data"]["properties"];
+    assert_eq!(data["author_id"]["format"], "uuid", "{d}");
+    assert_eq!(data["tags"]["items"]["format"], "uuid", "{d}");
+    let search = &d["capabilities"][1];
+    assert!(
+        search["description"]
+            .as_str()
+            .unwrap()
+            .contains("author (many_to_one -> person"),
+        "{search}"
+    );
+    assert!(search["input_schema"]["properties"]["expand"].is_object());
+    assert!(
+        d["capabilities"][2]["description"]
+            .as_str()
+            .unwrap()
+            .contains("posts (one_to_many <- post.author"),
+        "{d}"
+    );
+
+    // Write with a key and an id list, through a change set.
+    let p = invoke(
+        &claude,
+        "items.post.create",
+        json!({"data": {"title": "Hello", "author_id": ada, "tags": [tag]}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    // A reference to a missing item is refused like REST refuses it.
+    let missing = "00000000-0000-4000-8000-000000000001";
+    let p = invoke(
+        &claude,
+        "items.post.create",
+        json!({"data": {"title": "Orphan", "author_id": missing}}),
+    )
+    .await;
+    assert_ne!(p["applied"], true, "{p}");
+
+    // Filter across the relation, embed it, select nested fields.
+    let s = invoke(
+        &claude,
+        "items.post.search",
+        json!({"filter": {"author.name": "Ada"}, "expand": ["author", "tags"]}),
+    )
+    .await;
+    assert_eq!(s["total_count"], 1, "{s}");
+    assert_eq!(s["items"][0]["author"]["name"], "Ada", "{s}");
+    assert_eq!(s["items"][0]["tags"][0]["label"], "rust", "{s}");
+    let s = invoke(
+        &claude,
+        "items.post.search",
+        json!({"fields": ["title", "author.name"]}),
+    )
+    .await;
+    assert_eq!(s["items"][0]["author"], json!({"name": "Ada"}), "{s}");
+    let g = invoke(
+        &claude,
+        "items.person.get",
+        json!({"id": ada, "expand": ["posts"]}),
+    )
+    .await;
+    assert_eq!(g["item"]["posts"][0]["title"], "Hello", "{g}");
+    // A relation that does not exist is the error REST gives.
+    let e = invoke_fails(&claude, "items.post.search", json!({"expand": ["editor"]})).await;
+    assert_eq!(e["status"], 400, "{e}");
+
+    // Hybrid collections: reads only, and the capability says why.
+    let (s, b) = env
+        .admin
+        .post(
+            "/schema/collections",
+            json!({"name": "product", "mode": "hybrid", "fields": [
+                {"name": "title", "type": "string"},
+                {"name": "color", "type": "string", "storage": "flex"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (s, b) = env
+        .admin
+        .post("/items/product", json!({"title": "Mug", "color": "red"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let hits = find(&claude, json!({"collection": "product"})).await;
+    assert!(hits.iter().any(|h| h == "items.product.search"), "{hits:?}");
+    assert!(!hits.iter().any(|h| h.ends_with(".create")), "{hits:?}");
+    let s = invoke(
+        &claude,
+        "items.product.search",
+        json!({"filter": {"color": "red"}}),
+    )
+    .await;
+    assert_eq!(s["items"][0]["title"], "Mug", "{s}");
+    let d = ok(
+        &claude,
+        "describe_collection",
+        json!({"collection": "product"}),
+    )
+    .await;
+    assert_eq!(d["mode"], "hybrid", "{d}");
+    assert!(
+        d["agent_writes"]
+            .as_str()
+            .unwrap()
+            .contains("cannot write flex or hybrid"),
+        "{d}"
+    );
+    env.cleanup().await;
+}

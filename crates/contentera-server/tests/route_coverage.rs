@@ -143,25 +143,8 @@ const EXCLUDED: &[(&str, &str)] = &[
         "the agent runtime reports model tokens; not an action on content",
     ),
     // Omnichannel: its provider comes after the core engine (ADR-020).
-    // Typed relations (ADR-019) arrived after the schema provider; its
-    // relation capabilities follow in the next change.
-    (
-        "POST /schema/collections/{name}/relations",
-        "schema provider: relation capabilities follow",
-    ),
-    (
-        "PATCH /schema/collections/{name}/relations/{relation}",
-        "schema provider: relation capabilities follow",
-    ),
-    (
-        "DELETE /schema/collections/{name}/relations/{relation}",
-        "schema provider: relation capabilities follow",
-    ),
     ("GET /omni/status", "omnichannel provider: after core"),
-    (
-        "GET /omni/integrations",
-        "omnichannel provider: after core",
-    ),
+    ("GET /omni/integrations", "omnichannel provider: after core"),
     (
         "POST /omni/integrations/test",
         "omnichannel provider: after core",
