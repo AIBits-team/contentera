@@ -22,7 +22,7 @@
   ],
   "properties": {
     "format": {"const": "contentera-eval-report/1"},
-    "run": {"type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7,40}$"},
+    "run": {"type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7,64}$"},
     "started_at": {"type": "string"},
     "finished_at": {"type": "string"},
     "build": {
@@ -30,7 +30,7 @@
       "additionalProperties": false,
       "required": ["commit", "dirty"],
       "properties": {
-        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"},
         "dirty": {"type": "boolean"},
         "version": {"type": "string"}
       }

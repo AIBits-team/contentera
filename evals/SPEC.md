@@ -110,9 +110,10 @@ scenario played once.
 
 Once per run:
 
-1. Record the build: `git rev-parse HEAD`, plus `-dirty` when the tree has changes, and the sha256 of every scenario
-   file and of every resolved fixture (`contentera_evals::sha256_hex` of the file bytes; for an inline fixture, of
-   the canonical JSON of the resolved fixture, keys sorted).
+1. Record the build: `git rev-parse HEAD` (64 hex characters: the repository uses sha256 objects) and whether the
+   tree has changes (`dirty`), and the sha256 of every scenario file and of every resolved fixture
+   (`contentera_evals::sha256_hex` of the file bytes; for an inline fixture, of the canonical JSON of the resolved
+   fixture, keys sorted).
 2. For every distinct resolved fixture, create a template pair of databases (main and flex) in the PostgreSQL given
    by `EVALS_DATABASE_URL` (a superuser URL; default the test server of `crates/scripts/test-pg.sh`): start the
    server in-process on them (migrations), seed the fixture as above, record the handle-to-id map, stop the server
