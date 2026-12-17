@@ -71,6 +71,13 @@ const browser = await chromium.launch({ executablePath: chromePath(), headless: 
 const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 const page = await context.newPage();
+
+/** Switch the portal (User | Developer) if it is not the current one. */
+const portal = async (name) => {
+  const link = page.getByRole('group', { name: 'Portal' }).getByRole('link', { name });
+  if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
+  if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
+};
 page.setDefaultTimeout(8000);
 
 const problems = [];
@@ -249,6 +256,7 @@ await step('bulk delete from the table', async () => {
 });
 
 await step('roles: create a role, edit its permission matrix with fields, filter and presets, save', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Roles & permissions' }).click();
   await page.getByTestId('toggle-role-form').click();
   await page.getByLabel('Name').fill('Smoke Reviewer');
@@ -286,6 +294,7 @@ await step('saved permissions persist (reload via navigation) and the Public rol
 });
 
 await step('users: create, change role, suspend, reactivate', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Users' }).click();
   await page.getByTestId('toggle-user-form').click();
   await page.getByLabel('Email').fill('new.user@example.com');
@@ -302,6 +311,7 @@ await step('users: create, change role, suspend, reactivate', async () => {
 });
 
 await step('API tokens: secret shown once with copy, then revoke', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'API tokens' }).click();
   await page.getByLabel('Name').fill('ci pipeline');
   await page.getByTestId('create-token').click();
@@ -322,6 +332,7 @@ await step('API tokens: secret shown once with copy, then revoke', async () => {
 });
 
 await step('agents: create, pause/resume, issue and revoke a token', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Agents' }).click();
   await page.getByTestId('new-agent').click();
   await page.getByLabel('Name').fill('Newsletter bot');
@@ -345,6 +356,7 @@ await step('agents: create, pause/resume, issue and revoke a token', async () =>
 });
 
 await step('data model page and the collection builder still work behind auth', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
   await page.getByTestId('collection').first().waitFor();
   await page.getByRole('link', { name: 'New collection' }).first().click();
@@ -355,11 +367,12 @@ await step('data model page and the collection builder still work behind auth', 
   await page.getByTestId('plan-review').waitFor();
   await page.getByTestId('apply').click();
   await page.getByTestId('applied').waitFor();
+  await portal('User');
   await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'notes' }).waitFor();
 });
 
 await step('workflow settings preview destructive and rewrite changes before applying', async () => {
-  await page.getByRole('link', { name: 'View data model' }).click();
+  await portal('Developer');
   const notes = page.getByRole('region', { name: 'notes', exact: true });
   const workflow = notes.getByLabel('Draft / publish workflow');
   expect(await workflow.isChecked(), 'new collection should have the workflow');
@@ -399,6 +412,7 @@ await step('workflow list shows visible drafts and filters by status', async () 
 
 await step('an expired access token is refreshed transparently', async () => {
   await page.getByRole('button', { name: 'Expire access token' }).click();
+  await portal('User');
   await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).click();
   await page.waitForURL(/\/content\/articles$/);
   await rows().first().waitFor();
@@ -435,6 +449,7 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/content/);
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');
+  expect((await page.getByRole('group', { name: 'Portal' }).count()) === 0, 'editors see no portal switch');
   await page.getByTestId('collection-list').getByRole('link', { name: 'articles' }).click();
   await rows().first().waitFor();
   // Client-side navigation to an admin page: a plain link click is intercepted by the router.

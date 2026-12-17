@@ -14,7 +14,7 @@
 }
 
 :root {
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
   --space-1: 0.25rem;
@@ -24,8 +24,9 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
 
-  --radius-1: 4px;
-  --radius-2: 8px;
+  --radius-1: 8px;
+  --radius-2: 14px;
+  --radius-card: 20px;
   --radius-pill: 999px;
 
   --text-sm: 0.8125rem;
@@ -43,14 +44,14 @@
   --z-sticky: 10;
   --z-toast: 1000;
 
-  --bg: light-dark(#f7f6f4, #14120f);
-  --surface: light-dark(#ffffff, #1d1a16);
-  --surface-2: light-dark(#f0eeea, #26221d);
-  --border: light-dark(#dedad3, #3a342d);
-  --text: light-dark(#1c1917, #f1ede7);
-  --text-muted: light-dark(#6b665f, #a39b90);
-  --accent: light-dark(#b83d0b, #fb923c);
-  --accent-contrast: light-dark(#ffffff, #1c1917);
+  --bg: light-dark(#f5f6fa, #0f1117);
+  --surface: light-dark(#ffffff, #181b24);
+  --surface-2: light-dark(#eef0f6, #222634);
+  --border: light-dark(#dcdfe9, #343a4d);
+  --text: light-dark(#111827, #eef0f6);
+  --text-muted: light-dark(#5b6272, #a3aabd);
+  --accent: light-dark(#4f46e5, #818cf8);
+  --accent-contrast: light-dark(#ffffff, #0f1117);
   --focus: light-dark(#2563eb, #60a5fa);
 
   --ok-bg: light-dark(#dcfce7, #14301f);
@@ -62,7 +63,14 @@
   --info-bg: light-dark(#dbeafe, #14243f);
   --info-fg: light-dark(#1e3a8a, #93c5fd);
 
-  --shadow-color: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4));
-  --shadow: 0 1px 2px var(--shadow-color), 0 4px 12px var(--shadow-color);
+  --shadow-color: light-dark(rgb(79 70 229 / 0.07), rgb(0 0 0 / 0.4));
+  --shadow: 0 1px 2px var(--shadow-color), 0 6px 20px var(--shadow-color);
+
+  /* The Developer portal's sidebar is dark in both themes so a person always sees which portal they are in. */
+  --nav-dev-bg: light-dark(#111827, #0a0c12);
+  --nav-dev-text: #cbd5e1;
+  --nav-dev-muted: #94a3b8;
+  --nav-dev-hover: rgb(255 255 255 / 0.08);
+  --nav-dev-border: #1f2937;
   --backdrop: rgb(0 0 0 / 0.45);
 }
