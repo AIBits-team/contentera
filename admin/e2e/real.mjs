@@ -17,6 +17,7 @@
  *   REAL_DIR               built admin (default build-real), REAL_SHOTS screenshots (default
  *                          /tmp/contentera-admin-real-shots), CHROME_PATH
  */
+import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -231,6 +232,27 @@ await step('developer overview, keyboard, mobile and axe in both themes', async 
   expect(call.status === 200 && call.body.result && !call.body.result.isError, 'read-only MCP call failed');
   await overviewFlow(page, shot);
   await page.getByText('roles.list', { exact: true }).waitFor();
+});
+
+await step('agent budgets, MCP connection, eval reports and axe', async () => {
+  await developerFlow(page, shot, API);
+  const token = await adminToken();
+  await page.getByRole('link', { name: 'MCP servers', exact: true }).click();
+  await page.waitForURL('**/developer/mcp');
+  await page.getByRole('button', { name: 'Connect to /mcp/d/activity', exact: true }).waitFor();
+  const paths = [
+    '/mcp', '/mcp/t/content-editor', '/mcp/t/modeller', '/mcp/t/admin', '/mcp/t/default',
+    ...['items', 'schema', 'change_sets', 'roles', 'users', 'tokens', 'agents', 'activity'].map(d => '/mcp/d/' + d)
+  ];
+  for (const path of paths) {
+    await page.getByRole('button', { name: 'Connect to ' + path, exact: true }).waitFor();
+    const result = await curl('POST', path, {
+      token,
+      headers: { Accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+      body: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }
+    });
+    expect(result.status === 200 && Array.isArray(result.body.result?.tools), 'MCP discovery failed at ' + path);
+  }
 });
 
 await step('data model builder: create a collection with one field of every type (dry run, review, apply)', async () => {

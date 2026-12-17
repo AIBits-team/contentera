@@ -272,7 +272,7 @@ export interface Agent {
   cap_role_id: string | null;
   /** Change set proposals per UTC day (enforced). */
   max_runs_per_day: number | null;
-  /** Stored only: Contentera cannot see model tokens. */
+  /** Model tokens reported by the agent runtime. */
   max_tokens_per_day: number | null;
   /** MCP tool calls per UTC day (enforced). */
   max_tool_calls_per_day?: number | null;
@@ -283,6 +283,7 @@ export interface Agent {
 }
 
 export interface AgentUsage {
+  tokens?: number;
   day: string;
   resets_at: string;
   proposals: number;
