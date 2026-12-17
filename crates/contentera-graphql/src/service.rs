@@ -2,11 +2,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use async_graphql::{Request, Response, Value, dataloader::DataLoader, dynamic::Schema};
+use async_graphql::{Request, Response, Value, dynamic::Schema};
 use contentera_auth::Accountability;
 
 use crate::{
     backend::{Backend, GqlError},
+    batch::{Batcher, Driven},
     error::{ensure_codes, server_error},
     gate::{self, RootMap},
     limits,
@@ -22,7 +23,7 @@ use crate::{
 pub(crate) struct RequestCtx {
     pub who: Accountability,
     pub backend: Arc<dyn Backend>,
-    pub loader: DataLoader<RelLoader>,
+    pub loader: Arc<Batcher>,
 }
 
 /// The schema generated for one schema version, with its root field map.
@@ -154,7 +155,7 @@ impl GraphqlService {
         {
             return merge_denied(Response::new(Value::Object(Default::default())), g);
         }
-        let loader = schema::new_loader(RelLoader {
+        let loader = Batcher::new(RelLoader {
             backend: self.backend.clone(),
             who: who.clone(),
             max_rows: self.options.max_relation_rows,
@@ -162,9 +163,9 @@ impl GraphqlService {
         let request = request.data(RequestCtx {
             who,
             backend: self.backend.clone(),
-            loader,
+            loader: loader.clone(),
         });
-        let mut response = schema.execute(request).await;
+        let mut response = Driven::new(Box::pin(schema.execute(request)), loader).await;
         ensure_codes(&mut response.errors);
         match &gated {
             Some(g) => merge_denied(response, g),

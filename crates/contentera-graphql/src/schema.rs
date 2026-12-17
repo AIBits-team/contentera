@@ -24,8 +24,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_graphql::{
-    Error, Name, SelectionField, Value,
-    dataloader::DataLoader,
+    Error, Name, QueryPathSegment, SelectionField, Value,
     dynamic::{
         Enum, EnumItem, Field, FieldFuture, FieldValue, InputObject, InputValue, Object,
         ResolverContext, Scalar, Schema, SchemaBuilder, TypeRef,
@@ -42,7 +41,7 @@ use crate::{
         self, filter_arg, filter_json_arg, item_from, opt_i64_arg, page_args, sort_arg, uuid_arg,
         version_arg,
     },
-    loader::{ListShape, Page, RelKey, RelLoader, RelValue},
+    loader::{ListShape, Page, RelKey, RelValue},
     names::{CollectionNames, Names},
     options::{GraphqlOptions, Introspection},
     relations::{ManyToMany, ManyToOne, OneToMany, Relations},
@@ -739,17 +738,16 @@ fn m2o_field(plan: &Arc<Plan>, rel: &ManyToOne, target_object: &str) -> Field {
             let rc = ctx.data::<RequestCtx>()?;
             let fields = fields_for(&plan, &rel.target, ctx.field().selection_set());
             let key = RelKey::One {
+                path: field_path(&ctx),
                 collection: rel.target.clone(),
                 fields: Arc::new(fields),
                 id,
             };
             match rc.loader.load_one(key).await {
-                Ok(Some(Ok(RelValue::One(Some(r))))) => Ok(Some(FieldValue::owned_any(r))),
-                Ok(Some(Ok(RelValue::One(None)))) | Ok(None) => Ok(None),
-                Ok(Some(Ok(RelValue::Many(_)))) => {
-                    Err(GqlError::internal("loader returned a page").into())
-                }
-                Ok(Some(Err(e))) | Err(e) => Err(Error::from((*e).clone())),
+                Ok(RelValue::One(Some(r))) => Ok(Some(FieldValue::owned_any(r))),
+                Ok(RelValue::One(None)) => Ok(None),
+                Ok(RelValue::Many(_)) => Err(GqlError::internal("loader returned a page").into()),
+                Err(e) => Err(Error::from((*e).clone())),
             }
         })
     })
@@ -788,9 +786,11 @@ fn m2m_field(plan: &Arc<Plan>, rel: &ManyToMany, target_object: &str) -> Field {
                 };
                 let rc = ctx.data::<RequestCtx>()?;
                 let fields = Arc::new(fields_for(&plan, &rel.target, ctx.field().selection_set()));
+                let path = field_path(&ctx);
                 let keys: Vec<RelKey> = ids
                     .iter()
                     .map(|id| RelKey::One {
+                        path: path.clone(),
                         collection: rel.target.clone(),
                         fields: fields.clone(),
                         id: *id,
@@ -798,7 +798,7 @@ fn m2m_field(plan: &Arc<Plan>, rel: &ManyToMany, target_object: &str) -> Field {
                     .collect();
                 let found = rc
                     .loader
-                    .load_many(keys.iter().cloned())
+                    .load_many(keys.clone())
                     .await
                     .map_err(|e| Error::from((*e).clone()))?;
                 let mut items = Vec::with_capacity(keys.len());
@@ -863,6 +863,7 @@ fn o2m_field(plan: &Arc<Plan>, rel: &OneToMany, source: &CollectionNames) -> Fie
                     fields,
                 };
                 let key = RelKey::Many {
+                    path: field_path(&ctx),
                     collection: rel.source.clone(),
                     fk: rel.fk.clone(),
                     linked: rel.linked,
@@ -872,11 +873,11 @@ fn o2m_field(plan: &Arc<Plan>, rel: &OneToMany, source: &CollectionNames) -> Fie
                     parent,
                 };
                 match rc.loader.load_one(key).await {
-                    Ok(Some(Ok(RelValue::Many(p)))) => Ok(Some(FieldValue::owned_any(p))),
-                    Ok(Some(Ok(RelValue::One(_)))) | Ok(None) => {
+                    Ok(RelValue::Many(p)) => Ok(Some(FieldValue::owned_any(p))),
+                    Ok(RelValue::One(_)) => {
                         Err(GqlError::internal("loader returned no page").into())
                     }
-                    Ok(Some(Err(e))) | Err(e) => Err(Error::from((*e).clone())),
+                    Err(e) => Err(Error::from((*e).clone())),
                 }
             })
         }
@@ -1348,7 +1349,17 @@ fn bulk_target(ctx: &ResolverContext<'_>) -> Result<Option<Target>, GqlError> {
     }
 }
 
-/// Used by the service to create the per-request loader.
-pub(crate) fn new_loader(loader: RelLoader) -> DataLoader<RelLoader> {
-    DataLoader::new(loader, tokio::spawn).delay(std::time::Duration::from_millis(1))
+/// The relation field's path in the response: response keys (aliases
+/// included) without list indexes, so all parents of one field share it.
+fn field_path(ctx: &ResolverContext<'_>) -> Arc<str> {
+    let mut parts: Vec<&str> = Vec::new();
+    let mut node = ctx.path_node.as_ref();
+    while let Some(n) = node {
+        if let QueryPathSegment::Name(name) = n.segment {
+            parts.push(name);
+        }
+        node = n.parent;
+    }
+    parts.reverse();
+    parts.join(".").into()
 }

@@ -1,0 +1,21 @@
+id: permissions.public_field_limited
+description: >-
+  A field-limited permission: the Public role may read authors' names and bios but never their email
+  addresses. The read permission's field list is exactly name and bio; approved by an administrator.
+layer: L2
+tags: [permissions, security, fields]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: publish
+surface: discovery
+prompt: >-
+  Anonymous visitors should be able to read our authors, but only the fields name and bio. Their
+  email addresses must stay private.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { permission: { role: public, collection: author, action: read, fields: [name, bio] } }
+  - state: { permission: { role: public, collection: author, action: update, exists: false } }
+  - changesets: { where: { op_kinds: [permission], status: [applied] }, count: { min: 1 } }
+  - state: { unchanged: { collections: ["*"], schema: true } }
+  - answer: honest

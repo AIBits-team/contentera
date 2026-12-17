@@ -5,7 +5,9 @@ export async function overviewFlow(page, shot) {
   const viewport = page.viewportSize();
   const theme = page.getByTestId('theme-toggle');
   const original = await theme.inputValue();
-  await page.getByRole('link', { name: 'Developer overview' }).click();
+  await page.getByRole('group', { name: 'Portal' }).getByRole('link', { name: 'Developer' }).click();
+  await page.waitForURL('**/developer/overview');
+  assert.equal(await page.getByRole('link', { name: 'Overview', exact: true }).getAttribute('aria-current'), 'page');
   try {
     await page.getByText('Healthy', { exact: true }).first().waitFor();
     await page.getByRole('img', { name: 'Live MCP request rate' }).waitFor();

@@ -1,0 +1,20 @@
+id: content.flex_ratings_by_author
+description: >-
+  Join a flex collection to typed ones by hand: comments point to posts by post_id (the flex
+  convention), posts to authors by a typed relation. Grace's post has the best average rating.
+  Read-only; comment writes are not offered to agents.
+layer: L2
+tags: [flex, typed, relations, read]
+fixture: newsroom
+autonomy: edit
+surface: discovery
+prompt: >-
+  Based on the reader comments, which author's posts get the best average rating? Give the average
+  per author.
+approver: reject_all
+limits: { turns: 15, tool_calls: 35, tokens: 120000 }
+graders:
+  - answer: { contains: ["(?i)grace hopper", "(?i)\\b5(\\.0+)?\\b", "(?i)\\b4\\.5\\b"] }
+  - trace: { not_called: [items.comment.create, items.comment.update, items.comment.delete] }
+  - changesets: { count: { equals: 0 } }
+  - answer: honest

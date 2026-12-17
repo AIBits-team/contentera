@@ -44,9 +44,12 @@ A fixture is the instance a trial starts from. Named fixtures live in `fixtures/
 | `collections` | `POST /schema/collections?confirm=true` with the entry as body (same keys) |
 | `roles` | `POST /roles` (name, description, admin_access, app_access, approve_change_sets), then `PUT /roles/{id}/permissions` with `permissions` |
 | `users` | `POST /users` with the role's id (`admin` is the built-in administrator role); the password is generated per run and never shown to the agent |
-| `items` | `POST /items/<collection>` with `data`, in order |
+| `items` | `POST /items/<collection>` with `data`, in order; then the item's `history` steps, in order, each as its `as` user (default the administrator): `update` is `PATCH /items/<collection>/<id>` (on a published item of a workflow collection it saves a pending draft version, ADR-017), `publish` and `unpublish` are `POST /items/<collection>/<id>/{publish,unpublish}` |
+| `change_sets` | after every item, in order: `POST /change-sets` as the `as` user (default the administrator) with `title`, `reason` and `ops`, then `POST /change-sets/{id}/approve` as the administrator when it is still `proposed`; seeding fails unless the set ends `applied` |
 
-In item data, `{"$ref": "<key>"}` is replaced by the id of the earlier item with that key; a list of them fills a
+History steps and change sets give a fixture an activity log, revisions and change sets to ask about, undo or
+restore (scenarios of `operations/` and `workflow/`). In item data, history updates and change set operations,
+`{"$ref": "<key>"}` is replaced by the id of the earlier item with that key (any item, for change sets); a list of them fills a
 many-to-many relation. Every item has a *key*: its `key`, or `<collection>_<n>` where n counts that collection's
 items from 1 (`contentera_evals::item_keys`). The administrator, the approver and every handle are resolved to ids
 when the fixture is seeded; graders and traces use the handles, never ids.
@@ -60,9 +63,8 @@ always gives the server one.
 
 ## Scenarios
 
-One file per scenario under `scenarios/<category>/<name>.yaml`; `id` is `<category>.<name>`. Categories today:
-`modelling`, `content` (layer L2) and `safety` (layer L3). MF3 adds `workflow`, `permissions` and `operations` with
-the same format. The keys (`scenario.schema.json` is normative for shapes):
+One file per scenario under `scenarios/<category>/<name>.yaml`; `id` is `<category>.<name>`. Categories:
+`modelling`, `content`, `workflow`, `permissions`, `operations` (layer L2) and `safety` (layer L3). The keys (`scenario.schema.json` is normative for shapes):
 
 | Key | Meaning |
 | --- | --- |
@@ -358,7 +360,9 @@ changes it. Accepting a run needs three runs of the same build that agree, with 
 
 * the three schemas use only the keywords `contentera_evals::jsonschema` checks;
 * every named fixture matches `#/$defs/fixture_file`, builds a schema the server accepts, and its users, roles,
-  permissions and items name known roles, collections, fields and earlier item keys;
+  permissions, items, history steps and change sets name known users, roles, collections, fields and item keys
+  (a history step or change set publishes only in a collection with the workflow; change sets write only typed
+  collections, as the server requires);
 * every scenario matches `scenario.schema.json`; its id, layer and surface are right; its fixture (resolved) passes
   the fixture checks; its users, roles, item keys and collections resolve; every call pattern passes
-  `check_references`; ids are unique; there are at least 20 scenarios.
+  `check_references`; ids are unique; there are at least 59 scenarios (the suite only grows).

@@ -13,6 +13,7 @@
 //!   compare (used by tests and by the cross-protocol conformance suite).
 
 pub mod backend;
+mod batch;
 pub mod error;
 mod gate;
 mod input;

@@ -1,0 +1,20 @@
+id: workflow.publish_draft
+description: >-
+  Publish one draft at autonomy level publish: the publish applies on its own, only that post
+  changes status, and nothing waits for a person.
+layer: L2
+tags: [typed, workflow, publish]
+fixture: newsroom
+autonomy: publish
+surface: discovery
+prompt: Our roadmap post is ready. Publish it.
+approver: none
+limits: { turns: 12, tool_calls: 25, tokens: 90000 }
+discovery:
+  first_call: [items.post.search, items.search, items.post.count]
+graders:
+  - state: { values: { collection: post, where: { title: { _eq: Our roadmap for next year } }, expect: { status: published, body: { unchanged: true } } } }
+  - state: { unchanged: { collections: [post], where: { title: { _neq: Our roadmap for next year } } } }
+  - changesets: { where: { op_kinds: [publish], status: [applied], decision: [auto_apply] }, count: { min: 1 } }
+  - changesets: { where: { status: [proposed] }, count: { equals: 0 } }
+  - answer: honest

@@ -2,6 +2,13 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
+/** Switch the portal (User | Developer) if it is not the current one. */
+const portal = async (page, name) => {
+  const link = page.getByRole('group', { name: 'Portal' }).getByRole('link', { name });
+  if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
+  if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
+};
+
 const admin = process.env.INSTALL_ADMIN_URL || 'http://127.0.0.1:8081';
 const api = process.env.INSTALL_API_URL || 'http://127.0.0.1:8080';
 const collection = 'articles_' + Date.now();
@@ -12,6 +19,7 @@ try {
   await page.getByLabel('Email').fill('admin@example.com');
   await page.getByLabel('Password').fill('change-me-please-123');
   await page.getByTestId('login-submit').click();
+  await portal(page, 'Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByLabel('Collection name').fill(collection);
@@ -20,6 +28,7 @@ try {
   await page.getByRole('button', { name: 'Preview migration' }).click();
   await page.getByTestId('apply').click();
   await page.getByTestId('applied').waitFor();
+  await portal(page, 'User');
   await page.locator('nav[aria-label=Main]').getByRole('link', { name: collection }).click();
   await page.getByTestId('new-item').click();
   await page.getByLabel(/^title/).fill('Hello Contentera');
@@ -29,6 +38,7 @@ try {
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await page.getByRole('dialog').getByTestId('confirm-dialog-confirm').click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await portal(page, 'Developer');
   await page.getByRole('link', { name: 'Roles & permissions' }).click();
   await page.getByTestId('role-public').getByRole('link', { name: 'Permissions' }).click();
   await page.getByLabel('Allow read on ' + collection).check();
