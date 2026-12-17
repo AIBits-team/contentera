@@ -45,6 +45,8 @@ uuid.workspace = true
 [dev-dependencies]
 contentera-omni = { workspace = true, features = ["test-support"] }
 http-body-util.workspace = true
+# a real HTTP client for nodes served on ports (multi_node)
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 
 [lints]
 workspace = true

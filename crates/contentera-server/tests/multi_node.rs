@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use common::*;
 use contentera_schema::sync::SyncConfig;
 use serde_json::json;
+use sqlx::Connection;
 
 /// (5) Create through node A; node B's snapshot must reflect it in < 1 s.
 #[tokio::test(flavor = "multi_thread")]
@@ -197,4 +198,430 @@ async fn late_joining_node_loads_current_schema() {
     assert!(node_b.service.snapshot().collection("early").is_some());
     drop((node_a, node_b));
     db.cleanup().await;
+}
+
+// ------------------------------------------------------- the `mcp` role
+
+/// A throw-away `redis-server` (Valkey speaks the same protocol) on a free
+/// port, killed when dropped. `CONTENTERA_TEST_REDIS_SERVER` overrides the
+/// binary (default `/usr/bin/redis-server`).
+struct Redis {
+    child: std::process::Child,
+    port: u16,
+}
+
+impl Redis {
+    async fn start() -> Redis {
+        let bin = std::env::var("CONTENTERA_TEST_REDIS_SERVER")
+            .unwrap_or_else(|_| "/usr/bin/redis-server".into());
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let child = std::process::Command::new(&bin)
+            .args(["--port", &port.to_string(), "--bind", "127.0.0.1"])
+            .args(["--save", "", "--appendonly", "no"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| {
+                panic!("cannot start {bin}: {e} (set CONTENTERA_TEST_REDIS_SERVER)")
+            });
+        let redis = Redis { child, port };
+        let up = wait_until(Duration::from_secs(10), || async {
+            tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .is_ok()
+        })
+        .await;
+        assert!(up.is_some(), "redis-server never listened on {port}");
+        redis
+    }
+
+    fn settings(&self) -> contentera_server::valkey::ValkeySettings {
+        let mut s = contentera_server::valkey::ValkeySettings::new(format!(
+            "redis://127.0.0.1:{}",
+            self.port
+        ));
+        // one installation per test run: other tests may share the server
+        s.key_prefix = format!("t{}:", uuid::Uuid::new_v4().simple());
+        s
+    }
+}
+
+impl Drop for Redis {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// An `mcp` node served on a real port, as a separate pod would be.
+struct McpPod {
+    node: contentera_server::Node,
+    base: String,
+    stop: tokio::sync::watch::Sender<bool>,
+    server: tokio::task::JoinHandle<std::io::Result<()>>,
+}
+
+impl McpPod {
+    async fn start(
+        db: &TestDb,
+        id: &str,
+        valkey: contentera_server::valkey::ValkeySettings,
+    ) -> McpPod {
+        let mut opts = test_options();
+        opts.role = contentera_server::ServiceRole::Mcp;
+        opts.valkey = Some(valkey);
+        let node = db.node_opts(id, SyncConfig::default(), opts).await;
+        assert_eq!(node.role(), contentera_server::ServiceRole::Mcp);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        let server = tokio::spawn(contentera_server::serve(listener, node.router.clone(), rx));
+        McpPod {
+            node,
+            base,
+            stop,
+            server,
+        }
+    }
+
+    /// What SIGTERM does in the binary: drain, then stop accepting.
+    fn terminate(&self) {
+        self.node.drain();
+        let _ = self.stop.send(true);
+    }
+}
+
+fn http() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap()
+}
+
+/// Call one MCP tool on `base` as `token`: (structuredContent, isError).
+async fn call_tool(
+    base: &str,
+    token: &str,
+    name: &str,
+    args: serde_json::Value,
+) -> (serde_json::Value, bool) {
+    let r = http()
+        .post(format!("{base}/mcp"))
+        .bearer_auth(token)
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-11-25")
+        .body(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": name, "arguments": args}})
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("mcp request");
+    let status = r.status();
+    let body: serde_json::Value = r.json().await.expect("mcp answer is JSON");
+    assert_eq!(status.as_u16(), 200, "{name}: {body}");
+    assert!(body.get("error").is_none(), "{name}: {body}");
+    let res = &body["result"];
+    (res["structuredContent"].clone(), res["isError"] == true)
+}
+
+async fn capability_names(base: &str, token: &str, collection: &str) -> Vec<String> {
+    let (v, err) = call_tool(
+        base,
+        token,
+        "find_capabilities",
+        json!({"collection": collection}),
+    )
+    .await;
+    assert!(!err, "{v}");
+    v["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The administrator role's id (agents capped by it can do everything).
+async fn admin_role(env: &Env) -> String {
+    let (_, roles) = env.admin.get("/roles").await;
+    roles["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["admin_access"] == true)
+        .expect("an administrator role")["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Create an agent as the administrator and mint a token: (id, secret).
+async fn agent(env: &Env, body: serde_json::Value) -> (String, String) {
+    let (s, b) = env.admin.post("/agents", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["data"]["id"].as_str().unwrap().to_string();
+    let (s, t) = env
+        .admin
+        .post(&format!("/agents/{id}/tokens"), json!({"name": "run"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    (id, t["data"]["token"].as_str().unwrap().to_string())
+}
+
+/// Two `mcp` nodes on their own ports, sharing PostgreSQL and Valkey, next to
+/// an all-in-one node: they serve `/mcp` and the operational routes only,
+/// share one agent budget, and both see a schema change within the lease.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_mcp_nodes_share_budgets_and_see_schema_changes() {
+    let redis = Redis::start().await;
+    let valkey = redis.settings();
+    let mut opts = test_options();
+    opts.valkey = Some(valkey.clone());
+    let env = Env::with_options(opts).await;
+    env.collection("article", json!([{"name": "title", "type": "string"}]))
+        .await;
+    let cap = admin_role(&env).await;
+    let (_, scout) = agent(
+        &env,
+        json!({"name": "scout", "cap_role_id": cap, "autonomy_level": "edit"}),
+    )
+    .await;
+    let (chatty_id, chatty) = agent(
+        &env,
+        json!({"name": "chatty", "cap_role_id": cap, "max_tool_calls_per_day": 4}),
+    )
+    .await;
+
+    let a = McpPod::start(&env.db, "mcp-a", valkey.clone()).await;
+    let b = McpPod::start(&env.db, "mcp-b", valkey.clone()).await;
+    let client = http();
+
+    // Only /mcp and the operational routes are served.
+    for pod in [&a, &b] {
+        let connected = wait_until(Duration::from_secs(5), || async {
+            pod.node
+                .budgets()
+                .valkey_connection()
+                .is_some_and(|v| v.is_connected())
+        })
+        .await;
+        assert!(connected.is_some(), "never connected to valkey");
+        let r = client
+            .get(format!("{}/ready", pod.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        let ready: serde_json::Value = r.json().await.unwrap();
+        assert_eq!(ready["role"], "mcp", "{ready}");
+        assert_eq!(ready["valkey"], "connected", "{ready}");
+        let r = client
+            .get(format!("{}/health", pod.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        for path in [
+            "/items/article",
+            "/schema",
+            "/graphql",
+            "/soap",
+            "/openapi.json",
+            "/agents",
+        ] {
+            let r = client
+                .get(format!("{}{path}", pod.base))
+                .bearer_auth(&scout)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status().as_u16(), 404, "{path} is served by an mcp node");
+        }
+        let r = client
+            .post(format!("{}/auth/login", pod.base))
+            .json(&json!({"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 404, "login is served by an mcp node");
+    }
+
+    // One budget across both nodes: 4 calls in all, wherever they land.
+    for pod in [&a, &b, &a, &b] {
+        let (v, err) = call_tool(&pod.base, &chatty, "describe_schema", json!({})).await;
+        assert!(!err, "{v}");
+    }
+    for pod in [&a, &b] {
+        let (v, err) = call_tool(&pod.base, &chatty, "describe_schema", json!({})).await;
+        assert!(err, "{v}");
+        assert_eq!(v["error"]["code"], "agent_budget_exceeded", "{v}");
+        assert_eq!(v["error"]["details"]["limit"], 4, "{v}");
+    }
+    // The all-in-one node reads the same counters.
+    let (_, got) = env.admin.get(&format!("/agents/{chatty_id}")).await;
+    assert_eq!(got["data"]["usage"]["tool_calls"], 4, "{got}");
+    assert_eq!(got["data"]["usage"]["tool_calls_denied"], 2, "{got}");
+    // Nothing was counted in PostgreSQL.
+    let pool = env.db.pool(1).await;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM ochna_agent_usage")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    pool.close().await;
+
+    // Warm both catalogues, then change the schema through the other node.
+    for pod in [&a, &b] {
+        assert!(capability_names(&pod.base, &scout, "page").await.is_empty());
+    }
+    let before = (
+        a.node.metrics().catalogue_invalidations(),
+        b.node.metrics().catalogue_invalidations(),
+    );
+    let changed = std::time::Instant::now();
+    env.collection("page", json!([{"name": "title", "type": "string"}]))
+        .await;
+    let lease = SyncConfig::default().lease;
+    for pod in [&a, &b] {
+        let seen = wait_until(lease + Duration::from_millis(500), || async {
+            capability_names(&pod.base, &scout, "page")
+                .await
+                .iter()
+                .any(|n| n == "items.page.search")
+        })
+        .await;
+        assert!(seen.is_some(), "{} never saw the new collection", pod.base);
+    }
+    assert!(changed.elapsed() < lease + Duration::from_secs(1));
+    // The per-pod catalogue cache was dropped by the change itself.
+    assert!(a.node.metrics().catalogue_invalidations() > before.0);
+    assert!(b.node.metrics().catalogue_invalidations() > before.1);
+
+    // The Prometheus endpoint.
+    let text = client
+        .get(format!("{}/metrics", a.base))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        text.contains("contentera_mcp_requests_in_flight{node=\"mcp-a\"} 0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("# TYPE contentera_mcp_requests_total counter"),
+        "{text}"
+    );
+
+    for pod in [a, b] {
+        pod.terminate();
+        pod.server.await.unwrap().unwrap();
+        let _ = pod.node.shutdown(Duration::from_secs(5)).await;
+    }
+    env.cleanup().await;
+}
+
+/// An `mcp` node told to stop finishes the calls it is serving: `/ready`
+/// turns `503 draining`, new connections are refused, and the call in
+/// flight completes before the server returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopping_mcp_node_finishes_its_in_flight_calls() {
+    let redis = Redis::start().await;
+    let env = Env::new().await;
+    env.collection("post", json!([{"name": "title", "type": "string"}]))
+        .await;
+    let cap = admin_role(&env).await;
+    let (_, bot) = agent(&env, json!({"name": "bot", "cap_role_id": cap})).await;
+    let pod = McpPod::start(&env.db, "mcp-a", redis.settings()).await;
+
+    // Hold the call inside the database with a table lock.
+    let url = env.db.url();
+    let mut lock = sqlx::PgConnection::connect(&url).await.unwrap();
+    sqlx::query("BEGIN").execute(&mut lock).await.unwrap();
+    sqlx::query("LOCK TABLE c_post IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut lock)
+        .await
+        .unwrap();
+    let call = {
+        let (base, bot) = (pod.base.clone(), bot.clone());
+        tokio::spawn(async move {
+            call_tool(&base, &bot, "count_items", json!({"collection": "post"})).await
+        })
+    };
+    let waiting = wait_until(Duration::from_secs(10), || async {
+        pod.node.metrics().mcp_in_flight() == 1
+    })
+    .await;
+    assert!(waiting.is_some(), "the call never reached the node");
+    let pool = env.db.pool(1).await;
+    let blocked = wait_until(Duration::from_secs(10), || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pg_stat_activity \
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+            >= 1
+    })
+    .await;
+    pool.close().await;
+    assert!(blocked.is_some(), "the call never waited for the lock");
+
+    // SIGTERM: `/ready` turns 503 at once, then no new connections.
+    pod.node.drain();
+    let r = http()
+        .get(format!("{}/ready", pod.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 503);
+    let ready: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(ready["status"], "draining", "{ready}");
+    let ready_before = pod.base.clone();
+    pod.terminate();
+    let refused = wait_until(Duration::from_secs(5), || async {
+        http()
+            .get(format!("{ready_before}/ready"))
+            .send()
+            .await
+            .is_err()
+    })
+    .await;
+    assert!(
+        refused.is_some(),
+        "a stopping node still accepts connections"
+    );
+    assert!(
+        !pod.server.is_finished(),
+        "the server stopped with a call in flight"
+    );
+
+    // The call completes once the database lets it.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sqlx::query("ROLLBACK").execute(&mut lock).await.unwrap();
+    let (v, err) = tokio::time::timeout(Duration::from_secs(10), call)
+        .await
+        .expect("the in-flight call never finished")
+        .unwrap();
+    assert!(!err, "{v}");
+    assert_eq!(v["count"], 0, "{v}");
+    tokio::time::timeout(Duration::from_secs(10), pod.server)
+        .await
+        .expect("the server never returned")
+        .unwrap()
+        .unwrap();
+    assert_eq!(pod.node.metrics().mcp_in_flight(), 0);
+    let _ = pod.node.shutdown(Duration::from_secs(5)).await;
+    drop(lock);
+    env.cleanup().await;
 }
