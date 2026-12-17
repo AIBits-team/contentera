@@ -141,6 +141,9 @@ pub fn collection_detail(c: &CollectionDef, readable: &Option<Vec<String>>) -> V
         fm.insert("type".into(), json!(f.field_type.as_str()));
         fm.insert("nullable".into(), json!(f.nullable));
         fm.insert("unique".into(), json!(f.unique));
+        if f.indexed {
+            fm.insert("indexed".into(), json!(true));
+        }
         if let Some(d) = f
             .default
             .as_ref()
@@ -187,6 +190,22 @@ pub fn collection_detail(c: &CollectionDef, readable: &Option<Vec<String>>) -> V
         .collect();
     if !relations.is_empty() {
         m.insert("relations".into(), Value::Array(relations));
+    }
+    // Declared indexes (ADR-027) whose fields the caller may read: a sort in
+    // the same order is served by the index.
+    let indexes: Vec<Value> = c
+        .indexes
+        .iter()
+        .filter(|i| {
+            i.fields.iter().all(|k| {
+                contentera_schema::ident::is_system_column(&k.field)
+                    || readable.as_ref().is_none_or(|l| l.contains(&k.field))
+            })
+        })
+        .map(|i| json!({"name": i.name, "fields": i.fields, "unique": i.unique}))
+        .collect();
+    if !indexes.is_empty() {
+        m.insert("indexes".into(), Value::Array(indexes));
     }
     if c.mode != CollectionMode::Typed {
         m.insert("mode".into(), json!(c.mode.as_str()));

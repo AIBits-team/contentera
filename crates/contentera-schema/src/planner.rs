@@ -981,7 +981,11 @@ fn drop_indexes<'a>(
     // old field name -> new field name, for fields renamed by this change
     let renamed = |name: &str| -> String {
         old.field(name)
-            .and_then(|of| new.fields.iter().find(|nf| nf.id == of.id && !of.id.is_nil()))
+            .and_then(|of| {
+                new.fields
+                    .iter()
+                    .find(|nf| nf.id == of.id && !of.id.is_nil())
+            })
             .map_or_else(|| name.to_string(), |nf| nf.name.clone())
     };
     let same = |a: &crate::index::IndexDef, b: &crate::index::IndexDef| {
@@ -1988,10 +1992,7 @@ mod tests {
         // renamed with the field
         let mut renamed = new.clone();
         renamed.fields[0].name = "points".into();
-        let sql = diff(Some(&new), Some(&renamed))
-            .unwrap()
-            .compile()
-            .unwrap();
+        let sql = diff(Some(&new), Some(&renamed)).unwrap().compile().unwrap();
         assert_eq!(
             sql[0].sql[1],
             r#"ALTER INDEX "c_post_score_idx" RENAME TO "c_post_points_idx""#
@@ -2002,7 +2003,12 @@ mod tests {
         let mut from = old.clone();
         from.fields[0].indexed = false;
         let plan = diff(Some(&from), Some(&both)).unwrap();
-        assert!(plan.compile_with(true).unwrap().iter().all(|o| !o.concurrently));
+        assert!(
+            plan.compile_with(true)
+                .unwrap()
+                .iter()
+                .all(|o| !o.concurrently)
+        );
         // a new indexed field: built in the transaction (the column is new)
         let mut added = old.clone();
         added
@@ -2017,7 +2023,12 @@ mod tests {
                 ("create_index", OpClass::Rewrite)
             ]
         );
-        assert!(plan.compile_with(true).unwrap().iter().all(|o| !o.concurrently));
+        assert!(
+            plan.compile_with(true)
+                .unwrap()
+                .iter()
+                .all(|o| !o.concurrently)
+        );
     }
 
     #[test]

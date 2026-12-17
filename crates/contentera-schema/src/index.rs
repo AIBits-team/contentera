@@ -257,23 +257,35 @@ mod tests {
 
     #[test]
     fn keys_read_and_write_like_a_sort() {
-        let i: IndexDef =
-            serde_json::from_value(serde_json::json!({"name": "top", "fields": ["-score", "title"]}))
-                .unwrap();
-        assert_eq!(i.fields, vec![IndexKey::desc("score"), IndexKey::asc("title")]);
+        let i: IndexDef = serde_json::from_value(
+            serde_json::json!({"name": "top", "fields": ["-score", "title"]}),
+        )
+        .unwrap();
+        assert_eq!(
+            i.fields,
+            vec![IndexKey::desc("score"), IndexKey::asc("title")]
+        );
         assert!(!i.unique);
         let v = serde_json::to_value(&i).unwrap();
-        assert_eq!(v, serde_json::json!({"name": "top", "fields": ["-score", "title"]}));
+        assert_eq!(
+            v,
+            serde_json::json!({"name": "top", "fields": ["-score", "title"]})
+        );
         assert!(
-            serde_json::from_value::<IndexDef>(serde_json::json!({"name": "x", "fields": [], "bogus": 1}))
-                .is_err()
+            serde_json::from_value::<IndexDef>(
+                serde_json::json!({"name": "x", "fields": [], "bogus": 1})
+            )
+            .is_err()
         );
     }
 
     #[test]
     fn non_unique_indexes_end_with_the_tie_breaker() {
         let i = IndexDef::new("top", vec![IndexKey::desc("score")]);
-        assert_eq!(i.columns(), vec![IndexKey::desc("score"), IndexKey::asc("id")]);
+        assert_eq!(
+            i.columns(),
+            vec![IndexKey::desc("score"), IndexKey::asc("id")]
+        );
         assert_eq!(i.clone().unique().columns(), vec![IndexKey::desc("score")]);
         let with_id = IndexDef::new("x", vec![IndexKey::asc("score"), IndexKey::desc("id")]);
         assert_eq!(with_id.columns(), with_id.fields);
@@ -289,7 +301,11 @@ mod tests {
             c.indexes.push(idx);
             c.validate()
         };
-        ok(IndexDef::new("top", vec![IndexKey::desc("score"), IndexKey::asc("created_at")])).unwrap();
+        ok(IndexDef::new(
+            "top",
+            vec![IndexKey::desc("score"), IndexKey::asc("created_at")],
+        ))
+        .unwrap();
         ok(IndexDef::new("t", vec![IndexKey::asc("title")]).unique()).unwrap();
         for bad in [
             IndexDef::new("top", vec![]),
@@ -299,13 +315,18 @@ mod tests {
             IndexDef::new("top", vec![IndexKey::asc("score"), IndexKey::desc("score")]),
             IndexDef::new("Top", vec![IndexKey::asc("score")]),
             IndexDef::new("id", vec![IndexKey::asc("score")]),
-            IndexDef::new("t", (0..9).map(|i| IndexKey::asc(format!("f{i}"))).collect()),
+            IndexDef::new(
+                "t",
+                (0..9).map(|i| IndexKey::asc(format!("f{i}"))).collect(),
+            ),
         ] {
             assert!(ok(bad.clone()).is_err(), "{bad:?}");
         }
         let mut c = post();
-        c.indexes.push(IndexDef::new("a", vec![IndexKey::asc("score")]));
-        c.indexes.push(IndexDef::new("a", vec![IndexKey::asc("title")]));
+        c.indexes
+            .push(IndexDef::new("a", vec![IndexKey::asc("score")]));
+        c.indexes
+            .push(IndexDef::new("a", vec![IndexKey::asc("title")]));
         assert!(c.validate().is_err(), "duplicate name");
 
         // the shortcut
@@ -328,7 +349,8 @@ mod tests {
         h.mode = CollectionMode::Hybrid;
         h.fields[1] = FieldDef::new("score", FieldType::Integer).flex();
         h.validate().unwrap();
-        h.indexes.push(IndexDef::new("top", vec![IndexKey::desc("score")]));
+        h.indexes
+            .push(IndexDef::new("top", vec![IndexKey::desc("score")]));
         assert!(h.validate().is_err());
         h.indexes[0].fields = vec![IndexKey::asc("title")];
         h.validate().unwrap();

@@ -566,9 +566,7 @@ impl SchemaService {
     ) -> Result<ChangeReport> {
         let mut conn = self.pool.acquire().await?;
         lock_session(&mut conn).await?;
-        let result = self
-            .build_and_apply(&mut conn, &change, opts, hook)
-            .await;
+        let result = self.build_and_apply(&mut conn, &change, opts, hook).await;
         let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
             .bind(DDL_LOCK_KEY)
             .execute(&mut *conn)

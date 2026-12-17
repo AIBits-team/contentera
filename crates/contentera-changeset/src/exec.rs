@@ -12,8 +12,8 @@ use contentera_query::{
     execute_in,
 };
 use contentera_schema::{
-    ApplyOptions, CollectionDef, FieldDef, FieldType, OpClass, RelationDef, SchemaService,
-    SchemaSnapshot,
+    ApplyOptions, CollectionDef, FieldDef, FieldType, IndexDef, OpClass, RelationDef,
+    SchemaService, SchemaSnapshot,
     ident::{quote_ident, table_name},
     store,
 };
@@ -629,6 +629,21 @@ impl Executor<'_> {
                 // The links are dropped with the junction table.
                 _ => None,
             },
+            (SchemaOp::AddIndex { collection, index }, _) => {
+                Some(vec![ChangeOp::Schema(SchemaOp::DropIndex {
+                    collection: collection.clone(),
+                    index: index.name.clone(),
+                })])
+            }
+            (SchemaOp::DropIndex { collection, index }, Some(c)) => c.index(index).map(|i| {
+                vec![ChangeOp::Schema(SchemaOp::AddIndex {
+                    collection: collection.clone(),
+                    index: IndexDef {
+                        id: Uuid::nil(),
+                        ..i.clone()
+                    },
+                })]
+            }),
             (_, None) => None,
         };
 
@@ -694,7 +709,8 @@ pub(crate) fn static_class(op: &ChangeOp) -> OpClass {
         ChangeOp::Schema(
             SchemaOp::UpdateField { .. }
             | SchemaOp::AddRelation { .. }
-            | SchemaOp::UpdateRelation { .. },
+            | SchemaOp::UpdateRelation { .. }
+            | SchemaOp::AddIndex { .. },
         ) => OpClass::Rewrite,
         _ => OpClass::Instant,
     }
@@ -859,6 +875,14 @@ async fn inverse_of_drop_collection(
         agent_hint: c.agent_hint.clone(),
         workflow: c.workflow,
         relations: Vec::new(),
+        indexes: c
+            .indexes
+            .iter()
+            .map(|i| IndexDef {
+                id: Uuid::nil(),
+                ..i.clone()
+            })
+            .collect(),
     })];
     let m2m: Vec<&str> = c
         .relations
@@ -985,6 +1009,10 @@ fn inverse_of_update_field(collection: &str, old: &FieldDef, patch: &FieldPatchJ
         default: (patch.default.is_some() || type_changed).then(|| old.default.clone()),
         description: patch.description.as_ref().map(|_| old.description.clone()),
         agent_hint: patch.agent_hint.as_ref().map(|_| old.agent_hint.clone()),
+        indexed: patch
+            .indexed
+            .filter(|i| *i != old.indexed)
+            .map(|_| old.indexed),
     };
     ChangeOp::Schema(SchemaOp::UpdateField {
         collection: collection.to_string(),
