@@ -180,13 +180,13 @@ describe('ConfirmDialog', () => {
     expect($('h2').textContent).toBe('Delete it?');
     click($('[data-testid=confirm-dialog-confirm]'));
     expect(onconfirm).toHaveBeenCalledTimes(1);
-    click($$('.buttons button')[0]);
+    click($$('.footer button')[0]);
     expect(oncancel).toHaveBeenCalledTimes(1);
   });
 
   it('disables both buttons while busy', () => {
     render(ConfirmDialog, { open: true, title: 't', busy: true, onconfirm: () => undefined, oncancel: () => undefined });
-    expect($$<HTMLButtonElement>('.buttons button').every((b) => b.disabled)).toBe(true);
+    expect($$<HTMLButtonElement>('.footer button').every((b) => b.disabled)).toBe(true);
   });
 });
 

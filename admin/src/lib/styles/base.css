@@ -260,6 +260,11 @@ table.data tbody tr:hover {
   color: var(--danger-fg);
   border-color: transparent;
 }
+.tag.info {
+  background: var(--info-bg);
+  color: var(--info-fg);
+  border-color: transparent;
+}
 
 .visually-hidden {
   position: absolute;

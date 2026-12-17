@@ -1,0 +1,347 @@
+<!--
+  The component kit page: every kit component with a live example and when to use it. New screens
+  start here; a component that is not on this page is not part of the kit.
+-->
+<script lang="ts">
+  import {
+    Alert,
+    Badge,
+    Button,
+    DataTable,
+    Dialog,
+    EmptyState,
+    Field,
+    PageHeader,
+    Spinner,
+    ThemeToggle,
+    toasts,
+    type Column
+  } from '#lib/components/kit/index.ts';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+
+  const colours = [
+    'bg',
+    'surface',
+    'surface-2',
+    'border',
+    'text',
+    'text-muted',
+    'accent',
+    'focus',
+    'ok-bg',
+    'ok-fg',
+    'warn-bg',
+    'warn-fg',
+    'danger-bg',
+    'danger-fg',
+    'info-bg',
+    'info-fg'
+  ];
+  const spaces = [1, 2, 3, 4, 5, 6];
+
+  let name = $state('');
+  let slug = $state('my-article');
+  const slugError = $derived(/^[a-z0-9-]+$/.test(slug) ? null : 'Use lower-case letters, digits and dashes.');
+
+  let dialogOpen = $state(false);
+  let confirmOpen = $state(false);
+  let busy = $state(false);
+  let alertShown = $state(true);
+
+  interface Row {
+    id: number;
+    name: string;
+    status: 'published' | 'draft' | 'archived';
+    views: number;
+  }
+  const rows: Row[] = [
+    { id: 1, name: 'Hello world', status: 'published', views: 1204 },
+    { id: 2, name: 'Draft notes', status: 'draft', views: 0 },
+    { id: 3, name: 'Old launch post', status: 'archived', views: 87 }
+  ];
+  const columns: Column[] = [
+    { key: 'name', label: 'Name' },
+    { key: 'status', label: 'Status' },
+    { key: 'views', label: 'Views', align: 'end' },
+    { key: 'actions', label: 'Actions', hideLabel: true, align: 'end' }
+  ];
+  const tone = { published: 'ok', draft: 'warn', archived: 'neutral' } as const;
+
+  function fakeSave() {
+    busy = true;
+    setTimeout(() => {
+      busy = false;
+      toasts.ok('Saved.');
+    }, 800);
+  }
+</script>
+
+<svelte:head><title>Component kit · Contentera admin</title></svelte:head>
+
+<PageHeader
+  title="Component kit"
+  description="The building blocks of every admin screen. Use these instead of one-off markup, so screens look and behave the same, in both themes, with a keyboard and a screen reader."
+>
+  {#snippet actions()}<ThemeToggle />{/snippet}
+</PageHeader>
+
+<nav class="toc card" aria-label="Kit contents">
+  <ul>
+    {#each ['Tokens', 'Button', 'Field', 'Alert', 'Toast', 'Dialog', 'DataTable', 'EmptyState', 'Badge', 'Spinner', 'PageHeader', 'Accessibility'] as s (s)}
+      <li><a href="#kit-{s.toLowerCase()}">{s}</a></li>
+    {/each}
+  </ul>
+</nav>
+
+<section id="kit-tokens" aria-labelledby="kit-tokens-h">
+  <h2 id="kit-tokens-h">Tokens</h2>
+  <p>
+    Colours, spacing, type and radii live in <code>lib/styles/tokens.css</code>. Every colour is a
+    <code>light-dark()</code> pair, so components never pick colours per theme. Use the variables, never raw values.
+  </p>
+  <ul class="swatches" data-testid="kit-swatches">
+    {#each colours as c (c)}
+      <li><span class="swatch" style="background: var(--{c})"></span><code>--{c}</code></li>
+    {/each}
+  </ul>
+  <ul class="spaces">
+    {#each spaces as n (n)}
+      <li><span class="bar" style="width: var(--space-{n})"></span><code>--space-{n}</code></li>
+    {/each}
+  </ul>
+</section>
+
+<section id="kit-button" aria-labelledby="kit-button-h">
+  <h2 id="kit-button-h">Button</h2>
+  <p>
+    One primary action per area. <code>danger</code> only for actions that destroy data, and always behind a
+    confirmation. Give <code>href</code> for navigation, so it renders a real link.
+  </p>
+  <div class="demo actions">
+    <Button variant="primary" onclick={fakeSave} {busy}>Save</Button>
+    <Button>Cancel</Button>
+    <Button variant="danger" onclick={() => (confirmOpen = true)}>Delete…</Button>
+    <Button variant="link">Show details</Button>
+    <Button size="sm">Small</Button>
+    <Button href="#kit-button" variant="primary">A link</Button>
+    <Button disabled>Disabled</Button>
+  </div>
+</section>
+
+<section id="kit-field" aria-labelledby="kit-field-h">
+  <h2 id="kit-field-h">Field</h2>
+  <p>
+    Wraps any control with its label, hint and error. The <code>control</code> snippet gets the id and ARIA attributes
+    to spread on the input, so the error is read out with it.
+  </p>
+  <div class="demo form">
+    <Field label="Name" hint="Shown to editors in lists." required>
+      {#snippet control(a)}<input {...a} bind:value={name} />{/snippet}
+    </Field>
+    <Field label="Slug" error={slugError}>
+      {#snippet control(a)}<input {...a} bind:value={slug} />{/snippet}
+    </Field>
+    <Field label="Status">
+      {#snippet control(a)}
+        <select {...a}><option>Draft</option><option>Published</option></select>
+      {/snippet}
+    </Field>
+  </div>
+</section>
+
+<section id="kit-alert" aria-labelledby="kit-alert-h">
+  <h2 id="kit-alert-h">Alert</h2>
+  <p>
+    A message that belongs to the page or form. <code>danger</code> and <code>warn</code> are announced at once.
+    Say what happened and what to do next.
+  </p>
+  <div class="demo stack">
+    <Alert>Changes made by agents wait for review before they apply.</Alert>
+    <Alert tone="ok">The collection was created.</Alert>
+    <Alert tone="warn" title="Schema changed">Another user changed this collection. Reload to see their changes.</Alert>
+    {#if alertShown}
+      <Alert tone="danger" title="Could not save" ondismiss={() => (alertShown = false)}>
+        <p>The server rejected the slug: it is already taken.</p>
+      </Alert>
+    {:else}
+      <Button size="sm" onclick={() => (alertShown = true)}>Show the error again</Button>
+    {/if}
+  </div>
+</section>
+
+<section id="kit-toast" aria-labelledby="kit-toast-h">
+  <h2 id="kit-toast-h">Toast</h2>
+  <p>
+    A short confirmation after an action, from anywhere: <code>toasts.ok('Saved.')</code>. Errors stay until
+    dismissed. Use an Alert instead when the message must not be missed or belongs to a form.
+  </p>
+  <div class="demo actions">
+    <Button onclick={() => toasts.push('Schema reloaded.')}>Info</Button>
+    <Button onclick={() => toasts.ok('Token created.')}>Success</Button>
+    <Button onclick={() => toasts.push('Rate limit is close.', { tone: 'warn' })}>Warning</Button>
+    <Button onclick={() => toasts.error('Could not reach the server.')}>Error</Button>
+  </div>
+</section>
+
+<section id="kit-dialog" aria-labelledby="kit-dialog-h">
+  <h2 id="kit-dialog-h">Dialog and ConfirmDialog</h2>
+  <p>
+    Modal, on the native <code>&lt;dialog&gt;</code>: focus stays inside and returns afterwards, Escape closes it.
+    <code>ConfirmDialog</code> asks a yes or no question; with <code>danger</code>, focus starts on Cancel.
+  </p>
+  <div class="demo actions">
+    <Button onclick={() => (dialogOpen = true)}>Open a dialog</Button>
+    <Button variant="danger" onclick={() => (confirmOpen = true)}>Open a confirmation</Button>
+  </div>
+  <Dialog open={dialogOpen} title="Rename collection" onclose={() => (dialogOpen = false)}>
+    <Field label="New name">
+      {#snippet control(a)}<input {...a} value="article" />{/snippet}
+    </Field>
+    {#snippet footer()}
+      <Button onclick={() => (dialogOpen = false)}>Cancel</Button>
+      <Button
+        variant="primary"
+        onclick={() => {
+          dialogOpen = false;
+          toasts.ok('Renamed.');
+        }}>Rename</Button
+      >
+    {/snippet}
+  </Dialog>
+  <ConfirmDialog
+    open={confirmOpen}
+    title="Delete this article?"
+    confirmLabel="Delete"
+    danger
+    onconfirm={() => {
+      confirmOpen = false;
+      toasts.ok('Deleted (not really, this is the kit page).');
+    }}
+    oncancel={() => (confirmOpen = false)}
+  >
+    <p>It goes to the activity log and can be restored from there.</p>
+  </ConfirmDialog>
+</section>
+
+<section id="kit-datatable" aria-labelledby="kit-datatable-h">
+  <h2 id="kit-datatable-h">DataTable</h2>
+  <p>
+    Lists of records. The caption names the table for screen readers; the <code>cell</code> snippet renders links,
+    badges and row actions. Wide tables scroll sideways on small screens.
+  </p>
+  <DataTable caption="Articles" showCaption {columns} {rows} rowKey={(r) => r.id} testid="kit-table">
+    {#snippet cell(row, col)}
+      {#if col.key === 'status'}
+        <Badge tone={tone[row.status]}>{row.status}</Badge>
+      {:else if col.key === 'views'}
+        {row.views.toLocaleString()}
+      {:else if col.key === 'actions'}
+        <Button size="sm" aria-label="Edit {row.name}">Edit</Button>
+      {:else}
+        {row.name}
+      {/if}
+    {/snippet}
+  </DataTable>
+  <div class="demo">
+    <DataTable caption="Loading example" {columns} rows={[]} rowKey={(r: Row) => r.id} loading />
+  </div>
+</section>
+
+<section id="kit-emptystate" aria-labelledby="kit-emptystate-h">
+  <h2 id="kit-emptystate-h">EmptyState</h2>
+  <p>What a list shows before it has anything: say what is missing and offer the next step.</p>
+  <EmptyState title="No API tokens yet" description="Tokens let scripts and other apps use the API as a role.">
+    {#snippet action()}<Button variant="primary">Create a token</Button>{/snippet}
+  </EmptyState>
+</section>
+
+<section id="kit-badge" aria-labelledby="kit-badge-h">
+  <h2 id="kit-badge-h">Badge</h2>
+  <p>A short status. The words carry the meaning; colour only supports them.</p>
+  <div class="demo actions">
+    <Badge>neutral</Badge>
+    <Badge tone="ok">published</Badge>
+    <Badge tone="warn">pending review</Badge>
+    <Badge tone="danger">rejected</Badge>
+    <Badge tone="info">agent</Badge>
+  </div>
+</section>
+
+<section id="kit-spinner" aria-labelledby="kit-spinner-h">
+  <h2 id="kit-spinner-h">Spinner</h2>
+  <p>For waits under a few seconds. Always has a text alternative; buttons show it through <code>busy</code>.</p>
+  <div class="demo actions"><Spinner /> <Spinner size="sm" label="Saving" /></div>
+</section>
+
+<section id="kit-pageheader" aria-labelledby="kit-pageheader-h">
+  <h2 id="kit-pageheader-h">PageHeader</h2>
+  <p>Each screen starts with one: the page's only <code>&lt;h1&gt;</code>, a line of context, and its actions.</p>
+</section>
+
+<section id="kit-accessibility" aria-labelledby="kit-accessibility-h">
+  <h2 id="kit-accessibility-h">Accessibility baseline</h2>
+  <ul>
+    <li>Every control has a visible label (Field) or an <code>aria-label</code> for icon buttons.</li>
+    <li>Focus is always visible (<code>--focus</code> outline) and the order follows the page.</li>
+    <li>Text meets WCAG AA contrast in both themes; colour never carries meaning alone.</li>
+    <li>Errors are tied to their field with <code>aria-describedby</code> and <code>aria-invalid</code>.</li>
+    <li>Status changes are announced: Alert, Toast and Spinner use live regions.</li>
+    <li>Motion stops with the system's reduced-motion setting.</li>
+    <li>"Skip to content" is the first stop; Escape closes dialogs and the mobile menu.</li>
+  </ul>
+</section>
+
+<style>
+  section {
+    margin: var(--space-6) 0;
+  }
+  .toc ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+  .demo {
+    margin-top: var(--space-3);
+  }
+  .form {
+    display: grid;
+    gap: var(--space-4);
+    max-width: 24rem;
+  }
+  .stack {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .stack :global(.banner) {
+    margin: 0;
+  }
+  .swatches,
+  .spaces {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: var(--space-2);
+  }
+  .swatches li,
+  .spaces li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .swatch {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: var(--radius-1);
+    border: 1px solid var(--border);
+    flex: none;
+  }
+  .bar {
+    height: 0.75rem;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+</style>
