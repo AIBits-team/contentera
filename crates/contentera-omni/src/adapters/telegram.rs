@@ -257,6 +257,7 @@ mod tests {
     #[test]
     fn text_appends_the_link() {
         let mut r = PublishRequest {
+            title: None,
             idempotency_key: "k".into(),
             text: "hello".into(),
             link: Some("https://x.example".into()),

@@ -38,6 +38,8 @@ pub struct OmniConfig {
     pub telegram_api_base: String,
     pub facebook_graph_base: String,
     pub facebook_api_version: String,
+    /// Exact operator-approved custom publishing URLs. Empty disables custom HTTP.
+    pub custom_endpoints: Vec<String>,
     /// Trusted source for video downloads. Matched by exact URL origin.
     pub video_origin: Option<String>,
     #[cfg(feature = "test-support")]
@@ -64,6 +66,7 @@ impl Default for OmniConfig {
             telegram_api_base: TELEGRAM_API_BASE.into(),
             facebook_graph_base: FACEBOOK_GRAPH_BASE.into(),
             facebook_api_version: FACEBOOK_API_VERSION.into(),
+            custom_endpoints: Vec::new(),
             video_origin: None,
             #[cfg(feature = "test-support")]
             publishing_mock_base: None,
@@ -165,6 +168,13 @@ impl OmniSettings {
             facebook_api_version: get("CONTENTERA_OMNI_FACEBOOK_API_VERSION")
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(d.facebook_api_version),
+            custom_endpoints: get("CONTENTERA_OMNI_CUSTOM_ENDPOINTS")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
             video_origin: get("CONTENTERA_OMNI_VIDEO_ORIGIN"),
             #[cfg(feature = "test-support")]
             publishing_mock_base: None,

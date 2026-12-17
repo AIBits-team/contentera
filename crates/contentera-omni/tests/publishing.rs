@@ -68,6 +68,7 @@ async fn contracts_and_faults() {
             .into(),
             link: Some("https://example.org".into()),
             media: vec![],
+            title: None,
             idempotency_key: "k".into(),
         };
         if a.capabilities().max_media == 1 {

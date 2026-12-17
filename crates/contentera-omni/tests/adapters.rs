@@ -28,6 +28,7 @@ fn cfg(tg: Option<&MockTelegram>, fb: Option<&MockFacebook>) -> OmniConfig {
 
 fn req(key: &str, text: &str) -> PublishRequest {
     PublishRequest {
+        title: None,
         idempotency_key: key.into(),
         text: text.into(),
         link: None,

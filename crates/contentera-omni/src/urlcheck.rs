@@ -44,7 +44,7 @@ pub fn parse_public_url(raw: &str, allow_insecure: bool) -> Result<Url, String> 
     Ok(url)
 }
 
-fn is_private(ip: IpAddr) -> bool {
+pub(crate) fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4.is_loopback()

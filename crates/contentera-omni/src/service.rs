@@ -103,12 +103,22 @@ impl Omni {
 
     /// Discovery uses the same catalog and limits as channel creation.
     pub fn integrations(&self) -> Vec<Value> {
-        Kind::ALL.into_iter().map(|kind|{
-            let caps=Adapters::capabilities(kind,&Value::Null);
-            json!({"kind":kind,"max_text":caps.max_text,"max_caption":caps.max_caption,
-                "max_media":caps.max_media,"can_delete":caps.can_delete,"can_lookup":caps.can_lookup,
-                "idempotency_window_secs":caps.idempotency_window.map(|w|w.as_secs())})
-        }).collect()
+        Kind::ALL
+            .into_iter()
+            .filter(|kind| *kind != Kind::CustomHttp || !self.cfg.custom_endpoints.is_empty())
+            .map(|kind| {
+                let caps = Adapters::capabilities(kind, &Value::Null);
+                json!({
+                    "kind": kind,
+                    "max_text": caps.max_text,
+                    "max_caption": caps.max_caption,
+                    "max_media": caps.max_media,
+                    "can_delete": caps.can_delete,
+                    "can_lookup": caps.can_lookup,
+                    "idempotency_window_secs": caps.idempotency_window.map(|w| w.as_secs())
+                })
+            })
+            .collect()
     }
 
     pub fn config(&self) -> &OmniConfig {
@@ -398,6 +408,11 @@ impl Omni {
         let mut label = current.account_label.clone();
         if patch.config.is_some() || patch.credentials.is_some() {
             config = self.adapters.normalize(kind, &config, &creds)?;
+            if kind == Kind::CustomHttp && config != old_config {
+                return Err(OmniError::invalid(
+                    "custom channel mappings and destination are immutable; create a new channel",
+                ));
+            }
             let (l, learned) = self.check_with_platform(kind, &config, &creds).await?;
             label = Some(l);
             for (k, v) in learned {
