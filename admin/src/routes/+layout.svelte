@@ -156,6 +156,8 @@
       {/if}
 
       {#if auth.hasAppAccess}
+        <h2 class="nav-title">Publishing</h2>
+        <ul><li><a href="/integrations" aria-current={isActivePath('/integrations', path) ? 'page' : undefined}>Integrations</a></li></ul>
         <h2 class="nav-title">Review</h2>
         <ul>
           {#each reviewLinks as item (item.href)}

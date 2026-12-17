@@ -23,6 +23,15 @@ Only approve services you trust to receive post content and authentication heade
 The connector checks resolved addresses, disables redirects and skips system proxies.
 Use outbound network restrictions as an additional safeguard.
 
+In Admin, open **Publishing → Integrations** to configure a custom HTTP channel.
+Use dotted destination fields such as `article.title` for nested objects. Preview uses
+sample content. Set the external ID path and optionally the URL path to match the receipt.
+**Test connection** sends the draft below to `POST /omni/integrations/test` with channel
+creation permission. Only a HEAD request reaches the receiver, including the configured
+authentication. This saves nothing and does not verify POST handling or receipt mapping.
+**Save channel** repeats the connection check and stores the channel. Readers can inspect
+mappings, and users with update permission can recheck a saved connection.
+
 Send this JSON to `POST /omni/channels` with channel management permission.
 Replace the token placeholder with the actual credential. Only the separate
 `credentials` object is encrypted. All configuration and literal payload values are readable by channel readers.

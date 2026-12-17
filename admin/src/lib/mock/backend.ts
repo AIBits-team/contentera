@@ -94,6 +94,7 @@ interface MockState {
   roles: MockRole[];
   permissions: Record<string, Permission[]>;
   users: MockAccount[];
+  channels: Record<string, unknown>[];
   tokens: StoredToken[];
   agents: Agent[];
   agentTokens: StoredAgentToken[];
@@ -154,6 +155,7 @@ function freshState(opts: MockOptions = {}): MockState {
     roles: seed.roles,
     permissions: seed.permissions,
     users: seed.users,
+    channels: [],
     tokens: [],
     agents: seed.agents,
     agentTokens: seed.agentTokens.map((t, i) => ({
@@ -1760,6 +1762,28 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   if (method === 'POST' && path === '/auth/logout') return logout(body);
 
   const p = authenticate(headers);
+
+  if (path.startsWith('/omni/')) {
+    requireAdmin(p);
+    if (method === 'GET' && path === '/omni/status') {
+      return data(200, { custom_http: true, access: { channels: true, create_channels: true, update_channels: true } });
+    }
+    if (method === 'GET' && path === '/omni/channels') {
+      const offset = Number(query.get('offset') ?? 0);
+      return data(200, state.channels.slice(offset, offset + 100));
+    }
+    if (method === 'POST' && (path === '/omni/integrations/test' || path === '/omni/channels')) {
+      const {name, kind, config} = bodyObject(body);
+      if (path.endsWith('/test')) return data(200, { connected: true });
+      const row = {id:uuid(), name, kind, config, status:'active'};
+      state.channels.push(row);
+      return data(201, row);
+    }
+    if (method === 'POST' && path.endsWith('/validate')) {
+      const row = state.channels.find((c) => c.id === path.split('/')[3]);
+      return row ? data(200, row) : fail(404, 'not_found', 'Channel missing');
+    }
+  }
 
   const res =
     handleSchema(method, path, query, body, p) ??

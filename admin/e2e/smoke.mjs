@@ -6,6 +6,7 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { integrationFlow } from './integrations.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -418,6 +419,8 @@ await step('dark colour scheme renders', async () => {
   await shot('11-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 });
+
+await step('build, preview, save and recheck a custom channel', () => integrationFlow(page));
 
 await step('sign out returns to the login page and drops the session', async () => {
   await page.getByTestId('sign-out').click();
