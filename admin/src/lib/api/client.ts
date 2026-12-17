@@ -1,3 +1,4 @@
+import type { Channel, Draft, OmniAccess } from '../integrations';
 import {
   ApiError,
   ConfirmationRequiredError,
@@ -493,6 +494,33 @@ export class ContenteraClient {
 
   async deleteUser(id: string): Promise<void> {
     await this.request('DELETE', `/users/${enc(id)}`);
+  }
+
+  async omniAccess(): Promise<OmniAccess> {
+    return data((await this.request('GET', '/omni/status')).body);
+  }
+
+  async customChannels(): Promise<Channel[]> {
+    const channels: Channel[] = [];
+    for (let offset = 0; ; offset += 100) {
+      const query = { limit: '100', offset: String(offset) };
+      const page = data<Channel[]>((await this.request('GET', '/omni/channels', { query })).body);
+      channels.push(...page.filter((c) => c.kind === 'custom_http'));
+      if (page.length < 100) return channels;
+    }
+  }
+
+  async testIntegration(draft: Draft): Promise<void> {
+    const result = data<{connected: boolean}>((await this.request('POST', '/omni/integrations/test', { body: draft })).body);
+    if (!result.connected) throw new ProtocolError('The receiver did not confirm the connection.');
+  }
+
+  async createIntegration(draft: Draft): Promise<Channel> {
+    return data((await this.request('POST', '/omni/channels', { body: draft })).body);
+  }
+
+  async validateIntegration(id: string): Promise<Channel> {
+    return data((await this.request('POST', '/omni/channels/' + enc(id) + '/validate')).body);
   }
 
   /* ---------------------------------------------------- API tokens */

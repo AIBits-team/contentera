@@ -29,6 +29,7 @@ use crate::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/omni/status", get(status))
+        .route("/omni/integrations/test", post(test_integration))
         .route("/omni/integrations", get(integrations))
         .route("/omni/channels", get(list_channels).post(create_channel))
         .route(
@@ -134,10 +135,13 @@ async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<
     Ok(data(json!({
         "enabled": true,
         "worker": st.omni_worker,
+        "custom_http": !engine.config().custom_endpoints.is_empty(),
         "deliveries": s.deliveries,
         "channels_needing_attention": s.channels_needing_attention,
         "access": {
             "channels": access.channels_read,
+            "create_channels": access.channels_create,
+            "update_channels": access.channels_update,
             "posts": access.posts_read,
             "create_posts": access.posts_create,
             "publish": access.publish,
@@ -146,6 +150,17 @@ async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<
 }
 
 // ---------------------------------------------------------------- channels
+
+async fn test_integration(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    ApiJson(draft): ApiJson<NewChannel>,
+) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.channels_create, "test a custom channel")?;
+    engine.test_custom_http(draft).await.map_err(omni_error)?;
+    Ok(data(json!({"connected":true})))
+}
 
 async fn integrations(
     Authed(who): Authed,

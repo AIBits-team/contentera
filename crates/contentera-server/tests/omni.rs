@@ -471,6 +471,18 @@ async fn permissions_and_agents() {
     )
     .await;
     let (publisher_id, publisher) = env.user("pub", Some(&publisher_role)).await;
+    let (s, b) = publisher.get("/omni/status").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(b["data"]["access"]["create_channels"], false);
+    let (s, _) = publisher
+        .post("/omni/integrations/test", p.channel_bodies()[0].clone())
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = env
+        .admin
+        .post("/omni/integrations/test", p.channel_bodies()[0].clone())
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     let (s, b) = publisher.get("/omni/integrations").await;
     assert_eq!(s, StatusCode::OK);
     let entries = b["data"].as_array().unwrap();

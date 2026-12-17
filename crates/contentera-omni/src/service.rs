@@ -284,6 +284,16 @@ impl Omni {
         Ok((info.display_name, info.config))
     }
 
+    /// Check a draft against the same policy as creation without persisting it.
+    pub async fn test_custom_http(&self, draft: NewChannel) -> Result<()> {
+        if draft.kind != Kind::CustomHttp.as_str() {
+            return Err(OmniError::invalid("expected custom_http"));
+        }
+        self.check_with_platform(Kind::CustomHttp, &draft.config, &draft.credentials)
+            .await?;
+        Ok(())
+    }
+
     /// Connect a channel: validate the shape, check the credentials against
     /// the platform, encrypt and store them.
     pub async fn create_channel(&self, caller: &Caller, new: NewChannel) -> Result<ChannelRecord> {

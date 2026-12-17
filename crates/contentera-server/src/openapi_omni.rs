@@ -49,6 +49,12 @@ pub(super) fn omni_paths(paths: &mut Map<String, Value>) {
             "tags": t("omni"), "responses": resp(vec![("200", ok("status"))]) } }),
     );
     paths.insert(
+        "/omni/integrations/test".into(),
+        json!({"post":{"operationId":"omniTestIntegration","summary":"Check a custom HTTP draft by HEAD without saving or publishing",
+            "tags":t("omni"),"requestBody":body("custom_http channel draft with config and credentials"),
+            "responses":resp(vec![("200",ok("connected")),bad(),("502",error_response("endpoint unavailable"))])}}),
+    );
+    paths.insert(
         "/omni/integrations".into(),
         json!({"get":{"operationId":"omniIntegrations","summary":"Publishing integrations and default capabilities","tags":t("omni"),"responses":resp(vec![("200",ok("integration registry"))])}}),
     );

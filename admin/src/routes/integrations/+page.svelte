@@ -1,0 +1,239 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { api, ApiError, describeError, isMock } from '#lib/api/index.ts';
+  import { defaults, payload, responsePath, sources, type Channel, type Draft, type OmniAccess } from '#lib/integrations.ts';
+
+  let access = $state<OmniAccess>();
+  let channels = $state<Channel[]>([]);
+  let loading = $state(true);
+  let editing = $state(false);
+  let pending = $state('');
+  let error = $state('');
+  let notice = $state('');
+  let name = $state('');
+  let endpoint = $state('');
+  let bearer = $state(true);
+  let token = $state('');
+  let rows = $state(defaults());
+  let idPath = $state('data.id');
+  let urlPath = $state('data.url');
+  const preview = $derived.by(() => {
+    try { return { json: JSON.stringify(payload(rows, true), null, 2) }; }
+    catch (e) { return { error: (e as Error).message }; }
+  });
+
+  onMount(async () => {
+    try {
+      access = await api.omniAccess();
+      if (access.access.channels) channels = await api.customChannels();
+      editing = access.custom_http && access.access.create_channels && !channels.length;
+    } catch (e) {
+      error = e instanceof ApiError && e.code === 'omni_disabled'
+        ? 'Omni is disabled. Ask your server administrator to enable publishing.'
+        : describeError(e);
+    } finally { loading = false; }
+  });
+
+  function clearFeedback() {
+    error = '';
+    notice = '';
+  }
+
+  function reset(open: boolean) {
+    clearFeedback();
+    name = endpoint = token = '';
+    bearer = true;
+    rows = defaults();
+    idPath = 'data.id';
+    urlPath = 'data.url';
+    editing = open;
+  }
+
+  function draft(): Draft {
+    const url = new URL(endpoint.trim());
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) {
+      throw new Error('Use an approved HTTPS URL without credentials, query or fragment.');
+    }
+    if (!name.trim()) throw new Error('Enter a channel name.');
+    if (bearer && !token.trim()) throw new Error('Enter the bearer token.');
+    const response: Record<string,string> = { external_id: responsePath(idPath) };
+    if (urlPath.trim()) response.url = responsePath(urlPath);
+    return {
+      kind: 'custom_http', name: name.trim(),
+      config: { endpoint: url.href, method: 'POST',
+        authentication: bearer ? {type:'bearer', credential:'access_token'} : {type:'none'},
+        payload: payload(rows), response },
+      credentials: bearer ? { access_token: token.trim() } : {}
+    };
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (pending) return;
+    clearFeedback();
+    const save = event.submitter?.getAttribute('value') === 'save';
+    pending = save ? 'save' : 'test';
+    try {
+      const input = draft();
+      if (save) {
+        const channel = await api.createIntegration(input);
+        if (access?.access.channels) channels = [channel, ...channels];
+        reset(false);
+        notice = channel.name + ' saved. The channel is available for Omni posts.';
+      } else {
+        await api.testIntegration(input);
+        notice = isMock ? 'Simulated connection succeeded.' : 'Connection succeeded. No channel was saved and no post was sent.';
+      }
+    } catch (e) {
+      error = e instanceof TypeError ? 'Enter a valid endpoint URL.' : describeError(e);
+    } finally { pending = ''; }
+  }
+
+  async function validate(channel: Channel) {
+    clearFeedback();
+    pending = channel.id;
+    try {
+      const checked = await api.validateIntegration(channel.id);
+      channels = channels.map((c) => c.id === checked.id ? checked : c);
+      notice = (isMock ? 'Simulated check passed for ' : 'Connection verified for ') + checked.name + '.';
+    } catch (e) { error = describeError(e); }
+    finally { pending = ''; }
+  }
+</script>
+
+<svelte:head><title>Integrations · Contentera</title></svelte:head>
+
+<div class="heading">
+  <div>
+    <div class="eyebrow">Omni publishing</div>
+    <h1>{editing ? 'New HTTP integration' : 'Integrations'}</h1>
+    <p class="muted">{editing ? 'Send approved posts to your own service.' : 'Manage custom HTTP channels for approved posts.'}</p>
+  </div>
+  {#if !editing && access?.custom_http && access.access.create_channels}
+    <button class="primary" disabled={!!pending} onclick={() => reset(true)}>+ New integration</button>
+  {/if}
+</div>
+
+{#if loading}
+  <p role="status">Loading integrations…</p>
+{:else if editing}
+  <form onsubmit={submit} oninput={clearFeedback}>
+    <fieldset disabled={!!pending}>
+      <div class="columns">
+        <div class="stack">
+          <section>
+            <h2><span>1</span> Destination</h2>
+            <label>Channel name<input required maxlength="200" placeholder="Company website" bind:value={name} /></label>
+            <label>Endpoint URL<span class="endpoint"><b>POST</b><input type="url" aria-label="Endpoint URL" required placeholder="https://publisher.example/posts" bind:value={endpoint} /></span></label>
+            <p class="hint">Use a server-approved URL. The receiver must accept HEAD requests.</p>
+            <div class="auth">
+              <label>Authentication<select value={bearer ? 'bearer' : 'none'} onchange={(e) => { bearer = e.currentTarget.value === 'bearer'; token = ''; clearFeedback(); }}>
+                <option value="bearer">Bearer token</option><option value="none">None</option>
+              </select></label>
+              {#if bearer}
+                <label>Access token<input type="password" required autocomplete="new-password" placeholder="Stored encrypted" bind:value={token} /></label>
+              {/if}
+            </div>
+          </section>
+          <section>
+            <h2><span>2</span> Request fields</h2>
+            <p class="hint">Map each destination field to a value. Use dots for nested fields, such as article.title.</p>
+            {#each rows as row, i (row)}
+              <div class="mapping">
+                <label>Destination field<input aria-label={'Destination field ' + (i+1)} required bind:value={row.key} placeholder="article.title" /></label>
+                <label>Source<select aria-label={'Source ' + (i+1)} bind:value={row.source}>
+                  {#each Object.entries(sources) as [key, label] (key)}<option value={key}>{label}</option>{/each}
+                </select></label>
+                <button type="button" class="remove" aria-label={'Remove field ' + (i+1)} disabled={rows.length===1} onclick={() => {rows.splice(i,1);clearFeedback();}}>×</button>
+              </div>
+              {#if row.source === 'literal'}
+                <label>Fixed text<input bind:value={row.literal} /></label>
+                <p class="hint">Channel readers can see this text. Keep secrets in the access token field.</p>
+              {/if}
+            {/each}
+            <button type="button" class="link" onclick={() => {rows.push({key:'',source:'post.link',literal:''});clearFeedback();}}>+ Add field</button>
+          </section>
+          <section>
+            <h2><span>3</span> Response fields</h2>
+            <p class="hint">Where does the receiver return the published ID and link?</p>
+            <div class="auth">
+              <label>External ID path<input required bind:value={idPath} /></label>
+              <label>URL path (optional)<input bind:value={urlPath} /></label>
+            </div>
+          </section>
+        </div>
+        <aside>
+          <section>
+            <h2>Request preview</h2>
+            <p class="hint">Sample content · application/json</p>
+            {#if preview.error}<p class="banner err" role="alert">{preview.error}</p>
+            {:else}<pre>{preview.json}</pre>{/if}
+            <p class="hint">The connection test sends only a HEAD request. Saving fixes the destination and field mappings for this channel.</p>
+            {#if error}<p class="banner err" role="alert">{error}</p>{/if}
+            {#if notice}<p class="success" role="status">{notice}</p>{/if}
+            <div class="actions">
+              <button value="test" disabled={!!preview.error}>{pending==='test' ? 'Testing…' : 'Test connection'}</button>
+              <button value="save" class="primary" disabled={!!preview.error}>{pending==='save' ? 'Saving…' : 'Save channel'}</button>
+              <button type="button" class="link" onclick={() => reset(false)}>Cancel</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </fieldset>
+  </form>
+{:else}
+  {#if error}<p class="banner err" role="alert">{error}</p>{/if}
+  {#if notice}<p class="success" role="status">{notice}</p>{/if}
+  {#if access && !access.custom_http}
+    <p class="banner">Custom HTTP is disabled. Ask your administrator to set CONTENTERA_OMNI_CUSTOM_ENDPOINTS on the API and worker nodes.</p>
+  {:else if access && !access.access.channels}
+    <p class="muted">Channel read permission is required to view saved integrations.</p>
+  {:else if !channels.length && !error}
+    <p class="muted">No custom HTTP channels yet.</p>
+  {/if}
+  <div class="stack">
+    {#each channels as channel (channel.id)}
+      <section>
+        <div class="heading">
+          <div><h2>{channel.name}</h2><p class="muted">POST · {channel.config.endpoint}</p></div>
+          <strong>{channel.status}</strong>
+          {#if access?.access.update_channels && access.custom_http}
+            <button disabled={!!pending} onclick={() => validate(channel)}>{pending === channel.id ? 'Testing…' : 'Test connection'}</button>
+          {/if}
+        </div>
+        <details><summary>View mappings</summary><pre>{JSON.stringify({payload:channel.config.payload,response:channel.config.response},null,2)}</pre></details>
+      </section>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .heading, .actions { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap }
+  .heading { margin-bottom:1.3rem; overflow-wrap:anywhere }
+  .heading h1,.heading h2,p { margin:0 }
+  .eyebrow { color:var(--accent); font-weight:700; font-size:var(--text-sm); margin-bottom:.3rem }
+  fieldset { border:0; padding:0; margin:0; min-width:0 }
+  .columns { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(19rem,1fr); gap:1.25rem; align-items:start }
+  .stack { display:grid; gap:1rem; min-width:0 }
+  section { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-2); padding:1.25rem; min-width:0 }
+  h2 { font-size:1.05rem; display:flex; align-items:center; gap:.65rem }
+  h2 span { background:var(--surface-2); display:grid; place-items:center; border-radius:50%; width:1.6rem;height:1.6rem; font-size:.82rem }
+  label { display:grid; gap:.3rem; min-width:0; margin-top:.8rem; font-weight:600 }
+  input,select { width:100%; color:var(--text); font-size:var(--text-md); font-weight:400 }
+  .auth,.mapping,.endpoint { display:grid; gap:.65rem; align-items:end; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .mapping { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto }
+  .endpoint { grid-template-columns:auto 1fr; align-items:center; gap:0 }
+  .endpoint b { background:var(--surface-2); color:var(--text); padding:.63rem; border-radius:4px 0 0 4px }
+  .remove { font-size:1.2rem; line-height:1; padding:.55rem .75rem }
+  .link { margin-top:.85rem }
+  aside { position:sticky; top:1rem; min-width:0 }
+  pre { background:var(--surface-2); padding:1rem; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:20rem; overflow:auto }
+  .hint { font-size:var(--text-sm); color:var(--text-muted); margin-top:.45rem }
+  .actions { margin-top:1rem; justify-content:start; gap:.6rem }
+  .actions .link { margin:0 }
+  .success { background:var(--ok-bg); color:var(--ok-fg); border-radius:4px; padding:.75rem; margin:1rem 0 }
+  summary { cursor:pointer; color:var(--accent) }
+  .banner { overflow-wrap:anywhere }
+  @media(max-width:1100px){ .columns { grid-template-columns:minmax(0,1fr) } aside {position:static} }
+  @media(max-width:560px){ .auth {grid-template-columns:1fr} section {padding:.85rem} .mapping {grid-template-columns:minmax(0,1fr) auto} .mapping label:nth-child(2){grid-row:2} .remove{grid-row:1;grid-column:2} }
+</style>
