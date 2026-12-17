@@ -6,6 +6,7 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -420,6 +421,8 @@ await step('dark colour scheme renders', async () => {
   await page.emulateMedia({ colorScheme: 'light' });
 });
 
+await step('developer overview, keyboard, mobile and axe in both themes', () => overviewFlow(page, shot));
+
 await step('build, preview, save and recheck a custom channel', () => integrationFlow(page));
 
 await step('sign out returns to the login page and drops the session', async () => {
@@ -434,6 +437,7 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
   await page.getByLabel('Password').fill('contentera-editor');
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/content/);
+  expect(await page.getByRole('link', { name: 'Developer overview' }).count() === 0, 'overview hidden for editors');
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');
   await page.getByTestId('collection-list').getByRole('link', { name: 'articles' }).click();
   await rows().first().waitFor();

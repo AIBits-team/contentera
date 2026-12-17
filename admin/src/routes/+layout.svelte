@@ -65,6 +65,7 @@
   ];
 
   const adminLinks = [
+    { href: '/developer/overview', label: 'Developer overview' },
     { href: '/', label: 'Data model' },
     { href: '/collections/new', label: 'New collection' },
     { href: '/roles', label: 'Roles & permissions' },
