@@ -38,9 +38,13 @@ pub struct OmniConfig {
     pub telegram_api_base: String,
     pub facebook_graph_base: String,
     pub facebook_api_version: String,
+    /// Trusted source for video downloads. Matched by exact URL origin.
+    pub video_origin: Option<String>,
+    #[cfg(feature = "test-support")]
+    pub publishing_mock_base: Option<String>,
     /// Delay between polls while Mastodon processes an uploaded media file.
     pub media_poll_interval: Duration,
-    /// Largest media file downloaded for Mastodon.
+    /// Largest media file downloaded for Mastodon or YouTube.
     pub max_media_bytes: usize,
 }
 
@@ -60,6 +64,9 @@ impl Default for OmniConfig {
             telegram_api_base: TELEGRAM_API_BASE.into(),
             facebook_graph_base: FACEBOOK_GRAPH_BASE.into(),
             facebook_api_version: FACEBOOK_API_VERSION.into(),
+            video_origin: None,
+            #[cfg(feature = "test-support")]
+            publishing_mock_base: None,
             media_poll_interval: Duration::from_secs(2),
             max_media_bytes: 16 * 1024 * 1024,
         }
@@ -158,6 +165,9 @@ impl OmniSettings {
             facebook_api_version: get("CONTENTERA_OMNI_FACEBOOK_API_VERSION")
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(d.facebook_api_version),
+            video_origin: get("CONTENTERA_OMNI_VIDEO_ORIGIN"),
+            #[cfg(feature = "test-support")]
+            publishing_mock_base: None,
             media_poll_interval: d.media_poll_interval,
             max_media_bytes: number(&get, "CONTENTERA_OMNI_MAX_MEDIA_BYTES", d.max_media_bytes)?,
         };

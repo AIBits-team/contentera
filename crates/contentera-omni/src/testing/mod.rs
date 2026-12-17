@@ -1,4 +1,4 @@
-//! Faithful mock servers of the three platforms, for tests and local demos.
+//! Faithful mock servers of the platforms, for tests and local demos.
 //!
 //! Each mock implements the part of the platform's documented API that the
 //! adapters use, checks authentication and the shape of requests like the
@@ -41,6 +41,7 @@ use serde_json::Value;
 
 pub mod facebook;
 pub mod mastodon;
+pub mod publishing;
 pub mod telegram;
 
 pub use facebook::MockFacebook;
