@@ -18,6 +18,8 @@ const JWT_SECRET: &str = "chaos-harness-jwt-secret-0123456789abcdef0123456789";
 pub struct NodeProc {
     pub idx: usize,
     pub id: String,
+    /// `CONTENTERA_ROLE` of the process (`all` by default).
+    pub role: &'static str,
     pub addr: SocketAddr,
     pub log: PathBuf,
     child: Option<Child>,
@@ -70,11 +72,18 @@ impl Cluster {
                 "8".to_string(),
             ),
             ("RUST_LOG".to_string(), "info,sqlx=warn".to_string()),
+            // split mode: a standby scheduler takes over quickly
+            ("CONTENTERA_LEADER_RETRY_MS".to_string(), "500".to_string()),
+            (
+                "CONTENTERA_SCHEDULER_INTERVAL_SECS".to_string(),
+                "1".to_string(),
+            ),
         ];
         let nodes = (0..count)
             .map(|i| NodeProc {
                 idx: i,
                 id: format!("chaos-{}", i + 1),
+                role: "all",
                 addr: SocketAddr::from(([127, 0, 0, 1], ports[i])),
                 log: logs.join(format!("node-{}.log", i + 1)),
                 child: None,
@@ -88,8 +97,29 @@ impl Cluster {
         }
     }
 
+    /// Add a node of `role` after the others (split mode).
+    pub fn add_node(&mut self, logs: &Path, role: &'static str, port: u16) -> usize {
+        let idx = self.nodes.len();
+        let id = format!("chaos-{}-{role}", idx + 1);
+        self.nodes.push(NodeProc {
+            idx,
+            log: logs.join(format!("{id}.log")),
+            id,
+            role,
+            addr: SocketAddr::from(([127, 0, 0, 1], port)),
+            child: None,
+            spawns: 0,
+        });
+        idx
+    }
+
+    /// The addresses of the nodes that serve the API (the load goes there).
     pub fn addrs(&self) -> Vec<SocketAddr> {
-        self.nodes.iter().map(|n| n.addr).collect()
+        self.nodes
+            .iter()
+            .filter(|n| matches!(n.role, "all" | "api"))
+            .map(|n| n.addr)
+            .collect()
     }
 
     pub fn is_running(&self, idx: usize) -> bool {
@@ -115,6 +145,7 @@ impl Cluster {
         let child = Command::new(&self.bin)
             .envs(self.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .env("CONTENTERA_NODE_ID", &n.id)
+            .env("CONTENTERA_ROLE", n.role)
             .env("CONTENTERA_BIND", n.addr.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
