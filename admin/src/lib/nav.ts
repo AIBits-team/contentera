@@ -33,13 +33,13 @@ export const USER_HOME = '/content';
 export const DEVELOPER_HOME = '/developer/overview';
 
 const USER_PREFIXES = ['/content', '/integrations', '/change-sets', '/agent'];
-const DEVELOPER_PREFIXES = ['/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
+const DEVELOPER_PREFIXES = ['/developer', '/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
 
 const under = (prefix: string, path: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 /** Which portal a path belongs to. Paths in neither (the login page) belong to the User portal. */
 export function portalForPath(path: string): Portal {
-  if (path === '/' || path === DEVELOPER_HOME || DEVELOPER_PREFIXES.some((p) => under(p, path))) return 'developer';
+  if (path === '/' || DEVELOPER_PREFIXES.some((p) => under(p, path))) return 'developer';
   if (USER_PREFIXES.some((p) => under(p, path))) return 'user';
   return 'user';
 }
@@ -76,7 +76,14 @@ export const DEVELOPER_GROUPS: NavGroup[] = [
       { href: '/collections/new', label: 'New collection', icon: 'plus' }
     ]
   },
-  { title: 'Agents and MCP', links: [{ href: '/agents', label: 'Agents', icon: 'bot' }] },
+  {
+    title: 'Agents and MCP',
+    links: [
+      { href: '/agents', label: 'Agents', icon: 'bot' },
+      { href: '/developer/mcp', label: 'MCP servers', icon: 'db' },
+      { href: '/developer/evals', label: 'Evals', icon: 'check' }
+    ]
+  },
   {
     title: 'Access',
     links: [

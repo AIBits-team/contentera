@@ -1535,7 +1535,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
       };
       applyAgentFields(agent, b);
       state.agents.push(agent);
-      return data(201, agent);
+      return data(201, withUsage(agent));
     }
     return null;
   }
@@ -1548,7 +1548,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
       if (Object.keys(b).length === 0) fail(400, 'invalid_operation', 'nothing to update');
       applyAgentFields(agent, b);
       agent.updated_at = nowIso();
-      return data(200, agent);
+      return data(200, withUsage(agent));
     }
     if (method === 'DELETE') {
       state.agents = state.agents.filter((a) => a !== agent);
@@ -1560,7 +1560,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
   if ((sub === 'pause' || sub === 'resume') && method === 'POST' && !tokenId) {
     agent.status = sub === 'pause' ? 'paused' : 'active';
     agent.updated_at = nowIso();
-    return data(200, agent);
+    return data(200, withUsage(agent));
   }
   if (sub !== 'tokens') return null;
   if (!tokenId) {

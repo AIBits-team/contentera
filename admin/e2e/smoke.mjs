@@ -6,6 +6,7 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { createServer } from 'node:http';
@@ -437,6 +438,8 @@ await step('dark colour scheme renders', async () => {
 });
 
 await step('developer overview, keyboard, mobile and axe in both themes', () => overviewFlow(page, shot));
+
+await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
 
 await step('build, preview, save and recheck a custom channel', async () => {
   await portal('User');
