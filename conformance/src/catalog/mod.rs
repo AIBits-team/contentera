@@ -7,6 +7,7 @@ mod flex;
 mod hybrid;
 mod lists;
 mod perms;
+mod relations;
 mod schema;
 mod versions;
 mod workflow;
@@ -35,6 +36,7 @@ pub fn all() -> Vec<Scenario> {
     v.extend(flex::scenarios());
     v.extend(hybrid);
     v.extend(hybrid::scenarios());
+    v.extend(relations::scenarios());
     // Report order: a group's scenarios stay together whichever module wrote them.
     const ORDER: [&str; 10] = [
         "list", "get", "write", "err", "perm", "schema", "workflow", "versions", "flex", "hybrid",

@@ -53,6 +53,7 @@ pub struct CollectionSpec {
     pub name: &'static str,
     /// The `fields` array of the request.
     pub fields: Json,
+    pub relations: Option<Json>,
     /// Created with `"workflow": "draft_publish"` (ADR-013).
     pub workflow: bool,
 }
@@ -137,8 +138,18 @@ impl Fixture {
         Fixture::default()
     }
 
-    pub fn collection(mut self, name: &'static str, fields: Json) -> Self {
+    pub fn collection(self, name: &'static str, fields: Json) -> Self {
+        self.related_collection(name, fields, None)
+    }
+
+    pub fn related_collection(
+        mut self,
+        name: &'static str,
+        fields: Json,
+        relations: Option<Json>,
+    ) -> Self {
         self.collections.push(CollectionSpec {
+            relations,
             name,
             fields,
             workflow: false,
@@ -153,6 +164,7 @@ impl Fixture {
         self.collections.push(CollectionSpec {
             name,
             fields,
+            relations: None,
             workflow: true,
         });
         self
@@ -193,6 +205,8 @@ pub enum Expect {
     /// Anything at all: only the agreement of the protocols is checked. For
     /// matrices where writing every expectation down would hide the point.
     Any,
+    Data(Json),
+    InvalidReference(Json),
     /// Success, whatever the data.
     Ok,
     /// Success with `null` (a `get` of a missing or invisible row).

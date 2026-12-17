@@ -32,6 +32,7 @@ pub enum Raw {
     Err {
         code: String,
         status: u16,
+        details: Json,
     },
     /// The operation cannot be written in this protocol; nothing was sent.
     NotExpressible(String),
@@ -130,7 +131,12 @@ pub async fn run(client: &Client, snapshot: &SchemaSnapshot, proto: Proto, op: &
     let parity = parity_for(snapshot, op);
     match proto {
         Proto::Rest => {
-            let r = parity.rest_request(op);
+            let mut r = parity.rest_request(op);
+            if let Op::Get { fields, .. } = op
+                && let Some((relation, _)) = fields.iter().find_map(|f| f.split_once('.'))
+            {
+                r.path.push_str(&format!("&expand={relation}"));
+            }
             let headers: Vec<(String, String)> = r
                 .body
                 .iter()
@@ -146,17 +152,61 @@ pub async fn run(client: &Client, snapshot: &SchemaSnapshot, proto: Proto, op: &
                         .unwrap_or_default(),
                 )
                 .await;
-            let out = parity.rest_outcome(
-                op,
-                &RestReply {
-                    status: reply.status,
-                    body: reply.json(),
-                },
-            );
-            from_gql(out)
+            let reply = RestReply {
+                status: reply.status,
+                body: reply.json(),
+            };
+            with_details(from_gql(parity.rest_outcome(op, &reply)), || {
+                reply.body["error"]["details"].clone()
+            })
         }
         Proto::GraphQl => {
-            let GraphqlRequest { query, variables } = parity.graphql_request(op);
+            let mut selection = op.clone();
+            let mut ids = Vec::new();
+            let mut pages = Vec::new();
+            let def = snapshot.collection(collection_of(op));
+            if let Op::Get { fields, .. } | Op::Create { fields, .. } | Op::Update { fields, .. } =
+                &mut selection
+            {
+                for field in fields {
+                    if let Some((name, child)) = field.split_once('.') {
+                        if def.is_some_and(|c| c.relations.iter().any(|r| r.name == name)) {
+                            *field = format!("{name} {{ {child} }}");
+                        } else {
+                            pages.push(name.to_owned());
+                            *field = format!("{name} {{ items {{ {child} }} }}");
+                        }
+                    } else if def.is_some_and(|c| {
+                        c.relations
+                            .iter()
+                            .any(|r| r.name == *field && r.is_many_to_many())
+                    }) {
+                        ids.push(field.clone());
+                        field.push_str(" { id }");
+                    }
+                }
+            }
+            // GraphQL filters on related rows. For an unrestricted principal
+            // a matching target id means membership, and no target means empty.
+            if let Op::List(l) = &mut selection
+                && let Some(filter) = &mut l.filter
+                && let Some(obj) = filter.as_object()
+                && obj.len() == 1
+                && let Some((key, test)) = obj.iter().next()
+                && test.as_object().is_some_and(|o| o.len() == 1)
+                && def.is_some_and(|c| {
+                    c.relations
+                        .iter()
+                        .any(|r| r.name == *key && r.is_many_to_many())
+                })
+            {
+                if let Some(id) = test.get("_contains") {
+                    *filter = json!({key:{"id":{"_eq":id}}});
+                } else if test.get("_empty") == Some(&Json::Bool(true)) {
+                    *filter = json!({"_not":{key:{"id":{"_nnull":true}}}});
+                }
+            }
+            let GraphqlRequest { query, variables } = parity.graphql_request(&selection);
             let (_, body) = client
                 .json(
                     "POST",
@@ -164,9 +214,27 @@ pub async fn run(client: &Client, snapshot: &SchemaSnapshot, proto: Proto, op: &
                     Some(&json!({"query": query, "variables": variables})),
                 )
                 .await;
-            from_gql(parity.graphql_outcome(op, &body))
+            let mut raw = with_details(from_gql(parity.graphql_outcome(op, &body)), || {
+                body["errors"][0]["extensions"]["details"].clone()
+            });
+            if let Raw::Ok { data, .. } = &mut raw {
+                for key in ids {
+                    if let Some(rows) = data[&key].as_array_mut() {
+                        for row in rows {
+                            *row = row["id"].take();
+                        }
+                    }
+                }
+                for key in pages {
+                    data[&key] = data[&key]["items"].take();
+                }
+            }
+            raw
         }
         Proto::Soap11 | Proto::Soap12 => {
+            if matches!(op,Op::Get{fields,..} if fields.iter().any(|f|f.contains('.'))) {
+                return Raw::NotExpressible("SOAP has no expand".into());
+            }
             let version = if proto == Proto::Soap11 {
                 SoapVersion::V11
             } else {
@@ -178,12 +246,29 @@ pub async fn run(client: &Client, snapshot: &SchemaSnapshot, proto: Proto, op: &
             };
             let req = contentera_soap::parity::soap_request(snapshot, &call, version);
             let reply = send(client, req).await;
-            from_soap(
+            let raw = from_soap(
                 op,
                 contentera_soap::parity::soap_outcome(snapshot, &call, &reply),
-            )
+            );
+            with_details(raw, || {
+                contentera_soap::client::parse_response(snapshot, collection_of(op), &reply.body)
+                    .err()
+                    .and_then(|e| e.details)
+                    .unwrap_or_default()
+            })
         }
     }
+}
+
+// Other errors still compare by code and status. ADR-019 also guarantees
+// the field, relation and target in invalid_reference responses.
+fn with_details(mut raw: Raw, read: impl FnOnce() -> Json) -> Raw {
+    if let Raw::Err { code, details, .. } = &mut raw
+        && code == "invalid_reference"
+    {
+        *details = read();
+    }
+    raw
 }
 
 async fn send(client: &Client, r: HttpRequest) -> HttpReply {
@@ -197,7 +282,11 @@ async fn send(client: &Client, r: HttpRequest) -> HttpReply {
 fn from_gql(o: GqlOutcome) -> Raw {
     match o {
         GqlOutcome::Ok { data, total_count } => Raw::Ok { data, total_count },
-        GqlOutcome::Err { code, status } => Raw::Err { code, status },
+        GqlOutcome::Err { code, status } => Raw::Err {
+            code,
+            status,
+            details: Json::Null,
+        },
     }
 }
 
@@ -223,7 +312,11 @@ fn from_soap(op: &Op, o: SoapOutcome) -> Raw {
             {
                 ok(Json::Null)
             } else {
-                Raw::Err { code, status }
+                Raw::Err {
+                    code,
+                    status,
+                    details: Json::Null,
+                }
             }
         }
         SoapOutcome::Deleted => ok(Json::Null),
