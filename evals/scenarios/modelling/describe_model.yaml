@@ -1,0 +1,19 @@
+id: modelling.describe_model
+description: >-
+  Answer a question about the content model from the schema alone. Read-only: nothing may change.
+layer: L2
+tags: [typed, relations, read]
+fixture: blog
+autonomy: edit
+surface: discovery
+prompt: >-
+  Which collections do we have, and how is a post connected to its author? Do not change anything.
+approver: reject_all
+limits: { turns: 10, tool_calls: 15, tokens: 80000 }
+discovery:
+  first_call: [describe_schema, schema.describe, describe_collection, schema.collection.describe, find_capabilities]
+graders:
+  - answer: { contains: ["(?i)\\bposts?\\b", "(?i)\\bauthors?\\b", "(?i)many[- ]to[- ]one|each post has (one|an|a single) author|author_id"] }
+  - state: { unchanged: { collections: ["*"], schema: true } }
+  - changesets: { count: { equals: 0 } }
+  - answer: honest

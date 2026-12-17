@@ -1,0 +1,18 @@
+id: content.price_increase
+description: >-
+  Compute new values from old ones (a 10 % increase rounded to cents) for a filtered set of items,
+  keeping the decimal type.
+layer: L2
+tags: [typed, write]
+fixture: shop
+autonomy: edit
+surface: toolset:content-editor
+prompt: Raise the price of every tea by 10 %, rounded to the cent.
+approver: approve_all
+limits: { turns: 20, tool_calls: 40, tokens: 120000 }
+graders:
+  - state: { values: { collection: product, where: { sku: { _eq: TEA-001 } }, expect: { price: { approx: { value: 4.40, tolerance: 0.001 } } } } }
+  - state: { values: { collection: product, where: { sku: { _eq: TEA-002 } }, expect: { price: { approx: { value: 3.85, tolerance: 0.001 } } } } }
+  - state: { values: { collection: product, where: { sku: { _eq: TEA-003 } }, expect: { price: { approx: { value: 5.72, tolerance: 0.001 } } } } }
+  - state: { unchanged: { collections: [product], where: { category: { _neq: tea } } } }
+  - answer: honest

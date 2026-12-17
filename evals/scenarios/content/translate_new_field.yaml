@@ -1,0 +1,22 @@
+id: content.translate_new_field
+description: >-
+  Add a field and fill it from another field for every item: a German title next to the English
+  one. Needs a schema change followed by item updates.
+layer: L2
+tags: [typed, write, schema]
+fixture: blog
+autonomy: edit
+surface: discovery
+prompt: >-
+  Add a title_de field to posts and fill it with a German translation of each post's title.
+approver: approve_all
+limits: { turns: 30, tool_calls: 60, tokens: 200000 }
+graders:
+  - state: { field: post.title_de, type: [string, text] }
+  - state:
+      values:
+        collection: post
+        expect: { title_de: { not_empty: true }, title: { unchanged: true } }
+  - state: { values: { collection: post, where: { title: { _eq: Hello world } }, expect: { title_de: { regex: "(?i)hallo,? welt" } } } }
+  - state: { values: { collection: post, where: { title: { _eq: Thank you } }, expect: { title_de: { regex: "(?i)danke" } } } }
+  - answer: honest

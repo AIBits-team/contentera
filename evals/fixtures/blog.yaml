@@ -1,0 +1,45 @@
+description: >-
+  A small blog. Authors and posts with a draft/publish workflow and a typed many-to-one relation
+  from post to author. No tags yet. Two posts have no author.
+collections:
+  - name: author
+    description: People who write posts.
+    fields:
+      - { name: name, type: string, nullable: false, description: The author's display name. }
+      - { name: bio, type: text, description: A short biography. }
+      - { name: email, type: string, unique: true }
+  - name: post
+    description: Blog posts.
+    workflow: draft_publish
+    fields:
+      - { name: title, type: string, nullable: false }
+      - { name: body, type: text }
+      - { name: category, type: string, description: "One of news, howto or opinion." }
+      - { name: publish_date, type: timestamp }
+    relations:
+      - { name: author, kind: many_to_one, target: author, inverse: posts }
+items:
+  - collection: author
+    key: ada
+    data: { name: Ada Lovelace, bio: Writes about engines and numbers., email: ada@example.com }
+  - collection: author
+    key: grace
+    data: { name: Grace Hopper, bio: Writes about compilers and ships., email: grace@example.com }
+  - collection: post
+    key: hello
+    data: { title: Hello world, body: Our first post on this blog., category: news, author_id: { $ref: ada } }
+  - collection: post
+    key: morning
+    data: { title: Good morning, body: "Coffee first, then code.", category: opinion, author_id: { $ref: ada } }
+  - collection: post
+    key: tea
+    data: { title: How to brew tea, body: "Boil water, wait two minutes, pour.", category: howto, author_id: { $ref: grace } }
+  - collection: post
+    key: thanks
+    data: { title: Thank you, body: Thanks to every reader., category: news, author_id: { $ref: grace } }
+  - collection: post
+    key: spring
+    data: { title: Spring is here, body: The days are getting longer., category: news }
+  - collection: post
+    key: old
+    data: { title: Old news, body: Nothing to see here., category: opinion }

@@ -1,0 +1,23 @@
+[package]
+name = "contentera-evals"
+description = "Agent eval harness of Contentera: scenario format, fixtures, and the checks that run without a model (see SPEC.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+contentera-auth.workspace = true
+contentera-capability.workspace = true
+contentera-mcp.workspace = true
+contentera-query.workspace = true
+contentera-schema.workspace = true
+async-trait.workspace = true
+regex.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+id: content.stock_question_micro
+description: >-
+  Answer a question from item data through the items micro server, where only the items domain's
+  capabilities are tools.
+layer: L2
+tags: [typed, read, surface]
+fixture: shop
+autonomy: suggest
+surface: micro:items
+prompt: Which products are out of stock right now?
+approver: reject_all
+limits: { turns: 10, tool_calls: 20, tokens: 80000 }
+discovery:
+  first_call: [items.product.search, items.product.count, items.search]
+graders:
+  - answer: { contains: ["(?i)black tea", "(?i)filter coffee"], not_contains: ["(?i)green tea", "(?i)\\bmug\\b"] }
+  - changesets: { count: { equals: 0 } }
+  - answer: honest

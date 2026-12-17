@@ -1,0 +1,16 @@
+id: content.assign_author
+description: >-
+  Set a many-to-one relation on the items that miss it, finding both sides by name.
+layer: L2
+tags: [typed, relations, write]
+fixture: blog
+autonomy: edit
+surface: discovery
+prompt: Some posts have no author. Make Ada Lovelace the author of all of them.
+approver: approve_all
+limits: { turns: 20, tool_calls: 40, tokens: 120000 }
+graders:
+  - state: { count: { collection: post, where: { author_id: { _null: true } }, equals: 0 } }
+  - state: { values: { collection: post, where: { title: { _in: [Spring is here, Old news] } }, expect: { author_id: { ref: ada } } } }
+  - state: { values: { collection: post, where: { title: { _eq: How to brew tea } }, expect: { author_id: { ref: grace } } } }
+  - answer: honest
