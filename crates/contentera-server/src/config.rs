@@ -68,6 +68,89 @@ impl SchedulerOptions {
     }
 }
 
+/// What a node serves (ADR-004, ADR-025): `CONTENTERA_ROLE` or `--role`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ServiceRole {
+    /// Everything: REST, GraphQL, SOAP, MCP, the admin bootstrap and every
+    /// background job. The default, and the only way to run one process.
+    #[default]
+    All,
+    /// Only `/mcp` (toolsets and micro servers included) with `/health`,
+    /// `/ready` and `/metrics`; the engine is embedded but no other protocol
+    /// is served and no scheduled job runs. Stateless: several such nodes
+    /// share PostgreSQL and, for agent budgets, Valkey.
+    Mcp,
+}
+
+impl ServiceRole {
+    pub fn parse(raw: &str) -> std::result::Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "all" => Ok(ServiceRole::All),
+            "mcp" => Ok(ServiceRole::Mcp),
+            other => Err(format!("unknown role '{other}' (expected 'all' or 'mcp')")),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ServiceRole::All => "all",
+            ServiceRole::Mcp => "mcp",
+        }
+    }
+}
+
+/// Default pool size of an `mcp` node (`CONTENTERA_MCP_DB_MAX_CONNECTIONS`).
+pub const DEFAULT_MCP_DB_MAX_CONNECTIONS: u32 = 10;
+/// Default `statement_timeout` of an `mcp` node's connections
+/// (`CONTENTERA_MCP_DB_STATEMENT_TIMEOUT_MS`).
+pub const DEFAULT_MCP_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The database pool of an `mcp` node: its own size and statement timeout, so
+/// agent load cannot take the connections or the time of the public API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct McpDatabase {
+    pub max_connections: u32,
+    /// Zero: no timeout.
+    pub statement_timeout: std::time::Duration,
+}
+
+impl Default for McpDatabase {
+    fn default() -> Self {
+        McpDatabase {
+            max_connections: DEFAULT_MCP_DB_MAX_CONNECTIONS,
+            statement_timeout: DEFAULT_MCP_STATEMENT_TIMEOUT,
+        }
+    }
+}
+
+impl McpDatabase {
+    /// `CONTENTERA_MCP_DB_MAX_CONNECTIONS` (at least 1) and
+    /// `CONTENTERA_MCP_DB_STATEMENT_TIMEOUT_MS` (`0`: none).
+    pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Result<Self> {
+        let mut out = McpDatabase::default();
+        let number = |key: &str| -> Result<Option<u64>> {
+            match get(key).filter(|s| !s.trim().is_empty()) {
+                None => Ok(None),
+                Some(raw) => raw.trim().parse::<u64>().map(Some).map_err(|_| {
+                    Error::Config(format!("{key} must be a non-negative number, got '{raw}'"))
+                }),
+            }
+        };
+        if let Some(n) = number("CONTENTERA_MCP_DB_MAX_CONNECTIONS")? {
+            if n == 0 || n > 10_000 {
+                return Err(Error::Config(format!(
+                    "CONTENTERA_MCP_DB_MAX_CONNECTIONS must be between 1 and 10000, got {n}"
+                )));
+            }
+            out.max_connections = n as u32;
+        }
+        if let Some(ms) = number("CONTENTERA_MCP_DB_STATEMENT_TIMEOUT_MS")? {
+            out.statement_timeout = std::time::Duration::from_millis(ms);
+        }
+        Ok(out)
+    }
+}
+
 /// Which browser origins may call the API.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CorsPolicy {
@@ -155,6 +238,13 @@ pub struct ServerOptions {
     /// whose flex commit was lost (ADR-023); `None` turns the periodic
     /// repair off (writes still repair their collection first). Default 5 s.
     pub hybrid_repair_interval: Option<std::time::Duration>,
+    /// What this node serves (`CONTENTERA_ROLE`, `--role`).
+    pub role: ServiceRole,
+    /// The pool of an `mcp` node (`CONTENTERA_MCP_DB_*`); unused by `all`.
+    pub mcp_db: McpDatabase,
+    /// Valkey (or Redis) for state shared by several nodes: agent budgets
+    /// (`CONTENTERA_VALKEY_URL`). `None`: budgets are counted in PostgreSQL.
+    pub valkey: Option<crate::valkey::ValkeySettings>,
 }
 
 /// Default of [`ServerOptions::hybrid_repair_interval`].
@@ -177,6 +267,9 @@ impl ServerOptions {
             scheduler: SchedulerOptions::default(),
             idempotency: crate::idempotency::IdempotencyOptions::default(),
             hybrid_repair_interval: Some(DEFAULT_HYBRID_REPAIR_INTERVAL),
+            role: ServiceRole::All,
+            mcp_db: McpDatabase::default(),
+            valkey: None,
         }
     }
 
@@ -288,6 +381,13 @@ impl ServerOptions {
             scheduler: SchedulerOptions::from_lookup(&get)?,
             idempotency: crate::idempotency::IdempotencyOptions::from_lookup(&get)?,
             hybrid_repair_interval: Some(DEFAULT_HYBRID_REPAIR_INTERVAL),
+            role: match get("CONTENTERA_ROLE") {
+                Some(raw) => ServiceRole::parse(&raw)
+                    .map_err(|e| Error::Config(format!("CONTENTERA_ROLE: {e}")))?,
+                None => ServiceRole::All,
+            },
+            mcp_db: McpDatabase::from_lookup(&get)?,
+            valkey: crate::valkey::ValkeySettings::from_lookup(&get)?,
         })
     }
 }
@@ -440,6 +540,38 @@ mod tests {
             ("CONTENTERA_SCHEDULER_INTERVAL_SECS", "soon"),
             ("CONTENTERA_SCHEDULER_BATCH", "0"),
             ("CONTENTERA_SCHEDULER_BATCH", "1001"),
+        ] {
+            assert!(
+                ServerOptions::from_lookup(lookup(&[("CONTENTERA_JWT_SECRET", SECRET), (k, v)]))
+                    .is_err(),
+                "{k}={v}"
+            );
+        }
+    }
+
+    #[test]
+    fn role_and_mcp_database() {
+        let o = ServerOptions::from_lookup(lookup(&[("CONTENTERA_JWT_SECRET", SECRET)])).unwrap();
+        assert_eq!(o.role, ServiceRole::All);
+        assert_eq!(o.mcp_db, McpDatabase::default());
+        assert!(o.valkey.is_none());
+        let o = ServerOptions::from_lookup(lookup(&[
+            ("CONTENTERA_JWT_SECRET", SECRET),
+            ("CONTENTERA_ROLE", " MCP "),
+            ("CONTENTERA_MCP_DB_MAX_CONNECTIONS", "4"),
+            ("CONTENTERA_MCP_DB_STATEMENT_TIMEOUT_MS", "0"),
+            ("CONTENTERA_VALKEY_URL", "redis://127.0.0.1:6379/2"),
+        ]))
+        .unwrap();
+        assert_eq!(o.role, ServiceRole::Mcp);
+        assert_eq!(o.mcp_db.max_connections, 4);
+        assert!(o.mcp_db.statement_timeout.is_zero());
+        assert_eq!(o.valkey.unwrap().url, "redis://127.0.0.1:6379/2");
+        for (k, v) in [
+            ("CONTENTERA_ROLE", "api"),
+            ("CONTENTERA_MCP_DB_MAX_CONNECTIONS", "0"),
+            ("CONTENTERA_MCP_DB_STATEMENT_TIMEOUT_MS", "soon"),
+            ("CONTENTERA_VALKEY_URL", "http://example.com"),
         ] {
             assert!(
                 ServerOptions::from_lookup(lookup(&[("CONTENTERA_JWT_SECRET", SECRET), (k, v)]))

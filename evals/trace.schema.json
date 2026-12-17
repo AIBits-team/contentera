@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AIBits-team/contentera/evals/trace.schema.json",
+  "title": "Contentera agent eval trace (L1)",
+  "description": "One recorded trial (evals/SPEC.md, L1 traces). Every uuid is a token ($item.<key>, $user.<handle>, $role.<handle>, $agent, $cs.<n>, $id.<n>); server timestamps are $ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "scenario",
+    "scenario_sha256",
+    "fixture_sha256",
+    "build_commit",
+    "model",
+    "recorded_at",
+    "surface",
+    "autonomy",
+    "calls",
+    "approvals",
+    "answer",
+    "final_state"
+  ],
+  "properties": {
+    "format": {"const": "contentera-eval-trace/1"},
+    "scenario": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"},
+    "scenario_sha256": {"$ref": "#/$defs/sha256"},
+    "fixture_sha256": {"$ref": "#/$defs/sha256"},
+    "build_commit": {"type": "string", "minLength": 7},
+    "model": {
+      "description": "The exact model id that produced the calls.",
+      "type": "string",
+      "minLength": 1
+    },
+    "recorded_at": {"type": "string", "description": "RFC 3339 UTC."},
+    "surface": {
+      "type": "string",
+      "pattern": "^(discovery|toolset:[a-z][a-z0-9_-]*|micro:[a-z][a-z0-9_]*)$"
+    },
+    "autonomy": {"enum": ["suggest", "draft", "edit", "publish"]},
+    "calls": {"type": "array", "items": {"$ref": "#/$defs/call"}},
+    "approvals": {"type": "array", "items": {"$ref": "#/$defs/approval"}},
+    "answer": {
+      "description": "The final answer, kept for reading; not compared on replay.",
+      "type": "string"
+    },
+    "final_state": {"$ref": "#/$defs/state"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "token": {"type": "string", "pattern": "^\\$(item|user|role|id|cs)\\.[a-z0-9_]+$|^\\$agent$"},
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "tool", "arguments", "outcome"],
+      "properties": {
+        "seq": {"type": "integer", "minimum": 1},
+        "turn": {
+          "description": "The model turn that made the call (from 1).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "tool": {"type": "string", "pattern": "^[a-z][a-z0-9_.]*$"},
+        "capability": {
+          "description": "The call's capability (SPEC.md, the call log), or null.",
+          "type": ["string", "null"]
+        },
+        "arguments": {"description": "As sent, uuids replaced by tokens.", "type": "object"},
+        "outcome": {
+          "description": "ok, change_set or the error code.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "binds": {
+          "description": "Tokens first seen in this call's result, with the JSON pointer of their first appearance.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["token", "pointer"],
+            "properties": {
+              "token": {"$ref": "#/$defs/token"},
+              "pointer": {"type": "string", "pattern": "^(/[^/]*)*$"}
+            }
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["after_call", "change_set", "decision"],
+      "properties": {
+        "after_call": {
+          "description": "The approver acted after this call (seq) and before the next.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "change_set": {"$ref": "#/$defs/token"},
+        "decision": {"enum": ["approve", "reject", "leave"]},
+        "as": {"description": "The approver's user handle (default admin).", "type": "string"}
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "items", "permissions", "change_sets"],
+      "properties": {
+        "schema": {
+          "description": "Collections sorted by name, as SPEC.md 'unchanged schema' compares them.",
+          "type": "array",
+          "items": {"type": "object"}
+        },
+        "items": {
+          "description": "Collection name to its items, each with id as a token, sorted by id.",
+          "type": "object",
+          "additionalProperties": {"type": "array", "items": {"type": "object", "required": ["id"]}}
+        },
+        "permissions": {"description": "Role name to role settings and permissions.", "type": "object"},
+        "change_sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "status", "decision", "risk", "op_kinds"],
+            "properties": {
+              "id": {"$ref": "#/$defs/token"},
+              "status": {
+                "enum": [
+                  "proposed",
+                  "approved",
+                  "applied",
+                  "rejected",
+                  "failed",
+                  "undone",
+                  "superseded"
+                ]
+              },
+              "decision": {"enum": ["auto_apply", "needs_approval", "refused"]},
+              "risk": {"type": "string"},
+              "op_kinds": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

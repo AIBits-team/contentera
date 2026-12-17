@@ -194,7 +194,7 @@ async fn propose(
 ) -> Result<Response, ApiError> {
     let mut author = author_of(&who, &headers);
     // One proposal, whatever happens to it (ADR-015).
-    budget::consume(&st.auth, &st.audit, &who, Budget::Proposals).await?;
+    budget::consume(&st.budgets, &st.auth, &st.audit, &who, Budget::Proposals).await?;
     // Informational for people; an agent always acts for its owner.
     if author.kind != AuthorKind::Agent {
         author.on_behalf_of = body.on_behalf_of;
@@ -402,7 +402,7 @@ async fn undo(
     visible(&st.changesets.get(id).await?, &who, &st).await?;
     let author = author_of(&who, &headers);
     // An undo requested by an agent is one more proposal (ADR-015).
-    budget::consume(&st.auth, &st.audit, &who, Budget::Proposals).await?;
+    budget::consume(&st.budgets, &st.auth, &st.audit, &who, Budget::Proposals).await?;
     let proposed = st.changesets.undo(id, &who, author).await?;
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&proposed.change_set]).await;

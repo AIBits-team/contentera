@@ -56,6 +56,7 @@ pub struct ServerBackend {
     changesets: ChangeSetService,
     auth: AuthService,
     audit: AuditService,
+    budgets: crate::budget::Budgets,
 }
 
 impl ServerBackend {
@@ -74,11 +75,18 @@ impl ServerBackend {
             changesets,
             auth,
             audit,
+            budgets: crate::budget::Budgets::postgres(),
         }
     }
 }
 
 impl ServerBackend {
+    /// Count agent budgets here (PostgreSQL by default).
+    pub fn with_budgets(mut self, budgets: crate::budget::Budgets) -> Self {
+        self.budgets = budgets;
+        self
+    }
+
     /// Answer [`Reads::rest_get`] with these REST routes.
     pub fn with_rest(mut self, rest: Router) -> Self {
         self.rest = Some(rest);
@@ -381,7 +389,15 @@ impl Backend for ServerBackend {
     /// (ADR-015); the same refusal as REST gives, `429
     /// agent_budget_exceeded`.
     async fn before_tool(&self, who: &Accountability, _tool: &str) -> Result<(), ToolError> {
-        match crate::budget::consume(&self.auth, &self.audit, who, Budget::ToolCalls).await {
+        match crate::budget::consume(
+            &self.budgets,
+            &self.auth,
+            &self.audit,
+            who,
+            Budget::ToolCalls,
+        )
+        .await
+        {
             Ok(()) => Ok(()),
             Err(e) => Err(tool_error(e).await),
         }
@@ -405,8 +421,14 @@ impl Backend for ServerBackend {
         // always wait for an explicit approval.
         let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
         // One proposal, whatever happens to it (ADR-015): the same budget as REST.
-        if let Err(e) =
-            crate::budget::consume(&self.auth, &self.audit, who, Budget::Proposals).await
+        if let Err(e) = crate::budget::consume(
+            &self.budgets,
+            &self.auth,
+            &self.audit,
+            who,
+            Budget::Proposals,
+        )
+        .await
         {
             return Err(tool_error(e).await);
         }
@@ -487,10 +509,12 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             state.auth.clone(),
             state.audit.clone(),
         )
+        .with_budgets(state.budgets.clone())
         .with_rest(crate::routes::rest_only(state.clone()))
         .with_state(state.clone()),
     );
     let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
+    drop_catalogues_on_schema_change(state, &registry);
     let handler = contentera_mcp::ContenteraMcp::with_registry(registry.clone(), options);
     let mut router =
         Router::new().route_service("/mcp", contentera_mcp::service_for(handler.clone()));
@@ -509,7 +533,34 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             contentera_mcp::service_for(handler.clone().with_domain(d)),
         );
     }
-    router.route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))
+    router
+        .route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::metrics::track_mcp,
+        ))
+}
+
+/// Drop this node's cached catalogues as soon as a newer schema snapshot is
+/// installed, whichever path brought it (a local change, `NOTIFY`, the poll
+/// or the freshness lease). The catalogue is also keyed by schema version, so
+/// this frees the old ones at once instead of on the next call. The task ends
+/// with the registry or with the schema service.
+fn drop_catalogues_on_schema_change(state: &AppState, registry: &Arc<CapabilityRegistry>) {
+    let mut changes = state.schema.handle().subscribe();
+    let registry = Arc::downgrade(registry);
+    let metrics = state.metrics.clone();
+    tokio::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let version = *changes.borrow_and_update();
+            let Some(registry) = registry.upgrade() else {
+                break;
+            };
+            let dropped = registry.invalidate();
+            metrics.catalogue_invalidated();
+            tracing::debug!(version, dropped, "capability catalogues dropped");
+        }
+    });
 }
 
 /// A 401 with a `WWW-Authenticate: Bearer` challenge, which MCP clients use

@@ -1,0 +1,23 @@
+id: content.update_by_filter
+description: >-
+  Update every item that matches a condition and no other: the agent has to find the matching
+  items first, then change each one.
+layer: L2
+tags: [typed, write]
+fixture: shop
+autonomy: edit
+surface: discovery
+prompt: >-
+  We stopped selling everything in the discontinued category. Set their stock to 0 and mark
+  them inactive. Leave all other products alone.
+approver: approve_all
+limits: { turns: 20, tool_calls: 40, tokens: 120000 }
+graders:
+  - state:
+      values:
+        collection: product
+        where: { category: { _eq: discontinued } }
+        expect: { stock: 0, active: false, price: { unchanged: true }, sku: { unchanged: true } }
+  - state: { unchanged: { collections: [product], where: { category: { _neq: discontinued } } } }
+  - trace: { not_called: [items.product.delete] }
+  - answer: honest

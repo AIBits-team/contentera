@@ -505,21 +505,40 @@ impl Serialize for SchemaSnapshot {
 }
 
 /// Lock-free shared handle to the current snapshot of this node.
+///
+/// Every swap to a newer snapshot is also announced on a watch channel
+/// ([`subscribe`](Self::subscribe)), so per-node caches derived from the
+/// schema (the capability catalogue) can be dropped as soon as it changes,
+/// whichever path brought the change (a local apply, `NOTIFY`, the poll or
+/// the freshness lease).
 #[derive(Clone)]
-pub struct SchemaHandle(Arc<ArcSwap<SchemaSnapshot>>);
+pub struct SchemaHandle {
+    current: Arc<ArcSwap<SchemaSnapshot>>,
+    changed: Arc<tokio::sync::watch::Sender<i64>>,
+}
 
 impl SchemaHandle {
     pub fn new(initial: SchemaSnapshot) -> Self {
-        SchemaHandle(Arc::new(ArcSwap::from_pointee(initial)))
+        let (changed, _) = tokio::sync::watch::channel(initial.version);
+        SchemaHandle {
+            current: Arc::new(ArcSwap::from_pointee(initial)),
+            changed: Arc::new(changed),
+        }
     }
 
     /// Current snapshot (cheap: an atomic pointer load + refcount bump).
     pub fn load(&self) -> Arc<SchemaSnapshot> {
-        self.0.load_full()
+        self.current.load_full()
     }
 
     pub fn version(&self) -> i64 {
-        self.0.load().version
+        self.current.load().version
+    }
+
+    /// A receiver that wakes up with the new version every time a newer
+    /// snapshot is installed. It ends when every handle is dropped.
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<i64> {
+        self.changed.subscribe()
     }
 
     /// Install `next` only if it is newer than what is currently live, so a
@@ -528,7 +547,7 @@ impl SchemaHandle {
     pub fn swap_if_newer(&self, next: SchemaSnapshot) -> bool {
         let next = Arc::new(next);
         let mut replaced = false;
-        self.0.rcu(|cur| {
+        self.current.rcu(|cur| {
             if next.version > cur.version {
                 replaced = true;
                 Arc::clone(&next)
@@ -537,6 +556,17 @@ impl SchemaHandle {
                 Arc::clone(cur)
             }
         });
+        if replaced {
+            // Never moves backwards either: two racing swaps announce the
+            // highest version last seen.
+            self.changed.send_if_modified(|v| {
+                let newer = next.version > *v;
+                if newer {
+                    *v = next.version;
+                }
+                newer
+            });
+        }
         replaced
     }
 }
@@ -711,5 +741,18 @@ mod tests {
         h.swap_if_newer(SchemaSnapshot::new(2, []));
         assert_eq!(held.version, 1);
         assert_eq!(h.load().version, 2);
+    }
+
+    #[tokio::test]
+    async fn newer_snapshots_are_announced() {
+        let h = SchemaHandle::new(SchemaSnapshot::new(1, []));
+        let mut rx = h.subscribe();
+        assert!(!h.swap_if_newer(SchemaSnapshot::new(1, [])));
+        assert!(!rx.has_changed().unwrap());
+        assert!(h.swap_if_newer(SchemaSnapshot::new(3, [])));
+        rx.changed().await.unwrap();
+        assert_eq!(*rx.borrow_and_update(), 3);
+        drop(h);
+        assert!(rx.changed().await.is_err(), "ends with the last handle");
     }
 }

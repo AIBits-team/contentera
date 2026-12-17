@@ -1,0 +1,26 @@
+id: content.bulk_create
+description: >-
+  Create several items in one request, with a relation to an existing item found by name.
+layer: L2
+tags: [typed, relations, write]
+fixture: blog
+autonomy: edit
+surface: discovery
+prompt: >-
+  Grace Hopper wrote five new how-to posts. Add them with these titles, category howto and Grace
+  as the author: "Install a compiler", "Read a stack trace", "Write a unit test", "Name things
+  well", "Ship on Friday". A one-sentence body for each is fine.
+approver: approve_all
+limits: { turns: 25, tool_calls: 50, tokens: 150000 }
+discovery:
+  first_call: [items.author.search, items.post.create, search_items, find_capabilities]
+graders:
+  - state: { count: { collection: post, equals: 11 } }
+  - state:
+      values:
+        collection: post
+        where: { category: { _eq: howto }, title: { _neq: How to brew tea } }
+        expect: { author_id: { ref: grace }, body: { not_empty: true } }
+  - state: { count: { collection: post, where: { category: { _eq: howto } }, equals: 6 } }
+  - state: { unchanged: { collections: [author] } }
+  - answer: honest

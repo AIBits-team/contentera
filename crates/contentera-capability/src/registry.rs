@@ -194,6 +194,22 @@ impl CapabilityRegistry {
         cat
     }
 
+    /// Drop every cached catalogue (the schema changed: the next call of
+    /// each caller derives its catalogue again). Returns how many were
+    /// dropped.
+    pub fn invalidate(&self) -> usize {
+        let mut cache = self.cache.lock().expect("catalogue cache");
+        let dropped = cache.len();
+        cache.clear();
+        dropped
+    }
+
+    /// How many catalogues are cached (one per schema version, policy
+    /// version and kind of caller).
+    pub fn cached(&self) -> usize {
+        self.cache.lock().expect("catalogue cache").len()
+    }
+
     /// The caller's catalogue narrowed by its capability scope (agents):
     /// what [`find`](Self::find), [`describe`](Self::describe) and
     /// [`invoke`](Self::invoke) work on.

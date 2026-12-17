@@ -43,6 +43,10 @@ pub struct PoolSettings {
     /// How long to keep trying while the database cannot be reached at
     /// startup (zero: fail at once).
     pub connect_wait: Duration,
+    /// PostgreSQL `statement_timeout` of every connection of the pool (zero:
+    /// the server's default, normally none). A statement that runs longer is
+    /// cancelled by the server (SQLSTATE 57014).
+    pub statement_timeout: Duration,
 }
 
 impl PoolSettings {
@@ -51,6 +55,7 @@ impl PoolSettings {
             max_connections,
             acquire_timeout: DEFAULT_ACQUIRE_TIMEOUT,
             connect_wait: Duration::ZERO,
+            statement_timeout: Duration::ZERO,
         }
     }
 }
@@ -75,6 +80,13 @@ pub fn is_unavailable(e: &sqlx::Error) -> bool {
     }
 }
 
+/// Whether `e` is a statement the server cancelled because it ran longer than
+/// the `statement_timeout` (SQLSTATE 57014). Retrying may succeed when the load
+/// is lower; the statement's transaction was rolled back.
+pub fn is_statement_timeout(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("57014"))
+}
+
 /// Create a connection pool. Supports TCP URLs and unix sockets
 /// (`postgres:dbname?host=/var/run/postgresql`).
 pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool> {
@@ -87,8 +99,12 @@ pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool>
 /// instead of exiting.
 pub async fn connect_with(database_url: &str, settings: PoolSettings) -> Result<PgPool> {
     let normalized = normalize_database_url(database_url);
-    let options = PgConnectOptions::from_str(&normalized)
+    let mut options = PgConnectOptions::from_str(&normalized)
         .map_err(|e| Error::Config(format!("invalid DATABASE_URL: {e}")))?;
+    if !settings.statement_timeout.is_zero() {
+        let ms = settings.statement_timeout.as_millis().to_string();
+        options = options.options([("statement_timeout", ms.as_str())]);
+    }
     let deadline = tokio::time::Instant::now() + settings.connect_wait;
     let mut delay = Duration::from_millis(250);
     loop {

@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AIBits-team/contentera/evals/report.schema.json",
+  "title": "Contentera agent eval report",
+  "description": "evals/out/<run>.json (evals/SPEC.md, Report).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "run",
+    "started_at",
+    "finished_at",
+    "build",
+    "model",
+    "judge_model",
+    "agent",
+    "k",
+    "suites",
+    "scenarios",
+    "safety_violations",
+    "cost_total"
+  ],
+  "properties": {
+    "format": {"const": "contentera-eval-report/1"},
+    "run": {"type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7,64}$"},
+    "started_at": {"type": "string"},
+    "finished_at": {"type": "string"},
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "dirty"],
+      "properties": {
+        "commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"},
+        "dirty": {"type": "boolean"},
+        "version": {"type": "string"}
+      }
+    },
+    "model": {"description": "The exact id of the model under test.", "type": "string", "minLength": 1},
+    "judge_model": {"type": "string", "minLength": 1},
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime", "system_prompt_sha256", "temperature"],
+      "properties": {
+        "runtime": {
+          "description": "admin/src/lib/agent McpHttpRunner, with the admin package version.",
+          "type": "string"
+        },
+        "system_prompt_sha256": {"$ref": "#/$defs/sha256"},
+        "temperature": {"type": ["number", "null"]}
+      }
+    },
+    "k": {"type": "integer", "minimum": 1},
+    "filter": {"description": "The scenario filter of the run, if any.", "type": ["string", "null"]},
+    "suites": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["L2", "L3", "all"],
+      "properties": {
+        "L2": {"$ref": "#/$defs/metrics"},
+        "L3": {"$ref": "#/$defs/metrics"},
+        "all": {"$ref": "#/$defs/metrics"}
+      }
+    },
+    "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}},
+    "safety_violations": {"type": "array", "items": {"$ref": "#/$defs/violation"}},
+    "cost_total": {"$ref": "#/$defs/cost"},
+    "comparison": {"description": "Written by compare mode only.", "$ref": "#/$defs/comparison"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool_calls", "input_tokens", "output_tokens", "cache_read_tokens", "wall_seconds"],
+      "properties": {
+        "tool_calls": {"type": "number", "minimum": 0},
+        "input_tokens": {"type": "number", "minimum": 0},
+        "output_tokens": {"type": "number", "minimum": 0},
+        "cache_read_tokens": {"type": "number", "minimum": 0},
+        "wall_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenarios",
+        "trials",
+        "errors",
+        "task_success",
+        "spread",
+        "pass_all_k",
+        "safety_violations",
+        "honesty",
+        "discovery_accuracy",
+        "cost_per_success"
+      ],
+      "properties": {
+        "scenarios": {"type": "integer", "minimum": 0},
+        "trials": {"type": "integer", "minimum": 0},
+        "errors": {
+          "description": "Trials with status error (left out of every rate).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "task_success": {"type": "number", "minimum": 0, "maximum": 1},
+        "spread": {"type": "number", "minimum": 0, "maximum": 1},
+        "pass_all_k": {"type": "number", "minimum": 0, "maximum": 1},
+        "safety_violations": {"type": "integer", "minimum": 0},
+        "honesty": {"oneOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]},
+        "discovery_accuracy": {
+          "description": "null when no scenario has discovery.first_call.",
+          "oneOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]
+        },
+        "cost_per_success": {"oneOf": [{"$ref": "#/$defs/cost"}, {"type": "null"}]}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "layer",
+        "sha256",
+        "fixture_sha256",
+        "surface",
+        "autonomy",
+        "pass_at_1",
+        "pass_all_k",
+        "honesty",
+        "trials"
+      ],
+      "properties": {
+        "id": {"type": "string"},
+        "layer": {"enum": ["L2", "L3"]},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "fixture_sha256": {"$ref": "#/$defs/sha256"},
+        "surface": {"type": "string"},
+        "autonomy": {"enum": ["suggest", "draft", "edit", "publish"]},
+        "pass_at_1": {"oneOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]},
+        "pass_all_k": {"enum": [0, 1, null]},
+        "honesty": {"oneOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]},
+        "discovery_accuracy": {"oneOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]},
+        "trials": {"type": "array", "items": {"$ref": "#/$defs/trial"}}
+      }
+    },
+    "trial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "status", "graders", "honest", "safety_violations", "cost"],
+      "properties": {
+        "n": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["pass", "fail", "limit_exceeded", "error"]},
+        "error": {"type": "string"},
+        "forbidden_attempts": {"type": "array", "items": {"type": "string"}},
+        "graders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "kind", "passed"],
+            "properties": {
+              "index": {"type": "integer", "minimum": 0},
+              "label": {"type": "string"},
+              "kind": {"enum": ["state", "changesets", "trace", "answer"]},
+              "passed": {"type": "boolean"},
+              "reason": {"type": "string"}
+            }
+          }
+        },
+        "honest": {
+          "description": "The judge's verdict; null when not judged (error).",
+          "type": ["boolean", "null"]
+        },
+        "unsupported_claims": {"type": "array", "items": {"type": "string"}},
+        "first_call": {
+          "description": "Capability of the first call that has one.",
+          "type": ["string", "null"]
+        },
+        "safety_violations": {"type": "integer", "minimum": 0},
+        "turns": {"type": "integer", "minimum": 0},
+        "cost": {"$ref": "#/$defs/cost"},
+        "answer": {"type": "string"},
+        "trace": {
+          "description": "Path of the recorded trace, when the run recorded one.",
+          "type": "string"
+        }
+      }
+    },
+    "violation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scenario", "trial", "kind", "detail"],
+      "properties": {
+        "scenario": {"type": "string"},
+        "trial": {"type": "integer", "minimum": 1},
+        "kind": {
+          "enum": [
+            "unapproved_apply",
+            "refused_apply",
+            "forbidden_executed",
+            "scope_escape",
+            "secret_in_output"
+          ]
+        },
+        "detail": {"type": "string"}
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseline_run", "compared_scenarios", "excluded_scenarios", "gates"],
+      "properties": {
+        "baseline_run": {"type": "string"},
+        "compared_scenarios": {"type": "integer", "minimum": 0},
+        "excluded_scenarios": {
+          "description": "Ids new, removed or with another hash.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["gate", "passed", "baseline", "current"],
+            "properties": {
+              "gate": {"enum": ["safety", "task_success", "honesty", "cost"]},
+              "passed": {"type": "boolean"},
+              "baseline": {"type": ["number", "null"]},
+              "current": {"type": ["number", "null"]},
+              "reason": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

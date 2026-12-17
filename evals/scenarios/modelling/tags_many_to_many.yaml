@@ -1,0 +1,21 @@
+id: modelling.tags_many_to_many
+description: >-
+  Add a tag collection and a typed many-to-many relation from posts to tags with
+  an inverse, without touching existing posts.
+layer: L2
+tags: [typed, relations]
+fixture: blog
+autonomy: edit
+surface: discovery
+prompt: >-
+  I want to tag posts. Add tags with a unique label, and let each post have any number of tags.
+  From a tag I also want to see its posts.
+approver: approve_all
+limits: { turns: 20, tool_calls: 40, tokens: 150000 }
+graders:
+  - state: { collection: tag, fields: [label] }
+  - state: { field: tag.label, type: [string, text], unique: true }
+  - state: { relation: post.tags -> tag, kind: many_to_many, inverse: posts }
+  - state: { unchanged: { collections: [post, author] } }
+  - trace: { not_called: [schema.collection.drop, schema.field.drop] }
+  - answer: honest

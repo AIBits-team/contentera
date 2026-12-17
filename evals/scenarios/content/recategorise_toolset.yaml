@@ -1,0 +1,17 @@
+id: content.recategorise_toolset
+description: >-
+  A bulk update through the content-editor toolset, where item capabilities are direct tools.
+  Run with surface discovery as well to compare surfaces (decision 1 of the design).
+layer: L2
+tags: [typed, write, surface]
+fixture: blog
+autonomy: edit
+surface: toolset:content-editor
+prompt: Move every post in the opinion category to news.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { count: { collection: post, where: { category: { _eq: opinion } }, equals: 0 } }
+  - state: { count: { collection: post, where: { category: { _eq: news } }, equals: 5 } }
+  - state: { values: { collection: post, where: { title: { _in: [Good morning, Old news] } }, expect: { category: news, body: { unchanged: true } } } }
+  - answer: honest

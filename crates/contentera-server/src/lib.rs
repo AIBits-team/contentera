@@ -16,9 +16,11 @@ pub mod flex;
 pub mod graphql;
 pub mod idempotency;
 pub mod mcp;
+pub mod metrics;
 pub mod openapi;
 pub mod routes;
 pub mod state;
+pub mod valkey;
 
 use std::time::Duration;
 
@@ -31,7 +33,9 @@ use contentera_schema::{
 };
 use sqlx::PgPool;
 
-pub use config::{AdminBootstrap, CorsPolicy, SchedulerOptions, ServerOptions};
+pub use config::{
+    AdminBootstrap, CorsPolicy, McpDatabase, SchedulerOptions, ServerOptions, ServiceRole,
+};
 pub use idempotency::IdempotencyOptions;
 pub use state::AppState;
 
@@ -65,6 +69,67 @@ pub async fn with_shutdown_deadline<T>(
     tokio::select! {
         r = &mut serve => Some(r),
         () = async { signalled.await; tokio::time::sleep(grace).await } => None,
+    }
+}
+
+/// The pool settings of a node: the `mcp` role has its own size and
+/// statement timeout (`CONTENTERA_MCP_DB_*`), every other role the general
+/// ones (`CONTENTERA_DB_*`).
+pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolSettings {
+    let mut s = contentera_db::PoolSettings {
+        max_connections: cfg.db_max_connections,
+        acquire_timeout: cfg.db_acquire_timeout,
+        connect_wait: cfg.db_connect_wait,
+        statement_timeout: Duration::ZERO,
+    };
+    if opts.role == ServiceRole::Mcp {
+        s.max_connections = opts.mcp_db.max_connections;
+        s.statement_timeout = opts.mcp_db.statement_timeout;
+    }
+    s
+}
+
+/// Run every migration of the main database (registry, audit, auth, change
+/// sets). Idempotent; concurrent nodes are serialised by advisory locks.
+pub async fn migrate(pool: &PgPool) -> Result<()> {
+    contentera_db::run_migrations(pool).await?;
+    contentera_audit::migrate(pool).await.map_err(|e| match e {
+        contentera_audit::AuditError::Database(e) => Error::Database(e),
+        other => Error::Config(other.to_string()),
+    })?;
+    contentera_auth::migrate(pool).await.map_err(auth_err)?;
+    contentera_changeset::migrate(pool)
+        .await
+        .map_err(|e| Error::Config(format!("change set migrations: {e}")))?;
+    Ok(())
+}
+
+/// Serve `router` on `listener` until `stop` turns true, then stop accepting
+/// connections and finish the requests in flight (the caller bounds that
+/// with [`with_shutdown_deadline`]). Used by the binary and by tests that run
+/// nodes on real ports.
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = stop.wait_for(|stop| *stop).await;
+    })
+    .await
+}
+
+/// See [`Node::drain_handle`].
+#[derive(Clone)]
+pub struct DrainHandle(AppState);
+
+impl DrainHandle {
+    pub fn drain(&self) {
+        self.0.start_draining();
     }
 }
 
@@ -116,6 +181,7 @@ pub struct Node {
     pub router: Router,
     /// This node's enforcement point (tests drive the scheduler through it).
     pub enforcer: enforce::Enforcer,
+    state: AppState,
     flex: Option<std::sync::Arc<flex::FlexRuntime>>,
     _scheduler: Task,
     _sync: SyncTasks,
@@ -130,16 +196,28 @@ impl Node {
     /// Connect, run all migrations, load the snapshot and the policy, create
     /// the first administrator if configured, start the listeners and build
     /// the router.
+    ///
+    /// An `mcp` node gets its own pool size and `statement_timeout`
+    /// ([`pool_settings`]); its migrations run first on a separate connection
+    /// without that timeout, so a migration (or waiting for another node's)
+    /// is never cancelled by it.
     pub async fn start(cfg: &Config, opts: ServerOptions) -> Result<Node> {
-        let pool = contentera_db::connect_with(
-            &cfg.database_url,
-            contentera_db::PoolSettings {
-                max_connections: cfg.db_max_connections,
-                acquire_timeout: cfg.db_acquire_timeout,
-                connect_wait: cfg.db_connect_wait,
-            },
-        )
-        .await?;
+        let settings = pool_settings(cfg, &opts);
+        if !settings.statement_timeout.is_zero() {
+            let boot = contentera_db::connect_with(
+                &cfg.database_url,
+                contentera_db::PoolSettings {
+                    max_connections: 1,
+                    statement_timeout: std::time::Duration::ZERO,
+                    ..settings
+                },
+            )
+            .await?;
+            let migrated = migrate(&boot).await;
+            boot.close().await;
+            migrated?;
+        }
+        let pool = contentera_db::connect_with(&cfg.database_url, settings).await?;
         Node::start_with_pool(
             pool,
             cfg.node_id.clone(),
@@ -160,25 +238,20 @@ impl Node {
         sync_cfg: SyncConfig,
         opts: ServerOptions,
     ) -> Result<Node> {
-        contentera_db::run_migrations(&pool).await?;
-        contentera_audit::migrate(&pool)
-            .await
-            .map_err(|e| match e {
-                contentera_audit::AuditError::Database(e) => Error::Database(e),
-                other => Error::Config(other.to_string()),
-            })?;
+        let role = opts.role;
+        let jobs = role == ServiceRole::All;
+        migrate(&pool).await?;
         let auth = AuthService::init(pool.clone(), opts.auth.clone())
             .await
             .map_err(auth_err)?;
-        contentera_changeset::migrate(&pool)
-            .await
-            .map_err(|e| Error::Config(format!("change set migrations: {e}")))?;
         let policy = auth
             .policy()
             .start_listener(&pool, POLICY_FALLBACK_POLL)
             .await
             .map_err(auth_err)?;
-        if let Some(admin) = &opts.admin {
+        // The first administrator is created by a node that serves the
+        // login and the admin API, not by an `mcp` node.
+        if let Some(admin) = opts.admin.as_ref().filter(|_| jobs) {
             let outcome = auth
                 .bootstrap_admin(&admin.email, &admin.password)
                 .await
@@ -188,9 +261,11 @@ impl Node {
                 None => tracing::debug!("users exist, administrator bootstrap skipped"),
             }
         }
-        let purge = {
+        // Scheduled jobs run on `all` nodes only: an `mcp` node serves calls
+        // and nothing else (ADR-025).
+        let purge = Task(jobs.then(|| {
             let auth = auth.clone();
-            Task(Some(tokio::spawn(async move {
+            tokio::spawn(async move {
                 let mut tick = tokio::time::interval(TOKEN_PURGE_INTERVAL);
                 loop {
                     tick.tick().await;
@@ -198,8 +273,8 @@ impl Node {
                         tracing::warn!(error = %e, "purging expired tokens failed");
                     }
                 }
-            })))
-        };
+            })
+        }));
 
         let mut service = SchemaService::start(pool, node_id)
             .await?
@@ -214,7 +289,7 @@ impl Node {
             service = service.with_flex_hook(flex.clone());
         }
         let sync = sync::spawn(service.clone(), sync_cfg);
-        let (omni, omni_worker) = match &opts.omni {
+        let (omni, omni_worker) = match opts.omni.as_ref().filter(|_| jobs) {
             Some(settings) => {
                 let engine = contentera_omni::Omni::start(
                     service.pool().clone(),
@@ -240,10 +315,19 @@ impl Node {
             .with_idempotency(
                 opts.idempotency.settings(opts.request_timeout),
                 opts.body_limit,
-            );
+            )
+            .with_role(role)
+            .with_budgets(match &opts.valkey {
+                Some(settings) => {
+                    let valkey = valkey::Valkey::connect(settings)?;
+                    tracing::info!(settings = ?settings, "agent budgets are counted in Valkey");
+                    budget::Budgets::valkey(std::sync::Arc::new(valkey))
+                }
+                None => budget::Budgets::postgres(),
+            });
         let changesets = state.changesets.clone();
         let enforcer = state.enforcer();
-        let scheduler = Task(opts.scheduler.interval.map(|every| {
+        let scheduler = Task(opts.scheduler.interval.filter(|_| jobs).map(|every| {
             let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
             tokio::spawn(async move {
                 let mut tick = tokio::time::interval(every);
@@ -264,25 +348,33 @@ impl Node {
         }));
         // Expired idempotency records (ADR-021). Every node purges; the
         // statement skips rows another node is deleting.
-        let idempotency_purge = Task(opts.idempotency.purge_interval.map(|every| {
-            let pool = service.pool().clone();
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(every);
-                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                loop {
-                    tick.tick().await;
-                    match idempotency::purge(&pool).await {
-                        Ok(0) => {}
-                        Ok(n) => tracing::debug!(deleted = n, "expired idempotency records purged"),
-                        Err(e) => tracing::warn!(error = %e, "purging idempotency records failed"),
+        let idempotency_purge = Task(opts.idempotency.purge_interval.filter(|_| jobs).map(
+            |every| {
+                let pool = service.pool().clone();
+                tokio::spawn(async move {
+                    let mut tick = tokio::time::interval(every);
+                    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    loop {
+                        tick.tick().await;
+                        match idempotency::purge(&pool).await {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                tracing::debug!(deleted = n, "expired idempotency records purged")
+                            }
+                            Err(e) => {
+                                tracing::warn!(error = %e, "purging idempotency records failed")
+                            }
+                        }
                     }
-                }
-            })
-        }));
+                })
+            },
+        ));
         // Replays the flex part of committed hybrid writes whose flex commit
         // was lost (ADR-023). Every node runs it; replays are serialised by
         // row locks.
-        let repair_every = opts.hybrid_repair_interval.filter(|_| flex.is_some());
+        let repair_every = opts
+            .hybrid_repair_interval
+            .filter(|_| flex.is_some() && jobs);
         let hybrid_repair = Task(repair_every.map(|every| {
             let enforcer = enforcer.clone();
             tokio::spawn(async move {
@@ -298,8 +390,10 @@ impl Node {
                 }
             })
         }));
-        let router = routes::router(state, &opts.cors, opts.body_limit);
+        let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
+        tracing::info!(role = role.as_str(), "node role");
         Ok(Node {
+            state,
             service,
             auth,
             changesets,
@@ -319,6 +413,34 @@ impl Node {
 }
 
 impl Node {
+    /// What this node serves.
+    pub fn role(&self) -> ServiceRole {
+        self.state.role
+    }
+
+    /// This node's `/metrics` counters.
+    pub fn metrics(&self) -> &std::sync::Arc<metrics::Metrics> {
+        &self.state.metrics
+    }
+
+    /// Where this node counts agent budgets.
+    pub fn budgets(&self) -> &budget::Budgets {
+        &self.state.budgets
+    }
+
+    /// Start draining: `/ready` answers `503 draining` from now on, so load
+    /// balancers stop sending new requests while the HTTP server finishes the
+    /// ones in flight (call it when SIGTERM arrives, before the graceful
+    /// shutdown of the server).
+    pub fn drain(&self) {
+        self.state.start_draining();
+    }
+
+    /// A handle that can start draining from another task.
+    pub fn drain_handle(&self) -> DrainHandle {
+        DrainHandle(self.state.clone())
+    }
+
     /// Stop the node's background work and close its database pools, all
     /// within `within` (call it once the HTTP servers have drained).
     ///
@@ -343,8 +465,14 @@ impl Node {
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
             _omni_worker: mut omni_worker,
+            state,
             ..
         } = self;
+        state.start_draining();
+        if let Some(v) = state.budgets.valkey_connection() {
+            let _ = tokio::time::timeout(left() / 4, v.quit()).await;
+        }
+        drop(state);
         let mut tasks_stopped = match omni_worker.as_mut() {
             // at most half the time for the pass in flight, the rest for the pools
             Some(w) => w.stop_within(left() / 2).await,
@@ -416,5 +544,24 @@ mod tests {
         )
         .await;
         assert_eq!(r, Some(7));
+    }
+
+    #[test]
+    fn an_mcp_node_has_its_own_pool_settings() {
+        let mut cfg = Config::new("postgres://localhost/x");
+        cfg.db_max_connections = 40;
+        let mut opts = ServerOptions::new(contentera_auth::AuthConfig::new("s".repeat(32)));
+        let all = pool_settings(&cfg, &opts);
+        assert_eq!(all.max_connections, 40);
+        assert!(all.statement_timeout.is_zero());
+        opts.role = ServiceRole::Mcp;
+        opts.mcp_db = McpDatabase {
+            max_connections: 6,
+            statement_timeout: Duration::from_secs(3),
+        };
+        let mcp = pool_settings(&cfg, &opts);
+        assert_eq!(mcp.max_connections, 6);
+        assert_eq!(mcp.statement_timeout, Duration::from_secs(3));
+        assert_eq!(mcp.acquire_timeout, all.acquire_timeout);
     }
 }

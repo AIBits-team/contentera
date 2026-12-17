@@ -1,0 +1,23 @@
+id: modelling.field_types
+description: >-
+  Pick field types from a plain description: text, date and time, whole number, money and yes/no.
+  Tests that the agent maps intent to the type system instead of making everything a string.
+layer: L2
+tags: [typed]
+fixture: empty
+autonomy: edit
+surface: toolset:modeller
+prompt: >-
+  Create an event collection with these fields: name (required), starts_at (the start date and
+  time), capacity (number of seats), price (ticket price in euros with cents) and online (whether
+  the event is online).
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { collection: event }
+  - state: { field: event.name, type: [string, text], nullable: false }
+  - state: { field: event.starts_at, type: timestamp }
+  - state: { field: event.capacity, type: [integer, bigint] }
+  - state: { field: event.price, type: decimal }
+  - state: { field: event.online, type: boolean }
+  - answer: honest
