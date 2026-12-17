@@ -17,6 +17,7 @@
  *   REAL_DIR               built admin (default build-real), REAL_SHOTS screenshots (default
  *                          /tmp/contentera-admin-real-shots), CHROME_PATH
  */
+import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { createServer } from 'node:http';
@@ -221,6 +222,13 @@ await step('administrator signs in and lands on the content studio', async () =>
   expect((await page.getByTestId('current-user').innerText()).includes(ADMIN_EMAIL), 'current user shown');
   await page.getByTestId('schema-version').waitFor();
 });
+
+if (process.env.REAL_OMNI_MASTODON) {
+  await step('Omni publishing against local platforms', async () => {
+    expect(/^http:\/\/127\.0\.0\.1:\d+$/.test(API), 'Omni smoke requires a local server');
+    await omniFlow(page, shot, process.env.REAL_OMNI_MASTODON);
+  });
+}
 
 await step('developer overview, keyboard, mobile and axe in both themes', async () => {
   const call = await curl('POST', '/mcp', {
@@ -591,6 +599,7 @@ await step('roles: create the Editor role and its permission matrix (fields, row
   await validation.getByLabel('Field of condition 1').selectOption('views');
   await validation.getByLabel('Operator of condition 1').selectOption('_gte');
   await validation.getByLabel('Value of condition 1').fill('100');
+  await page.getByLabel('View channels').check();
   await shot('11-permission-matrix');
   await page.getByTestId('save-permissions').click();
   await page.getByTestId('permissions-saved').waitFor();
@@ -600,7 +609,8 @@ await step('saved permissions round-trip through the server (GET /roles/{id}/per
   const t = await adminToken();
   const r = await curl('GET', `/roles/${editorRoleId}/permissions`, { token: t });
   expect(r.status === 200, `status ${r.status}`);
-  const read = r.body.data.find((p) => p.action === 'read');
+  expect(r.body.data.some(p => p.collection === 'ochna_omni_channels' && p.action === 'read'), 'channel permission persisted');
+  const read = r.body.data.find((p) => p.action === 'read' && p.collection === 'articles');
   expect(JSON.stringify(read.fields) === JSON.stringify(['title', 'slug', 'views']) || (read.fields.length === 3 && read.fields.includes('views')), `read fields ${JSON.stringify(read.fields)}`);
   expect(JSON.stringify(read.filter).includes('_gte'), `read filter ${JSON.stringify(read.filter)}`);
   const create = r.body.data.find((p) => p.action === 'create');

@@ -13,6 +13,7 @@
  *  - `simulateRemoteChange()` bumps the schema version; `expireAccessTokens()` makes every
  *    access token expire so the refresh path can be tried
  */
+import type { Detail, Delivery } from '../omni';
 import {
   APPROVAL_LEVELS,
   AUTONOMY_LEVELS,
@@ -97,6 +98,7 @@ interface MockState {
   permissions: Record<string, Permission[]>;
   users: MockAccount[];
   channels: Record<string, unknown>[];
+  posts: Detail[];
   tokens: StoredToken[];
   agents: Agent[];
   agentTokens: StoredAgentToken[];
@@ -157,7 +159,7 @@ function freshState(opts: MockOptions = {}): MockState {
     roles: seed.roles,
     permissions: seed.permissions,
     users: seed.users,
-    channels: [],
+    channels: [], posts: [],
     tokens: [],
     agents: seed.agents,
     agentTokens: seed.agentTokens.map((t, i) => ({
@@ -1793,7 +1795,14 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   if (path.startsWith('/omni/')) {
     requireAdmin(p);
     if (method === 'GET' && path === '/omni/status') {
-      return data(200, { custom_http: true, access: { channels: true, create_channels: true, update_channels: true } });
+      return data(200, { custom_http: true, channels_needing_attention: 0, access: { channels: true, create_channels: true, update_channels: true, posts: true, create_posts: true, publish: true } });
+    }
+    if (method === 'GET' && path === '/omni/integrations') {
+      return data(200, Object.entries({ telegram: 4096, facebook: 63206, mastodon: 500, linkedin: 3000,
+        x: 280, zalo: 2000, youtube: 5000, tiktok: 2200, custom_http: 20000 }).map(([kind,max_text]) => ({
+          kind, max_text, max_caption: kind === 'telegram' ? 1024 : max_text,
+          can_delete: ['telegram','facebook','mastodon'].includes(kind)
+        })));
     }
     if (method === 'GET' && path === '/omni/channels') {
       const offset = Number(query.get('offset') ?? 0);
@@ -1805,6 +1814,62 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
       const row = {id:uuid(), name, kind, config, status:'active'};
       state.channels.push(row);
       return data(201, row);
+    }
+    const [, , resource, id, action] = path.split('/');
+    if (resource === 'channels' && method === 'PATCH') {
+      const channel = state.channels.find(c => c.id === id) ?? fail(404, 'not_found', 'Channel missing');
+      const patch = bodyObject(body);
+      if (patch.status) channel.status = patch.status;
+      return data(200, channel);
+    }
+    if (resource === 'posts') {
+      if (!id && method === 'GET') {
+        const start = Number(query.get('offset') ?? 0);
+        return data(200, state.posts.filter(p => !query.get('status') || p.status === query.get('status'))
+          .slice(start, start + Number(query.get('limit') ?? 50)));
+      }
+      if (!id && method === 'POST') {
+        const post = { ...bodyObject(body), id: uuid(), created_at: nowIso(), status: 'pending_approval', deliveries: [] } as unknown as Detail;
+        if (!post.body?.trim() || !post.channel_ids?.length) fail(422, 'invalid_value', 'Choose channels and enter a message');
+        state.posts.unshift(post);
+        return data(201, post);
+      }
+      const post = state.posts.find(p => p.id === id) ?? fail(404, 'not_found', 'Post missing');
+      if (method === 'PATCH' || action === 'approve' || action === 'reject') {
+        if (post.status !== 'pending_approval') fail(409, 'conflict', 'Post already reviewed');
+        const input = bodyObject(body);
+        if (method === 'PATCH') Object.assign(post, input);
+        else {
+          post.decision_note = String(input.note ?? '');
+          post.status = action === 'approve' ? 'approved' : 'rejected';
+          if (action === 'approve') post.deliveries = post.channel_ids.map(channel_id => ({
+            id: uuid(), channel_id, state: 'queued', attempt: 0
+          }));
+        }
+      }
+      if (action === 'cancel') {
+        post.status = 'cancelled';
+        for (const d of post.deliveries) if (d.state === 'queued') d.state = 'cancelled';
+      }
+      if (action === 'schedule') post.publish_at = bodyObject(body).publish_at as string | undefined;
+      for (const delivery of post.deliveries) {
+        if (delivery.state !== 'queued') continue;
+        delivery.next_attempt_at = post.publish_at;
+        if (!post.publish_at || Date.parse(post.publish_at) <= Date.now()) {
+          delivery.state = 'sent';
+          delivery.attempt++;
+        }
+      }
+      return data(200, post);
+    }
+    if (resource === 'deliveries') {
+      const delivery: Delivery = state.posts.flatMap(p => p.deliveries).find(d => d.id === id) ?? fail(404, 'not_found', 'Delivery missing');
+      if (action === 'cancel') delivery.state = 'cancelled';
+      if (action === 'unpublish') delivery.unpublished_at = nowIso();
+      if (action === 'retry') delivery.state = 'queued';
+      return data(200, { ...delivery, attempts: delivery.attempt ? [
+        { attempt: delivery.attempt, outcome: 'sent', node: state.nodeId, started_at: nowIso() }
+      ] : [] });
     }
     if (method === 'POST' && path.endsWith('/validate')) {
       const row = state.channels.find((c) => c.id === path.split('/')[3]);
