@@ -10,6 +10,7 @@ members = [
     "crates/contentera-graphql",
     "crates/contentera-soap",
     "crates/contentera-flex",
+    "crates/contentera-flex-grpc",
     "crates/contentera-changeset",
     "crates/contentera-mcp",
     "crates/contentera-audit",
