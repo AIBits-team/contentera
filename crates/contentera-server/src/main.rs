@@ -1,13 +1,13 @@
 //! `contentera-server` binary. Configuration is entirely environment based, see
 //! `contentera_core::config` and `contentera_server::config`.
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::path::PathBuf;
 
 use axum::Router;
 use tower_http::services::{ServeDir, ServeFile};
 
 use contentera_core::Config;
-use contentera_server::{Node, ServerOptions};
+use contentera_server::{Node, ServerOptions, ServiceRole};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
@@ -32,7 +32,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let cfg = Config::from_env()?;
-    let opts = ServerOptions::from_env()?;
+    let mut opts = ServerOptions::from_env()?;
+    if let Some(role) = role_argument()? {
+        opts.role = role;
+    }
     let node = Node::start(&cfg, opts).await?;
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
@@ -40,6 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         bind = %cfg.bind,
         node_id = %cfg.node_id,
         version = node.service.handle().version(),
+        role = node.role().as_str(),
         "contentera-server listening"
     );
     let grace = std::env::var("CONTENTERA_SHUTDOWN_GRACE_SECS")
@@ -53,9 +57,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // background tasks, closing the pools) fits in `grace` from then.
     let signalled_at = std::sync::Arc::new(std::sync::OnceLock::new());
     let signalled = signalled_at.clone();
+    let drain = node.drain_handle();
     tokio::spawn(async move {
         shutdown_signal().await;
         let _ = signalled.set(tokio::time::Instant::now());
+        // `/ready` turns 503 at once; the servers stop accepting and drain
+        drain.drain();
         let _ = stop_tx.send(true);
     });
     let admin = if let Some(dir) = std::env::var_os("CONTENTERA_ADMIN_DIR") {
@@ -75,15 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let serve = |listener, router: Router| {
-        let mut stop = stop_for_server.clone();
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(async move {
-            let _ = stop.wait_for(|stop| *stop).await;
-        })
-        .into_future()
+        contentera_server::serve(listener, router, stop_for_server.clone())
     };
     let servers = async {
         let api = serve(listener, node.router.clone());
@@ -123,6 +122,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     served?;
     Ok(())
+}
+
+/// `--role <role>` or `--role=<role>` (overrides `CONTENTERA_ROLE`).
+fn role_argument() -> Result<Option<ServiceRole>, Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let mut role = None;
+    while let Some(a) = args.next() {
+        let raw = if a == "--role" {
+            args.next().ok_or("--role needs a value: all or mcp")?
+        } else if let Some(v) = a.strip_prefix("--role=") {
+            v.to_string()
+        } else {
+            return Err(
+                format!("unknown argument '{a}' (expected --role <all|mcp> or --version)").into(),
+            );
+        };
+        role = Some(ServiceRole::parse(&raw)?);
+    }
+    Ok(role)
 }
 
 async fn shutdown_signal() {

@@ -1,0 +1,180 @@
+//! `GET /metrics`: a few gauges and counters of this node in the Prometheus
+//! text format (version 0.0.4), for the autoscaler of the `mcp` role
+//! (in-flight MCP requests per pod) and for dashboards. No labels but the
+//! node id; nothing in it identifies a caller or a content item.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicI64, AtomicU64, Ordering},
+};
+
+use axum::{
+    extract::{Request, State},
+    http::header,
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+
+use crate::state::AppState;
+
+/// Counters shared by the handlers of one node.
+#[derive(Debug, Default)]
+pub struct Metrics {
+    mcp_in_flight: AtomicI64,
+    mcp_requests: AtomicU64,
+    catalogue_invalidations: AtomicU64,
+}
+
+impl Metrics {
+    /// MCP requests being served right now.
+    pub fn mcp_in_flight(&self) -> i64 {
+        self.mcp_in_flight.load(Ordering::Relaxed)
+    }
+
+    /// MCP requests received since the node started.
+    pub fn mcp_requests(&self) -> u64 {
+        self.mcp_requests.load(Ordering::Relaxed)
+    }
+
+    /// Times the capability catalogue cache was dropped for a schema change.
+    pub fn catalogue_invalidations(&self) -> u64 {
+        self.catalogue_invalidations.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn catalogue_invalidated(&self) {
+        self.catalogue_invalidations.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count one MCP request as in flight until the guard is dropped.
+    fn enter_mcp(self: &Arc<Self>) -> InFlight {
+        self.mcp_requests.fetch_add(1, Ordering::Relaxed);
+        self.mcp_in_flight.fetch_add(1, Ordering::Relaxed);
+        InFlight(self.clone())
+    }
+}
+
+struct InFlight(Arc<Metrics>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.mcp_in_flight.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Middleware of the `/mcp` routes: an MCP request is in flight from the
+/// moment it is received until its response is produced (the responses are
+/// whole JSON documents, not streams).
+pub async fn track_mcp(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    let _guard = st.metrics.enter_mcp();
+    next.run(req).await
+}
+
+fn line(out: &mut String, name: &str, kind: &str, help: &str, node: &str, value: impl ToString) {
+    out.push_str(&format!(
+        "# HELP {name} {help}\n# TYPE {name} {kind}\n{name}{{node=\"{node}\"}} {}\n",
+        value.to_string()
+    ));
+}
+
+/// Escape a label value (backslash, double quote, new line).
+fn label(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}
+
+pub async fn metrics(State(st): State<AppState>) -> Response {
+    let m = &st.metrics;
+    let node = label(st.schema.node_id());
+    let pool = st.schema.pool();
+    let mut out = String::new();
+    line(
+        &mut out,
+        "contentera_mcp_requests_in_flight",
+        "gauge",
+        "MCP requests this node is serving right now.",
+        &node,
+        m.mcp_in_flight(),
+    );
+    line(
+        &mut out,
+        "contentera_mcp_requests_total",
+        "counter",
+        "MCP requests this node received since it started.",
+        &node,
+        m.mcp_requests(),
+    );
+    line(
+        &mut out,
+        "contentera_mcp_catalogue_invalidations_total",
+        "counter",
+        "Times the capability catalogue cache was dropped for a schema change.",
+        &node,
+        m.catalogue_invalidations(),
+    );
+    line(
+        &mut out,
+        "contentera_schema_version",
+        "gauge",
+        "Version of the schema snapshot this node serves.",
+        &node,
+        st.schema.handle().version(),
+    );
+    line(
+        &mut out,
+        "contentera_db_pool_connections",
+        "gauge",
+        "Open connections of this node's PostgreSQL pool.",
+        &node,
+        pool.size(),
+    );
+    line(
+        &mut out,
+        "contentera_db_pool_idle_connections",
+        "gauge",
+        "Idle connections of this node's PostgreSQL pool.",
+        &node,
+        pool.num_idle(),
+    );
+    line(
+        &mut out,
+        "contentera_draining",
+        "gauge",
+        "1 while the node drains its requests before it stops.",
+        &node,
+        u8::from(st.is_draining()),
+    );
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        out,
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_in_flight_gauge_follows_the_guards() {
+        let m = Arc::new(Metrics::default());
+        let a = m.enter_mcp();
+        let b = m.enter_mcp();
+        assert_eq!((m.mcp_in_flight(), m.mcp_requests()), (2, 2));
+        drop(a);
+        assert_eq!(m.mcp_in_flight(), 1);
+        drop(b);
+        assert_eq!((m.mcp_in_flight(), m.mcp_requests()), (0, 2));
+    }
+
+    #[test]
+    fn labels_are_escaped() {
+        assert_eq!(label(r#"a"b\c"#), r#"a\"b\\c"#);
+        let mut out = String::new();
+        line(&mut out, "x", "gauge", "Help.", "n", 3);
+        assert_eq!(out, "# HELP x Help.\n# TYPE x gauge\nx{node=\"n\"} 3\n");
+    }
+}

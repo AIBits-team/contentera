@@ -59,7 +59,7 @@ where
 /// their budgets.
 async fn with_usage(st: &AppState, agents: Vec<Agent>) -> Result<Value, ApiError> {
     let ids: Vec<Uuid> = agents.iter().map(|a| a.id).collect();
-    let mut usage = st.auth.agent_usage(&ids).await?;
+    let mut usage = st.budgets.usage(&st.auth, &ids).await?;
     Ok(Value::Array(
         agents
             .iter()
@@ -136,7 +136,7 @@ async fn report_usage(
             format!("tokens must be between 0 and {MAX_TOKENS_PER_REPORT}"),
         ));
     }
-    let u = st.auth.record_agent_tokens(id, b.tokens).await?;
+    let u = st.budgets.record_tokens(&st.auth, id, b.tokens).await?;
     Ok(data(json!({
         "budget": u.budget.field(),
         "limit": u.limit,

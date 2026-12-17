@@ -38,6 +38,15 @@ pub struct AppState {
     pub omni_worker: bool,
     /// `Idempotency-Key` handling (ADR-021).
     pub idempotency: crate::idempotency::Runtime,
+    /// Where agent budgets are counted (PostgreSQL or Valkey, ADR-025).
+    pub budgets: crate::budget::Budgets,
+    /// What this node serves.
+    pub role: crate::config::ServiceRole,
+    /// `/metrics` counters.
+    pub metrics: Arc<crate::metrics::Metrics>,
+    /// Set when the node starts to drain before it stops: `/ready` answers
+    /// `503` so load balancers take it out of rotation.
+    draining: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -67,7 +76,33 @@ impl AppState {
             omni: None,
             omni_worker: false,
             idempotency: crate::idempotency::Runtime::default(),
+            budgets: crate::budget::Budgets::postgres(),
+            role: crate::config::ServiceRole::All,
+            metrics: Arc::new(crate::metrics::Metrics::default()),
+            draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
+    }
+
+    /// Count agent budgets here.
+    pub fn with_budgets(mut self, budgets: crate::budget::Budgets) -> Self {
+        self.budgets = budgets;
+        self
+    }
+
+    /// Serve as this role.
+    pub fn with_role(mut self, role: crate::config::ServiceRole) -> Self {
+        self.role = role;
+        self
+    }
+
+    /// Mark the node as draining (see [`crate::Node::drain`]).
+    pub fn start_draining(&self) {
+        self.draining
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn is_draining(&self) -> bool {
+        self.draining.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Serve flex collections from this flex database (REST, GraphQL and SOAP).

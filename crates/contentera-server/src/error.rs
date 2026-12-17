@@ -188,11 +188,30 @@ pub(crate) fn unavailable_response(cause: &sqlx::Error) -> Response {
     resp
 }
 
+/// The answer for a database error that is not the request's fault: the
+/// database is unavailable (`503`), or a statement ran past the pool's
+/// `statement_timeout` (`504 statement_timeout`; the `mcp` role sets one).
+fn database_trouble(inner: &sqlx::Error) -> Option<Response> {
+    if contentera_db::is_unavailable(inner) {
+        return Some(unavailable_response(inner));
+    }
+    if contentera_db::is_statement_timeout(inner) {
+        tracing::warn!(error = %inner, "statement cancelled by the statement timeout");
+        return Some(respond(
+            StatusCode::GATEWAY_TIMEOUT,
+            "statement_timeout",
+            "a database statement took too long and was cancelled; retry later or narrow the request",
+            None,
+        ));
+    }
+    None
+}
+
 fn domain_response(e: Error) -> Response {
     if let Error::Database(inner) = &e
-        && contentera_db::is_unavailable(inner)
+        && let Some(resp) = database_trouble(inner)
     {
-        return unavailable_response(inner);
+        return resp;
     }
     let status = domain_status(&e);
     // Do not leak driver internals for unexpected failures.
@@ -221,9 +240,9 @@ fn domain_response(e: Error) -> Response {
 
 fn query_response(e: QueryError) -> Response {
     if let QueryError::Database(inner) = &e
-        && contentera_db::is_unavailable(inner)
+        && let Some(resp) = database_trouble(inner)
     {
-        return unavailable_response(inner);
+        return resp;
     }
     let status = query_status(&e);
     match &e {
@@ -283,9 +302,9 @@ fn query_response(e: QueryError) -> Response {
 
 fn auth_response(e: AuthError) -> Response {
     if let AuthError::Database(inner) = &e
-        && contentera_db::is_unavailable(inner)
+        && let Some(resp) = database_trouble(inner)
     {
-        return unavailable_response(inner);
+        return resp;
     }
     let status = StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     match &e {

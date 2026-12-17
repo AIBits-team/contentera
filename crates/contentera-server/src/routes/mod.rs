@@ -18,7 +18,12 @@ use tower_http::{
 };
 use uuid::Uuid;
 
-use crate::{config::CorsPolicy, enforce::Enforcer, error::ApiError, state::AppState};
+use crate::{
+    config::{CorsPolicy, ServiceRole},
+    enforce::Enforcer,
+    error::ApiError,
+    state::AppState,
+};
 
 pub mod activity;
 pub mod admin;
@@ -65,10 +70,46 @@ fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
     }
 }
 
+/// The node's router for its role: everything for `all`, `/mcp` with the
+/// operational routes for `mcp`.
 pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
+    match state.role {
+        ServiceRole::All => full_router(state, cors, body_limit),
+        ServiceRole::Mcp => mcp_router(state, cors, body_limit),
+    }
+}
+
+/// The `mcp` role: `/mcp` (toolsets and micro servers included), `/health`,
+/// `/ready` and `/metrics`, nothing else. The REST handlers the capability
+/// framework reads through stay inside the node ([`rest_only`]); they are not
+/// reachable from outside. No request timeout (MCP is not bounded by it,
+/// statements are bounded by the role's `statement_timeout`) and no
+/// idempotency keys (a REST feature).
+fn mcp_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
     let mut app = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .route("/metrics", get(crate::metrics::metrics))
+        .merge(crate::mcp::routes(&state))
+        .fallback(no_such_route)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(DefaultBodyLimit::max(body_limit))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            fresh_schema,
+        ))
+        .layer(TraceLayer::new_for_http());
+    if let Some(layer) = cors_layer(cors) {
+        app = app.layer(layer);
+    }
+    app.with_state(state)
+}
+
+fn full_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
+    let mut app = Router::new()
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+        .route("/metrics", get(crate::metrics::metrics))
         .route("/openapi.json", get(openapi_json))
         .merge(schema::routes())
         .merge(auth::routes())
@@ -141,7 +182,7 @@ const FRESHNESS_CHECK_BOUND: Duration = Duration::from_secs(2);
 /// cannot be asked the request goes on with the snapshot it has (and fails by
 /// itself if the database is really gone).
 async fn fresh_schema(State(st): State<AppState>, req: Request, next: Next) -> Response {
-    if req.uri().path() != "/health" {
+    if !matches!(req.uri().path(), "/health" | "/metrics") {
         match tokio::time::timeout(FRESHNESS_CHECK_BOUND, st.schema.ensure_fresh()).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
@@ -185,16 +226,41 @@ async fn request_timeout(State(st): State<AppState>, req: Request, next: Next) -
 /// does not turn the node unready: its outage degrades flex collections only,
 /// and taking every node out of rotation would take the typed collections
 /// down with it.
+///
+/// A draining node (SIGTERM received, in-flight requests finishing) answers
+/// `503` with `"status": "draining"` at once. With Valkey configured the body
+/// says whether it is connected (`"valkey"`); like flex, an outage does not
+/// make the node unready (agent calls answer `503 budget_store_unavailable`
+/// until it is back, everyone else is served).
 async fn ready(State(st): State<AppState>) -> Response {
     let svc = &st.schema;
+    if st.is_draining() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "status": "draining",
+                "node_id": svc.node_id(),
+                "role": st.role.as_str(),
+            })),
+        )
+            .into_response();
+    }
     let check = tokio::time::timeout(Duration::from_secs(2), svc.refresh_if_stale()).await;
     match check {
         Ok(Ok(_)) => {
             let mut body = json!({
                 "status": "ready",
                 "node_id": svc.node_id(),
+                "role": st.role.as_str(),
                 "version": svc.handle().version(),
             });
+            if let Some(v) = st.budgets.valkey_connection() {
+                body["valkey"] = json!(if v.is_connected() {
+                    "connected"
+                } else {
+                    "unavailable"
+                });
+            }
             if let Some(flex) = &st.flex {
                 body["flex"] = json!(if flex.store().is_available() {
                     "available"

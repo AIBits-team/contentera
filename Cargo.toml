@@ -57,6 +57,8 @@ http-body-util = "0.1"
 jsonwebtoken = { version = "12", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 quick-xml = "0.42"
+# Valkey (Redis protocol) client for budgets shared by several nodes.
+fred = { version = "10", default-features = false, features = ["i-scripts", "i-hashes", "enable-rustls-ring"] }
 rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 sea-query = "1"
 serde = { version = "1", features = ["derive"] }
