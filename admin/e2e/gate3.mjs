@@ -17,6 +17,7 @@
  * Environment (real mode): CONTENTERA_URL, CONTENTERA_ADMIN_EMAIL, CONTENTERA_ADMIN_PASSWORD, REAL_ADMIN_PORT (5181), REAL_DIR (build-real)
  * Common: GATE3_SHOTS (default /tmp/contentera-agentui-shots), CHROME_PATH
  */
+import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -85,8 +86,8 @@ async function step(name, fn) {
   } catch (e) {
     failures += 1;
     results.push(['FAIL', name]);
+    await failureShot(page, join(shots, `${mode}-FAIL-${results.length}.png`));
     console.log(`  FAIL ${name}\n       ${String(e?.message ?? e).split('\n').slice(0, 8).join('\n       ')}`);
-    await page?.screenshot({ path: join(shots, `${mode}-FAIL-${results.length}.png`), fullPage: true }).catch(() => {});
   }
 }
 const expect = (cond, message) => {
@@ -247,6 +248,7 @@ await step('agent panel: the Editor sees their agent, its autonomy and its budge
   expect(/0 of 200/.test(await text('budget-calls')), `tool call budget: ${await text('budget-calls')}`);
   expect((await text('runner')).includes('Scripted'), 'the scripted runner answers');
   await shot('01-agent-panel');
+  await checkAccessibility(page);
 });
 
 await step('the Editor gives the agent token and asks for a subtitle field', async () => {
@@ -310,6 +312,7 @@ await step('review screen: plain-language summary, risk instant, and the Editor 
   await page.getByText('Preview of the technical steps').click();
   expect(/add_column/.test(await text('preview')), 'the plan preview shows the technical step');
   await shot('03-review-as-editor');
+  await checkAccessibility(page);
 });
 
 await step('the Editor signs out; the Reviewer (not an administrator) signs in', async () => {
@@ -438,6 +441,7 @@ for (const p of bad.slice(0, 15)) console.log(`  ${p}`);
 console.log(`screenshots: ${shots}`);
 console.log(`${results.filter((r) => r[0] === 'ok').length} passed, ${failures} failed`);
 
+if (bad.length) await failureShot(page, join(shots, `${mode}-FAIL-console.png`));
 await browser.close();
 server.close();
 process.exit(failures > 0 || bad.length > 0 ? 1 : 0);

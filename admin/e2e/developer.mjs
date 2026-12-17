@@ -1,21 +1,16 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { checkAccessibility } from './browser-checks.mjs';
 
 export async function developerFlow(page, shot, api) {
   const link = name => page.getByRole('link', { name, exact: true });
   const theme = page.getByTestId('theme-toggle');
   const original = await theme.inputValue();
   const viewport = page.viewportSize();
-  if (!await page.evaluate(() => Boolean(window.axe))) {
-    await page.addScriptTag({ path: resolve('node_modules/axe-core/axe.min.js') });
-  }
   async function check(name) {
     for (const mode of ['light', 'dark']) {
       await theme.selectOption(mode);
       await shot(name + '-' + mode);
-      const violations = await page.evaluate(async () =>
-        (await window.axe.run(document)).violations.map(v => [v.id, v.nodes.map(n => n.target)]));
-      assert.deepEqual(violations, []);
+      await checkAccessibility(page);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(name + '-mobile');

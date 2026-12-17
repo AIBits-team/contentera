@@ -17,6 +17,7 @@
  *   REAL_DIR               built admin (default build-real), REAL_SHOTS screenshots (default
  *                          /tmp/contentera-admin-real-shots), CHROME_PATH
  */
+import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
@@ -87,8 +88,8 @@ async function step(name, fn) {
   } catch (e) {
     failures += 1;
     results.push(['FAIL', name]);
+    await failureShot(page, join(shots, `FAIL-${results.length}.png`));
     console.log(`  FAIL ${name}\n       ${String(e?.message ?? e).split('\n').slice(0, 6).join('\n       ')}`);
-    await page.screenshot({ path: join(shots, `FAIL-${results.length}.png`), fullPage: true }).catch(() => {});
   }
 }
 
@@ -186,6 +187,7 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.waitForURL(/\/login\?next=/);
   await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
   await shot('01-login');
+  await checkAccessibility(page);
 });
 
 await step('wrong password shows an error; repeated failures show the 429 countdown from Retry-After', async () => {
@@ -987,6 +989,7 @@ for (const p of real.slice(0, 15)) console.log(`  ${p}`);
 console.log(`screenshots: ${shots}`);
 console.log(`${results.filter((r) => r[0] === 'ok').length} passed, ${failures} failed`);
 
+if (real.length) await failureShot(page, join(shots, `FAIL-console.png`));
 await browser.close();
 server.close();
 process.exit(failures > 0 || real.length > 0 ? 1 : 0);

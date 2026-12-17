@@ -6,6 +6,7 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
@@ -60,6 +61,7 @@ async function step(name, fn) {
   } catch (e) {
     failures += 1;
     results.push(['FAIL', name]);
+    await failureShot(page, join(shots, `FAIL-${results.length}.png`));
     console.log(`  FAIL ${name}\n       ${String(e?.message ?? e).split('\n').slice(0, 6).join('\n       ')}`);
   }
 }
@@ -102,6 +104,7 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   expect(decodeURIComponent(search()).includes('/content/articles?page=2'), `next param lost: ${page.url()}`);
   await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
   await shot('01-login');
+  await checkAccessibility(page);
 });
 
 await step('wrong password shows an error and clears the password', async () => {
@@ -506,6 +509,7 @@ for (const p of real.slice(0, 15)) console.log(`  ${p}`);
 console.log(`screenshots: ${shots}`);
 console.log(`${results.filter((r) => r[0] === 'ok').length} passed, ${failures} failed`);
 
+if (real.length) await failureShot(page, join(shots, `FAIL-console.png`));
 await browser.close();
 server.close();
 process.exit(failures > 0 || real.length > 0 ? 1 : 0);
