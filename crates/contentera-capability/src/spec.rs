@@ -174,6 +174,34 @@ pub struct CapabilitySpec {
     pub rest: Vec<&'static str>,
 }
 
+/// The output schema a capability has unless it declares its own: a read
+/// returns a JSON object; a proposal returns the change set result (the same
+/// for every capability, so an agent reads `applied` and `next_step` the same
+/// way everywhere).
+pub fn default_output(effect: Effect) -> Value {
+    match effect {
+        Effect::Read => serde_json::json!({
+            "type": "object",
+            "description": "The result as JSON. A result over the size limit is cut and says so (truncated, notes)."
+        }),
+        Effect::Propose => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "format": "uuid", "description": "The change set."},
+                "status": {"type": "string", "description": "proposed, applied, rejected, failed, ..."},
+                "risk": {"type": "string", "description": "The planner's risk class of the whole set."},
+                "applied": {"type": "boolean", "description": "true only when the change is done."},
+                "decision": {"type": "object", "description": "auto_apply, needs_approval or refused, and why."},
+                "next_step": {"type": "string", "description": "What to do or tell the person next."},
+                "plan": {"type": "object", "description": "The dry run: operations, classes, affected rows."},
+                "change_set": {"type": "object", "description": "The stored change set."}
+            },
+            "required": ["id", "status", "applied", "decision", "next_step"],
+            "description": "The change set this call proposed and what Contentera decided."
+        }),
+    }
+}
+
 impl CapabilitySpec {
     /// A stable capability with no requirements, tags or routes.
     pub fn new(
@@ -189,7 +217,7 @@ impl CapabilitySpec {
             title: title.to_string(),
             description: description.into(),
             input_schema,
-            output_schema: None,
+            output_schema: Some(default_output(effect)),
             effect,
             risk: RiskHint::Instant,
             requires: Vec::new(),
