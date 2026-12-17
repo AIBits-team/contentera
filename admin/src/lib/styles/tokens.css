@@ -1,7 +1,19 @@
-/* Design tokens. Light by default, dark via prefers-color-scheme. */
+/*
+ * Design tokens. Every colour is a light-dark() pair: the page follows the system setting, and
+ * `data-theme="light|dark"` on <html> (set by the theme store) pins one. Components use these
+ * variables only, never raw colours; the kit page (/kit) shows each of them.
+ */
 :root {
   color-scheme: light dark;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
 
+:root {
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
@@ -14,55 +26,43 @@
 
   --radius-1: 4px;
   --radius-2: 8px;
+  --radius-pill: 999px;
 
   --text-sm: 0.8125rem;
   --text-md: 0.9375rem;
   --text-lg: 1.25rem;
   --text-xl: 1.625rem;
 
-  --bg: #f7f6f4;
-  --surface: #ffffff;
-  --surface-2: #f0eeea;
-  --border: #dedad3;
-  --text: #1c1917;
-  --text-muted: #6b665f;
-  --accent: #c2410c;
-  --accent-contrast: #ffffff;
-  --focus: #2563eb;
+  --weight-normal: 400;
+  --weight-strong: 600;
+  --weight-bold: 700;
 
-  --ok-bg: #dcfce7;
-  --ok-fg: #14532d;
-  --warn-bg: #fef3c7;
-  --warn-fg: #78350f;
-  --danger-bg: #fee2e2;
-  --danger-fg: #7f1d1d;
-  --info-bg: #dbeafe;
-  --info-fg: #1e3a8a;
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
 
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.06);
-}
+  --z-sticky: 10;
+  --z-toast: 1000;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14120f;
-    --surface: #1d1a16;
-    --surface-2: #26221d;
-    --border: #3a342d;
-    --text: #f1ede7;
-    --text-muted: #a39b90;
-    --accent: #fb923c;
-    --accent-contrast: #1c1917;
-    --focus: #60a5fa;
+  --bg: light-dark(#f7f6f4, #14120f);
+  --surface: light-dark(#ffffff, #1d1a16);
+  --surface-2: light-dark(#f0eeea, #26221d);
+  --border: light-dark(#dedad3, #3a342d);
+  --text: light-dark(#1c1917, #f1ede7);
+  --text-muted: light-dark(#6b665f, #a39b90);
+  --accent: light-dark(#b83d0b, #fb923c);
+  --accent-contrast: light-dark(#ffffff, #1c1917);
+  --focus: light-dark(#2563eb, #60a5fa);
 
-    --ok-bg: #14301f;
-    --ok-fg: #86efac;
-    --warn-bg: #3a2c0b;
-    --warn-fg: #fcd34d;
-    --danger-bg: #3d1414;
-    --danger-fg: #fca5a5;
-    --info-bg: #14243f;
-    --info-fg: #93c5fd;
+  --ok-bg: light-dark(#dcfce7, #14301f);
+  --ok-fg: light-dark(#14532d, #86efac);
+  --warn-bg: light-dark(#fef3c7, #3a2c0b);
+  --warn-fg: light-dark(#78350f, #fcd34d);
+  --danger-bg: light-dark(#fee2e2, #3d1414);
+  --danger-fg: light-dark(#7f1d1d, #fca5a5);
+  --info-bg: light-dark(#dbeafe, #14243f);
+  --info-fg: light-dark(#1e3a8a, #93c5fd);
 
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.4);
-  }
+  --shadow-color: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4));
+  --shadow: 0 1px 2px var(--shadow-color), 0 4px 12px var(--shadow-color);
+  --backdrop: rgb(0 0 0 / 0.45);
 }
