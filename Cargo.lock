@@ -588,6 +588,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "contentera-cli"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "contentera-plugin",
+ "serde",
+ "serde_json",
+ "wit-component",
+]
+
+[[package]]
 name = "contentera-conformance"
 version = "0.0.1"
 dependencies = [
@@ -755,6 +766,8 @@ dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
  "thiserror",
  "tokio",
  "wasmtime",
@@ -4758,6 +4771,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-metadata"
+version = "0.252.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b7e08e02a3cd55bf778009d4cd6faae50da011f293644daf78a531a32d6d142"
+dependencies = [
+ "anyhow",
+ "indexmap",
+ "wasm-encoder 0.252.0",
+ "wasmparser 0.252.0",
+]
+
+[[package]]
 name = "wasmparser"
 version = "0.252.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5224,6 +5249,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "wit-component"
+version = "0.252.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76db0662b590f45d33d0e363fa13539a5a1eecd35d5a12fe208c335461c1053d"
+dependencies = [
+ "anyhow",
+ "bitflags",
+ "indexmap",
+ "log",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "wasm-encoder 0.252.0",
+ "wasm-metadata",
+ "wasmparser 0.252.0",
+ "wit-parser",
 ]
 
 [[package]]
