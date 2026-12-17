@@ -102,7 +102,7 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.goto(`${origin}/content/articles?page=2`);
   await page.waitForURL(/\/login\?next=/);
   expect(decodeURIComponent(search()).includes('/content/articles?page=2'), `next param lost: ${page.url()}`);
-  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
+  await page.getByRole('heading', { name: 'C6 deliberately missing heading' }).waitFor();
   await shot('01-login');
   await checkAccessibility(page);
 });
