@@ -12,7 +12,9 @@ use crate::{
 
 pub mod facebook;
 pub mod mastodon;
+mod publishing;
 pub mod telegram;
+pub(crate) use publishing::validate_media;
 
 /// Builds adapter instances. Cheap to clone (shares one HTTP client).
 #[derive(Clone)]
@@ -149,6 +151,7 @@ impl Adapters {
                 }
                 Ok(with_flags(out, config)?)
             }
+            _ => publishing::normalize(kind, config, creds),
         }
     }
 
@@ -163,6 +166,7 @@ impl Adapters {
                     .map(|n| n as usize)
                     .unwrap_or(mastodon::DEFAULT_MAX_CHARACTERS),
             ),
+            _ => publishing::capabilities(kind),
         }
     }
 
@@ -201,6 +205,13 @@ impl Adapters {
                 self.cfg.media_poll_interval,
                 self.cfg.max_media_bytes,
                 self.cfg.allow_insecure_urls,
+            )),
+            _ => Box::new(publishing::Publisher::new(
+                kind,
+                self.http.clone(),
+                &self.cfg,
+                config,
+                s(credentials, "access_token"),
             )),
         })
     }

@@ -268,7 +268,7 @@ impl Omni {
     /// the platform, encrypt and store them.
     pub async fn create_channel(&self, caller: &Caller, new: NewChannel) -> Result<ChannelRecord> {
         let kind = Kind::parse(&new.kind)
-            .ok_or_else(|| OmniError::invalid("kind must be telegram, facebook or mastodon"))?;
+            .ok_or_else(|| OmniError::invalid("unknown publishing channel kind"))?;
         let name = new.name.trim().to_string();
         if name.is_empty() || name.chars().count() > 200 {
             return Err(OmniError::invalid("name must be 1-200 characters"));
@@ -599,9 +599,15 @@ impl Omni {
             let kind =
                 Kind::parse(&kind).ok_or_else(|| OmniError::Internal("unknown kind".into()))?;
             let caps = Adapters::capabilities(kind, &config);
+            crate::adapters::validate_media(kind, media, &self.cfg).map_err(OmniError::invalid)?;
+            if kind == Kind::YouTube && body.trim().is_empty() {
+                return Err(OmniError::invalid(
+                    "YouTube requires a video title in the post body",
+                ));
+            }
             if media.len() > caps.max_media {
                 return Err(OmniError::invalid(format!(
-                    "channel '{name}' ({kind}) accepts at most {} image(s)",
+                    "channel '{name}' ({kind}) accepts at most {} media file(s)",
                     caps.max_media
                 )));
             }

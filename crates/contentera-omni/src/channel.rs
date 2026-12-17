@@ -18,16 +18,35 @@ pub enum Kind {
     Telegram,
     Facebook,
     Mastodon,
+    LinkedIn,
+    Zalo,
+    X,
+    YouTube,
+    TikTok,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Telegram, Kind::Facebook, Kind::Mastodon];
+    pub const ALL: [Kind; 8] = [
+        Kind::Telegram,
+        Kind::Facebook,
+        Kind::Mastodon,
+        Kind::LinkedIn,
+        Kind::Zalo,
+        Kind::X,
+        Kind::YouTube,
+        Kind::TikTok,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Telegram => "telegram",
             Kind::Facebook => "facebook",
             Kind::Mastodon => "mastodon",
+            Kind::LinkedIn => "linkedin",
+            Kind::Zalo => "zalo",
+            Kind::X => "x",
+            Kind::YouTube => "youtube",
+            Kind::TikTok => "tiktok",
         }
     }
 
@@ -36,6 +55,11 @@ impl Kind {
             "telegram" => Kind::Telegram,
             "facebook" => Kind::Facebook,
             "mastodon" => Kind::Mastodon,
+            "linkedin" => Kind::LinkedIn,
+            "zalo" => Kind::Zalo,
+            "x" => Kind::X,
+            "youtube" => Kind::YouTube,
+            "tiktok" => Kind::TikTok,
             _ => return None,
         })
     }
@@ -47,11 +71,11 @@ impl std::fmt::Display for Kind {
     }
 }
 
-/// One media file of a post. Only images for now.
+/// One media file of a post. Images on the original channels, video on YouTube and TikTok.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Media {
-    /// Public `http(s)` URL of the image.
+    /// Public `http(s)` URL of the file.
     pub url: String,
     /// Alternative text (Mastodon `description`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
