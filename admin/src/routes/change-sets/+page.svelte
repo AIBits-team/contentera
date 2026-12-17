@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { api, describeError, type ChangeSet, type ChangeSetFilter, type ChangeSetStatus, type PlanClass } from '#lib/api/index.ts';
   import ClassBadge from '#lib/components/ClassBadge.svelte';
@@ -98,10 +100,11 @@
   <title>Change sets · Contentera admin</title>
 </svelte:head>
 
-<div class="page-title">
-  <h1>Change sets</h1>
-  <button type="button" onclick={() => load()} data-testid="refresh">Refresh</button>
-</div>
+<PageHeader title="Change sets">
+  {#snippet actions()}
+    <button type="button" onclick={() => load()} data-testid="refresh">Refresh</button>
+  {/snippet}
+</PageHeader>
 <p class="muted lead">
   Every change to the data model that an agent or a person proposes is a <strong>change set</strong>: it is reviewed first and applied
   only when someone allowed to approve it says yes.
@@ -141,10 +144,10 @@
 </form>
 
 {#if error}
-  <div class="banner err" role="alert" data-testid="list-error">
+  <Alert tone="danger" testid="list-error">
     <p>Cannot load the change sets: {error}</p>
     <button type="button" onclick={() => load()}>Try again</button>
-  </div>
+  </Alert>
 {:else if loading}
   <p class="muted" role="status">Loading change sets…</p>
 {:else}

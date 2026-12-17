@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { untrack } from 'svelte';
   import { ApiError, api, describeError, type Collection, type Item } from '#lib/api/index.ts';
   import {
@@ -116,12 +117,12 @@
   </div>
 
   {#if Object.keys(errors).length > 0}
-    <p class="banner err" role="alert">
+    <Alert flush tone="danger">
       Fix {Object.keys(errors).length === 1 ? 'the highlighted field' : `${Object.keys(errors).length} highlighted fields`} and save again.
-    </p>
+    </Alert>
   {/if}
   {#each general as g, i (i)}
-    <p class="banner err" role="alert" data-testid="form-error">{g}</p>
+    <Alert flush tone="danger" testid="form-error">{g}</Alert>
   {/each}
 
   <div class="actions">
@@ -148,7 +149,7 @@
   }}
 >
   <p>The item <code>{item?.id}</code> will be permanently deleted from <strong>{collection.name}</strong>. This cannot be undone.</p>
-  {#if deleteError}<p class="banner err" role="alert">{deleteError}</p>{/if}
+  {#if deleteError}<Alert flush tone="danger">{deleteError}</Alert>{/if}
 </ConfirmDialog>
 
 <style>
@@ -182,10 +183,6 @@
   .system dd {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .banner {
-    margin: 0;
-    max-width: 44rem;
   }
   .danger-outline {
     margin-left: auto;

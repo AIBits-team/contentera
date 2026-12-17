@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { untrack } from 'svelte';
@@ -234,17 +236,16 @@
   <title>{name} · Contentera admin</title>
 </svelte:head>
 
-<div class="page-title">
-  <h1>{name}</h1>
-  <div class="actions">
+<PageHeader title={name}>
+  {#snippet actions()}
     {#if collection}
       <a class="button primary" href="/content/{name}/new" data-testid="new-item">New item</a>
     {/if}
-  </div>
-</div>
+  {/snippet}
+</PageHeader>
 
 {#if live.schema && !collection}
-  <p class="banner err" role="alert">There is no collection called <code>{name}</code>.</p>
+  <Alert tone="danger">There is no collection called <code>{name}</code>.</Alert>
 {:else if !collection}
   <p class="muted" role="status">Loading…</p>
 {:else}
@@ -340,12 +341,14 @@
   {/if}
 
   {#if error}
-    <div class="banner err" role="alert" data-testid="list-error">
+    <Alert tone="danger" testid="list-error">
       <p>{forbidden ? 'Your role may not read this collection, or the request was refused: ' : ''}{error}</p>
-      {#if query.sort.length || query.q || filterActive || statusActive}
-        <button type="button" onclick={() => goto(page.url.pathname)}>Reset view</button>
-      {/if}
-    </div>
+      {#snippet actions()}
+        {#if query.sort.length || query.q || filterActive || statusActive}
+          <button type="button" onclick={() => goto(page.url.pathname)}>Reset view</button>
+        {/if}
+      {/snippet}
+    </Alert>
   {/if}
 
   {#if hiddenByRole}
@@ -432,7 +435,7 @@
     }}
   >
     <p>The selected {selected.length === 1 ? 'item' : 'items'} will be permanently deleted from <strong>{name}</strong>. This cannot be undone.</p>
-    {#if deleteError}<p class="banner err" role="alert">{deleteError}</p>{/if}
+    {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 {/if}
 
@@ -570,14 +573,5 @@
     gap: var(--space-3);
     flex-wrap: wrap;
     margin-top: var(--space-3);
-  }
-  .banner {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    justify-content: space-between;
-  }
-  .banner p {
-    margin: 0;
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { beforeNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -227,7 +228,7 @@
   </nav>
 
   {#if loadError}
-    <p class="banner err" role="alert">{loadError}</p>
+    <Alert flush tone="danger">{loadError}</Alert>
   {:else if loading || !role}
     <p class="muted" role="status">Loading role…</p>
   {:else}
@@ -262,8 +263,8 @@
             Reviewers decide the change sets that agents and people propose. Nobody approves their own, and permission changes always need an administrator.
           </p>
         </div>
-        {#if detailError}<p class="banner err" role="alert">{detailError}</p>{/if}
-        {#if detailSaved && !detailDirty}<p class="banner ok" role="status">Role saved.</p>{/if}
+        {#if detailError}<Alert flush tone="danger">{detailError}</Alert>{/if}
+        {#if detailSaved && !detailDirty}<Alert flush tone="ok">Role saved.</Alert>{/if}
         <div class="actions">
           <button type="submit" class="primary" disabled={!detailDirty || detailBusy || !detail.name.trim()}>{detailBusy ? 'Saving…' : 'Save details'}</button>
         </div>
@@ -271,15 +272,15 @@
     {/if}
 
     {#if isAdminRole}
-      <p class="banner warn" role="status">
+      <Alert flush tone="warn">
         Administrators are not restricted by permissions: they can read and write everything, including collections that
         have no permission rows. The matrix below has no effect for this role.
-      </p>
+      </Alert>
     {/if}
 
     <h2 id="matrix-h">Permissions</h2>
     {#if live.schemaError && !live.schema}
-      <p class="banner err" role="alert">The schema could not be loaded: {live.schemaError}</p>
+      <Alert flush tone="danger">The schema could not be loaded: {live.schemaError}</Alert>
     {:else if !live.schema}
       <p class="muted" role="status">Loading schema…</p>
     {:else if rows.length === 0}
@@ -389,10 +390,10 @@
       </div>
     </div>
     {#if invalidCells.length > 0}
-      <p class="banner err" role="alert">Fix the errors in {invalidCells.join(', ')} before saving.</p>
+      <Alert flush tone="danger">Fix the errors in {invalidCells.join(', ')} before saving.</Alert>
     {/if}
-    {#if saveError}<p class="banner err" role="alert">{saveError}</p>{/if}
-    {#if justSaved && diff.isEmpty}<p class="banner ok" role="status" data-testid="permissions-saved">Permissions saved. They apply immediately.</p>{/if}
+    {#if saveError}<Alert flush tone="danger">{saveError}</Alert>{/if}
+    {#if justSaved && diff.isEmpty}<Alert flush tone="ok" testid="permissions-saved">Permissions saved. They apply immediately.</Alert>{/if}
 
     {#if !diff.isEmpty}
       <details class="diff">
@@ -439,9 +440,6 @@
     align-items: center;
     color: var(--text);
     font-size: var(--text-md);
-  }
-  .banner {
-    margin: 0;
   }
   .matrix th[scope='row'] {
     font-weight: 400;

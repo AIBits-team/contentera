@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { ApiError, RateLimitedError, describeError, mockCredentials, NetworkError } from '#lib/api/index.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
@@ -78,13 +79,13 @@
   <h1>Sign in to Contentera</h1>
 
   {#if auth.notice}
-    <p class="banner warn" role="status" data-testid="login-notice">{auth.notice}</p>
+    <Alert tone="warn" testid="login-notice">{auth.notice}</Alert>
   {/if}
   {#if auth.bootError}
-    <div class="banner err" role="alert">
+    <Alert tone="danger">
       <p>Could not reach the backend to resume your session: {auth.bootError}</p>
       <button type="button" onclick={() => auth.bootstrap(true)}>Try again</button>
-    </div>
+    </Alert>
   {/if}
 
   <form onsubmit={submit}>
@@ -115,12 +116,12 @@
 
     <div aria-live="polite" id="login-error">
       {#if error}
-        <p class="banner err" role="alert" data-testid="login-error">
+        <Alert tone="danger" testid="login-error">
           {error}
           {#if locked}
             <span data-testid="login-wait">Try again in {wait} s.</span>
           {/if}
-        </p>
+        </Alert>
       {/if}
     </div>
 
@@ -164,9 +165,6 @@
   }
   .field input {
     width: 100%;
-  }
-  .banner {
-    margin: 0 0 var(--space-3);
   }
   #login-error:empty {
     display: none;

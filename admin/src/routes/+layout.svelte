@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
@@ -198,9 +199,9 @@
 
     <main id="main" tabindex="-1">
       {#if !auth.hasAppAccess}
-        <div class="banner warn" role="alert">
+        <Alert tone="warn">
           <p>Your role has no access to the admin app. Ask an administrator to grant it.</p>
-        </div>
+        </Alert>
       {:else}
         {@render children()}
       {/if}

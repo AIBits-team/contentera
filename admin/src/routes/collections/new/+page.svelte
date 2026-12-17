@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import {
     api,
     describeError,
@@ -249,19 +250,19 @@
     {/if}
   </form>
 
-  {#if error}<p class="banner err-banner" role="alert">{error}</p>{/if}
+  {#if error}<Alert tone="danger">{error}</Alert>{/if}
 
   {#if step === 'review'}
     <section class="review" aria-labelledby="plan-h" data-testid="plan-review">
       <h2 id="plan-h">Migration plan</h2>
-      {#if notice}<p class="banner warn-banner" role="alert">{notice}</p>{/if}
+      {#if notice}<Alert tone="warn">{notice}</Alert>{/if}
       <PlanView {plan} />
 
       {#if needsConfirm}
-        <p class="banner warn-banner">
+        <Alert tone="warn">
           This plan contains {risky(plan).length} rewrite or destructive
           {risky(plan).length === 1 ? 'step' : 'steps'}. Nothing runs until you confirm.
-        </p>
+        </Alert>
       {/if}
 
       <p class="actions">
@@ -376,19 +377,6 @@
     gap: var(--space-3);
     align-items: center;
     margin: var(--space-4) 0 0;
-  }
-  .banner {
-    padding: var(--space-3);
-    border-radius: var(--radius-1);
-    margin: var(--space-4) 0;
-  }
-  .err-banner {
-    background: var(--danger-bg);
-    color: var(--danger-fg);
-  }
-  .warn-banner {
-    background: var(--warn-bg);
-    color: var(--warn-fg);
   }
   .review {
     margin-top: var(--space-5);
