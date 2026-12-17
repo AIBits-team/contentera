@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { checkAccessibility } from './browser-checks.mjs';
 import assert from 'node:assert/strict';
 
 export async function overviewFlow(page, shot) {
@@ -19,13 +19,10 @@ export async function overviewFlow(page, shot) {
     assert.ok(await range.evaluate(el => el === document.activeElement));
     await range.selectOption('60');
     assert.equal(await range.inputValue(), '60');
-    await page.addScriptTag({ path: resolve('node_modules/axe-core/axe.min.js') });
     for (const mode of ['light', 'dark']) {
       await theme.selectOption(mode);
       await shot('overview-' + mode);
-      const issues = await page.evaluate(async () =>
-        (await window.axe.run(document)).violations.map(v => [v.id, v.nodes.map(n => n.target)]));
-      assert.deepEqual(issues, []);
+      await checkAccessibility(page);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await shot('overview-mobile');

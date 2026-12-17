@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { checkAccessibility } from './browser-checks.mjs';
 
 // Use only the local Rust example or the in-memory mock, never a live platform.
 export async function omniFlow(page, shot, mastodon = 'http://127.0.0.1:9999') {
@@ -13,14 +13,11 @@ export async function omniFlow(page, shot, mastodon = 'http://127.0.0.1:9999') {
   const viewport = page.viewportSize();
   await page.getByRole('link', { name: 'Omni', exact: true }).click();
   await page.waitForURL('**/omni');
-  if (!await page.evaluate(() => !!window.axe)) await page.addScriptTag({ path: resolve('node_modules/axe-core/axe.min.js') });
   async function check(name) {
     for (const mode of ['light', 'dark']) {
       await theme.selectOption(mode);
       await shot(name + '-' + mode);
-      const violations = await page.evaluate(async () =>
-        (await window.axe.run(document)).violations.map(v => [v.id, v.nodes.map(n => n.target)]));
-      assert.deepEqual(violations, []);
+      await checkAccessibility(page);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(name + '-mobile');

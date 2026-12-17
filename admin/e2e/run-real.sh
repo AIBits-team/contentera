@@ -51,7 +51,7 @@ trap cleanup EXIT
 
 bin="${CONTENTERA_SERVER_BIN:-}"
 if [ -z "$bin" ]; then
-  (cd "$repo" && cargo build -p contentera-server --bin contentera-server)
+  (cd "$repo" && cargo build --locked -p contentera-server --bin contentera-server)
   bin="${CARGO_TARGET_DIR:-$repo/target}/debug/contentera-server"
 fi
 
