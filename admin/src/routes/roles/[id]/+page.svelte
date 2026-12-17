@@ -112,7 +112,18 @@
 
   /* ---- matrix ---- */
   const collectionNames = $derived(live.schema?.collections.map((c) => c.name) ?? []);
-  const rows = $derived(matrixRows(collectionNames, draft));
+  const publishing: { collection: string; action: PermissionAction; label: string }[] = [
+    { collection: 'ochna_omni_channels', action: 'read', label: 'View channels' },
+    { collection: 'ochna_omni_channels', action: 'create', label: 'Connect channels' },
+    { collection: 'ochna_omni_channels', action: 'update', label: 'Manage channels' },
+    { collection: 'ochna_omni_channels', action: 'delete', label: 'Delete channels' },
+    { collection: 'ochna_omni_posts', action: 'read', label: 'View posts and deliveries' },
+    { collection: 'ochna_omni_posts', action: 'create', label: 'Propose posts' },
+    { collection: 'ochna_omni_posts', action: 'update', label: 'Edit and cancel posts' },
+    { collection: 'ochna_omni_publish', action: 'update', label: 'May publish' }
+  ];
+  // Bulk collection grants must never implicitly grant publishing authority.
+  const rows = $derived(matrixRows(collectionNames, draft).filter(row => !publishing.some(p => p.collection === row.name)));
   const workflowNames = $derived(new Set(live.schema?.collections
     .filter((c) => c.workflow === 'draft_publish').map((c) => c.name)));
   const actions = $derived(PERMISSION_ACTIONS.filter((a) => a !== 'publish' || workflowNames.size > 0));
@@ -279,6 +290,19 @@
     {/if}
 
     <h2 id="matrix-h">Permissions</h2>
+    {#if !isPublic}
+      <fieldset class="card">
+        <legend>Omnichannel publishing</legend>
+        {#each publishing as grant (permKey(grant.collection, grant.action))}
+          <label class="allow">
+            <input type="checkbox" disabled={isAdminRole}
+              checked={isAdminRole || !!findPermission(draft, grant.collection, grant.action)}
+              onchange={e => draft = setAllowed(draft, grant.collection, grant.action, e.currentTarget.checked)} />
+            {grant.label}
+          </label>
+        {/each}
+      </fieldset>
+    {/if}
     {#if live.schemaError && !live.schema}
       <Alert flush tone="danger">The schema could not be loaded: {live.schemaError}</Alert>
     {:else if !live.schema}

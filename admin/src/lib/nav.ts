@@ -32,7 +32,7 @@ export type Portal = 'user' | 'developer';
 export const USER_HOME = '/content';
 export const DEVELOPER_HOME = '/developer/overview';
 
-const USER_PREFIXES = ['/content', '/integrations', '/change-sets', '/agent'];
+const USER_PREFIXES = ['/omni', '/content', '/integrations', '/change-sets', '/agent'];
 const DEVELOPER_PREFIXES = ['/developer', '/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
 
 const under = (prefix: string, path: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -62,7 +62,7 @@ export interface NavGroup {
 export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
   before: [{ title: '', links: [{ href: '/agent', label: 'Assistant', icon: 'spark' }] }],
   after: [
-    { title: 'Publishing', links: [{ href: '/integrations', label: 'Integrations', icon: 'send' }] },
+    { title: 'Publishing', links: [{ href: '/omni', label: 'Omni', icon: 'send' }, { href: '/integrations', label: 'Integrations', icon: 'send' }] },
     { title: 'Review', links: [{ href: '/change-sets', label: 'Change sets', icon: 'check' }] }
   ]
 };

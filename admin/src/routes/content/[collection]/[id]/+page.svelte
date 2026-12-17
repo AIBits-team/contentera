@@ -70,6 +70,7 @@
 {:else if error}
   <Alert tone="danger">{error}</Alert>
 {:else if item && collection}
+  <a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>
   {#if collection.workflow === 'draft_publish'}
     {#key JSON.stringify([name, id, collection.mode])}
       <WorkflowEditor {collection} {item} onback={() => goto(`/content/${name}`)} />

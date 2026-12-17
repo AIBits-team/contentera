@@ -6,6 +6,7 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
@@ -280,6 +281,7 @@ await step('roles: create a role, edit its permission matrix with fields, filter
   await page.getByLabel('Preset 1 value').fill('false');
   const summary = await page.getByTestId('diff-summary').innerText();
   expect(/3 added/.test(summary), `summary: ${summary}`);
+  await page.getByLabel('May publish').check();
   await shot('07-permissions');
   await page.getByTestId('save-permissions').click();
   await page.getByTestId('permissions-saved').waitFor();
@@ -289,6 +291,7 @@ await step('saved permissions persist (reload via navigation) and the Public rol
   await page.getByRole('link', { name: 'Roles', exact: true }).first().click();
   await page.getByTestId('role-row').filter({ hasText: 'Smoke Reviewer' }).getByRole('link', { name: 'Permissions' }).click();
   await page.getByTestId('permission-matrix').waitFor();
+  expect(await page.getByLabel('May publish').isChecked(), 'publisher grant should persist');
   expect(await page.getByLabel('Allow update on articles').isChecked(), 'update should be allowed');
   await page.getByLabel('Configure update on articles').click();
   const jsonText = await page.getByTestId('filter-json').first().innerText();
@@ -444,6 +447,28 @@ await step('agent budgets, MCP connection, eval reports and axe', () => develope
 await step('build, preview, save and recheck a custom channel', async () => {
   await portal('User');
   await integrationFlow(page);
+});
+
+await step('Omni local publishing workflow', () => omniFlow(page, shot));
+
+await step('announce a CMS item and reject the proposal without delivery', async () => {
+  await page.getByTestId('collection-list').getByRole('link', { name: 'articles' }).click();
+  await page.getByRole('link', { name: 'Edit item 1', exact: true }).click();
+  const announce = page.getByRole('link', { name: 'Announce this item' });
+  await announce.waitFor();
+  const id = new URL(page.url()).pathname.split('/').pop();
+  await announce.click();
+  await page.getByText(/Announcing articles/).waitFor();
+  await page.getByRole('checkbox', { name: 'Test telegram' }).check();
+  await page.getByLabel('Message', { exact: true }).fill('Article announcement');
+  await page.getByRole('button', { name: 'Ask for approval' }).click();
+  const detail = page.getByTestId('post-detail');
+  await detail.getByText('Source · articles / ' + id).waitFor();
+  await page.getByLabel('Review note').fill('Needs changes');
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await detail.getByText('rejected', { exact: true }).waitFor();
+  expect(await detail.getByTestId('delivery').count() === 0, 'rejected proposal not queued');
 });
 
 await step('sign out returns to the login page and drops the session', async () => {

@@ -8,6 +8,7 @@
 #   REAL_PG_PORT (5441)  REAL_PG_DIR (/tmp/contentera-pg-realE2E)  REAL_PG_SOCK (/tmp/pgsock-realE2E)
 #   REAL_SERVER_PORT (8095)  REAL_ADMIN_PORT (5180)  REAL_ACCESS_TTL_SECS (6)
 #   CONTENTERA_SERVER_BIN  path of a built contentera-server (default: cargo build into CARGO_TARGET_DIR)
+#   REAL_OMNI=1  include the local Telegram, Facebook and Mastodon platform tests
 #   REAL_KEEP=1  leave postgres running afterwards
 # Postgres and the server are stopped on exit (also on failure) and the database is dropped.
 set -euo pipefail
@@ -37,6 +38,10 @@ as_pg "$pgbin/createdb -h '$PGSOCKDIR' -p $PGPORT -U postgres '$db'"
 
 server_pid=""
 cleanup() {
+  if [ -n "${mock_pid:-}" ]; then
+    kill "$mock_pid" 2>/dev/null || true
+    rm -f "$mock_log"
+  fi
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null || true
   as_pg "$pgbin/dropdb --force --if-exists -h '$PGSOCKDIR' -p $PGPORT -U postgres '$db'" 2>/dev/null || true
   as_pg "$pgbin/dropdb --force --if-exists -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_gate3'" 2>/dev/null || true
@@ -76,6 +81,25 @@ start_server() {
   curl -sf "$url/health" >/dev/null || { echo "server did not come up:"; tail -20 "$log"; exit 1; }
 }
 
+if [ "${REAL_OMNI:-0}" = 1 ]; then
+  (cd "$repo" && cargo build --locked -p contentera-omni --features test-support --example mock_platforms)
+  mock_log="$(mktemp)"
+  "${CARGO_TARGET_DIR:-$repo/target}/debug/examples/mock_platforms" >"$mock_log" 2>&1 &
+  mock_pid=$!
+  for _ in $(seq 1 100); do
+    grep -q '^Mastodon ' "$mock_log" && break
+    sleep .1
+  done
+  CONTENTERA_OMNI_TELEGRAM_API_BASE="$(awk '/^Telegram / {print $3}' "$mock_log")"
+  CONTENTERA_OMNI_FACEBOOK_GRAPH_BASE="$(awk '/^Facebook / {print $3}' "$mock_log")"
+  REAL_OMNI_MASTODON="$(awk '/^Mastodon / {print $3}' "$mock_log")"
+  for base in "$CONTENTERA_OMNI_TELEGRAM_API_BASE" "$CONTENTERA_OMNI_FACEBOOK_GRAPH_BASE" "$REAL_OMNI_MASTODON"; do
+    [[ "$base" =~ ^http://127\.0\.0\.1:[0-9]+$ ]] || { echo "Expected local platform mock"; exit 1; }
+  done
+  CONTENTERA_OMNI_SECRET_KEY="$(openssl rand -base64 32)"
+  export CONTENTERA_OMNI_SECRET_KEY CONTENTERA_OMNI_TELEGRAM_API_BASE CONTENTERA_OMNI_FACEBOOK_GRAPH_BASE
+  export REAL_OMNI_MASTODON CONTENTERA_OMNI_ALLOW_INSECURE_URLS=true CONTENTERA_OMNI_POLL_SECS=1
+fi
 start_server "$db"
 
 cd "$admin"
