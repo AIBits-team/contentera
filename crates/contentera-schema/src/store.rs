@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     field::{FieldDef, FieldStorage, FieldType},
+    index::{IndexDef, IndexKey},
     model::{CollectionDef, CollectionMode, FlexSettings, SchemaSnapshot, WorkflowMode},
     relation::{OnDelete, RelationDef, RelationKind},
 };
@@ -64,6 +65,17 @@ fn field_from_row(row: &sqlx::postgres::PgRow) -> Result<FieldDef> {
         description: row.try_get("description")?,
         agent_hint: row.try_get("agent_hint")?,
         storage: FieldStorage::parse(&row.try_get::<String, _>("storage")?)?,
+        indexed: row.try_get("is_indexed")?,
+    })
+}
+
+fn index_from_row(row: &sqlx::postgres::PgRow) -> Result<IndexDef> {
+    let fields: serde_json::Value = row.try_get("fields")?;
+    Ok(IndexDef {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        fields: serde_json::from_value::<Vec<IndexKey>>(fields)?,
+        unique: row.try_get("is_unique")?,
     })
 }
 
@@ -85,6 +97,7 @@ fn collection_from_row(r: &sqlx::postgres::PgRow) -> Result<CollectionDef> {
         workflow: WorkflowMode::parse(&workflow)?,
         fields: Vec::new(),
         relations: Vec::new(),
+        indexes: Vec::new(),
     })
 }
 
@@ -135,7 +148,7 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
 
     let field_rows = sqlx::query(
         "SELECT collection_id, id, name, field_type, nullable, is_unique, default_value, \
-                description, agent_hint, storage \
+                description, agent_hint, storage, is_indexed \
          FROM ochna_fields ORDER BY collection_id, position",
     )
     .fetch_all(&mut *conn)
@@ -159,6 +172,18 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
             collections[i].relations.push(relation_from_row(r)?);
         }
     }
+    let index_rows = sqlx::query(
+        "SELECT collection_id, id, name, fields, is_unique FROM ochna_indexes \
+         ORDER BY collection_id, position",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for r in &index_rows {
+        let cid: Uuid = r.try_get("collection_id")?;
+        if let Some(&i) = index.get(&cid) {
+            collections[i].indexes.push(index_from_row(r)?);
+        }
+    }
     Ok(SchemaSnapshot::new(version, collections))
 }
 
@@ -178,7 +203,7 @@ pub async fn load_collection(conn: &mut PgConnection, name: &str) -> Result<Opti
     let id = def.id;
     let rows = sqlx::query(
         "SELECT id, name, field_type, nullable, is_unique, default_value, description, agent_hint, \
-                storage \
+                storage, is_indexed \
          FROM ochna_fields WHERE collection_id = $1 ORDER BY position",
     )
     .bind(id)
@@ -199,6 +224,17 @@ pub async fn load_collection(conn: &mut PgConnection, name: &str) -> Result<Opti
     def.relations = rows
         .iter()
         .map(relation_from_row)
+        .collect::<Result<Vec<_>>>()?;
+    let rows = sqlx::query(
+        "SELECT id, name, fields, is_unique FROM ochna_indexes WHERE collection_id = $1 \
+         ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    def.indexes = rows
+        .iter()
+        .map(index_from_row)
         .collect::<Result<Vec<_>>>()?;
     Ok(Some(def))
 }
@@ -324,13 +360,14 @@ pub async fn sync_fields(
         sqlx::query(
             "INSERT INTO ochna_fields \
                (id, collection_id, name, position, field_type, nullable, is_unique, default_value, \
-                description, agent_hint, storage) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+                description, agent_hint, storage, is_indexed) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
              ON CONFLICT (id) DO UPDATE SET \
                name = EXCLUDED.name, position = EXCLUDED.position, field_type = EXCLUDED.field_type, \
                nullable = EXCLUDED.nullable, is_unique = EXCLUDED.is_unique, \
                default_value = EXCLUDED.default_value, description = EXCLUDED.description, \
-               agent_hint = EXCLUDED.agent_hint, storage = EXCLUDED.storage",
+               agent_hint = EXCLUDED.agent_hint, storage = EXCLUDED.storage, \
+               is_indexed = EXCLUDED.is_indexed",
         )
         .bind(f.id)
         .bind(collection_id)
@@ -343,6 +380,40 @@ pub async fn sync_fields(
         .bind(&f.description)
         .bind(&f.agent_hint)
         .bind(f.storage.as_str())
+        .bind(f.indexed)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Make the registry's declared indexes of a collection equal `indexes`,
+/// like [`sync_fields`].
+pub async fn sync_indexes(
+    conn: &mut PgConnection,
+    collection_id: Uuid,
+    indexes: &[IndexDef],
+) -> Result<()> {
+    let keep: Vec<Uuid> = indexes.iter().map(|i| i.id).collect();
+    sqlx::query("DELETE FROM ochna_indexes WHERE collection_id = $1 AND NOT (id = ANY($2))")
+        .bind(collection_id)
+        .bind(&keep)
+        .execute(&mut *conn)
+        .await?;
+    for (pos, i) in indexes.iter().enumerate() {
+        let pos = i32::try_from(pos).map_err(|_| Error::Internal("too many indexes".into()))?;
+        sqlx::query(
+            "INSERT INTO ochna_indexes (id, collection_id, name, position, fields, is_unique) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, position = EXCLUDED.position, \
+               fields = EXCLUDED.fields, is_unique = EXCLUDED.is_unique",
+        )
+        .bind(i.id)
+        .bind(collection_id)
+        .bind(&i.name)
+        .bind(pos)
+        .bind(serde_json::to_value(&i.fields)?)
+        .bind(i.unique)
         .execute(&mut *conn)
         .await?;
     }

@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use crate::{
     field::{FieldDef, FieldStorage, FieldType, validate_default},
+    index::IndexDef,
     model::{
         CollectionDef, CollectionMode, FlexSettings, SchemaHandle, SchemaSnapshot, WorkflowMode,
     },
@@ -94,6 +95,18 @@ pub enum Change {
         collection: String,
         relation: String,
     },
+    /// Declare a named index on `collection` (ADR-027). On an existing table
+    /// the schema service builds it `CONCURRENTLY` before the registry
+    /// transaction (see [`SchemaService::apply_with`]); inside a caller's
+    /// transaction ([`SchemaService::apply_in`]) it is built in it.
+    AddIndex {
+        collection: String,
+        index: IndexDef,
+    },
+    DropIndex {
+        collection: String,
+        index: String,
+    },
 }
 
 impl Change {
@@ -108,7 +121,9 @@ impl Change {
             | Change::DropField { collection, .. }
             | Change::AddRelation { collection, .. }
             | Change::UpdateRelation { collection, .. }
-            | Change::DropRelation { collection, .. } => collection,
+            | Change::DropRelation { collection, .. }
+            | Change::AddIndex { collection, .. }
+            | Change::DropIndex { collection, .. } => collection,
         }
     }
 
@@ -124,6 +139,22 @@ impl Change {
             Change::AddRelation { .. } => "add_relation",
             Change::UpdateRelation { .. } => "update_relation",
             Change::DropRelation { .. } => "drop_relation",
+            Change::AddIndex { .. } => "add_index",
+            Change::DropIndex { .. } => "drop_index",
+        }
+    }
+
+    /// The change may build an index on an existing table, which
+    /// [`SchemaService::apply_with`] does `CONCURRENTLY`, outside the
+    /// registry transaction: a new declared index, or `indexed: true` on a
+    /// field that keeps its name and type.
+    fn builds_index(&self) -> bool {
+        match self {
+            Change::AddIndex { .. } => true,
+            Change::UpdateField { patch, .. } => {
+                patch.indexed == Some(true) && patch.name.is_none() && patch.field_type.is_none()
+            }
+            _ => false,
         }
     }
 }
@@ -145,6 +176,8 @@ pub struct FieldPatch {
     /// table (ADR-023), copying its values. A `rewrite` change that cannot be
     /// combined with others; the other direction is refused.
     pub storage: Option<FieldStorage>,
+    /// Keep (or drop) the field's index `(field, id)` (ADR-027).
+    pub indexed: Option<bool>,
 }
 
 /// Partial update of a collection; `None` leaves a value alone. The
@@ -331,7 +364,7 @@ impl SchemaService {
             collections = snapshot.collections.len(),
             "schema snapshot loaded"
         );
-        Ok(SchemaService {
+        let service = SchemaService {
             pool,
             handle: SchemaHandle::new(snapshot),
             node_id: node_id.into(),
@@ -341,7 +374,13 @@ impl SchemaService {
                 f.mark();
                 Arc::new(f)
             },
-        })
+        };
+        match service.drop_invalid_indexes().await {
+            Ok(Some(n)) if n > 0 => info!(dropped = n, "invalid indexes dropped"),
+            Ok(_) => {}
+            Err(e) => warn!(error = %e, "could not look for invalid indexes"),
+        }
+        Ok(service)
     }
 
     /// Install the hook that mirrors flex collection changes (see [`FlexHook`]).
@@ -435,8 +474,13 @@ impl SchemaService {
         opts: ApplyOptions,
         hook: &H,
     ) -> Result<ChangeReport> {
+        if change.builds_index() && !opts.dry_run {
+            return self.apply_building_index(change, opts, hook).await;
+        }
         let mut tx = self.pool.begin().await?;
-        let mut result = self.apply_in_tx(&mut tx, &change, opts, true).await;
+        let mut result = self
+            .apply_in_tx(&mut tx, &change, opts, true, change.builds_index())
+            .await;
         if let Ok(report) = &result
             && report.applied
             && let Err(e) = hook.after_apply(&mut tx, &change, report).await
@@ -493,6 +537,184 @@ impl SchemaService {
         }
     }
 
+    /// A change that builds an index on an existing table (ADR-027).
+    ///
+    /// `CREATE INDEX CONCURRENTLY` cannot run in a transaction, and it waits
+    /// for every transaction older than itself, so it cannot run while the
+    /// registry transaction is open either. So, on one connection:
+    ///
+    /// 1. take the DDL lock for the session (the registry transaction later
+    ///    takes it again, re-entrantly), so no other schema change runs
+    ///    meanwhile; another one waits up to its `lock_timeout` and then
+    ///    answers `schema_busy`;
+    /// 2. plan the change (a transaction that is rolled back) and stop there
+    ///    for a no-op or an unconfirmed change;
+    /// 3. drop what an earlier build left behind (an `INVALID` index after a
+    ///    failure or a crash, a finished index that never reached the
+    ///    registry because the request was cut off), then build the index
+    ///    concurrently: reads and writes of the table go on. A failure (a
+    ///    duplicate under `unique`) drops the invalid index and ends here,
+    ///    registry untouched;
+    /// 4. apply the change in a registry transaction as usual, skipping the
+    ///    built index; if that fails, the index is dropped again;
+    /// 5. release the session lock.
+    async fn apply_building_index<H: ApplyHook>(
+        &self,
+        change: Change,
+        opts: ApplyOptions,
+        hook: &H,
+    ) -> Result<ChangeReport> {
+        let mut conn = self.pool.acquire().await?;
+        lock_session(&mut conn).await?;
+        let result = self
+            .build_and_apply(&mut conn, &change, opts, hook)
+            .await;
+        let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
+            .bind(DDL_LOCK_KEY)
+            .execute(&mut *conn)
+            .await;
+        if let Err(e) = unlocked {
+            // Never give a connection that may still hold the lock back to
+            // the pool: closing it releases the lock.
+            warn!(error = %e, "could not release the DDL session lock; closing the connection");
+            let _ = conn.close().await;
+        }
+        let report = result?;
+        if report.applied {
+            info!(
+                node = %self.node_id,
+                change = change.name(),
+                version = report.version,
+                class = report.class.as_str(),
+                "schema change committed"
+            );
+            if let Err(e) = self.refresh_if_stale().await {
+                warn!(error = %e, "post-commit snapshot refresh failed; sync loop will retry");
+            }
+        }
+        Ok(report)
+    }
+
+    async fn build_and_apply<H: ApplyHook>(
+        &self,
+        conn: &mut PgConnection,
+        change: &Change,
+        opts: ApplyOptions,
+        hook: &H,
+    ) -> Result<ChangeReport> {
+        // 2. plan under the lock
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        let planned = self
+            .apply_in_tx(
+                &mut tx,
+                change,
+                ApplyOptions {
+                    dry_run: true,
+                    confirm: opts.confirm,
+                },
+                true,
+                true,
+            )
+            .await;
+        tx.rollback().await?;
+        let mut planned = planned?;
+        planned.dry_run = false;
+        if planned.operations.is_empty() {
+            return Ok(planned);
+        }
+        if planned.class > OpClass::Instant && !opts.confirm {
+            planned.confirmation_required = true;
+            return Ok(planned);
+        }
+        // 3. build
+        let built: Vec<String> = planned
+            .operations
+            .iter()
+            .filter(|o| o.concurrently)
+            .filter_map(|o| o.index.clone())
+            .collect();
+        drop_invalid_indexes(conn).await?;
+        for op in planned.operations.iter().filter(|o| o.concurrently) {
+            if let Some(name) = &op.index {
+                drop_index_concurrently(conn, name).await?;
+            }
+            for stmt in &op.sql {
+                // SAFETY of AssertSqlSafe: produced by `ddl::compile` from
+                // validated identifiers.
+                if let Err(e) = sqlx::query(AssertSqlSafe(stmt.clone()))
+                    .execute(&mut *conn)
+                    .await
+                {
+                    let err = ddl_error(e, stmt);
+                    if let Err(c) = drop_invalid_indexes(conn).await {
+                        warn!(error = %c, "could not drop the index a failed build left behind");
+                    }
+                    warn!(change = change.name(), error = %err, "concurrent index build failed");
+                    return Err(err);
+                }
+            }
+        }
+        // 4. the registry transaction
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        let mut result = self.apply_in_tx(&mut tx, change, opts, true, true).await;
+        if let Ok(report) = &result
+            && report.applied
+            && let Err(e) = hook.after_apply(&mut tx, change, report).await
+        {
+            result = Err(e);
+        }
+        let committed = match result {
+            Ok(report) if report.applied => tx.commit().await.map(|_| report).map_err(Error::from),
+            Ok(report) => {
+                tx.rollback().await?;
+                Ok(report)
+            }
+            Err(e) => {
+                if let Err(rb) = tx.rollback().await {
+                    debug!(error = %rb, "rollback after failure failed (connection likely gone)");
+                }
+                Err(e)
+            }
+        };
+        let keep = committed.as_ref().is_ok_and(|r| r.applied);
+        if !keep {
+            for name in &built {
+                if let Err(e) = drop_index_concurrently(conn, name).await {
+                    warn!(index = %name, error = %e, "could not drop an index the schema change did not keep");
+                }
+            }
+        }
+        if let Err(e) = &committed {
+            warn!(change = change.name(), error = %e, "schema change failed and was rolled back");
+        }
+        committed
+    }
+
+    /// Drop the `INVALID` indexes of collection tables that failed or
+    /// interrupted concurrent builds left behind (ADR-027). Runs only when no
+    /// schema change holds the DDL lock (a build in progress is `INVALID`
+    /// too); returns how many were dropped, `None` when the lock was busy.
+    /// Called when the service starts.
+    pub async fn drop_invalid_indexes(&self) -> Result<Option<usize>> {
+        let mut conn = self.pool.acquire().await?;
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(DDL_LOCK_KEY)
+            .fetch_one(&mut *conn)
+            .await?;
+        if !locked {
+            return Ok(None);
+        }
+        let result = drop_invalid_indexes(&mut conn).await;
+        let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
+            .bind(DDL_LOCK_KEY)
+            .execute(&mut *conn)
+            .await;
+        if unlocked.is_err() {
+            let _ = conn.close().await;
+        }
+        result.map(Some)
+    }
+
     /// Plan and apply a change on a transaction owned by the caller.
     ///
     /// Same steps as [`apply`](Self::apply) (lock timeout, DDL advisory lock,
@@ -511,15 +733,19 @@ impl SchemaService {
         change: &Change,
         opts: ApplyOptions,
     ) -> Result<ChangeReport> {
-        self.apply_in_tx(conn, change, opts, false).await
+        self.apply_in_tx(conn, change, opts, false, false).await
     }
 
+    /// `concurrently`: compile the indexes that can be built concurrently as
+    /// `CREATE INDEX CONCURRENTLY` and do not execute them (the caller built
+    /// them before this transaction, under the session DDL lock).
     async fn apply_in_tx(
         &self,
         tx: &mut PgConnection,
         change: &Change,
         opts: ApplyOptions,
         owns_transaction: bool,
+        concurrently: bool,
     ) -> Result<ChangeReport> {
         // Cheap, DB-free validation first.
         precheck(change)?;
@@ -528,6 +754,7 @@ impl SchemaService {
         sqlx::query("SET LOCAL lock_timeout = '2s'")
             .execute(&mut *tx)
             .await?;
+        // Taken by this session already for a concurrent build (re-entrant).
         if !opts.dry_run {
             sqlx::query("SELECT pg_advisory_xact_lock($1)")
                 .bind(DDL_LOCK_KEY)
@@ -556,7 +783,7 @@ impl SchemaService {
         if flex_change && let Some(hook) = &self.flex {
             hook.preflight(change, old.as_ref(), new.as_ref()).await?;
         }
-        let compiled = plan.compile()?;
+        let compiled = plan.compile_with(concurrently)?;
         let class = plan.class();
         let current_version = store::current_version_conn(tx).await?;
 
@@ -680,6 +907,16 @@ fn precheck(change: &Change) -> Result<()> {
         } => {
             crate::ident::validate_collection_name(collection)?;
             crate::ident::validate_field_name(relation)
+        }
+        Change::AddIndex { collection, index } => {
+            crate::ident::validate_collection_name(collection)?;
+            crate::ident::validate_field_name(&index.name)
+                .map_err(|e| Error::validation(format!("index name: {e}")))
+        }
+        Change::DropIndex { collection, index } => {
+            crate::ident::validate_collection_name(collection)?;
+            crate::ident::validate_field_name(index)
+                .map_err(|e| Error::validation(format!("index name: {e}")))
         }
     }
 }
@@ -813,6 +1050,13 @@ async fn resolve(
             let mut new = old.clone();
             apply_patch(&mut new.fields[idx], patch);
             new.fields[idx].normalize_annotations();
+            // The declared indexes follow a renamed field.
+            let renamed = new.fields[idx].name.clone();
+            for k in new.indexes.iter_mut().flat_map(|i| i.fields.iter_mut()) {
+                if &k.field == field {
+                    k.field = renamed.clone();
+                }
+            }
             new.validate()?;
             Ok((Some(old), Some(new)))
         }
@@ -827,6 +1071,12 @@ async fn resolve(
             }
             refuse_managed(&old, field)?;
             refuse_fk_field(&old, field, &FieldPatch::default())?;
+            if let Some(i) = crate::index::using_field(&old, field).next() {
+                return Err(Error::validation(format!(
+                    "field '{field}' is in index '{}' of '{collection}': drop the index first",
+                    i.name
+                )));
+            }
             let mut new = old.clone();
             new.fields.retain(|f| &f.name != field);
             Ok((Some(old), Some(new)))
@@ -890,6 +1140,36 @@ async fn resolve(
             new.relations.retain(|r| &r.name != relation);
             Ok((Some(old), Some(new)))
         }
+        Change::AddIndex { collection, index } => {
+            let old = store::load_collection(tx, collection)
+                .await?
+                .ok_or_else(|| not_found(collection))?;
+            if old.index(&index.name).is_some() {
+                return Err(Error::conflict(format!(
+                    "index '{}' already exists in '{collection}'",
+                    index.name
+                )));
+            }
+            let mut new = old.clone();
+            let mut i = index.clone();
+            i.id = Uuid::new_v4();
+            new.indexes.push(i);
+            new.validate()?;
+            Ok((Some(old), Some(new)))
+        }
+        Change::DropIndex { collection, index } => {
+            let old = store::load_collection(tx, collection)
+                .await?
+                .ok_or_else(|| not_found(collection))?;
+            if old.index(index).is_none() {
+                return Err(Error::not_found(format!(
+                    "index '{index}' does not exist in '{collection}'"
+                )));
+            }
+            let mut new = old.clone();
+            new.indexes.retain(|i| &i.name != index);
+            Ok((Some(old), Some(new)))
+        }
     }
 }
 
@@ -935,13 +1215,15 @@ fn refuse_fk_field(c: &CollectionDef, field: &str, patch: &FieldPatch) -> Result
     let Some(r) = relation::managing_relation(c, field) else {
         return Ok(());
     };
+    // Its annotations, and whether it has an `indexed` index (the relation
+    // already gives it a plain one; a second is the caller's choice).
     let annotations_only = patch.name.is_none()
         && patch.field_type.is_none()
         && patch.nullable.is_none()
         && patch.unique.is_none()
         && patch.default.is_none()
         && patch.storage.is_none()
-        && (patch.description.is_some() || patch.agent_hint.is_some());
+        && (patch.description.is_some() || patch.agent_hint.is_some() || patch.indexed.is_some());
     if annotations_only {
         return Ok(());
     }
@@ -1060,6 +1342,9 @@ fn apply_patch(f: &mut FieldDef, patch: &FieldPatch) {
     if let Some(st) = patch.storage {
         f.storage = st;
     }
+    if let Some(i) = patch.indexed {
+        f.indexed = i;
+    }
 }
 
 /// A change of a field's `storage`: only a flex field of a hybrid collection
@@ -1086,7 +1371,8 @@ fn check_storage_patch(c: &CollectionDef, f: &FieldDef, patch: &FieldPatch) -> R
         || patch.unique.is_some()
         || patch.default.is_some()
         || patch.description.is_some()
-        || patch.agent_hint.is_some();
+        || patch.agent_hint.is_some()
+        || patch.indexed.is_some();
     if other {
         return Err(Error::validation(
             "promoting a field to the table cannot be combined with other changes",
@@ -1117,12 +1403,16 @@ async fn write_registry(
             store::insert_collection(tx, n, version).await?;
             store::sync_fields(tx, n.id, &n.fields).await?;
             store::sync_relations(tx, n.id, &n.relations).await?;
+            store::sync_indexes(tx, n.id, &n.indexes).await?;
         }
         (Some(o), None) => store::delete_collection(tx, o.id).await?,
         (Some(o), Some(n)) => {
             store::sync_fields(tx, n.id, &n.fields).await?;
             if o.relations != n.relations {
                 store::sync_relations(tx, n.id, &n.relations).await?;
+            }
+            if o.indexes != n.indexes {
+                store::sync_indexes(tx, n.id, &n.indexes).await?;
             }
             if n.has_flex_part() {
                 store::update_flex_settings(tx, n).await?;
@@ -1147,7 +1437,9 @@ async fn execute_ddl(
         if op.sql.is_empty() {
             continue;
         }
-        for stmt in &op.sql {
+        // Built before the transaction (see `SchemaService::build_concurrently`);
+        // only journaled here.
+        for stmt in op.sql.iter().filter(|_| !op.concurrently) {
             // SAFETY of AssertSqlSafe: `stmt` was produced by `ddl::compile` from
             // identifiers validated against [a-z][a-z0-9_]* and escaped literals.
             if let Err(e) = sqlx::query(AssertSqlSafe(stmt.clone()))
@@ -1170,6 +1462,58 @@ async fn execute_ddl(
         .await?;
     }
     Ok(())
+}
+
+/// Take the DDL lock for the session: like the transaction-level lock with
+/// its 2 s `lock_timeout`, but polled, so no session setting is left behind.
+async fn lock_session(conn: &mut PgConnection) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(DDL_LOCK_KEY)
+            .fetch_one(&mut *conn)
+            .await?;
+        if locked {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(Error::Busy);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// `DROP INDEX CONCURRENTLY IF EXISTS` (outside any transaction).
+async fn drop_index_concurrently(conn: &mut PgConnection, name: &str) -> Result<()> {
+    let stmt = format!(
+        "DROP INDEX CONCURRENTLY IF EXISTS {}",
+        crate::ident::quote_ident(name)
+    );
+    // SAFETY of AssertSqlSafe: a quoted identifier built by the planner.
+    sqlx::query(AssertSqlSafe(stmt.clone()))
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| ddl_error(e, &stmt))?;
+    Ok(())
+}
+
+/// Drop every `INVALID` index on a collection table (`c_*`) of the current
+/// schema. The caller holds the DDL lock, so none of them is being built.
+async fn drop_invalid_indexes(conn: &mut PgConnection) -> Result<usize> {
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT ic.relname::text FROM pg_index i \
+         JOIN pg_class ic ON ic.oid = i.indexrelid \
+         JOIN pg_class t ON t.oid = i.indrelid \
+         JOIN pg_namespace n ON n.oid = t.relnamespace \
+         WHERE NOT i.indisvalid AND n.nspname = current_schema() AND t.relname LIKE 'c\\_%'",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for name in &names {
+        warn!(index = %name, "dropping an invalid index left by an interrupted build");
+        drop_index_concurrently(conn, name).await?;
+    }
+    Ok(names.len())
 }
 
 fn ddl_error(e: sqlx::Error, sql: &str) -> Error {

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     ddl,
     field::{FieldDef, FieldType},
+    index::{self, IndexKey},
     model::{CollectionDef, CollectionMode},
     relation::{self, OnDelete, RelationDef},
     workflow,
@@ -64,6 +65,9 @@ pub enum Operation {
         /// The column has a unique index whose name is derived from the column
         /// name and must be renamed with it.
         unique: bool,
+        /// The column is `indexed`: that index is named after the column too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        indexed: bool,
     },
     AlterColumnType {
         table: String,
@@ -100,6 +104,24 @@ pub enum Operation {
         table: String,
         column: String,
         unique: bool,
+    },
+    /// A declared index or a field's `indexed` index (ADR-027), named
+    /// `index`, with its columns in order and their direction.
+    /// `concurrent`: every column existed before the change, so the index can
+    /// be built with `CREATE INDEX CONCURRENTLY` before the registry
+    /// transaction when the schema service owns it.
+    CreateIndex {
+        table: String,
+        index: String,
+        columns: Vec<IndexKey>,
+        unique: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        concurrent: bool,
+    },
+    /// Drop the index named `index` (a declared index or an `indexed` field's).
+    RemoveIndex {
+        table: String,
+        index: String,
     },
     DropColumn {
         table: String,
@@ -196,6 +218,8 @@ impl Operation {
             Operation::SetDefault { .. } => "set_default",
             Operation::AddIndex { .. } => "add_index",
             Operation::DropIndex { .. } => "drop_index",
+            Operation::CreateIndex { .. } => "create_index",
+            Operation::RemoveIndex { .. } => "remove_index",
             Operation::DropColumn { .. } => "drop_column",
             Operation::DropTable { .. } => "drop_table",
             Operation::SetAnnotations { .. } => "set_annotations",
@@ -261,6 +285,22 @@ impl Operation {
                 "drop {}index on {table}.{column}",
                 if *unique { "unique " } else { "" }
             ),
+            Operation::CreateIndex {
+                table,
+                index,
+                columns,
+                unique,
+                ..
+            } => format!(
+                "create {}index {index} on {table} ({})",
+                if *unique { "unique " } else { "" },
+                columns
+                    .iter()
+                    .map(|k| format!("{} {}", k.field, if k.desc { "DESC" } else { "ASC" }))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Operation::RemoveIndex { table, index } => format!("drop index {index} of {table}"),
             Operation::DropColumn { table, column } => format!("drop column {table}.{column}"),
             Operation::DropTable { table } => format!("drop table {table}"),
             Operation::SetAnnotations {
@@ -419,16 +459,36 @@ impl Plan {
         self.class() > OpClass::Instant
     }
 
-    /// Compile to SQL, one [`CompiledOp`] per operation.
+    /// Compile to SQL, one [`CompiledOp`] per operation, every statement
+    /// meant for one transaction.
     pub fn compile(&self) -> Result<Vec<CompiledOp>> {
+        self.compile_with(false)
+    }
+
+    /// [`compile`](Self::compile); with `concurrently`, the indexes that can
+    /// be built `CONCURRENTLY` are (outside any transaction, before it, see
+    /// [`CompiledOp::concurrently`]).
+    pub fn compile_with(&self, concurrently: bool) -> Result<Vec<CompiledOp>> {
         self.operations
             .iter()
             .map(|p| {
+                let mut built_concurrently = None;
                 let (description, sql) =
                     if p.flex && !matches!(p.operation, Operation::PromoteCollection { .. }) {
                         (
                             format!("flex, no DDL: {}", p.operation.description()),
                             Vec::new(),
+                        )
+                    } else if let (true, Some((name, sql))) =
+                        (concurrently, ddl::create_index_concurrently(&p.operation))
+                    {
+                        built_concurrently = Some(name);
+                        (
+                            format!(
+                                "{} (built concurrently: reads and writes go on meanwhile)",
+                                p.operation.description()
+                            ),
+                            vec![sql],
                         )
                     } else {
                         (p.operation.description(), ddl::compile(&p.operation)?)
@@ -438,6 +498,8 @@ impl Plan {
                     class: p.class,
                     description,
                     sql,
+                    concurrently: built_concurrently.is_some(),
+                    index: built_concurrently,
                 })
             })
             .collect()
@@ -468,6 +530,14 @@ pub struct CompiledOp {
     pub class: OpClass,
     pub description: String,
     pub sql: Vec<String>,
+    /// The index is built with `CREATE INDEX CONCURRENTLY` before the
+    /// registry transaction, not inside it (ADR-027).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concurrently: bool,
+    /// The name of the index built concurrently (to clean it up if the
+    /// registry transaction fails).
+    #[serde(skip)]
+    pub index: Option<String>,
 }
 
 /// Diff `old` against `new` (either may be absent: creation / removal).
@@ -650,6 +720,12 @@ fn diff_typed(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Resul
             if new.has_workflow() {
                 plan.push(status_index(&table), OpClass::Instant);
             }
+            for f in new.fields.iter().filter(|f| f.indexed) {
+                plan.push(field_index(&table, &f.name, false), OpClass::Instant);
+            }
+            for i in &new.indexes {
+                plan.push(declared_index(&table, i, false), OpClass::Instant);
+            }
             // The table is empty: the foreign keys check nothing.
             for r in &new.relations {
                 add_relation(&mut plan, new, r, true, true);
@@ -678,7 +754,18 @@ fn diff_typed(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Resul
                 ));
             }
             let added = drop_relations(&mut plan, old, new)?;
+            let added_indexes = drop_indexes(&mut plan, old, new);
             diff_fields(&mut plan, old, new)?;
+            for i in added_indexes {
+                // Built concurrently when every column is already there.
+                let existing = i.fields.iter().all(|k| {
+                    crate::ident::is_system_column(&k.field) || old.field(&k.field).is_some()
+                });
+                plan.push(
+                    declared_index(&new.table_name(), i, existing),
+                    OpClass::Rewrite,
+                );
+            }
             for r in added {
                 // A foreign key column added by this change holds only NULLs.
                 let fresh = r.fk_field().is_some_and(|fk| old.field(&fk).is_none());
@@ -860,6 +947,84 @@ fn same_relation(a: &RelationDef, b: &RelationDef) -> bool {
     }
 }
 
+/// The index of a field declared `indexed: true`.
+fn field_index(table: &str, field: &str, concurrent: bool) -> Operation {
+    Operation::CreateIndex {
+        table: table.to_string(),
+        index: index::field_index_name(table, field),
+        columns: index::field_index_columns(field),
+        unique: false,
+        concurrent,
+    }
+}
+
+fn declared_index(table: &str, i: &crate::index::IndexDef, concurrent: bool) -> Operation {
+    Operation::CreateIndex {
+        table: table.to_string(),
+        index: i.physical_name(table),
+        columns: i.columns(),
+        unique: i.unique,
+        concurrent,
+    }
+}
+
+/// Diff the declared indexes: removed and changed ones are dropped at once
+/// (before the field changes), the new and changed ones are returned to be
+/// created after them. Indexes are matched by id (by name when one has
+/// none); a field renamed by the same change is followed.
+fn drop_indexes<'a>(
+    plan: &mut Plan,
+    old: &CollectionDef,
+    new: &'a CollectionDef,
+) -> Vec<&'a crate::index::IndexDef> {
+    let table = new.table_name();
+    // old field name -> new field name, for fields renamed by this change
+    let renamed = |name: &str| -> String {
+        old.field(name)
+            .and_then(|of| new.fields.iter().find(|nf| nf.id == of.id && !of.id.is_nil()))
+            .map_or_else(|| name.to_string(), |nf| nf.name.clone())
+    };
+    let same = |a: &crate::index::IndexDef, b: &crate::index::IndexDef| {
+        if a.id.is_nil() || b.id.is_nil() {
+            a.name == b.name
+        } else {
+            a.id == b.id
+        }
+    };
+    let mut added = Vec::new();
+    for o in &old.indexes {
+        let unchanged = new.indexes.iter().find(|n| same(o, n)).is_some_and(|n| {
+            let mut moved = o.clone();
+            for k in &mut moved.fields {
+                k.field = renamed(&k.field);
+            }
+            moved.shape() == n.shape()
+        });
+        if !unchanged {
+            plan.push(
+                Operation::RemoveIndex {
+                    table: table.clone(),
+                    index: o.physical_name(&table),
+                },
+                OpClass::Instant,
+            );
+        }
+    }
+    for n in &new.indexes {
+        let kept = old.indexes.iter().find(|o| same(o, n)).is_some_and(|o| {
+            let mut moved = o.clone();
+            for k in &mut moved.fields {
+                k.field = renamed(&k.field);
+            }
+            moved.shape() == n.shape()
+        });
+        if !kept {
+            added.push(n);
+        }
+    }
+    added
+}
+
 /// The index that serves "only published items" reads.
 fn status_index(table: &str) -> Operation {
     Operation::AddIndex {
@@ -947,6 +1112,7 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                     from: of.name.clone(),
                     to: nf.name.clone(),
                     unique: of.unique,
+                    indexed: of.indexed,
                 },
                 OpClass::Instant,
             );
@@ -1020,6 +1186,19 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                 OpClass::Instant,
             );
         }
+        if !of.indexed && nf.indexed {
+            // Concurrently only when the column keeps its name and type.
+            let concurrent = of.name == nf.name && !type_changed;
+            plan.push(field_index(&table, &col, concurrent), OpClass::Rewrite);
+        } else if of.indexed && !nf.indexed {
+            plan.push(
+                Operation::RemoveIndex {
+                    table: table.clone(),
+                    index: index::field_index_name(&table, &col),
+                },
+                OpClass::Instant,
+            );
+        }
         if of.description != nf.description || of.agent_hint != nf.agent_hint {
             plan.push(
                 Operation::SetAnnotations {
@@ -1065,6 +1244,11 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                 },
                 class,
             );
+        }
+        if f.indexed {
+            // The column is new: built in the transaction (it still scans
+            // every row of a populated table).
+            plan.push(field_index(&table, &f.name, false), OpClass::Rewrite);
         }
     }
     Ok(())
@@ -1707,6 +1891,170 @@ mod tests {
                 ("drop_table", OpClass::Destructive)
             ]
         );
+    }
+
+    #[test]
+    fn indexes_on_a_new_table_are_instant_and_end_with_the_tie_breaker() {
+        use crate::index::IndexDef;
+        let new = coll(vec![
+            FieldDef::new("title", FieldType::String).indexed(),
+            FieldDef::new("score", FieldType::Integer),
+        ])
+        .with_index(IndexDef::new(
+            "top",
+            vec![IndexKey::desc("score"), IndexKey::asc("title")],
+        ));
+        let plan = diff(None, Some(&new)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("create_table", OpClass::Instant),
+                ("create_index", OpClass::Instant),
+                ("create_index", OpClass::Instant)
+            ]
+        );
+        let sql = plan.compile_with(true).unwrap();
+        // never concurrently on a table created by the same change
+        assert!(sql.iter().all(|o| !o.concurrently));
+        assert_eq!(
+            sql[1].sql,
+            vec![r#"CREATE INDEX "c_post_title_idx" ON "c_post" ("title" ASC, "id" ASC)"#]
+        );
+        assert_eq!(
+            sql[2].sql,
+            vec![
+                r#"CREATE INDEX "c_post_top_ix" ON "c_post" ("score" DESC, "title" ASC, "id" ASC)"#
+            ]
+        );
+    }
+
+    #[test]
+    fn an_index_on_an_existing_table_is_rewrite_and_built_concurrently() {
+        use crate::index::IndexDef;
+        let old = coll(vec![FieldDef::new("score", FieldType::Integer)]);
+        let mut new = old
+            .clone()
+            .with_index(IndexDef::new("top", vec![IndexKey::desc("score")]).unique());
+        new.assign_ids();
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert_eq!(classes(&plan), vec![("create_index", OpClass::Rewrite)]);
+        assert!(plan.requires_confirmation());
+        // in a caller's transaction (change sets): a plain CREATE INDEX
+        let in_tx = plan.compile().unwrap();
+        assert!(!in_tx[0].concurrently);
+        assert_eq!(
+            in_tx[0].sql,
+            vec![r#"CREATE UNIQUE INDEX "c_post_top_ix" ON "c_post" ("score" DESC)"#]
+        );
+        let conc = plan.compile_with(true).unwrap();
+        assert!(conc[0].concurrently);
+        assert_eq!(conc[0].index.as_deref(), Some("c_post_top_ix"));
+        assert!(conc[0].sql[0].starts_with("CREATE UNIQUE INDEX CONCURRENTLY"));
+        // dropping it is instant
+        let plan = diff(Some(&new), Some(&old)).unwrap();
+        assert_eq!(classes(&plan), vec![("remove_index", OpClass::Instant)]);
+        assert_eq!(
+            plan.compile().unwrap()[0].sql,
+            vec![r#"DROP INDEX "c_post_top_ix""#]
+        );
+        // unchanged: nothing
+        assert!(diff(Some(&new), Some(&new)).unwrap().is_empty());
+        // a changed definition is dropped and built again (in the transaction:
+        // the name is taken until the old one is gone)
+        let mut changed = new.clone();
+        changed.indexes[0].unique = false;
+        let plan = diff(Some(&new), Some(&changed)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("remove_index", OpClass::Instant),
+                ("create_index", OpClass::Rewrite)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_indexed_shortcut() {
+        let old = coll(vec![FieldDef::new("score", FieldType::Integer)]);
+        let mut new = old.clone();
+        new.fields[0].indexed = true;
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert_eq!(classes(&plan), vec![("create_index", OpClass::Rewrite)]);
+        assert!(plan.compile_with(true).unwrap()[0].concurrently);
+        assert_eq!(
+            classes(&diff(Some(&new), Some(&old)).unwrap()),
+            vec![("remove_index", OpClass::Instant)]
+        );
+        // renamed with the field
+        let mut renamed = new.clone();
+        renamed.fields[0].name = "points".into();
+        let sql = diff(Some(&new), Some(&renamed))
+            .unwrap()
+            .compile()
+            .unwrap();
+        assert_eq!(
+            sql[0].sql[1],
+            r#"ALTER INDEX "c_post_score_idx" RENAME TO "c_post_points_idx""#
+        );
+        // indexed together with a rename: in the transaction
+        let mut both = renamed.clone();
+        both.fields[0].indexed = true;
+        let mut from = old.clone();
+        from.fields[0].indexed = false;
+        let plan = diff(Some(&from), Some(&both)).unwrap();
+        assert!(plan.compile_with(true).unwrap().iter().all(|o| !o.concurrently));
+        // a new indexed field: built in the transaction (the column is new)
+        let mut added = old.clone();
+        added
+            .fields
+            .push(FieldDef::new("rank", FieldType::Integer).indexed());
+        added.assign_ids();
+        let plan = diff(Some(&old), Some(&added)).unwrap();
+        assert_eq!(
+            classes(&plan),
+            vec![
+                ("add_column", OpClass::Instant),
+                ("create_index", OpClass::Rewrite)
+            ]
+        );
+        assert!(plan.compile_with(true).unwrap().iter().all(|o| !o.concurrently));
+    }
+
+    #[test]
+    fn declared_indexes_follow_a_renamed_field() {
+        use crate::index::IndexDef;
+        let mut old = coll(vec![FieldDef::new("score", FieldType::Integer)])
+            .with_index(IndexDef::new("top", vec![IndexKey::desc("score")]));
+        old.assign_ids();
+        let mut new = old.clone();
+        new.fields[0].name = "points".into();
+        new.indexes[0].fields[0].field = "points".into();
+        assert_eq!(
+            classes(&diff(Some(&old), Some(&new)).unwrap()),
+            vec![("rename_column", OpClass::Instant)]
+        );
+    }
+
+    #[test]
+    fn hybrid_collections_index_their_typed_part() {
+        use crate::index::IndexDef;
+        let mut old = CollectionDef::new(
+            "post",
+            vec![
+                FieldDef::new("score", FieldType::Integer),
+                FieldDef::new("extra", FieldType::String).flex(),
+            ],
+        );
+        old.mode = CollectionMode::Hybrid;
+        old.assign_ids();
+        let mut new = old
+            .clone()
+            .with_index(IndexDef::new("top", vec![IndexKey::desc("score")]));
+        new.assign_ids();
+        new.validate().unwrap();
+        let plan = diff(Some(&old), Some(&new)).unwrap();
+        assert_eq!(classes(&plan), vec![("create_index", OpClass::Rewrite)]);
+        assert!(!plan.operations[0].flex);
     }
 
     #[test]

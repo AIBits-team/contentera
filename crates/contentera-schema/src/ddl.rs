@@ -17,6 +17,56 @@ use crate::{
     planner::Operation,
 };
 
+/// `CREATE [UNIQUE] INDEX [CONCURRENTLY] "index" ON "table" ("a" DESC, "id" ASC)`.
+/// The directions are written out and `NULLS` is left at its default, which
+/// is the order a list's `ORDER BY` uses (`NULLS LAST` ascending, `NULLS
+/// FIRST` descending), so the index serves it.
+fn create_index_sql(
+    table: &str,
+    index: &str,
+    columns: &[crate::index::IndexKey],
+    unique: bool,
+    concurrently: bool,
+) -> String {
+    let cols: Vec<String> = columns
+        .iter()
+        .map(|k| {
+            format!(
+                "{} {}",
+                quote_ident(&k.field),
+                if k.desc { "DESC" } else { "ASC" }
+            )
+        })
+        .collect();
+    format!(
+        "CREATE {}INDEX {}{} ON {} ({})",
+        if unique { "UNIQUE " } else { "" },
+        if concurrently { "CONCURRENTLY " } else { "" },
+        quote_ident(index),
+        quote_ident(table),
+        cols.join(", ")
+    )
+}
+
+/// For an index that may be built concurrently (see
+/// [`Operation::CreateIndex`]): its name and the `CREATE INDEX CONCURRENTLY`
+/// statement, which must run outside a transaction.
+pub fn create_index_concurrently(op: &Operation) -> Option<(String, String)> {
+    match op {
+        Operation::CreateIndex {
+            table,
+            index,
+            columns,
+            unique,
+            concurrent: true,
+        } => Some((
+            index.clone(),
+            create_index_sql(table, index, columns, *unique, true),
+        )),
+        _ => None,
+    }
+}
+
 /// Compile one operation into one or more SQL statements (no trailing `;`).
 pub fn compile(op: &Operation) -> Result<Vec<String>> {
     Ok(match op {
@@ -61,6 +111,7 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
             from,
             to,
             unique,
+            indexed,
         } => {
             let mut v = vec![
                 Table::alter()
@@ -73,6 +124,13 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
                     "ALTER INDEX {} RENAME TO {}",
                     quote_ident(&index_name(table, from, "key")),
                     quote_ident(&index_name(table, to, "key")),
+                ));
+            }
+            if *indexed {
+                v.push(format!(
+                    "ALTER INDEX {} RENAME TO {}",
+                    quote_ident(&crate::index::field_index_name(table, from)),
+                    quote_ident(&crate::index::field_index_name(table, to)),
                 ));
             }
             v
@@ -147,6 +205,16 @@ pub fn compile(op: &Operation) -> Result<Vec<String>> {
             "DROP INDEX {}",
             quote_ident(&index_name(table, column, "key"))
         )],
+        Operation::CreateIndex {
+            table,
+            index,
+            columns,
+            unique,
+            ..
+        } => vec![create_index_sql(table, index, columns, *unique, false)],
+        Operation::RemoveIndex { index, .. } => {
+            vec![format!("DROP INDEX {}", quote_ident(index))]
+        }
         Operation::DropColumn { table, column } => vec![
             Table::alter()
                 .table(Alias::new(table.as_str()))
@@ -432,6 +500,7 @@ mod tests {
             from: "a".into(),
             to: "b".into(),
             unique: true,
+            indexed: false,
         };
         assert_eq!(
             sql(&ren),
