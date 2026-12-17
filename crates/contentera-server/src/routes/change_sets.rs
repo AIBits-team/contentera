@@ -130,6 +130,10 @@ fn view(
                 op["inverse"] = Value::Null;
                 op["inverse_redacted"] = json!(true);
             }
+            if op["payload"]["kind"] == "plugin_install" {
+                op["payload"]["package"]["component"] = Value::Null;
+                op["payload_redacted"] = json!(true);
+            }
             if op["payload"]["kind"] == "item_restore" {
                 let id = op["payload"]["data"]["id"].clone();
                 op["payload"]["data"] = json!({ "id": id });
@@ -225,7 +229,7 @@ async fn propose(
 #[serde(deny_unknown_fields)]
 struct ListQuery {
     status: Option<String>,
-    /// `instant`, `rewrite` or `destructive`.
+    /// `instant`, `rewrite`, `destructive` or `code`.
     risk: Option<String>,
     /// The person who asked: authored it, or one of their agents did.
     author: Option<String>,
@@ -251,7 +255,10 @@ async fn list(
         .as_deref()
         .map(|r| {
             serde_json::from_value::<OpClass>(Value::String(r.to_string())).map_err(|_| {
-                ApiError::invalid_value("risk", "risk must be instant, rewrite or destructive")
+                ApiError::invalid_value(
+                    "risk",
+                    "risk must be instant, rewrite, destructive or code",
+                )
             })
         })
         .transpose()?;
@@ -354,11 +361,19 @@ async fn replan(
 /// Who may approve is decided by the service (ADR-015): an administrator or
 /// a designated approver, never an agent.
 async fn approve(
+    headers: HeaderMap,
     Authed(who): Authed,
     State(st): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let id = parse_uuid(&id, "change set")?;
+    if !author_of(&who, &headers).kind.is_human()
+        && st.changesets.get(id).await?.risk == OpClass::Code
+    {
+        return Err(ApiError::forbidden(
+            "plugin approval requires an administrator session",
+        ));
+    }
     let set = st.changesets.approve(id, &who).await?;
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&set]).await;

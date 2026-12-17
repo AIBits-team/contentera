@@ -165,6 +165,12 @@ fn fixed_rule_reasons(ops: &[OpPlan]) -> Vec<String> {
                 o.seq, o.summary
             ));
         }
+        if o.class == OpClass::Code {
+            out.push(format!(
+                "operation {} changes executable code and requires administrator approval",
+                o.seq
+            ));
+        }
         if o.class == OpClass::Destructive {
             out.push(format!(
                 "operation {} is destructive ({}): destructive steps always need a person",
@@ -296,6 +302,9 @@ fn needs_person(o: &OpPlan, level: AutonomyLevel) -> Option<String> {
             // Destructive and permission operations are caught by the fixed
             // rule before we get here; keep them refused for safety.
             OpKind::ItemDelete => Some("deletes always need a person".into()),
+            OpKind::PluginInstall | OpKind::PluginRemove => {
+                Some("code requires administrator approval".into())
+            }
             OpKind::Permission => Some("permission changes always need a person".into()),
         },
     }

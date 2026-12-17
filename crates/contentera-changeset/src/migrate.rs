@@ -21,10 +21,16 @@ pub struct Step {
 }
 
 /// All steps, in order. Never edit a released step: append a new one.
-pub const STEPS: &[Step] = &[Step {
-    name: "0001_change_sets",
-    sql: include_str!("../migrations/0001_change_sets.sql"),
-}];
+pub const STEPS: &[Step] = &[
+    Step {
+        name: "0001_change_sets",
+        sql: include_str!("../migrations/0001_change_sets.sql"),
+    },
+    Step {
+        name: "0002_plugins",
+        sql: include_str!("../migrations/0002_plugins.sql"),
+    },
+];
 
 /// Hex sha256 of a step's SQL.
 pub fn checksum(sql: &str) -> String {

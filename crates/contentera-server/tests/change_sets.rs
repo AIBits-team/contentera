@@ -862,3 +862,80 @@ async fn schema_apply_in_composes_with_the_callers_transaction() {
     assert!(table_exists(&pool, "c_kv").await);
     env.cleanup().await;
 }
+
+#[tokio::test]
+async fn plugin_install_invoke_and_remove_require_approval() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let env = Env::new().await;
+    let (_, user) = env.user("viewer", None).await;
+    let component = STANDARD
+        .encode(wat::parse_str(include_str!("../../contentera-plugin/examples/echo.wat")).unwrap());
+    let ops = json!([{"kind":"plugin_install","package":{"name":"echo","extensions":["endpoint"],"component":component}}]);
+    let d = propose_ok(&env.admin, ops.clone()).await;
+    assert_eq!(d["plan"]["risk"], "code", "{d}");
+    assert_eq!(d["decision"]["outcome"], "needs_approval", "{d}");
+    let id = set_id(&d);
+    let (_, token) = env
+        .admin
+        .post("/tokens", json!({"name":"automation"}))
+        .await;
+    let bot = Client::bearer(&env.node, token["data"]["token"].as_str().unwrap());
+    assert_eq!(propose(&bot, ops.clone()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(approve(&bot, &id).await.0, StatusCode::FORBIDDEN);
+    let (_, role) = env
+        .admin
+        .post(
+            "/roles",
+            json!({"name":"reviewer","app_access":true,"approve_change_sets":"destructive"}),
+        )
+        .await;
+    let (_, reviewer) = env
+        .user("reviewer", Some(role["data"]["id"].as_str().unwrap()))
+        .await;
+    let (status, review) = reviewer.get(&format!("/change-sets/{id}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(review["data"]["abilities"]["approve"]["allowed"], false);
+    assert_eq!(review["data"]["ops"][0]["payload_redacted"], true);
+    assert_eq!(approve(&reviewer, &id).await.0, StatusCode::FORBIDDEN);
+    let route = "/plugins/echo/invoke";
+    let input = json!({"kind":"endpoint","input":{"hello":123}});
+    assert_eq!(
+        env.admin.post(route, input.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(approve(&user, &id).await.0, StatusCode::FORBIDDEN);
+    let (s, b) = approve(&env.admin, &id).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        bot.post(route, input.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        user.post(route, input.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (s, b) = env.admin.post(route, input.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["data"], input["input"]);
+    assert_eq!(
+        env.admin
+            .post(route, json!({"kind":"field_validator","input":true}))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let duplicate = propose_ok(&env.admin, ops).await;
+    assert_eq!(duplicate["decision"]["outcome"], "refused");
+    let remove = propose_ok(
+        &env.admin,
+        json!([{"kind":"plugin_remove","name":"echo","installation":id}]),
+    )
+    .await;
+    assert_eq!(env.admin.post(route, input.clone()).await.0, StatusCode::OK);
+    assert_eq!(
+        approve(&env.admin, &set_id(&remove)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(env.admin.post(route, input).await.0, StatusCode::NOT_FOUND);
+    env.cleanup().await;
+}

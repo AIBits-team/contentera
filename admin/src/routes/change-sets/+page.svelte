@@ -16,7 +16,7 @@
     { value: 'undone', label: 'Undone' },
     { value: 'failed', label: 'Failed' }
   ];
-  const RISKS: PlanClass[] = ['instant', 'rewrite', 'destructive'];
+  const RISKS: PlanClass[] = ['instant', 'rewrite', 'destructive', 'code'];
   const POLL_MS = 5000;
 
   let rows = $state<ChangeSet[]>([]);

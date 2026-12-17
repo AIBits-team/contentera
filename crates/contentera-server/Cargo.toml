@@ -15,6 +15,7 @@ name = "contentera-server"
 path = "src/main.rs"
 
 [dependencies]
+contentera-plugin.workspace = true
 contentera-core.workspace = true
 contentera-db.workspace = true
 contentera-schema.workspace = true
@@ -43,6 +44,8 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+wat = "1.252"
+base64.workspace = true
 contentera-omni = { workspace = true, features = ["test-support"] }
 http-body-util.workspace = true
 # a real HTTP client for nodes served on ports (multi_node)

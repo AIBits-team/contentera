@@ -175,6 +175,17 @@ export function summarizeOp(op: StoredChangeOp | { payload: ChangeOp; class?: Pl
     case 'item_restore':
       headline = `Bring back a deleted item of ${q(p.collection)}`;
       break;
+    case 'plugin_install': {
+      const pkg = p.package as Record<string, unknown>;
+      headline = `Install plugin ${q(pkg.name)}`;
+      details = [`Extensions requested by this plugin include ${String(pkg.extensions)}.`,
+        pkg.caller_id ? 'Can read the caller ID.' : 'Cannot read the caller ID.'];
+      break;
+    }
+    case 'plugin_remove':
+      headline = `Remove plugin ${q(p.name)}`;
+      details = [`Removes installation ${String(p.installation)}.`];
+      break;
     case 'permission': {
       const perms = Array.isArray(p.permissions) ? p.permissions.length : 0;
       headline = `Replace the permissions of ${p.role ? 'a role' : 'the Public role'} (${perms} ${perms === 1 ? 'rule' : 'rules'})`;
@@ -219,6 +230,7 @@ export function headlineOf(set: ChangeSet): string {
 const RISK_TEXT: Record<PlanClass, string> = {
   instant: 'Low risk: takes effect at once; nothing is rewritten and nothing is lost.',
   rewrite: 'Medium risk: rewrites stored data. It may take a while on a large collection and can fail on existing data.',
+  code: 'Executable code requires administrator approval. Verify the plugin source and grants.',
   destructive: 'High risk: permanently removes data or structure. It can only be taken back as far as the stored copy allows.'
 };
 

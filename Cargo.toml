@@ -17,6 +17,7 @@ members = [
     "crates/contentera-audit",
     "crates/contentera-chaos",
     "crates/contentera-omni",
+    "crates/contentera-plugin",
     "conformance",
     "evals",
 ]
@@ -42,6 +43,7 @@ contentera-capability = { path = "crates/contentera-capability" }
 contentera-mcp = { path = "crates/contentera-mcp" }
 contentera-audit = { path = "crates/contentera-audit" }
 contentera-omni = { path = "crates/contentera-omni" }
+contentera-plugin = { path = "crates/contentera-plugin" }
 
 # external
 arc-swap = "1"

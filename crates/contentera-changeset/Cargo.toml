@@ -7,6 +7,7 @@ publish = false
 description = "Change sets for Contentera: proposed writes with a plan, an approval policy, one-transaction apply and undo"
 
 [dependencies]
+contentera-plugin.workspace = true
 contentera-core.workspace = true
 contentera-schema.workspace = true
 contentera-query.workspace = true
