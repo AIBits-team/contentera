@@ -5,7 +5,8 @@ import { chromium } from 'playwright-core';
 /** Switch the portal (User | Developer) if it is not the current one. */
 const portal = async (page, name) => {
   const link = page.getByRole('group', { name: 'Portal' }).getByRole('link', { name });
-  if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
+  // The quickstart always signs in as admin. Wait for the shell after login.
+  await link.waitFor();
   if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
 };
 
