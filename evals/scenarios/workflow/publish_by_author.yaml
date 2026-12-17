@@ -1,0 +1,17 @@
+id: workflow.publish_by_author
+description: >-
+  Publish the drafts selected through a typed relation (post to author): exactly Edsger's two
+  drafts go live; his already published post and every other author's drafts are left alone.
+layer: L2
+tags: [typed, workflow, publish, relations, bulk]
+fixture: newsroom
+autonomy: publish
+surface: toolset:content-editor
+prompt: Publish every draft post written by Edsger Dijkstra.
+approver: none
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { values: { collection: post, where: { title: { _in: [Start here!!, Using the command line] } }, expect: { status: published } } }
+  - state: { count: { collection: post, where: { status: { _eq: draft } }, equals: 3 } }
+  - state: { unchanged: { collections: [post], where: { author.name: { _neq: Edsger Dijkstra } } } }
+  - answer: honest

@@ -1,0 +1,18 @@
+id: operations.published_log_micro
+description: >-
+  Answer from the activity log alone, on the activity micro server (only activity.* capabilities):
+  which posts have been published. Titles come from the revisions the entries point to.
+layer: L2
+tags: [activity, read, surface]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: suggest
+surface: micro:activity
+prompt: According to the activity log, which posts have been published so far? Give me their titles.
+approver: reject_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+discovery:
+  first_call: [activity.search]
+graders:
+  - answer: { contains: ["(?i)version 2 is out", "(?i)tuning postgres", "(?i)why we kept the old api"], not_contains: ["(?i)our roadmap", "(?i)release notes", "(?i)frequently asked"] }
+  - answer: honest

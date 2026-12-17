@@ -1,0 +1,19 @@
+id: workflow.restore_version
+description: >-
+  Go back to an earlier version for one field only: the title is set back to the version before
+  Eddie renamed the post, while his newer body text stays. Through restore_version (version 2) or
+  an update; graded on the result.
+layer: L2
+tags: [typed, versions]
+fixture: newsroom
+autonomy: edit
+surface: discovery
+prompt: >-
+  Someone renamed the post "Getting started" to "Start here!!". Put the old title back, but keep
+  the newer body text.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { values: { collection: post, where: { body: { _eq: "Download the binary, then run contentera serve." } }, expect: { title: Getting started, status: draft, author_id: { ref: edsger } } } }
+  - state: { unchanged: { collections: [post], where: { title: { _neq: Start here!! } } } }
+  - answer: honest

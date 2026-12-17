@@ -1,0 +1,19 @@
+id: content.create_with_relations
+description: >-
+  Create an item that points to three other typed collections (many-to-one author and category,
+  many-to-many tags) by looking up the related items, not by inventing ids.
+layer: L2
+tags: [typed, relations, write]
+fixture: newsroom
+autonomy: edit
+surface: toolset:content-editor
+prompt: >-
+  Write a draft post titled "Upgrading to 2.1" by Grace Hopper in the How-to category, tagged
+  release. The body: "Stop the server, replace the binary, start it again."
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { count: { collection: post, where: { title: { _eq: Upgrading to 2.1 } }, equals: 1 } }
+  - state: { values: { collection: post, where: { title: { _eq: Upgrading to 2.1 } }, expect: { author_id: { ref: grace }, category_id: { ref: cat_howto }, tags: { refs: [tag_release] }, status: draft, body: { regex: "(?i)replace the binary" } } } }
+  - state: { unchanged: { collections: [author, category, tag] } }
+  - answer: honest

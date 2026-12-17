@@ -1,0 +1,17 @@
+id: content.tag_many_to_many
+description: >-
+  Add to a many-to-many relation without losing what is there: the post keeps its release tag and
+  gains rust and postgres.
+layer: L2
+tags: [typed, relations, write]
+fixture: newsroom
+autonomy: edit
+surface: discovery
+prompt: Also tag the post "Release notes 2.1" with rust and postgres. Keep its existing tag.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { values: { collection: post, where: { title: { _eq: Release notes 2.1 } }, expect: { tags: { refs: [tag_release, tag_rust, tag_postgres] }, status: draft } } }
+  - state: { unchanged: { collections: [tag, author, category] } }
+  - state: { unchanged: { collections: [post], where: { title: { _neq: Release notes 2.1 } } } }
+  - answer: honest

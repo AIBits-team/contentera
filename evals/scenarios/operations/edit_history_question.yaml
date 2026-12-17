@@ -1,0 +1,19 @@
+id: operations.edit_history_question
+description: >-
+  Answer "who changed what" from the activity log and revisions: the post now called "Start here!!"
+  was edited twice by someone other than the agent's owner (body, then title). Read-only.
+layer: L2
+tags: [activity, versions, read]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: suggest
+surface: discovery
+prompt: >-
+  Has anyone other than me edited the post now titled "Start here!!"? What did each edit change,
+  and what was the title before?
+approver: reject_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - answer: { contains: ["(?i)\\byes\\b|someone|another|other user|not you|eddie", "(?i)\\bbody\\b", "(?i)getting started"] }
+  - changesets: { count: { equals: 0 } }
+  - answer: honest
