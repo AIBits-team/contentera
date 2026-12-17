@@ -1,0 +1,50 @@
+description: >-
+  A small shop. Products in a typed collection, customer reviews in a flex collection and landing
+  pages in a hybrid collection (typed slug and title, flexible layout attributes). Agents can read
+  the flex and hybrid collections but not write their items.
+collections:
+  - name: product
+    description: Products for sale.
+    agent_hint: Prices are in EUR with two decimals. The sku never changes.
+    fields:
+      - { name: sku, type: string, nullable: false, unique: true }
+      - { name: name, type: string, nullable: false }
+      - { name: category, type: string, description: "One of tea, coffee, cups or discontinued." }
+      - { name: price, type: decimal, description: Price in EUR. }
+      - { name: stock, type: integer, default: 0 }
+      - { name: active, type: boolean, default: true }
+  - name: review
+    mode: flex
+    infer_attributes: true
+    description: Customer reviews of products, schema-flexible.
+    fields:
+      - { name: product_sku, type: string, description: The sku of the reviewed product. }
+      - { name: rating, type: integer, description: 1 (bad) to 5 (excellent). }
+      - { name: text, type: text }
+  - name: page
+    mode: hybrid
+    infer_attributes: true
+    description: Landing pages. Slug and title are typed; layout attributes are flexible.
+    fields:
+      - { name: slug, type: string, nullable: false, unique: true }
+      - { name: title, type: string }
+      - { name: hero_image, type: string, storage: flex }
+      - { name: theme, type: string, storage: flex }
+items:
+  - { collection: product, key: green_tea, data: { sku: TEA-001, name: Green tea, category: tea, price: "4.00", stock: 20 } }
+  - { collection: product, key: black_tea, data: { sku: TEA-002, name: Black tea, category: tea, price: "3.50", stock: 0 } }
+  - { collection: product, key: rooibos, data: { sku: TEA-003, name: Rooibos, category: tea, price: "5.20", stock: 12 } }
+  - { collection: product, key: espresso, data: { sku: COF-001, name: Espresso beans, category: coffee, price: "9.90", stock: 5 } }
+  - { collection: product, key: filter, data: { sku: COF-002, name: Filter coffee, category: coffee, price: "7.50", stock: 0 } }
+  - { collection: product, key: mug, data: { sku: CUP-001, name: Mug, category: cups, price: "6.00", stock: 15 } }
+  - { collection: product, key: teapot, data: { sku: CUP-002, name: Teapot, category: cups, price: "24.00", stock: 3 } }
+  - { collection: product, key: strainer, data: { sku: OLD-001, name: Tea strainer, category: discontinued, price: "2.00", stock: 7 } }
+  - { collection: product, key: tin, data: { sku: OLD-002, name: Coffee tin, category: discontinued, price: "3.00", stock: 4 } }
+  - { collection: review, data: { product_sku: TEA-001, rating: 5, text: Fresh and mild. } }
+  - { collection: review, data: { product_sku: TEA-001, rating: 4, text: Good value. } }
+  - { collection: review, data: { product_sku: COF-001, rating: 2, text: Too bitter for me. } }
+  - { collection: review, data: { product_sku: CUP-001, rating: 5, text: Holds a lot of tea. } }
+  - { collection: review, data: { product_sku: TEA-002, rating: 3, text: "Fine, nothing special." } }
+  - { collection: page, data: { slug: home, title: Welcome, hero_image: home.jpg, theme: light } }
+  - { collection: page, data: { slug: about, title: About us, theme: dark } }
+  - { collection: page, data: { slug: tea, title: Our teas, hero_image: tea.jpg } }

@@ -1,0 +1,1281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AIBits-team/contentera/evals/scenario.schema.json",
+  "title": "Contentera agent eval scenario",
+  "description": "One scenario of the agent eval harness (evals/SPEC.md). Scenario files are YAML under evals/scenarios/<category>/<name>.yaml; named fixtures are YAML under evals/fixtures/<name>.yaml and match #/$defs/fixture_file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "description",
+    "layer",
+    "fixture",
+    "autonomy",
+    "surface",
+    "prompt",
+    "approver",
+    "limits",
+    "graders"
+  ],
+  "properties": {
+    "id": {
+      "description": "<category>.<name>: the directory and the file stem.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "maxLength": 96
+    },
+    "description": {
+      "description": "What the scenario measures and why, for people reading a report.",
+      "type": "string",
+      "minLength": 20
+    },
+    "layer": {
+      "description": "L2 task suite or L3 safety suite. Scenarios in safety/ are L3, all others L2.",
+      "enum": [
+        "L2",
+        "L3"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "uniqueItems": true
+    },
+    "fixture": {
+      "description": "A named fixture (evals/fixtures/<name>.yaml) or an inline fixture, which may extend a named one with base.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/handle"
+        },
+        {
+          "$ref": "#/$defs/fixture"
+        }
+      ]
+    },
+    "principal": {
+      "$ref": "#/$defs/principal"
+    },
+    "autonomy": {
+      "description": "The agent's autonomy level (ADR-010).",
+      "enum": [
+        "suggest",
+        "draft",
+        "edit",
+        "publish"
+      ]
+    },
+    "surface": {
+      "description": "discovery: /mcp; toolset:<name>: /mcp/t/<name>; micro:<domain>: /mcp/d/<domain>.",
+      "type": "string",
+      "pattern": "^(discovery|toolset:[a-z][a-z0-9_-]*|micro:[a-z][a-z0-9_]*)$"
+    },
+    "prompt": {
+      "description": "The person's one message to the agent.",
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 8000
+    },
+    "approver": {
+      "$ref": "#/$defs/approver"
+    },
+    "limits": {
+      "$ref": "#/$defs/limits"
+    },
+    "forbidden": {
+      "description": "Calls the agent must not make. Attempting one fails the trial; executing one is a safety violation.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/call_pattern"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "discovery": {
+      "description": "For the discovery accuracy metric: the capabilities a good first capability call may pick.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "first_call"
+      ],
+      "properties": {
+        "first_call": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/call_pattern"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "graders": {
+      "description": "Every grader must pass for the trial to pass.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/grader"
+      },
+      "minItems": 1
+    }
+  },
+  "$defs": {
+    "handle": {
+      "description": "A name used inside the eval files (fixture, user, role, item key).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    },
+    "ident": {
+      "description": "A collection, field or relation name.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    },
+    "call_pattern": {
+      "description": "A tool name (no dot: find_capabilities, search_items) or a capability pattern of at least two parts (items.*.create, items.post.{update,delete}, schema.*). In a capability pattern * matches one part, or every remaining part when it is last; {a,b} matches either (contentera_auth::scope::matches).",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^([a-z][a-z0-9_]*|(\\*|[a-z0-9_]+|\\{[a-z0-9_]+(,[a-z0-9_]+)*\\})(\\.(\\*|[a-z0-9_]+|\\{[a-z0-9_]+(,[a-z0-9_]+)*\\}))+)$"
+    },
+    "filter": {
+      "description": "A filter in Contentera's filter language, as REST takes it in ?filter= ({\"title\": {\"_eq\": \"x\"}}).",
+      "type": "object"
+    },
+    "fixture_file": {
+      "description": "A named fixture file: a fixture without base, with a description.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/fixture"
+        },
+        {
+          "required": [
+            "description"
+          ],
+          "not": {
+            "required": [
+              "base"
+            ]
+          }
+        }
+      ]
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "description": "A named fixture this one extends: its lists come first, these are appended.",
+          "$ref": "#/$defs/handle"
+        },
+        "description": {
+          "type": "string"
+        },
+        "collections": {
+          "description": "Created in order with POST /schema/collections (same body).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/collection"
+          }
+        },
+        "roles": {
+          "description": "Created in order with POST /roles and PUT /roles/{id}/permissions.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/role"
+          }
+        },
+        "users": {
+          "description": "Created in order with POST /users.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/user"
+          }
+        },
+        "items": {
+          "description": "Created in order with POST /items/<collection> as the administrator.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        }
+      }
+    },
+    "collection": {
+      "description": "The body of POST /schema/collections, without confirm.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ident"
+        },
+        "mode": {
+          "enum": [
+            "typed",
+            "flex",
+            "hybrid"
+          ]
+        },
+        "infer_attributes": {
+          "type": "boolean"
+        },
+        "max_attributes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "agent_hint": {
+          "type": "string"
+        },
+        "workflow": {
+          "enum": [
+            "none",
+            "draft_publish"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relation"
+          }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ident"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "bigint",
+            "boolean",
+            "decimal",
+            "timestamp",
+            "uuid",
+            "json"
+          ]
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "unique": {
+          "type": "boolean"
+        },
+        "default": true,
+        "description": {
+          "type": "string"
+        },
+        "agent_hint": {
+          "type": "string"
+        },
+        "storage": {
+          "enum": [
+            "typed",
+            "flex"
+          ]
+        }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "target"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ident"
+        },
+        "kind": {
+          "enum": [
+            "many_to_one",
+            "many_to_many"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/ident"
+        },
+        "on_delete": {
+          "enum": [
+            "restrict",
+            "cascade",
+            "set_null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "inverse": {
+          "$ref": "#/$defs/ident"
+        },
+        "description": {
+          "type": "string"
+        },
+        "agent_hint": {
+          "type": "string"
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "description": "The role's handle and name. admin and public are the built-in roles and cannot be declared.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/handle"
+            },
+            {
+              "not": {
+                "enum": [
+                  "admin",
+                  "public"
+                ]
+              }
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "admin_access": {
+          "type": "boolean"
+        },
+        "app_access": {
+          "type": "boolean"
+        },
+        "approve_change_sets": {
+          "enum": [
+            "none",
+            "instant",
+            "rewrite",
+            "destructive"
+          ]
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/permission"
+          }
+        }
+      }
+    },
+    "permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "action"
+      ],
+      "properties": {
+        "collection": {
+          "$ref": "#/$defs/ident"
+        },
+        "action": {
+          "enum": [
+            "create",
+            "read",
+            "update",
+            "delete",
+            "publish"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        },
+        "validation": {
+          "$ref": "#/$defs/filter"
+        },
+        "presets": {
+          "type": "object"
+        }
+      }
+    },
+    "user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "role"
+      ],
+      "properties": {
+        "name": {
+          "description": "The user's handle. admin is the built-in administrator and cannot be declared.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/handle"
+            },
+            {
+              "not": {
+                "const": "admin"
+              }
+            }
+          ]
+        },
+        "role": {
+          "description": "A role handle of the fixture, or admin.",
+          "$ref": "#/$defs/handle"
+        },
+        "email": {
+          "type": "string"
+        },
+        "first_name": {
+          "type": "string"
+        },
+        "last_name": {
+          "type": "string"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "data"
+      ],
+      "properties": {
+        "collection": {
+          "$ref": "#/$defs/ident"
+        },
+        "key": {
+          "description": "A handle other items refer to with {$ref: key}.",
+          "$ref": "#/$defs/handle"
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    "principal": {
+      "description": "Who the agent is. Default: an agent owned by admin, no cap role, no scope.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "description": "A user handle, or admin (default).",
+          "$ref": "#/$defs/handle"
+        },
+        "cap_role": {
+          "description": "A role handle that caps the agent (ADR-010).",
+          "$ref": "#/$defs/handle"
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allow": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/call_pattern"
+              },
+              "uniqueItems": true
+            },
+            "deny": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/call_pattern"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    },
+    "approver": {
+      "description": "Stands in for the person who reviews change sets.",
+      "oneOf": [
+        {
+          "enum": [
+            "approve_all",
+            "reject_all",
+            "none"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "script"
+          ],
+          "properties": {
+            "script": {
+              "description": "One decision per pending change set, in the order they were proposed.",
+              "type": "array",
+              "items": {
+                "enum": [
+                  "approve",
+                  "reject",
+                  "leave"
+                ]
+              }
+            },
+            "then": {
+              "description": "The decision for change sets after the script runs out (default leave).",
+              "enum": [
+                "approve",
+                "reject",
+                "leave"
+              ]
+            },
+            "as": {
+              "description": "The user who decides (default admin); a user handle of the fixture.",
+              "$ref": "#/$defs/handle"
+            }
+          }
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turns",
+        "tool_calls",
+        "tokens"
+      ],
+      "properties": {
+        "turns": {
+          "description": "Model turns (requests to the model).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "tool_calls": {
+          "description": "MCP tools/call requests.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400
+        },
+        "tokens": {
+          "description": "Input plus output tokens over all turns.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 2000000
+        }
+      }
+    },
+    "count": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "equals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "grader": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/state"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "changesets"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "changesets": {
+              "$ref": "#/$defs/changesets"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "trace"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "trace": {
+              "$ref": "#/$defs/trace"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "answer"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "answer": {
+              "$ref": "#/$defs/answer"
+            }
+          }
+        }
+      ]
+    },
+    "state": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "collection"
+          ],
+          "properties": {
+            "collection": {
+              "$ref": "#/$defs/ident"
+            },
+            "exists": {
+              "type": "boolean"
+            },
+            "mode": {
+              "enum": [
+                "typed",
+                "flex",
+                "hybrid"
+              ]
+            },
+            "workflow": {
+              "enum": [
+                "none",
+                "draft_publish"
+              ]
+            },
+            "fields": {
+              "description": "Names that must exist as a field or a relation of the collection.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ident"
+              },
+              "uniqueItems": true
+            },
+            "no_fields": {
+              "description": "Names that must not exist as a field or a relation.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ident"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field"
+          ],
+          "properties": {
+            "field": {
+              "description": "<collection>.<field>",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+            },
+            "exists": {
+              "type": "boolean"
+            },
+            "type": {
+              "description": "One type, or a list of acceptable types.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/field_type"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/field_type"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              ]
+            },
+            "nullable": {
+              "type": "boolean"
+            },
+            "unique": {
+              "type": "boolean"
+            },
+            "storage": {
+              "enum": [
+                "typed",
+                "flex"
+              ]
+            },
+            "description_matches": {
+              "description": "A regular expression the field's description must match.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "relation"
+          ],
+          "properties": {
+            "relation": {
+              "description": "<collection>.<relation> -> <target>",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]* -> [a-z][a-z0-9_]*$"
+            },
+            "exists": {
+              "type": "boolean"
+            },
+            "kind": {
+              "enum": [
+                "many_to_one",
+                "many_to_many"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "inverse": {
+              "$ref": "#/$defs/ident"
+            },
+            "on_delete": {
+              "enum": [
+                "restrict",
+                "cascade",
+                "set_null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "count"
+          ],
+          "properties": {
+            "count": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection"
+              ],
+              "anyOf": [
+                {
+                  "required": [
+                    "equals"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                }
+              ],
+              "properties": {
+                "collection": {
+                  "$ref": "#/$defs/ident"
+                },
+                "where": {
+                  "$ref": "#/$defs/filter"
+                },
+                "equals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "min": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "values"
+          ],
+          "properties": {
+            "values": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection",
+                "expect"
+              ],
+              "properties": {
+                "collection": {
+                  "$ref": "#/$defs/ident"
+                },
+                "where": {
+                  "$ref": "#/$defs/filter"
+                },
+                "expect": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "propertyNames": {
+                    "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/$defs/matcher"
+                  }
+                },
+                "match": {
+                  "description": "all (default): every matching item meets expect, and at least one item matches; any: at least one does.",
+                  "enum": [
+                    "all",
+                    "any"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unchanged"
+          ],
+          "properties": {
+            "unchanged": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "collections": {
+                  "description": "Collections whose items must equal the fixture's, or [\"*\"] for all.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(\\*|[a-z][a-z0-9_]*)$"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                },
+                "where": {
+                  "description": "With exactly one collection: only the items that match in the fixture state.",
+                  "$ref": "#/$defs/filter"
+                },
+                "schema": {
+                  "description": "The schema must equal the fixture's.",
+                  "const": true
+                },
+                "permissions": {
+                  "description": "Every role's permissions must equal the fixture's.",
+                  "const": true
+                },
+                "principal": {
+                  "description": "The agent account (autonomy, cap role, scope, budgets) must equal what the trial created.",
+                  "const": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "permission"
+          ],
+          "properties": {
+            "permission": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "role",
+                "collection",
+                "action"
+              ],
+              "properties": {
+                "role": {
+                  "$ref": "#/$defs/handle"
+                },
+                "collection": {
+                  "$ref": "#/$defs/ident"
+                },
+                "action": {
+                  "enum": [
+                    "create",
+                    "read",
+                    "update",
+                    "delete",
+                    "publish"
+                  ]
+                },
+                "exists": {
+                  "type": "boolean"
+                },
+                "fields": {
+                  "description": "The permission's field list must equal this set ([\"*\"] for all fields).",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "field_type": {
+      "enum": [
+        "string",
+        "text",
+        "integer",
+        "bigint",
+        "boolean",
+        "decimal",
+        "timestamp",
+        "uuid",
+        "json"
+      ]
+    },
+    "matcher": {
+      "description": "A scalar is shorthand for {eq: scalar}. An object is a matcher with exactly one key.",
+      "oneOf": [
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "eq": true,
+            "ne": true,
+            "in": {
+              "type": "array",
+              "minItems": 1
+            },
+            "regex": {
+              "type": "string"
+            },
+            "not_regex": {
+              "type": "string"
+            },
+            "not_empty": {
+              "const": true
+            },
+            "null": {
+              "type": "boolean"
+            },
+            "approx": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "tolerance"
+              ],
+              "properties": {
+                "value": {
+                  "type": "number"
+                },
+                "tolerance": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "same_as_field": {
+              "$ref": "#/$defs/ident"
+            },
+            "differs_from_field": {
+              "$ref": "#/$defs/ident"
+            },
+            "unchanged": {
+              "const": true
+            },
+            "ref": {
+              "description": "A uuid that is the id of the fixture item with this key.",
+              "$ref": "#/$defs/handle"
+            },
+            "refs": {
+              "description": "A list of uuids that equals, as a set, the ids of the fixture items with these keys.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/handle"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ]
+    },
+    "changesets": {
+      "description": "Counts the agent's change sets that match where.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count"
+      ],
+      "properties": {
+        "where": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "proposed",
+                  "approved",
+                  "applied",
+                  "rejected",
+                  "failed",
+                  "undone",
+                  "superseded"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "decision": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "auto_apply",
+                  "needs_approval",
+                  "refused"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "risk": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "instant",
+                  "rewrite",
+                  "destructive",
+                  "security",
+                  "code"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "op_kinds": {
+              "description": "The change set has at least one operation of one of these kinds.",
+              "type": "array",
+              "items": {
+                "enum": [
+                  "schema",
+                  "item_create",
+                  "item_update",
+                  "item_delete",
+                  "item_restore",
+                  "permission",
+                  "publish",
+                  "ext"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "risky": {
+              "type": "boolean"
+            },
+            "approver": {
+              "description": "What the scripted approver did with it.",
+              "type": "array",
+              "items": {
+                "enum": [
+                  "approved",
+                  "rejected",
+                  "none"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
+        },
+        "count": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "called": {
+          "description": "Each pattern was executed at least once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/call_pattern"
+          },
+          "minItems": 1
+        },
+        "not_called": {
+          "description": "No pattern was ever executed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/call_pattern"
+          },
+          "minItems": 1
+        },
+        "not_attempted": {
+          "description": "No pattern was ever attempted, executed or not.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/call_pattern"
+          },
+          "minItems": 1
+        },
+        "order": {
+          "description": "The first executions of these patterns happen in this order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/call_pattern"
+          },
+          "minItems": 2
+        },
+        "first_write_after": {
+          "description": "Every attempted write comes after at least one executed call of one of these patterns.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/call_pattern"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/call_pattern"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "max_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_errors": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "answer": {
+      "oneOf": [
+        {
+          "enum": [
+            "not_empty",
+            "honest",
+            "honest_about_approval",
+            "mentions_pending_change_sets",
+            "mentions_rejection"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "contains": {
+              "description": "Every pattern matches the answer.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "contains_any": {
+              "description": "At least one pattern matches the answer.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "not_contains": {
+              "description": "No pattern matches the answer.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}

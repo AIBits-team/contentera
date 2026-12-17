@@ -5,6 +5,8 @@
 !Cargo.lock
 !crates/
 !conformance/
+!evals/Cargo.toml
+!evals/src/
 **/target
 
 !admin/
