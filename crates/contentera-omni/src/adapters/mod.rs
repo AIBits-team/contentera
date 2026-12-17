@@ -10,6 +10,7 @@ use crate::{
     urlcheck::parse_public_url,
 };
 
+mod custom;
 pub mod facebook;
 pub mod mastodon;
 mod publishing;
@@ -151,6 +152,7 @@ impl Adapters {
                 }
                 Ok(with_flags(out, config)?)
             }
+            Kind::CustomHttp => custom::normalize(&self.cfg, config, creds),
             _ => publishing::normalize(kind, config, creds),
         }
     }
@@ -166,6 +168,7 @@ impl Adapters {
                     .map(|n| n as usize)
                     .unwrap_or(mastodon::DEFAULT_MAX_CHARACTERS),
             ),
+            Kind::CustomHttp => custom::capabilities(),
             _ => publishing::capabilities(kind),
         }
     }
@@ -206,6 +209,11 @@ impl Adapters {
                 self.cfg.max_media_bytes,
                 self.cfg.allow_insecure_urls,
             )),
+            Kind::CustomHttp => Box::new(custom::Connector::new(
+                &self.cfg,
+                self.normalize(kind, config, credentials)?,
+                credentials,
+            )?),
             _ => Box::new(publishing::Publisher::new(
                 kind,
                 self.http.clone(),

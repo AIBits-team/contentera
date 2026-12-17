@@ -432,6 +432,7 @@ async fn permissions_and_agents() {
     // Anonymous: 401 everywhere. A role without omni permissions: 403.
     for path in [
         "/omni/status",
+        "/omni/integrations",
         "/omni/channels",
         "/omni/posts",
         "/omni/deliveries",
@@ -443,6 +444,7 @@ async fn permissions_and_agents() {
     let (_, plain) = env.user("plain", Some(&plain_role)).await;
     for path in [
         "/omni/status",
+        "/omni/integrations",
         "/omni/channels",
         "/omni/posts",
         "/omni/deliveries",
@@ -469,6 +471,15 @@ async fn permissions_and_agents() {
     )
     .await;
     let (publisher_id, publisher) = env.user("pub", Some(&publisher_role)).await;
+    let (s, b) = publisher.get("/omni/integrations").await;
+    assert_eq!(s, StatusCode::OK);
+    let entries = b["data"].as_array().unwrap();
+    assert_eq!(entries.len(), 8);
+    assert!(
+        entries
+            .iter()
+            .any(|i| i["kind"] == "telegram" && i["can_delete"] == true)
+    );
     let (s, b) = publisher.get("/omni/channels").await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let (s, _) = publisher

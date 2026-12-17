@@ -23,10 +23,12 @@ pub enum Kind {
     X,
     YouTube,
     TikTok,
+    #[serde(rename = "custom_http")]
+    CustomHttp,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Telegram,
         Kind::Facebook,
         Kind::Mastodon,
@@ -35,6 +37,7 @@ impl Kind {
         Kind::X,
         Kind::YouTube,
         Kind::TikTok,
+        Kind::CustomHttp,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -47,21 +50,12 @@ impl Kind {
             Kind::X => "x",
             Kind::YouTube => "youtube",
             Kind::TikTok => "tiktok",
+            Kind::CustomHttp => "custom_http",
         }
     }
 
     pub fn parse(s: &str) -> Option<Kind> {
-        Some(match s {
-            "telegram" => Kind::Telegram,
-            "facebook" => Kind::Facebook,
-            "mastodon" => Kind::Mastodon,
-            "linkedin" => Kind::LinkedIn,
-            "zalo" => Kind::Zalo,
-            "x" => Kind::X,
-            "youtube" => Kind::YouTube,
-            "tiktok" => Kind::TikTok,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|kind| kind.as_str() == s)
     }
 }
 
@@ -87,6 +81,7 @@ pub struct Media {
 pub struct PublishRequest {
     /// Stable per delivery (changes only on a deliberate duplicate retry).
     pub idempotency_key: String,
+    pub title: Option<String>,
     pub text: String,
     pub link: Option<String>,
     pub media: Vec<Media>,

@@ -230,17 +230,18 @@ impl Omni {
     /// Run one claimed delivery to an outcome. Database errors are returned
     /// (the lease then recovers the row); platform errors are recorded.
     pub async fn process(&self, c: Claimed) -> Result<()> {
-        let post: Option<(String, Option<String>, serde_json::Value)> =
-            sqlx::query_as("SELECT body, link, media FROM ochna_omni_posts WHERE id = $1")
+        let post: Option<(Option<String>, String, Option<String>, serde_json::Value)> =
+            sqlx::query_as("SELECT title, body, link, media FROM ochna_omni_posts WHERE id = $1")
                 .bind(c.post_id)
                 .fetch_optional(&self.pool)
                 .await?;
-        let Some((body, link, media)) = post else {
+        let Some((title, body, link, media)) = post else {
             return self
                 .fail_plain(&c, "permanent", "the post no longer exists")
                 .await;
         };
         let request = PublishRequest {
+            title,
             idempotency_key: c.idempotency_key.clone(),
             text: body,
             link,
@@ -252,6 +253,15 @@ impl Omni {
             Err(OmniError::NotFound(_)) => {
                 return self
                     .fail_plain(&c, "permanent", "the channel no longer exists")
+                    .await;
+            }
+            Err(OmniError::Invalid(_)) => {
+                return self
+                    .fail_plain(
+                        &c,
+                        "permanent",
+                        "channel configuration is no longer allowed",
+                    )
                     .await;
             }
             Err(e) => {

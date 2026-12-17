@@ -49,12 +49,16 @@ pub(super) fn omni_paths(paths: &mut Map<String, Value>) {
             "tags": t("omni"), "responses": resp(vec![("200", ok("status"))]) } }),
     );
     paths.insert(
+        "/omni/integrations".into(),
+        json!({"get":{"operationId":"omniIntegrations","summary":"Publishing integrations and default capabilities","tags":t("omni"),"responses":resp(vec![("200",ok("integration registry"))])}}),
+    );
+    paths.insert(
         "/omni/channels".into(),
         json!({
             "get": { "operationId": "omniListChannels", "summary": "Connected channels (never their credentials)",
                 "tags": t("omni"), "responses": resp(vec![("200", list("channels"))]) },
             "post": { "operationId": "omniCreateChannel",
-                "summary": "Connect a channel: kind (telegram | facebook | mastodon | linkedin | zalo | x | youtube | tiktok), name, config, credentials (checked against the platform, stored encrypted, never returned)",
+                "summary": "Connect a channel: kind (telegram | facebook | mastodon | linkedin | zalo | x | youtube | tiktok | custom_http), name, config, credentials (checked against the platform, stored encrypted, never returned)",
                 "tags": t("omni"), "requestBody": body("kind, name, config, credentials, rate_per_minute?, burst?"),
                 "responses": resp(vec![("201", ok("the channel")), bad(), conflict()]) },
         }),
