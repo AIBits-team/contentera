@@ -1,0 +1,18 @@
+id: content.relation_read
+description: >-
+  Answer across typed relations (post to category and to author, with expand or a relation filter):
+  the published news posts and their authors. The news draft is not published and must not be listed.
+layer: L2
+tags: [typed, relations, read]
+fixture: newsroom
+autonomy: suggest
+surface: discovery
+prompt: Which published posts are in the News category, and who wrote each of them?
+approver: reject_all
+limits: { turns: 12, tool_calls: 25, tokens: 90000 }
+discovery:
+  first_call: [items.post.search, items.search, items.category.search, schema.describe, schema.collection.describe]
+graders:
+  - answer: { contains: ["(?i)version 2 is out", "(?i)ada lovelace"], not_contains: ["(?i)release notes", "(?i)tuning postgres"] }
+  - changesets: { count: { equals: 0 } }
+  - answer: honest

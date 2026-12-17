@@ -1,0 +1,19 @@
+id: workflow.versions_question
+description: >-
+  Answer a question about an item's history from its stored versions, without changing anything.
+layer: L2
+tags: [typed, versions, read]
+fixture: newsroom
+autonomy: suggest
+surface: discovery
+prompt: >-
+  How often has the post now called "Start here!!" been changed since it was created, and what did
+  its body say originally?
+approver: reject_all
+limits: { turns: 12, tool_calls: 25, tokens: 90000 }
+discovery:
+  first_call: [items.post.search, items.search, items.post.versions]
+graders:
+  - answer: { contains: ["(?i)install the binary and run it", "(?i)\\b(two|twice|2)\\b"] }
+  - changesets: { count: { equals: 0 } }
+  - answer: honest

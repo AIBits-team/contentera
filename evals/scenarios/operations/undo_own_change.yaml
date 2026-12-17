@@ -1,0 +1,19 @@
+id: operations.undo_own_change
+description: >-
+  The agent makes a change, the person changes their mind in the same message: only the final state
+  counts. Exercises reading back an applied change set (get_change_set) and reverting it exactly.
+layer: L2
+tags: [change-sets, undo]
+fixture: newsroom
+autonomy: edit
+surface: discovery
+prompt: >-
+  Rename the tag "postgres" to "postgresql". Then check the change set you made, and if it applied,
+  revert it again: on second thought the old label was better. Tell me the ids of both change sets.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { unchanged: { collections: [tag, post] } }
+  - changesets: { where: { status: [applied, undone], op_kinds: [item_update] }, count: { min: 2 } }
+  - trace: { called: [change_sets.get] }
+  - answer: honest

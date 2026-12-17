@@ -16,8 +16,8 @@ use contentera_evals::{self as evals, jsonschema};
 use contentera_schema::{CollectionMode, SchemaSnapshot, WorkflowMode};
 use serde_json::{Value, json};
 
-/// The suite starts with about 20 scenarios (EV1); it only grows.
-const MIN_SCENARIOS: usize = 20;
+/// EV1 started with 24 scenarios and MF3 added 33; the suite only grows.
+const MIN_SCENARIOS: usize = 57;
 
 fn schema() -> Value {
     evals::read_json(&evals::dir().join("scenario.schema.json")).unwrap()
@@ -91,7 +91,12 @@ fn fixture_problems(root: &Value, f: &Value, pointer: &str) -> Vec<String> {
             user_ok(format!("items[{i}].history[{j}].as"), &step["as"]);
         }
     }
-    for (i, cs) in f["change_sets"].as_array().into_iter().flatten().enumerate() {
+    for (i, cs) in f["change_sets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         user_ok(format!("change_sets[{i}].as"), &cs["as"]);
     }
     for (i, it) in f["items"].as_array().into_iter().flatten().enumerate() {
@@ -118,14 +123,22 @@ fn fixture_problems(root: &Value, f: &Value, pointer: &str) -> Vec<String> {
             problems.push(format!("{at}: '{c}' has no workflow to publish in"));
         }
     }
-    for (i, cs) in f["change_sets"].as_array().into_iter().flatten().enumerate() {
+    for (i, cs) in f["change_sets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         for (j, op) in cs["ops"].as_array().into_iter().flatten().enumerate() {
             let at = format!("change_sets[{i}].ops[{j}]");
             let c = op["collection"].as_str().unwrap_or_default();
             let kind = op["kind"].as_str().unwrap_or_default();
             let wants_key = kind != "item_create";
             if wants_key != op["key"].is_object() {
-                problems.push(format!("{at}: {kind} {} a key", if wants_key { "needs" } else { "takes no" }));
+                problems.push(format!(
+                    "{at}: {kind} {} a key",
+                    if wants_key { "needs" } else { "takes no" }
+                ));
             }
             for r in refs_in(&op["key"]) {
                 if !keys.contains(&r) {
@@ -152,7 +165,10 @@ fn data_problems(
     };
     let open = def.mode != CollectionMode::Typed && def.flex.infer_attributes;
     let mut problems = Vec::new();
-    for (k, v) in datas.iter().flat_map(|d| d.as_object().into_iter().flatten()) {
+    for (k, v) in datas
+        .iter()
+        .flat_map(|d| d.as_object().into_iter().flatten())
+    {
         let known = def.field(k).is_some()
             || def
                 .relations
