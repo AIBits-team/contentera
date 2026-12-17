@@ -9,16 +9,21 @@
     tone?: 'info' | 'ok' | 'warn' | 'danger';
     title?: string;
     ondismiss?: () => void;
+    /** Buttons shown at the end of the alert, e.g. "Retry". */
+    actions?: Snippet;
+    /** No outer margin, for grids and forms that space their children with gap. */
+    flush?: boolean;
     children?: Snippet;
     testid?: string;
   }
 
-  let { tone = 'info', title, ondismiss, children, testid }: Props = $props();
+  let { tone = 'info', title, ondismiss, actions, flush = false, children, testid }: Props = $props();
   const urgent = $derived(tone === 'danger' || tone === 'warn');
 </script>
 
 <div
   class="banner alert {tone === 'danger' ? 'err' : tone === 'info' ? '' : tone}"
+  class:flush
   role={urgent ? 'alert' : 'status'}
   data-testid={testid}
 >
@@ -26,6 +31,7 @@
     {#if title}<p class="title">{title}</p>{/if}
     {@render children?.()}
   </div>
+  {#if actions}<div class="alert-actions">{@render actions()}</div>{/if}
   {#if ondismiss}
     <button type="button" class="close" aria-label="Dismiss" onclick={ondismiss}>×</button>
   {/if}
@@ -36,10 +42,21 @@
     display: flex;
     gap: var(--space-3);
     align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .alert.flush {
+    margin: 0;
   }
   .content {
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .alert-actions {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    flex-wrap: wrap;
   }
   .content :global(p) {
     margin: 0;

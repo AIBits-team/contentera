@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import type { Snippet } from 'svelte';
   import { auth } from '#lib/stores/auth.svelte.ts';
 
@@ -8,7 +9,7 @@
 {#if auth.isAdmin}
   {@render children()}
 {:else}
-  <div class="banner warn" role="alert" data-testid="admin-only">
+  <Alert tone="warn" testid="admin-only">
     <p>This page needs administrator access.</p>
-  </div>
+  </Alert>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { api, describeError, type Collection, type PlanStep, type WorkflowMode } from '#lib/api/index.ts';
   import { requiresConfirmation, worstClass } from '#lib/plan.ts';
   import { live } from '#lib/stores/live.svelte.ts';
@@ -42,7 +43,7 @@
 </script>
 
 <label><input type="checkbox" checked={enabled} onchange={preview} disabled={busy} /> Draft / publish workflow</label>
-{#if error}<p class="banner err" role="alert">{error}</p>{/if}
+{#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if plan}
   <ConfirmDialog open title="{enabled ? 'Disable' : 'Enable'} workflow for {collection.name}?"
     confirmLabel={enabled ? 'Disable workflow' : 'Enable workflow'} danger={worstClass(plan) === 'destructive'}

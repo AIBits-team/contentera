@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { ApiError, api, describeError, type Role } from '#lib/api/index.ts';
@@ -79,12 +81,13 @@
 </svelte:head>
 
 <AdminOnly>
-  <div class="page-title">
-    <h1>Roles &amp; permissions</h1>
-    <button type="button" class="primary" aria-expanded={showForm} aria-controls="role-form" onclick={() => (showForm = !showForm)} data-testid="toggle-role-form">
-      New role
-    </button>
-  </div>
+  <PageHeader title="Roles & permissions">
+    {#snippet actions()}
+      <button type="button" class="primary" aria-expanded={showForm} aria-controls="role-form" onclick={() => (showForm = !showForm)} data-testid="toggle-role-form">
+        New role
+      </button>
+    {/snippet}
+  </PageHeader>
 
   {#if showForm}
     <form id="role-form" class="card form" onsubmit={create} novalidate>
@@ -99,7 +102,7 @@
       </div>
       <label class="check"><input type="checkbox" bind:checked={appAccess} disabled={adminAccess} /> May use the admin app</label>
       <label class="check"><input type="checkbox" bind:checked={adminAccess} /> Administrator (bypasses all permissions, manages roles, users and schema)</label>
-      {#if createError}<p class="banner err" role="alert">{createError}</p>{/if}
+      {#if createError}<Alert flush tone="danger">{createError}</Alert>{/if}
       <div class="actions">
         <button type="submit" class="primary" disabled={creating} data-testid="create-role">{creating ? 'Creating…' : 'Create role'}</button>
         <button type="button" onclick={() => (showForm = false)}>Cancel</button>
@@ -108,7 +111,7 @@
   {/if}
 
   {#if error}
-    <p class="banner err" role="alert">{error}</p>
+    <Alert flush tone="danger">{error}</Alert>
   {:else if loading}
     <p class="muted" role="status">Loading roles…</p>
   {:else}
@@ -159,7 +162,7 @@
     }}
   >
     <p>The role and its permissions are removed. Users that still have it block the deletion.</p>
-    {#if deleteError}<p class="banner err" role="alert">{deleteError}</p>{/if}
+    {#if deleteError}<Alert flush tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
 
@@ -186,9 +189,6 @@
     align-items: center;
     color: var(--text);
     font-size: var(--text-md);
-  }
-  .banner {
-    margin: 0;
   }
   .row-actions {
     text-align: right;

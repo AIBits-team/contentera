@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError, api, describeError, type Item } from '#lib/api/index.ts';
@@ -61,20 +62,20 @@
 {#if loading && !item}
   <p class="muted" role="status">Loading…</p>
 {:else if createdUnreadable}
-  <p class="banner ok" role="status" data-testid="created-unreadable">
+  <Alert tone="ok" testid="created-unreadable">
     The item was created. Your role may not read it back, so it cannot be shown here. <a href="/content/{name}">Back to {name}</a>
-  </p>
+  </Alert>
 {:else if notFound}
-  <p class="banner err" role="alert">This item does not exist, or you may not see it. <a href="/content/{name}">Back to {name}</a></p>
+  <Alert tone="danger">This item does not exist, or you may not see it. <a href="/content/{name}">Back to {name}</a></Alert>
 {:else if error}
-  <p class="banner err" role="alert">{error}</p>
+  <Alert tone="danger">{error}</Alert>
 {:else if item && collection}
   {#if collection.workflow === 'draft_publish'}
     {#key JSON.stringify([name, id, collection.mode])}
       <WorkflowEditor {collection} {item} onback={() => goto(`/content/${name}`)} />
     {/key}
   {:else}
-  {#if justSaved}<p class="banner ok" role="status" data-testid="saved">Saved.</p>{/if}
+  {#if justSaved}<Alert tone="ok" testid="saved">Saved.</Alert>{/if}
   {#key item.updated_at}
     <ItemForm
       {collection}
@@ -90,7 +91,7 @@
   {/key}
   {/if}
 {:else if live.schema && !collection}
-  <p class="banner err" role="alert">There is no collection called <code>{name}</code>.</p>
+  <Alert tone="danger">There is no collection called <code>{name}</code>.</Alert>
 {/if}
 
 <style>

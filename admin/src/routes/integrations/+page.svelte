@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { api, ApiError, describeError, isMock } from '#lib/api/index.ts';
   import { exportTemplate, importTemplate, templateLimit } from '#lib/integration-templates.ts';
@@ -167,7 +168,7 @@
   <p role="status">Loading integrations…</p>
 {:else if editing}
   {#if imported}
-    <p class="banner" role="status">Template loaded locally. Review the mappings and enter a new name, approved endpoint, any fixed text and credentials before testing or saving.</p>
+    <Alert>Template loaded locally. Review the mappings and enter a new name, approved endpoint, any fixed text and credentials before testing or saving.</Alert>
   {/if}
   <form onsubmit={submit} oninput={changed}>
     <fieldset disabled={!!pending}>
@@ -218,10 +219,10 @@
           <section>
             <h2>Request preview</h2>
             <p class="hint">Sample content · application/json</p>
-            {#if preview.error}<p class="banner err" role="alert">{preview.error}</p>
+            {#if preview.error}<Alert tone="danger">{preview.error}</Alert>
             {:else}<pre>{preview.json}</pre>{/if}
             <p class="hint">The connection test sends only a HEAD request. Saving fixes the destination and field mappings for this channel.</p>
-            {#if error}<p class="banner err" role="alert">{error}</p>{/if}
+            {#if error}<Alert tone="danger">{error}</Alert>{/if}
             {#if notice}<p class="success" role="status">{notice}</p>{/if}
             <div class="actions">
               <button value="test" disabled={!!preview.error}>{pending==='test' ? 'Testing…' : 'Test connection'}</button>
@@ -234,10 +235,10 @@
     </fieldset>
   </form>
 {:else}
-  {#if error}<p class="banner err" role="alert">{error}</p>{/if}
+  {#if error}<Alert tone="danger">{error}</Alert>{/if}
   {#if notice}<p class="success" role="status">{notice}</p>{/if}
   {#if access && !access.custom_http}
-    <p class="banner">Custom HTTP is disabled. Ask your administrator to set CONTENTERA_OMNI_CUSTOM_ENDPOINTS on the API and worker nodes.</p>
+    <Alert>Custom HTTP is disabled. Ask your administrator to set CONTENTERA_OMNI_CUSTOM_ENDPOINTS on the API and worker nodes.</Alert>
   {:else if access && !access.access.channels}
     <p class="muted">Channel read permission is required to view saved integrations.</p>
   {:else if !channels.length && !error}
@@ -287,7 +288,6 @@
   .actions .link { margin:0 }
   .success { background:var(--ok-bg); color:var(--ok-fg); border-radius:4px; padding:.75rem; margin:1rem 0 }
   summary { cursor:pointer; color:var(--accent) }
-  .banner { overflow-wrap:anywhere }
   @media(max-width:1100px){ .columns { grid-template-columns:minmax(0,1fr) } aside {position:static} }
   @media(max-width:560px){ .auth {grid-template-columns:1fr} section {padding:.85rem} .mapping {grid-template-columns:minmax(0,1fr) auto} .mapping label:nth-child(2){grid-row:2} .remove{grid-row:1;grid-column:2} }
 </style>

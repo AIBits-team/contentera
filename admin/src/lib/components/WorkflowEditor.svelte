@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { api, ApiError, describeError, type Collection, type Item } from '#lib/api/index.ts';
   import { formatTimestamp, isoToLocalInput, localInputToIso } from '#lib/datetime.ts';
@@ -96,12 +97,12 @@
   }
 </script>
 
-{#if error}<p class="banner err" role="alert">{error}</p>{/if}
+{#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if conflict || (!busy && !editable)}
   {#if conflict}<p role="alert">The draft changed in another session. Reload the item to review the current version before continuing.</p>{/if}
   <button type="button" disabled={busy} onclick={() => refresh()}>Reload item</button>
 {/if}
-{#if notice}<p class="banner ok" role="status">{notice}</p>{/if}
+{#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 {#if liveItem && editable}
   <section class="card" aria-label="Publishing">
     {#if typeof liveItem.status === 'string'}<p>Status <strong class="tag">{liveItem.status}</strong></p>{/if}
