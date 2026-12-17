@@ -146,6 +146,12 @@ const EXCLUDED: &[(&str, &str)] = &[
         "POST /agents/me/usage",
         "the agent runtime reports model tokens; not an action on content",
     ),
+    // Plugins: invoking a sandboxed plugin is for human administrators only;
+    // plugin-provided capabilities come with the component work (M4/M5).
+    (
+        "POST /plugins/{name}/invoke",
+        "Code: a person invokes an installed plugin; plugin capabilities come with M4/M5",
+    ),
     // Omnichannel: its provider comes after the core engine (ADR-020).
     ("GET /omni/status", "omnichannel provider: after core"),
     ("GET /omni/integrations", "omnichannel provider: after core"),
