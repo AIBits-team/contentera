@@ -57,6 +57,18 @@ a step created), so ids never make two protocols look different, and a scenario 
 * REST is the reference: each step's `expect` pins what REST must answer, so all four protocols failing alike in a wrong
   way cannot pass.
 
+### Typed relations
+
+Run `CONFORMANCE_FILTER=relations. cargo test -p contentera-conformance` to exercise ADR-019.
+These scenarios use typed collections only. They compare the ordered link IDs in the response
+and post-state. For `invalid_reference` they also compare the field, relation and target in
+the error details. Schema changes use the administrator API in each protocol's database.
+
+GraphQL selects `tags { id }` for link IDs and unwraps the inverse page's `items` for expansion.
+The administrator can see every target, so REST membership and emptiness correspond to
+a GraphQL filter on the target ID and a negated existence check. That equivalence depends
+on full visibility of the linked rows.
+
 ### Allowed divergences
 
 A divergence is declared **on a step** with `.diverges(protocols, alt, reason)` (or the shorthands `.gql_validation()`
@@ -69,6 +81,10 @@ or stops diverging (a stale entry). The divergences that exist today follow from
   codes are identical. The permission comes first for the collection itself, as in REST: a caller who may not use a
   collection gets `unauthenticated` / `forbidden` whether it exists or not (`perm.hidden_or_missing`), so for them an
   unknown collection is no divergence; it remains one for the administrator.
+* **Typed relations** (ADR-019 section 7). SOAP has no expansion operation and rejects
+  filters on ID lists with `unknown_field` (422). GraphQL excludes link lists from its sort
+  enum, so validation returns `invalid_request` (400) before the query layer can return
+  `not_supported` (501) as it does for REST and SOAP.
 * **SOAP is XSD-typed** (docs/soap.md): a filter with an unknown operator or an operand of the wrong shape, and an id
   that is not a UUID, cannot be written as a SOAP request at all (`not expressible`; nothing is sent).
 

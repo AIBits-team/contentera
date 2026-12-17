@@ -76,6 +76,7 @@ fn raw_of_admin(status: u16, body: &Json) -> Raw {
         }
     } else {
         Raw::Err {
+            details: Json::Null,
             code: body["error"]["code"]
                 .as_str()
                 .unwrap_or("<no error code>")
@@ -96,6 +97,12 @@ async fn observe(world: &World, snapshot: &SchemaSnapshot, norm: &mut Normaliser
             .map(|s| s.to_string())
             .collect();
         fields.extend(def.fields.iter().map(|f| f.name.clone()));
+        fields.extend(
+            def.relations
+                .iter()
+                .filter(|r| r.is_many_to_many())
+                .map(|r| r.name.clone()),
+        );
         let (status, body) = admin
             .json(
                 "GET",
@@ -138,6 +145,7 @@ async fn play_step(world: &World, proto: Proto, step: &Step, norm: &mut Normalis
                     total_count: None,
                 },
                 Err(e) => Raw::Err {
+                    details: Json::Null,
                     code: format!("scheduler failed: {e:?}"),
                     status: 500,
                 },
@@ -204,7 +212,11 @@ fn describe(r: &Raw) -> String {
             Some(t) => format!("ok {data} total_count={t}"),
             None => format!("ok {data}"),
         },
-        Raw::Err { code, status } => format!("error {code} (status {status})"),
+        Raw::Err {
+            code,
+            status,
+            details,
+        } => format!("error {code} (status {status}) {details}"),
         Raw::NotExpressible(why) => format!("not expressible: {why}"),
     }
 }
@@ -213,6 +225,17 @@ fn describe(r: &Raw) -> String {
 fn check_expect(step: &Step, r: &Raw) -> Result<(), String> {
     let bad = |want: &str| Err(format!("expected {want}, REST gave {}", describe(r)));
     match (&step.expect, r) {
+        (Expect::Data(want), Raw::Ok { data, .. }) if want == data => Ok(()),
+        (Expect::Data(want), _) => bad(&want.to_string()),
+        (
+            Expect::InvalidReference(want),
+            Raw::Err {
+                code,
+                status: 400,
+                details,
+            },
+        ) if code == "invalid_reference" && details == want => Ok(()),
+        (Expect::InvalidReference(want), _) => bad(&format!("invalid_reference (400) {want}")),
         (Expect::Any, _) => Ok(()),
         (Expect::Ok, Raw::Ok { .. }) => Ok(()),
         (Expect::Ok, _) => bad("success"),
@@ -237,7 +260,7 @@ fn check_expect(step: &Step, r: &Raw) -> Result<(), String> {
         (Expect::Rows(n), _) => bad(&format!("{n} rows")),
         (Expect::Total(n), Raw::Ok { total_count, .. }) if *total_count == Some(*n) => Ok(()),
         (Expect::Total(n), _) => bad(&format!("total_count {n}")),
-        (Expect::Err(c, s), Raw::Err { code, status }) if c == code && s == status => Ok(()),
+        (Expect::Err(c, s), Raw::Err { code, status, .. }) if c == code && s == status => Ok(()),
         (Expect::Err(c, s), _) => bad(&format!("error {c} ({s})")),
     }
 }
@@ -267,7 +290,7 @@ fn judge_proto(scenario: &Scenario, proto: Proto, rest: &Trace, got: &Trace) -> 
             )),
             (Some(d), false) => {
                 let matches_alt = match (&d.alt, &g.outcome) {
-                    (Alt::Err(c, s), Raw::Err { code, status }) => c == code && s == status,
+                    (Alt::Err(c, s), Raw::Err { code, status, .. }) => c == code && s == status,
                     (Alt::NotExpressible, Raw::NotExpressible(_)) => true,
                     _ => false,
                 };
