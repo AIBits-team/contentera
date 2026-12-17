@@ -139,6 +139,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      # multi_node spawns its own Redis process on a free port on either shard.
+      - name: Install Redis for multi-node tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends redis-server
       - run: cargo nextest run --workspace --all-features --locked --partition hash:${{ matrix.shard }}/2
       - name: Flex gRPC smoke with grpcurl
         if: matrix.shard == 1

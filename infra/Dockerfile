@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
 # Build from the repository root. The runtime serves the API and the static admin.
-# 1.94 is the workspace `rust-version` (and the highest MSRV among the dependencies).
+# 1.95 is the workspace `rust-version` (and the highest MSRV among the dependencies).
 # rust-toolchain.toml is deliberately not copied: it says "stable" and would make rustup
 # download another toolchain inside the build.
-ARG RUST_VERSION=1.94
+ARG RUST_VERSION=1.95
 ARG DEBIAN_RELEASE=bookworm
 
 # ---------------------------------------------------------------------------
