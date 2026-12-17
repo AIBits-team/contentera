@@ -18,6 +18,10 @@ const EXCLUDED: &[(&str, &str)] = &[
     ("GET /health", "liveness probe, not an action"),
     ("GET /ready", "readiness probe, not an action"),
     (
+        "GET /metrics",
+        "Prometheus metrics for monitoring, not an action",
+    ),
+    (
         "GET /openapi.json",
         "describes REST; capabilities describe themselves (describe_capability)",
     ),
