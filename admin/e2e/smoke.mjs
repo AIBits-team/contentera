@@ -6,6 +6,7 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -373,6 +374,7 @@ await step('data model page and the collection builder still work behind auth', 
 
 await step('workflow settings preview destructive and rewrite changes before applying', async () => {
   await portal('Developer');
+  await page.getByRole('link', { name: 'Data model' }).click();
   const notes = page.getByRole('region', { name: 'notes', exact: true });
   const workflow = notes.getByLabel('Draft / publish workflow');
   expect(await workflow.isChecked(), 'new collection should have the workflow');
@@ -434,7 +436,12 @@ await step('dark colour scheme renders', async () => {
   await page.emulateMedia({ colorScheme: 'light' });
 });
 
-await step('build, preview, save and recheck a custom channel', () => integrationFlow(page));
+await step('developer overview, keyboard, mobile and axe in both themes', () => overviewFlow(page, shot));
+
+await step('build, preview, save and recheck a custom channel', async () => {
+  await portal('User');
+  await integrationFlow(page);
+});
 
 await step('sign out returns to the login page and drops the session', async () => {
   await page.getByTestId('sign-out').click();
@@ -448,6 +455,7 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
   await page.getByLabel('Password').fill('contentera-editor');
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/content/);
+  expect(await page.getByRole('link', { name: 'Overview', exact: true }).count() === 0, 'overview hidden for editors');
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');
   expect((await page.getByRole('group', { name: 'Portal' }).count()) === 0, 'editors see no portal switch');
   await page.getByTestId('collection-list').getByRole('link', { name: 'articles' }).click();

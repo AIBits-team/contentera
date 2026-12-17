@@ -17,6 +17,7 @@
  *   REAL_DIR               built admin (default build-real), REAL_SHOTS screenshots (default
  *                          /tmp/contentera-admin-real-shots), CHROME_PATH
  */
+import { overviewFlow } from './overview.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -220,6 +221,18 @@ await step('administrator signs in and lands on the content studio', async () =>
   await page.getByTestId('schema-version').waitFor();
 });
 
+await step('developer overview, keyboard, mobile and axe in both themes', async () => {
+  const call = await curl('POST', '/mcp', {
+    token: await adminToken(),
+    headers: { Accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+    body: { jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'invoke', arguments: { name: 'roles.list', arguments: {} } } }
+  });
+  expect(call.status === 200 && call.body.result && !call.body.result.isError, 'read-only MCP call failed');
+  await overviewFlow(page, shot);
+  await page.getByText('roles.list', { exact: true }).waitFor();
+});
+
 await step('data model builder: create a collection with one field of every type (dry run, review, apply)', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
@@ -252,8 +265,9 @@ await step('data model builder: create a collection with one field of every type
   await shot('03-builder-plan');
   await page.getByTestId('apply').click();
   await page.getByTestId('applied').waitFor();
-  await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).waitFor();
   await shot('04-builder-applied');
+  await portal('User');
+  await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).waitFor();
 });
 
 await step('the collection builder reports a duplicate collection as an error', async () => {

@@ -86,6 +86,8 @@ interface StoredAgentToken extends AgentToken {
 interface MockState {
   version: number;
   nodeId: string;
+  requests: number;
+  calls: { at: string; summary: { capability: string; outcome: string; duration_ms: number } }[];
   collections: Collection[];
   items: Record<string, Item[]>;
   drafts: Map<string, { version: number; patch: Record<string, unknown> }>;
@@ -148,7 +150,7 @@ function freshState(opts: MockOptions = {}): MockState {
   const created = '2026-01-01T09:00:00.000Z';
   const next: MockState = {
     version: 1,
-    nodeId: 'mock-node-1',
+    nodeId: 'mock-node-1', requests: 0, calls: [],
     collections: seed.collections,
     items: seed.items,
     drafts: new Map(), revisions: new Map(), revisionId: 0,
@@ -1664,6 +1666,7 @@ const rpcResult = (id: unknown, result: unknown) => json(200, { jsonrpc: '2.0', 
 
 function handleMcp(method: string, path: string, body: unknown, p: Principal): Response | null {
   if (path !== '/mcp') return null;
+  state.requests++;
   if (method !== 'POST') return json(405, errorBody('method_not_allowed', 'the MCP endpoint takes POST requests'));
   const me = requireUser(p);
   const b = isObj(body) ? body : {};
@@ -1671,12 +1674,21 @@ function handleMcp(method: string, path: string, body: unknown, p: Principal): R
   const params = isObj(b.params) ? b.params : {};
   const answer = (res: Response) => res;
   const fromTool = (run: () => unknown): Response => {
+    const start = performance.now();
+    const record = (outcome: string) => {
+      state.calls.unshift({ at: new Date().toISOString(), summary: {
+        capability: String(params.name), outcome, duration_ms: Math.round(performance.now() - start)
+      } });
+      if (state.calls.length > 100) state.calls.pop();
+    };
     try {
       const value = run();
+      record('ok');
       return json(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, isError: false } });
     } catch (err) {
       const he = err instanceof EngineError ? err : err instanceof HttpError ? err : null;
       if (!he) throw err;
+      record(he.code);
       const error = { code: he.code, message: he.message, status: he.status, ...(he.details === undefined ? {} : { details: he.details }) };
       return json(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ error }) }], structuredContent: { error }, isError: true } });
     }
@@ -1752,6 +1764,9 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   const query = url.searchParams;
   const headers = new Headers(init?.headers);
 
+  if (method === 'GET' && path === '/metrics') {
+    return new Response(`contentera_mcp_requests_total{node="${state.nodeId}"} ${state.requests}\n`);
+  }
   if (method === 'GET' && path === '/health') return json(200, { status: 'ok' });
   if (method === 'GET' && path === '/ready') return json(200, { status: 'ready', node_id: state.nodeId, version: state.version });
 
@@ -1762,6 +1777,18 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   if (method === 'POST' && path === '/auth/logout') return logout(body);
 
   const p = authenticate(headers);
+
+  if (method === 'GET' && path === '/activity') {
+    requireAdmin(p);
+    const since = query.get('since') ?? '';
+    const until = query.get('until') ?? '9999';
+    if (query.get('action') === 'capability.invoke') {
+      return data(200, state.calls.filter((c) => c.at >= since && c.at < until));
+    }
+    const count = state.engine.list(callerOf(p), { limit: Infinity }).filter((s) =>
+      s.author.kind === 'agent' && s.created_at >= since && s.created_at < until).length;
+    return data(200, [], { total_count: count });
+  }
 
   if (path.startsWith('/omni/')) {
     requireAdmin(p);

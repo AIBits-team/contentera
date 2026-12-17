@@ -43,7 +43,7 @@ describe('isActivePath', () => {
 
 describe('portalForPath', () => {
   it('puts building and operating screens in the Developer portal', () => {
-    for (const p of ['/', '/collections/new', '/roles', '/roles/public', '/users', '/tokens', '/agents', '/kit']) {
+    for (const p of ['/', '/developer/overview', '/collections/new', '/roles', '/roles/public', '/users', '/tokens', '/agents', '/kit']) {
       expect(portalForPath(p)).toBe('developer');
     }
   });

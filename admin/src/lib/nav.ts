@@ -30,7 +30,7 @@ export function isActivePath(href: string, pathname: string): boolean {
 export type Portal = 'user' | 'developer';
 
 export const USER_HOME = '/content';
-export const DEVELOPER_HOME = '/';
+export const DEVELOPER_HOME = '/developer/overview';
 
 const USER_PREFIXES = ['/content', '/integrations', '/change-sets', '/agent'];
 const DEVELOPER_PREFIXES = ['/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
@@ -39,7 +39,7 @@ const under = (prefix: string, path: string) => path === prefix || path.startsWi
 
 /** Which portal a path belongs to. Paths in neither (the login page) belong to the User portal. */
 export function portalForPath(path: string): Portal {
-  if (path === DEVELOPER_HOME || DEVELOPER_PREFIXES.some((p) => under(p, path))) return 'developer';
+  if (path === '/' || path === DEVELOPER_HOME || DEVELOPER_PREFIXES.some((p) => under(p, path))) return 'developer';
   if (USER_PREFIXES.some((p) => under(p, path))) return 'user';
   return 'user';
 }
@@ -68,6 +68,7 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
 };
 
 export const DEVELOPER_GROUPS: NavGroup[] = [
+  { title: '', links: [{ href: DEVELOPER_HOME, label: 'Overview', icon: 'doc' }] },
   {
     title: 'Build',
     links: [
