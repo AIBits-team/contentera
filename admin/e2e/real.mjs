@@ -265,8 +265,9 @@ await step('data model builder: create a collection with one field of every type
   await shot('03-builder-plan');
   await page.getByTestId('apply').click();
   await page.getByTestId('applied').waitFor();
-  await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).waitFor();
   await shot('04-builder-applied');
+  await portal('User');
+  await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).waitFor();
 });
 
 await step('the collection builder reports a duplicate collection as an error', async () => {
