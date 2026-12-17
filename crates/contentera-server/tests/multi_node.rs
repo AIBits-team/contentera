@@ -1135,3 +1135,160 @@ async fn change_events_reach_nats_in_order_and_survive_a_relay_outage() {
     let _ = worker.shutdown(Duration::from_secs(5)).await;
     env.cleanup().await;
 }
+
+// ------------------------------------------------- Valkey auth state (D3)
+
+/// Two `api` nodes, with or without Valkey, throttled after 3 failures.
+async fn two_api_nodes(
+    valkey: Option<contentera_server::valkey::ValkeySettings>,
+) -> (Env, contentera_server::Node) {
+    let mut opts = role_options(contentera_server::ServiceRole::Api);
+    opts.auth.throttle.free_failures = 3;
+    opts.auth.throttle.base_delay = Duration::from_secs(60);
+    opts.valkey = valkey;
+    let env = Env::with_options(opts.clone()).await;
+    let b = env.db.node_opts("api-b", SyncConfig::default(), opts).await;
+    (env, b)
+}
+
+async fn login_status(
+    node: &contentera_server::Node,
+    password: &str,
+) -> (StatusCode, serde_json::Value) {
+    Client::new(node)
+        .post(
+            "/auth/login",
+            json!({"email": ADMIN_EMAIL, "password": password}),
+        )
+        .await
+}
+
+/// The failed-login throttle counts on every node together with Valkey (and
+/// per node without it); a logout on one node ends the session's access
+/// token on the other; a permission change announced by one node reloads
+/// the other's policy even when `NOTIFY` stays silent.
+#[tokio::test(flavor = "multi_thread")]
+async fn login_throttle_sessions_and_permissions_hold_across_two_api_nodes() {
+    // Without Valkey: two failures on each node lock nobody.
+    let (env, b) = two_api_nodes(None).await;
+    for node in [&env.node, &b, &env.node, &b] {
+        assert_eq!(
+            login_status(node, "wrong password").await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        login_status(&env.node, ADMIN_PASSWORD).await.0,
+        StatusCode::OK
+    );
+    let _ = b.shutdown(Duration::from_secs(5)).await;
+    env.cleanup().await;
+
+    let redis = Redis::start().await;
+    let (env, b) = two_api_nodes(Some(redis.settings())).await;
+    let a = &env.node;
+    let connected = wait_until(Duration::from_secs(5), || async {
+        b.budgets()
+            .valkey_connection()
+            .is_some_and(|v| v.is_connected())
+            && a.budgets()
+                .valkey_connection()
+                .is_some_and(|v| v.is_connected())
+    })
+    .await;
+    assert!(connected.is_some(), "never connected to valkey");
+
+    // A session started on A ends on both nodes when it logs out on B.
+    let (s, login) = login_status(a, ADMIN_PASSWORD).await;
+    assert_eq!(s, StatusCode::OK, "{login}");
+    let access = login["data"]["access_token"].as_str().unwrap().to_string();
+    let refresh = login["data"]["refresh_token"].as_str().unwrap().to_string();
+    for node in [a, &b] {
+        assert_eq!(
+            Client::bearer(node, &access).get("/users/me").await.0,
+            StatusCode::OK
+        );
+    }
+    let (s, _) = Client::new(&b)
+        .post("/auth/logout", json!({"refresh_token": refresh}))
+        .await;
+    assert!(s.is_success(), "{s}");
+    for node in [a, &b] {
+        assert_eq!(
+            Client::bearer(node, &access).get("/users/me").await.0,
+            StatusCode::UNAUTHORIZED,
+            "a logged-out session's token still works on {}",
+            node.service.node_id()
+        );
+    }
+    // Another session of the same user is untouched.
+    let (_, other) = login_status(&b, ADMIN_PASSWORD).await;
+    let other = other["data"]["access_token"].as_str().unwrap().to_string();
+    assert_eq!(
+        Client::bearer(a, &other).get("/users/me").await.0,
+        StatusCode::OK
+    );
+
+    // A permission change bypassing NOTIFY, announced by A, reaches B.
+    let (s, b2) = Client::bearer(a, &other)
+        .post(
+            "/schema/collections",
+            json!({"name": "note", "fields": [{"name": "t", "type": "string"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b2}");
+    let anon_b = Client::new(&b);
+    assert_ne!(anon_b.get("/items/note").await.0, StatusCode::OK);
+    let pool = env.db.pool(1).await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("ALTER TABLE ochna_permissions DISABLE TRIGGER ochna_permissions_notify")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    contentera_auth::replace_permissions_in(
+        &mut tx,
+        None,
+        vec![contentera_auth::PermissionInput::new(
+            "note",
+            contentera_auth::Action::Read,
+        )],
+    )
+    .await
+    .unwrap();
+    sqlx::query("ALTER TABLE ochna_permissions ENABLE TRIGGER ochna_permissions_notify")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    pool.close().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_ne!(
+        anon_b.get("/items/note").await.0,
+        StatusCode::OK,
+        "NOTIFY was not silent"
+    );
+    a.auth.reload_policy().await.unwrap();
+    let seen = wait_until(Duration::from_secs(3), || async {
+        anon_b.get("/items/note").await.0 == StatusCode::OK
+    })
+    .await;
+    assert!(seen.is_some(), "node B never reloaded its policy");
+
+    // Two failures on each node: the shared throttle locks the account on
+    // both, correct password or not.
+    for node in [a, &b, a, &b] {
+        let (s, body) = login_status(node, "wrong password").await;
+        assert!(
+            s == StatusCode::UNAUTHORIZED || s == StatusCode::TOO_MANY_REQUESTS,
+            "{s} {body}"
+        );
+    }
+    for node in [a, &b] {
+        let (s, body) = login_status(node, ADMIN_PASSWORD).await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        assert_eq!(body["error"]["code"], "too_many_attempts", "{body}");
+    }
+
+    let _ = b.shutdown(Duration::from_secs(5)).await;
+    env.cleanup().await;
+}

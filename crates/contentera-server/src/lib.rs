@@ -8,6 +8,7 @@
 pub mod audit;
 pub mod budget;
 pub mod changesets;
+pub mod cluster;
 pub mod config;
 pub mod enforce;
 pub mod error;
@@ -193,6 +194,7 @@ pub struct Node {
     _hybrid_repair: Task,
     _relay: Task,
     _schema_events: Task,
+    _policy_announcements: Option<cluster::PolicyListener>,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
 }
 
@@ -245,9 +247,30 @@ impl Node {
         let role = opts.role;
         let maintenance = role.runs_maintenance();
         migrate(&pool).await?;
-        let auth = AuthService::init(pool.clone(), opts.auth.clone())
+        let valkey = match &opts.valkey {
+            Some(settings) => Some(std::sync::Arc::new(valkey::Valkey::connect(settings)?)),
+            None => None,
+        };
+        let mut auth = AuthService::init(pool.clone(), opts.auth.clone())
             .await
             .map_err(auth_err)?;
+        // Valkey shares the login throttle, the revoked sessions and the
+        // permission change announcements between the nodes (ADR-027).
+        let policy_announcements = match &valkey {
+            Some(v) => {
+                auth = auth
+                    .with_limiter(std::sync::Arc::new(cluster::ValkeyLoginThrottle::new(
+                        v.clone(),
+                        opts.auth.throttle.clone(),
+                    )))
+                    .with_revocations(std::sync::Arc::new(cluster::ValkeyRevocations(v.clone())))
+                    .with_policy_broadcast(std::sync::Arc::new(cluster::ValkeyPolicyBroadcast(
+                        v.clone(),
+                    )));
+                Some(cluster::spawn_policy_listener(v.clone(), auth.clone())?)
+            }
+            None => None,
+        };
         let policy = auth
             .policy()
             .start_listener(&pool, POLICY_FALLBACK_POLL)
@@ -354,13 +377,15 @@ impl Node {
             )
             .with_role(role)
             .with_events(events.clone())
-            .with_budgets(match &opts.valkey {
-                Some(settings) => {
-                    let valkey = valkey::Valkey::connect(settings)?;
-                    tracing::info!(settings = ?settings, "agent budgets are counted in Valkey");
-                    budget::Budgets::valkey(std::sync::Arc::new(valkey))
+            .with_budgets(match (&valkey, &opts.valkey) {
+                (Some(v), Some(settings)) => {
+                    tracing::info!(
+                        settings = ?settings,
+                        "agent budgets, the login throttle and revoked sessions are kept in Valkey"
+                    );
+                    budget::Budgets::valkey(v.clone())
                 }
-                None => budget::Budgets::postgres(),
+                _ => budget::Budgets::postgres(),
             });
         let changesets = state.changesets.clone();
         let enforcer = state.enforcer();
@@ -486,6 +511,7 @@ impl Node {
             _hybrid_repair: hybrid_repair,
             _relay: relay,
             _schema_events: schema_events,
+            _policy_announcements: policy_announcements,
             _omni_worker: omni_worker,
         })
     }
@@ -550,6 +576,7 @@ impl Node {
             _hybrid_repair: hybrid_repair,
             _relay: relay,
             _schema_events: schema_events,
+            _policy_announcements: policy_announcements,
             _omni_worker: mut omni_worker,
             state,
             ..
@@ -560,6 +587,9 @@ impl Node {
         }
         relay.stop().await;
         schema_events.stop().await;
+        if let Some(l) = policy_announcements {
+            let _ = tokio::time::timeout(left() / 4, l.stop()).await;
+        }
         if let Some(e) = &state.events {
             let _ = tokio::time::timeout(left() / 4, e.close()).await;
         }

@@ -130,6 +130,10 @@ pub struct AccessClaims {
     pub exp: u64,
     /// Unique token id.
     pub jti: Uuid,
+    /// The session (refresh token family) the token was issued for; absent
+    /// in tokens issued before sessions were named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sid: Option<Uuid>,
     /// Issuer.
     pub iss: String,
 }
@@ -187,6 +191,12 @@ impl JwtCodec {
         self.ttl
     }
 
+    /// How long after it was issued a token can still be accepted (the TTL
+    /// plus the leeway).
+    pub fn max_age(&self) -> Duration {
+        self.ttl + self.leeway
+    }
+
     /// Issue a token now. Returns the token and its claims.
     pub fn issue(
         &self,
@@ -198,6 +208,21 @@ impl JwtCodec {
         self.issue_at(user_id, role, admin, app, now_secs())
     }
 
+    /// Issue a token of the session `sid` now.
+    pub fn issue_for_session(
+        &self,
+        user_id: Uuid,
+        role: Option<Uuid>,
+        admin: bool,
+        app: bool,
+        sid: Uuid,
+    ) -> Result<(String, AccessClaims)> {
+        self.encode_claims(AccessClaims {
+            sid: Some(sid),
+            ..self.claims(user_id, role, admin, app, now_secs())
+        })
+    }
+
     pub(crate) fn issue_at(
         &self,
         user_id: Uuid,
@@ -206,7 +231,18 @@ impl JwtCodec {
         app: bool,
         iat: u64,
     ) -> Result<(String, AccessClaims)> {
-        let claims = AccessClaims {
+        self.encode_claims(self.claims(user_id, role, admin, app, iat))
+    }
+
+    fn claims(
+        &self,
+        user_id: Uuid,
+        role: Option<Uuid>,
+        admin: bool,
+        app: bool,
+        iat: u64,
+    ) -> AccessClaims {
+        AccessClaims {
             sub: user_id,
             role,
             admin,
@@ -214,8 +250,12 @@ impl JwtCodec {
             iat,
             exp: iat + self.ttl.as_secs(),
             jti: Uuid::new_v4(),
+            sid: None,
             iss: self.issuer.clone(),
-        };
+        }
+    }
+
+    fn encode_claims(&self, claims: AccessClaims) -> Result<(String, AccessClaims)> {
         let token = encode(&Header::new(Algorithm::HS256), &claims, &self.encoding)
             .map_err(|e| AuthError::internal(format!("jwt encode: {e}")))?;
         Ok((token, claims))
@@ -399,6 +439,7 @@ mod tests {
             iat: now_secs(),
             exp: now_secs() + 900,
             jti: Uuid::new_v4(),
+            sid: None,
             iss: "contentera".into(),
         };
         let key = EncodingKey::from_secret(secret().expose().as_bytes()).unwrap();

@@ -555,6 +555,7 @@ version = "0.0.1"
 dependencies = [
  "arc-swap",
  "argon2",
+ "async-trait",
  "base64 0.22.1",
  "chrono",
  "getrandom 0.4.4",
@@ -855,6 +856,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "tokio",
  "tower",

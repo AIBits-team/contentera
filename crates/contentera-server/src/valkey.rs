@@ -1,7 +1,9 @@
 //! Valkey (or any server speaking the Redis protocol) for state that several
 //! nodes share and that does not belong in PostgreSQL: the daily agent
 //! budgets of ADR-015, counted with one atomic script per call
-//! (`CONTENTERA_VALKEY_URL`, ADR-025).
+//! (`CONTENTERA_VALKEY_URL`, ADR-025), and the login throttle, the revoked
+//! sessions and the permission change broadcast of ADR-027
+//! ([`crate::cluster`]).
 //!
 //! Without a URL nothing here runs and budgets stay in PostgreSQL
 //! (`ochna_agent_usage`), which is exact across nodes too, at the price of one
@@ -113,6 +115,9 @@ fn client_config(url: &str) -> Result<Config> {
 pub struct Valkey {
     client: Client,
     prefix: String,
+    /// To open the separate connection a pub/sub subscriber needs.
+    config: Config,
+    timeout: Duration,
 }
 
 /// Valkey could not be asked (down, unreachable, too slow).
@@ -204,28 +209,53 @@ impl Valkey {
     pub fn connect(settings: &ValkeySettings) -> Result<Valkey> {
         let config = client_config(&settings.url)?;
         let timeout = settings.timeout;
-        let client = Builder::from_config(config)
-            .with_config(|c| {
-                // keep reconnecting instead of failing the first connection
-                c.fail_fast = false;
-            })
-            .with_connection_config(|c| {
-                c.connection_timeout = timeout.max(Duration::from_millis(500));
-                c.internal_command_timeout = timeout;
-                // a counted call is never sent twice
-                c.max_command_attempts = 1;
-            })
-            .with_performance_config(|p| {
-                p.default_command_timeout = timeout;
-            })
-            .set_policy(ReconnectPolicy::new_exponential(0, 100, 2000, 2))
+        let client = Self::builder(config.clone(), timeout)
             .build()
             .map_err(|e| Error::Config(format!("valkey client: {e}")))?;
         let _connection = client.connect();
         Ok(Valkey {
             client,
             prefix: settings.key_prefix.clone(),
+            config,
+            timeout,
         })
+    }
+
+    fn builder(config: Config, timeout: Duration) -> Builder {
+        let mut b = Builder::from_config(config);
+        b.with_config(|c| {
+            // keep reconnecting instead of failing the first connection
+            c.fail_fast = false;
+        })
+        .with_connection_config(|c| {
+            c.connection_timeout = timeout.max(Duration::from_millis(500));
+            c.internal_command_timeout = timeout;
+            // a counted call is never sent twice
+            c.max_command_attempts = 1;
+        })
+        .with_performance_config(|p| {
+            p.default_command_timeout = timeout;
+        })
+        .set_policy(ReconnectPolicy::new_exponential(0, 100, 2000, 2));
+        b
+    }
+
+    /// The client (commands of [`crate::cluster`]).
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// `prefix` + `rest`.
+    pub(crate) fn prefixed(&self, rest: &str) -> String {
+        format!("{}{rest}", self.prefix)
+    }
+
+    /// A new subscriber connection (pub/sub needs its own), connecting in
+    /// the background.
+    pub(crate) fn subscriber(&self) -> Result<fred::clients::SubscriberClient> {
+        Self::builder(self.config.clone(), self.timeout)
+            .build_subscriber_client()
+            .map_err(|e| Error::Config(format!("valkey subscriber: {e}")))
     }
 
     /// Whether the connection is up right now.

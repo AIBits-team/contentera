@@ -9,6 +9,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::{
+    cluster::{PolicyBroadcast, RevocationCache},
     config::AuthConfig,
     error::{AuthError, Result, is_fk_violation, unique_violation},
     migrate,
@@ -33,6 +34,11 @@ pub struct AuthService {
     pub(crate) passwords: PasswordService,
     pub(crate) limiter: Arc<dyn LoginLimiter>,
     pub(crate) policy: PolicyEngine,
+    /// Revoked sessions shared by the nodes (ADR-027); `None`: access tokens
+    /// stay valid until they expire.
+    pub(crate) revocations: Option<Arc<dyn RevocationCache>>,
+    /// Tells the other nodes about permission changes besides `NOTIFY`.
+    pub(crate) policy_broadcast: Option<Arc<dyn PolicyBroadcast>>,
 }
 
 impl std::fmt::Debug for AuthService {
@@ -64,6 +70,8 @@ impl AuthService {
             passwords,
             limiter,
             policy: PolicyEngine::new(),
+            revocations: None,
+            policy_broadcast: None,
         })
     }
 
@@ -79,6 +87,36 @@ impl AuthService {
     pub fn with_limiter(mut self, limiter: Arc<dyn LoginLimiter>) -> Self {
         self.limiter = limiter;
         self
+    }
+
+    /// Remember revoked sessions here, so their access tokens stop working
+    /// on every node at once.
+    pub fn with_revocations(mut self, cache: Arc<dyn RevocationCache>) -> Self {
+        self.revocations = Some(cache);
+        self
+    }
+
+    /// Announce permission changes here too.
+    pub fn with_policy_broadcast(mut self, broadcast: Arc<dyn PolicyBroadcast>) -> Self {
+        self.policy_broadcast = Some(broadcast);
+        self
+    }
+
+    /// The permissions changed through this node: reload now and tell the
+    /// other nodes.
+    pub(crate) async fn policy_changed(&self) -> Result<()> {
+        let reloaded = self.policy.reload(&self.pool).await;
+        if let Some(b) = &self.policy_broadcast {
+            b.changed().await;
+        }
+        reloaded
+    }
+
+    /// Sessions that just ended (after their revocation committed).
+    pub(crate) async fn sessions_ended(&self, sessions: &[Uuid]) {
+        if let (Some(cache), false) = (&self.revocations, sessions.is_empty()) {
+            cache.revoke(sessions, self.jwt.max_age()).await;
+        }
     }
 
     /// Share an existing policy engine (for example the one the enforcement
@@ -196,7 +234,7 @@ impl AuthService {
                 Some(_) => Err(AuthError::RoleInUse),
             };
         }
-        self.policy.reload(&self.pool).await?;
+        self.policy_changed().await?;
         Ok(())
     }
 
@@ -238,14 +276,14 @@ impl AuthService {
         let mut tx = self.pool.begin().await?;
         let out = replace_permissions_in(&mut tx, role_id, permissions).await?;
         tx.commit().await?;
-        self.policy.reload(&self.pool).await?;
+        self.policy_changed().await?;
         Ok(out)
     }
 
     /// Reload the permission snapshot now (after a change made on another
     /// transaction, for example a change set's).
     pub async fn reload_policy(&self) -> Result<()> {
-        self.policy.reload(&self.pool).await
+        self.policy_changed().await
     }
 
     /// Stored permissions of one role (`None` = Public).
@@ -334,10 +372,13 @@ impl AuthService {
         .map_err(map_user_write_error)?
         .ok_or(AuthError::NotFound("user"))?;
         let user = User::from_row(&row)?;
-        if user.status != UserStatus::Active {
-            revoke_all_refresh_tokens(&mut tx, id).await?;
-        }
+        let ended = if user.status != UserStatus::Active {
+            revoke_all_refresh_tokens(&mut tx, id).await?.1
+        } else {
+            Vec::new()
+        };
         tx.commit().await?;
+        self.sessions_ended(&ended).await;
         Ok(user)
     }
 
@@ -416,18 +457,24 @@ impl AuthService {
 
 // ---------------------------------------------------------------- helpers
 
+/// Revoke every live refresh token of a user: (tokens revoked, the sessions
+/// they belonged to).
 pub(crate) async fn revoke_all_refresh_tokens(
     conn: &mut PgConnection,
     user_id: Uuid,
-) -> Result<u64> {
-    Ok(sqlx::query(
+) -> Result<(u64, Vec<Uuid>)> {
+    let families: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE ochna_refresh_tokens SET revoked_at = now() \
-         WHERE user_id = $1 AND revoked_at IS NULL",
+         WHERE user_id = $1 AND revoked_at IS NULL RETURNING family_id",
     )
     .bind(user_id)
-    .execute(conn)
-    .await?
-    .rows_affected())
+    .fetch_all(conn)
+    .await?;
+    let n = families.len() as u64;
+    let mut sessions = families;
+    sessions.sort_unstable();
+    sessions.dedup();
+    Ok((n, sessions))
 }
 
 fn map_user_write_error(e: sqlx::Error) -> AuthError {

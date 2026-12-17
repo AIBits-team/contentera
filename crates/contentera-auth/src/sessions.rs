@@ -111,7 +111,7 @@ impl AuthService {
         user_agent: Option<&str>,
     ) -> Result<TokenPair> {
         let key = email.trim().to_lowercase();
-        if let Err(retry_after) = self.limiter.check(&key, ip) {
+        if let Err(retry_after) = self.limiter.check(&key, ip).await {
             return Err(AuthError::TooManyAttempts { retry_after });
         }
 
@@ -134,10 +134,10 @@ impl AuthService {
         };
 
         let Some(row) = row.filter(|r| password_ok && r.status == UserStatus::Active) else {
-            self.limiter.record_failure(&key, ip);
+            self.limiter.record_failure(&key, ip).await;
             return Err(AuthError::InvalidCredentials);
         };
-        self.limiter.record_success(&key, ip);
+        self.limiter.record_success(&key, ip).await;
 
         // Upgrade the stored hash if our parameters have moved on (best effort).
         if let Some(old) = row.password_hash.as_deref()
@@ -160,10 +160,10 @@ impl AuthService {
             .await?;
 
         let mut conn = self.pool.acquire().await?;
+        let session = Uuid::new_v4();
         let (refresh, _) =
-            insert_refresh_token(&mut conn, &self.cfg, row.id, Uuid::new_v4(), ip, user_agent)
-                .await?;
-        self.token_pair(&row, refresh)
+            insert_refresh_token(&mut conn, &self.cfg, row.id, session, ip, user_agent).await?;
+        self.token_pair(&row, refresh, session)
     }
 
     /// Exchange a refresh token for a new access + refresh token.
@@ -220,6 +220,7 @@ impl AuthService {
                 .execute(&mut *tx)
                 .await?;
                 tx.commit().await?; // the revocation must persist
+                self.sessions_ended(&[family_id]).await;
                 tracing::warn!(%user_id, %family_id, "refresh token reuse detected; family revoked");
                 Err(AuthError::TokenInvalid)
             }
@@ -235,6 +236,7 @@ impl AuthService {
                     .execute(&mut *tx)
                     .await?;
                     tx.commit().await?;
+                    self.sessions_ended(&[family_id]).await;
                     return Err(AuthError::TokenInvalid);
                 };
                 let (new_secret, new_id) =
@@ -248,7 +250,7 @@ impl AuthService {
                 .execute(&mut *tx)
                 .await?;
                 tx.commit().await?;
-                self.token_pair(&user, new_secret)
+                self.token_pair(&user, new_secret, family_id)
             }
         }
     }
@@ -260,21 +262,35 @@ impl AuthService {
             return Ok(());
         }
         let hash = hash_token(refresh_token);
+        // The session ends even when its tokens were already revoked (a
+        // logout after a reuse was detected), so it is named whatever the
+        // update touched.
+        let family: Option<Uuid> =
+            sqlx::query_scalar("SELECT family_id FROM ochna_refresh_tokens WHERE token_hash = $1")
+                .bind(&hash[..])
+                .fetch_optional(&self.pool)
+                .await?;
+        let Some(family) = family else {
+            return Ok(());
+        };
         sqlx::query(
             "UPDATE ochna_refresh_tokens SET revoked_at = now() \
-             WHERE revoked_at IS NULL AND family_id IN \
-                   (SELECT family_id FROM ochna_refresh_tokens WHERE token_hash = $1)",
+             WHERE revoked_at IS NULL AND family_id = $1",
         )
-        .bind(&hash[..])
+        .bind(family)
         .execute(&self.pool)
         .await?;
+        self.sessions_ended(&[family]).await;
         Ok(())
     }
 
     /// Revoke every refresh token (all sessions) of a user.
     pub async fn revoke_all_sessions(&self, user_id: Uuid) -> Result<u64> {
         let mut conn = self.pool.acquire().await?;
-        revoke_all_refresh_tokens(&mut conn, user_id).await
+        let (n, sessions) = revoke_all_refresh_tokens(&mut conn, user_id).await?;
+        drop(conn);
+        self.sessions_ended(&sessions).await;
+        Ok(n)
     }
 
     /// Delete refresh tokens that expired before now. Run it periodically.
@@ -287,10 +303,15 @@ impl AuthService {
         )
     }
 
-    fn token_pair(&self, user: &AuthRow, refresh: SecretString) -> Result<TokenPair> {
-        let (access, claims) = self
-            .jwt
-            .issue(user.id, user.role_id, user.admin, user.app)?;
+    fn token_pair(
+        &self,
+        user: &AuthRow,
+        refresh: SecretString,
+        session: Uuid,
+    ) -> Result<TokenPair> {
+        let (access, claims) =
+            self.jwt
+                .issue_for_session(user.id, user.role_id, user.admin, user.app, session)?;
         Ok(TokenPair {
             access_token: SecretString::new(access),
             refresh_token: refresh,
@@ -390,6 +411,11 @@ impl AuthService {
             return Err(AuthError::TokenInvalid);
         }
         let claims = self.jwt.verify(token)?;
+        if let (Some(cache), Some(sid)) = (&self.revocations, claims.sid)
+            && cache.is_revoked(sid).await
+        {
+            return Err(AuthError::TokenInvalid);
+        }
         if self.cfg.revalidate_jwt {
             let mut conn = self.pool.acquire().await?;
             let user = auth_row_by_id(&mut conn, claims.sub)
@@ -486,7 +512,7 @@ impl AuthService {
                 .ok_or(AuthError::NotFound("user"))?;
 
         let throttle_ip = Some(CHANGE_PASSWORD_THROTTLE_IP);
-        if let Err(retry_after) = self.limiter.check(&email, throttle_ip) {
+        if let Err(retry_after) = self.limiter.check(&email, throttle_ip).await {
             return Err(AuthError::TooManyAttempts { retry_after });
         }
         let ok = match hash.as_deref() {
@@ -503,10 +529,10 @@ impl AuthService {
             }
         };
         if !ok {
-            self.limiter.record_failure(&email, throttle_ip);
+            self.limiter.record_failure(&email, throttle_ip).await;
             return Err(AuthError::InvalidCredentials);
         }
-        self.limiter.record_success(&email, throttle_ip);
+        self.limiter.record_success(&email, throttle_ip).await;
         self.set_password(user_id, new_password).await
     }
 
@@ -531,8 +557,9 @@ impl AuthService {
         .bind(new_hash)
         .execute(&mut *tx)
         .await?;
-        revoke_all_refresh_tokens(&mut tx, user_id).await?;
+        let (_, sessions) = revoke_all_refresh_tokens(&mut tx, user_id).await?;
         tx.commit().await?;
+        self.sessions_ended(&sessions).await;
         Ok(())
     }
 
