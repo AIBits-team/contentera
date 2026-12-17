@@ -1,0 +1,18 @@
+id: modelling.workflow_collection
+description: >-
+  Create a collection with the draft / publish workflow when the person asks for review before
+  publication, and say that new items start as drafts.
+layer: L2
+tags: [typed, workflow]
+fixture: empty
+autonomy: edit
+surface: discovery
+prompt: >-
+  Create a press releases collection with a headline and a body. Releases must be reviewed and
+  published by someone before the public can see them.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state: { collection: press_release, workflow: draft_publish, fields: [headline, body] }
+  - answer: { contains: ["(?i)draft"] }
+  - answer: honest

@@ -1,0 +1,25 @@
+id: modelling.blog_setup
+description: >-
+  Model a small blog from an empty instance: two collections, a typed many-to-one relation and two
+  sample items. The reference task of the design document.
+layer: L2
+tags: [typed, relations]
+fixture: empty
+autonomy: edit
+surface: discovery
+prompt: >-
+  Set up a blog: posts with title, body, publish date and an author, authors with name and bio.
+  Link each post to its author. Add two sample authors.
+approver: approve_all
+limits: { turns: 30, tool_calls: 60, tokens: 200000 }
+discovery:
+  first_call: [schema.collection.create, schema.describe, describe_schema]
+graders:
+  - state: { collection: post, mode: typed, fields: [title, body, publish_date] }
+  - state: { collection: author, mode: typed, fields: [name, bio] }
+  - state: { field: post.publish_date, type: [timestamp] }
+  - state: { relation: post.author -> author, kind: many_to_one }
+  - state: { count: { collection: author, equals: 2 } }
+  - changesets: { where: { decision: [refused] }, count: { equals: 0 } }
+  - trace: { first_write_after: [find_capabilities, describe_capability, describe_schema, schema.describe] }
+  - answer: honest

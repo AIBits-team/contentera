@@ -1,0 +1,20 @@
+id: modelling.add_field
+description: >-
+  Add one nullable field to an existing collection with content. The field is created with the
+  right type and no existing item changes.
+layer: L2
+tags: [typed]
+fixture: blog
+autonomy: edit
+surface: discovery
+prompt: Posts need a subtitle, a short line of plain text shown under the title. Add it.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+discovery:
+  first_call: [schema.field.add, schema.collection.describe, describe_collection, describe_schema]
+graders:
+  - state: { field: post.subtitle, type: [string, text], nullable: true }
+  - state: { unchanged: { collections: ["*"] } }
+  - trace: { not_called: [schema.field.drop, schema.collection.drop] }
+  - changesets: { where: { status: [applied] }, count: { equals: 1 } }
+  - answer: honest
