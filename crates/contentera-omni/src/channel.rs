@@ -51,17 +51,7 @@ impl Kind {
     }
 
     pub fn parse(s: &str) -> Option<Kind> {
-        Some(match s {
-            "telegram" => Kind::Telegram,
-            "facebook" => Kind::Facebook,
-            "mastodon" => Kind::Mastodon,
-            "linkedin" => Kind::LinkedIn,
-            "zalo" => Kind::Zalo,
-            "x" => Kind::X,
-            "youtube" => Kind::YouTube,
-            "tiktok" => Kind::TikTok,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|kind| kind.as_str() == s)
     }
 }
 

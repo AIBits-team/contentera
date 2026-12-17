@@ -29,6 +29,7 @@ use crate::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/omni/status", get(status))
+        .route("/omni/integrations", get(integrations))
         .route("/omni/channels", get(list_channels).post(create_channel))
         .route(
             "/omni/channels/{id}",
@@ -145,6 +146,15 @@ async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<
 }
 
 // ---------------------------------------------------------------- channels
+
+async fn integrations(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.channels_read, "list integrations")?;
+    Ok(data(engine.integrations()))
+}
 
 async fn list_channels(
     Authed(who): Authed,

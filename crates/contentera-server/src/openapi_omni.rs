@@ -49,6 +49,10 @@ pub(super) fn omni_paths(paths: &mut Map<String, Value>) {
             "tags": t("omni"), "responses": resp(vec![("200", ok("status"))]) } }),
     );
     paths.insert(
+        "/omni/integrations".into(),
+        json!({"get":{"operationId":"omniIntegrations","summary":"Publishing integrations and default capabilities","tags":t("omni"),"responses":resp(vec![("200",ok("integration registry"))])}}),
+    );
+    paths.insert(
         "/omni/channels".into(),
         json!({
             "get": { "operationId": "omniListChannels", "summary": "Connected channels (never their credentials)",
