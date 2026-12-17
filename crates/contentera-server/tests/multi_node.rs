@@ -625,3 +625,68 @@ async fn a_stopping_mcp_node_finishes_its_in_flight_calls() {
     drop(lock);
     env.cleanup().await;
 }
+
+/// The `mcp` role's `statement_timeout` cancels a statement that waits too
+/// long and the call fails with a retryable error instead of holding a
+/// connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_mcp_node_cancels_slow_statements() {
+    let env = Env::new().await;
+    env.collection("post", json!([{"name": "title", "type": "string"}]))
+        .await;
+    let cap = admin_role(&env).await;
+    let (_, bot) = agent(&env, json!({"name": "bot", "cap_role_id": cap})).await;
+    let mut settings = contentera_db::PoolSettings::new(3);
+    settings.statement_timeout = Duration::from_millis(300);
+    let pool = contentera_db::connect_with(&env.db.url(), settings)
+        .await
+        .unwrap();
+    let mut opts = test_options();
+    opts.role = contentera_server::ServiceRole::Mcp;
+    let node = contentera_server::Node::start_with_pool(
+        pool,
+        "mcp-slow".into(),
+        SyncConfig::default(),
+        opts,
+    )
+    .await
+    .unwrap();
+    let client = Client::bearer(&node, bot);
+
+    let mut lock = sqlx::PgConnection::connect(&env.db.url()).await.unwrap();
+    sqlx::query("BEGIN").execute(&mut lock).await.unwrap();
+    sqlx::query("LOCK TABLE c_post IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut lock)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let r = client
+        .request(
+            axum::http::Method::POST,
+            "/mcp",
+            &[
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("mcp-protocol-version", "2025-11-25"),
+                ("host", "localhost:8080"),
+            ],
+            axum::body::Body::from(
+                json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": "count_items", "arguments": {"collection": "post"}}})
+                .to_string(),
+            ),
+        )
+        .await;
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let body = r.json();
+    let res = &body["result"];
+    assert_eq!(res["isError"], true, "{body}");
+    assert_eq!(
+        res["structuredContent"]["error"]["code"], "statement_timeout",
+        "{body}"
+    );
+    sqlx::query("ROLLBACK").execute(&mut lock).await.unwrap();
+    drop(lock);
+    let _ = node.shutdown(Duration::from_secs(5)).await;
+    env.cleanup().await;
+}

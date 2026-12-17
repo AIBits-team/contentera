@@ -545,4 +545,23 @@ mod tests {
         .await;
         assert_eq!(r, Some(7));
     }
+
+    #[test]
+    fn an_mcp_node_has_its_own_pool_settings() {
+        let mut cfg = Config::new("postgres://localhost/x");
+        cfg.db_max_connections = 40;
+        let mut opts = ServerOptions::new(contentera_auth::AuthConfig::new("s".repeat(32)));
+        let all = pool_settings(&cfg, &opts);
+        assert_eq!(all.max_connections, 40);
+        assert!(all.statement_timeout.is_zero());
+        opts.role = ServiceRole::Mcp;
+        opts.mcp_db = McpDatabase {
+            max_connections: 6,
+            statement_timeout: Duration::from_secs(3),
+        };
+        let mcp = pool_settings(&cfg, &opts);
+        assert_eq!(mcp.max_connections, 6);
+        assert_eq!(mcp.statement_timeout, Duration::from_secs(3));
+        assert_eq!(mcp.acquire_timeout, all.acquire_timeout);
+    }
 }
