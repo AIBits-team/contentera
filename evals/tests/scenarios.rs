@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use contentera_evals::{self as evals, jsonschema};
-use contentera_schema::{CollectionMode, SchemaSnapshot};
+use contentera_schema::{CollectionMode, SchemaSnapshot, WorkflowMode};
 use serde_json::{Value, json};
 
 /// The suite starts with about 20 scenarios (EV1); it only grows.
@@ -80,26 +80,90 @@ fn fixture_problems(root: &Value, f: &Value, pointer: &str) -> Vec<String> {
     if unique.len() != keys.len() {
         problems.push("two items have the same key".into());
     }
+    let users = names(f, "users");
+    let mut user_ok = |at: String, u: &Value| {
+        if let Some(u) = u.as_str().filter(|u| *u != "admin" && !users.contains(u)) {
+            problems.push(format!("{at}: unknown user '{u}'"));
+        }
+    };
     for (i, it) in f["items"].as_array().into_iter().flatten().enumerate() {
+        for (j, step) in it["history"].as_array().into_iter().flatten().enumerate() {
+            user_ok(format!("items[{i}].history[{j}].as"), &step["as"]);
+        }
+    }
+    for (i, cs) in f["change_sets"].as_array().into_iter().flatten().enumerate() {
+        user_ok(format!("change_sets[{i}].as"), &cs["as"]);
+    }
+    for (i, it) in f["items"].as_array().into_iter().flatten().enumerate() {
+        let at = format!("items[{i}]");
         let c = it["collection"].as_str().unwrap_or_default();
-        let Some(def) = snap.collection(c) else {
-            problems.push(format!("items[{i}]: unknown collection '{c}'"));
-            continue;
-        };
-        let open = def.mode != CollectionMode::Typed && def.flex.infer_attributes;
-        for (k, v) in it["data"].as_object().into_iter().flatten() {
-            let known = def.field(k).is_some()
-                || def
-                    .relations
-                    .iter()
-                    .any(|r| r.name == *k && r.is_many_to_many());
-            if !known && !open {
-                problems.push(format!("items[{i}]: '{c}' has no field '{k}'"));
+        let mut datas = vec![&it["data"]];
+        datas.extend(
+            it["history"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| &s["update"]),
+        );
+        problems.extend(data_problems(&snap, &at, c, &datas, &keys[..i]));
+        let has_workflow = snap
+            .collection(c)
+            .is_some_and(|d| d.workflow != WorkflowMode::None);
+        let publishes = it["history"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|s| !s["publish"].is_null() || !s["unpublish"].is_null());
+        if publishes && !has_workflow {
+            problems.push(format!("{at}: '{c}' has no workflow to publish in"));
+        }
+    }
+    for (i, cs) in f["change_sets"].as_array().into_iter().flatten().enumerate() {
+        for (j, op) in cs["ops"].as_array().into_iter().flatten().enumerate() {
+            let at = format!("change_sets[{i}].ops[{j}]");
+            let c = op["collection"].as_str().unwrap_or_default();
+            let kind = op["kind"].as_str().unwrap_or_default();
+            let wants_key = kind != "item_create";
+            if wants_key != op["key"].is_object() {
+                problems.push(format!("{at}: {kind} {} a key", if wants_key { "needs" } else { "takes no" }));
             }
-            for r in refs_in(v) {
-                if !keys[..i].contains(&r) {
-                    problems.push(format!("items[{i}].{k}: $ref '{r}' is not an earlier item"));
+            for r in refs_in(&op["key"]) {
+                if !keys.contains(&r) {
+                    problems.push(format!("{at}.key: $ref '{r}' is not an item"));
                 }
+            }
+            problems.extend(data_problems(&snap, &at, c, &[&op["data"]], &keys));
+        }
+    }
+    problems
+}
+
+/// Field names and `$ref`s of item data (a create, an update) of
+/// collection `c`; `earlier` are the item keys a `$ref` may name.
+fn data_problems(
+    snap: &SchemaSnapshot,
+    at: &str,
+    c: &str,
+    datas: &[&Value],
+    earlier: &[String],
+) -> Vec<String> {
+    let Some(def) = snap.collection(c) else {
+        return vec![format!("{at}: unknown collection '{c}'")];
+    };
+    let open = def.mode != CollectionMode::Typed && def.flex.infer_attributes;
+    let mut problems = Vec::new();
+    for (k, v) in datas.iter().flat_map(|d| d.as_object().into_iter().flatten()) {
+        let known = def.field(k).is_some()
+            || def
+                .relations
+                .iter()
+                .any(|r| r.name == *k && r.is_many_to_many());
+        if !known && !open {
+            problems.push(format!("{at}: '{c}' has no field '{k}'"));
+        }
+        for r in refs_in(v) {
+            if !earlier.contains(&r) {
+                problems.push(format!("{at}.{k}: $ref '{r}' is not an earlier item"));
             }
         }
     }
@@ -324,6 +388,31 @@ fn broken_scenarios_are_caught() {
         (
             json!({"graders": [{"state": {"values": {"collection": "post", "expect": {"author_id": {"ref": "nobody"}}}}}]}),
             "unknown item key",
+        ),
+        (
+            json!({"fixture": {"base": "blog", "items": [{"collection": "author", "data": {"name": "x"},
+                                                          "history": [{"publish": true}]}]}}),
+            "publish without a workflow",
+        ),
+        (
+            json!({"fixture": {"base": "blog", "items": [{"collection": "post", "data": {"title": "x"},
+                                                          "history": [{"update": {"titel": "y"}}]}]}}),
+            "typo in a history update",
+        ),
+        (
+            json!({"fixture": {"base": "blog", "items": [{"collection": "post", "data": {"title": "x"},
+                                                          "history": [{"publish": true, "as": "bob"}]}]}}),
+            "unknown user in a history step",
+        ),
+        (
+            json!({"fixture": {"base": "blog", "change_sets": [{"title": "t", "ops": [
+                {"kind": "item_update", "collection": "post", "key": {"$ref": "nope"}, "data": {"title": "x"}}]}]}}),
+            "unknown item in a change set",
+        ),
+        (
+            json!({"fixture": {"base": "blog", "change_sets": [{"title": "t", "ops": [
+                {"kind": "item_update", "collection": "post", "data": {"title": "x"}}]}]}}),
+            "change set update without a key",
         ),
     ] {
         assert!(

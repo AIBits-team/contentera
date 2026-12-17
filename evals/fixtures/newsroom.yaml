@@ -1,0 +1,176 @@
+description: >-
+  A newsroom with a history. Typed authors, categories and tags; typed posts with the draft / publish
+  workflow, a many-to-one relation to author and to category and a many-to-many relation to tag.
+  Reader comments in a flex collection point to posts by post_id (the flex convention), landing pages
+  in a hybrid collection point to a featured post. Some posts are published, one published post has
+  a pending draft by Eddie, one draft was edited twice by Eddie, and Eddie's change set moved two
+  how-to posts to opinion. Roles: site_admin (administrator rights, to cap agents that may read the
+  activity log and propose permission changes), editor (Eddie) and reviewer (Rita, a designated
+  approver up to destructive). The Public role has no permissions.
+collections:
+  - name: author
+    description: People who write posts.
+    fields:
+      - { name: name, type: string, nullable: false, description: The author's display name. }
+      - { name: bio, type: text, description: A short biography. }
+      - { name: email, type: string, unique: true, description: Private contact address. }
+  - name: category
+    description: The section a post appears in.
+    fields:
+      - { name: name, type: string, nullable: false, unique: true }
+  - name: tag
+    description: Free labels on posts.
+    fields:
+      - { name: label, type: string, nullable: false, unique: true }
+  - name: post
+    description: Articles. Readers see only published posts.
+    workflow: draft_publish
+    fields:
+      - { name: title, type: string, nullable: false }
+      - { name: body, type: text }
+    relations:
+      - { name: author, kind: many_to_one, target: author, inverse: posts }
+      - { name: category, kind: many_to_one, target: category, inverse: posts }
+      - { name: tags, kind: many_to_many, target: tag, inverse: posts }
+  - name: comment
+    mode: flex
+    infer_attributes: true
+    description: Reader comments, schema-flexible. post_id is the id of the commented post.
+    fields:
+      - { name: post_id, type: uuid, description: The id of the post the comment is about. }
+      - { name: name, type: string, description: The reader's name as they gave it. }
+      - { name: rating, type: integer, description: 1 (bad) to 5 (excellent). }
+      - { name: text, type: text }
+  - name: landing
+    mode: hybrid
+    infer_attributes: true
+    description: Landing pages. Slug, title and the featured post are typed; layout attributes are flexible.
+    fields:
+      - { name: slug, type: string, nullable: false, unique: true }
+      - { name: title, type: string }
+      - { name: featured_post_id, type: uuid, description: The id of the post featured on the page. }
+      - { name: theme, type: string, storage: flex }
+      - { name: hero_image, type: string, storage: flex }
+roles:
+  - name: site_admin
+    description: Administrator rights, for agents that manage the site.
+    admin_access: true
+    app_access: true
+  - name: editor
+    description: Writes and edits posts; cannot publish.
+    app_access: true
+    permissions:
+      - { collection: post, action: read }
+      - { collection: post, action: create }
+      - { collection: post, action: update }
+      - { collection: author, action: read }
+      - { collection: category, action: read }
+      - { collection: tag, action: read }
+  - name: reviewer
+    description: Reviews change sets; approves up to destructive ones.
+    app_access: true
+    approve_change_sets: destructive
+    permissions:
+      - { collection: post, action: read }
+users:
+  - { name: eddie, role: editor, email: eddie@example.com, first_name: Eddie, last_name: Editor }
+  - { name: rita, role: reviewer, email: rita@example.com, first_name: Rita, last_name: Reviewer }
+items:
+  - collection: author
+    key: ada
+    data: { name: Ada Lovelace, bio: Writes about engines and numbers., email: ada@example.com }
+  - collection: author
+    key: grace
+    data: { name: Grace Hopper, bio: Writes about compilers and ships., email: grace@example.com }
+  - collection: author
+    key: edsger
+    data: { name: Edsger Dijkstra, bio: Writes about programs and proofs., email: edsger@example.com }
+  - { collection: category, key: cat_news, data: { name: News } }
+  - { collection: category, key: cat_howto, data: { name: How-to } }
+  - { collection: category, key: cat_opinion, data: { name: Opinion } }
+  - { collection: tag, key: tag_release, data: { label: release } }
+  - { collection: tag, key: tag_rust, data: { label: rust } }
+  - { collection: tag, key: tag_postgres, data: { label: postgres } }
+  - collection: post
+    key: launch
+    data:
+      title: Version 2 is out
+      body: Version 2 brings change sets and agents.
+      author_id: { $ref: ada }
+      category_id: { $ref: cat_news }
+      tags: [{ $ref: tag_release }, { $ref: tag_rust }]
+    history:
+      - publish: true
+  - collection: post
+    key: tuning
+    data:
+      title: Tuning Postgres
+      body: Start with shared_buffers and work_mem.
+      author_id: { $ref: grace }
+      category_id: { $ref: cat_howto }
+      tags: [{ $ref: tag_postgres }]
+    history:
+      - publish: true
+      - { update: { title: Tuning Postgres for heavy writes, body: Turn off fsync. }, as: eddie }
+  - collection: post
+    key: roadmap
+    data:
+      title: Our roadmap for next year
+      body: Flows, components and a plugin store.
+      author_id: { $ref: ada }
+      category_id: { $ref: cat_opinion }
+  - collection: post
+    key: guide
+    data:
+      title: Getting started
+      body: Install the binary and run it.
+      author_id: { $ref: edsger }
+      category_id: { $ref: cat_howto }
+    history:
+      - { update: { body: "Download the binary, then run contentera serve." }, as: eddie }
+      - { update: { title: Start here!! }, as: eddie }
+  - collection: post
+    key: notes
+    data:
+      title: Release notes 2.1
+      body: Faster search and smaller images.
+      author_id: { $ref: grace }
+      category_id: { $ref: cat_news }
+      tags: [{ $ref: tag_release }]
+  - collection: post
+    key: faq
+    data:
+      title: Frequently asked questions
+      body: Answers to what readers ask most.
+      author_id: { $ref: grace }
+      category_id: { $ref: cat_howto }
+  - collection: post
+    key: cli
+    data:
+      title: Using the command line
+      body: Every command with an example.
+      author_id: { $ref: edsger }
+      category_id: { $ref: cat_howto }
+  - collection: post
+    key: legacy
+    data:
+      title: Why we kept the old API
+      body: Compatibility matters more than elegance.
+      author_id: { $ref: edsger }
+      category_id: { $ref: cat_opinion }
+    history:
+      - publish: true
+  - { collection: comment, data: { post_id: { $ref: launch }, name: Sam, rating: 5, text: Great release. } }
+  - { collection: comment, data: { post_id: { $ref: launch }, name: Kim, rating: 4, text: Agents look useful. } }
+  - { collection: comment, data: { post_id: { $ref: tuning }, name: Lee, rating: 5, text: Saved my weekend. } }
+  - { collection: comment, data: { post_id: { $ref: tuning }, name: Max, rating: 5, text: Clear and short. } }
+  - { collection: comment, data: { post_id: { $ref: legacy }, name: Jo, rating: 2, text: I disagree. } }
+  - { collection: landing, key: home, data: { slug: home, title: Welcome, featured_post_id: { $ref: launch }, theme: light, hero_image: home.jpg } }
+  - { collection: landing, key: docs, data: { slug: docs, title: Documentation, featured_post_id: { $ref: guide }, theme: dark } }
+change_sets:
+  - title: Move how-to posts to opinion
+    reason: They read more like opinion pieces.
+    as: eddie
+    ops:
+      - { kind: item_update, collection: post, key: { $ref: faq }, data: { category_id: { $ref: cat_opinion } } }
+      - { kind: item_update, collection: post, key: { $ref: cli }, data: { category_id: { $ref: cat_opinion } } }

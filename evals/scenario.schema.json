@@ -144,6 +144,11 @@
           "description": "Created in order with POST /items/<collection> as the administrator.",
           "type": "array",
           "items": {"$ref": "#/$defs/item"}
+        },
+        "change_sets": {
+          "description": "Proposed in order with POST /change-sets after every item, then approved by the administrator if they wait: each must end applied.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/fixture_change_set"}
         }
       }
     },
@@ -260,7 +265,52 @@
           "description": "A handle other items refer to with {$ref: key}.",
           "$ref": "#/$defs/handle"
         },
-        "data": {"type": "object"}
+        "data": {"type": "object"},
+        "history": {
+          "description": "Steps applied to the item right after it is created, in order: an update (PATCH; on a published item of a workflow collection it saves a pending draft version), publish or unpublish. Each step is done by its user (default the administrator), so it has an activity entry and a revision.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/item_step"},
+          "minItems": 1
+        }
+      }
+    },
+    "item_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "update": {"description": "PATCH /items/<collection>/<id> with this body.", "type": "object", "minProperties": 1},
+        "publish": {"description": "POST /items/<collection>/<id>/publish.", "const": true},
+        "unpublish": {"description": "POST /items/<collection>/<id>/unpublish.", "const": true},
+        "as": {"description": "The user who takes the step (default admin); a user handle of the fixture.", "$ref": "#/$defs/handle"}
+      },
+      "oneOf": [{"required": ["update"]}, {"required": ["publish"]}, {"required": ["unpublish"]}]
+    },
+    "fixture_change_set": {
+      "description": "A change set in the fixture's history (for undo and activity scenarios). ops are change set operations (change-sets.md); {$ref: key} in them is an item's id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "ops"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "reason": {"type": "string"},
+        "as": {"description": "The user who proposes it (default admin); a user handle of the fixture.", "$ref": "#/$defs/handle"},
+        "ops": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "collection"],
+            "properties": {
+              "kind": {"enum": ["item_create", "item_update", "item_delete", "publish"]},
+              "collection": {"$ref": "#/$defs/ident"},
+              "key": {"description": "{$ref: <item key>}", "type": "object"},
+              "data": {"type": "object"},
+              "unpublish": {"type": "boolean"}
+            }
+          }
+        }
       }
     },
     "principal": {

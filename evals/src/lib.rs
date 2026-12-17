@@ -117,7 +117,7 @@ pub fn resolve_fixture(evals: &Path, fixture: &Value) -> Result<Value, String> {
         _ => return Err("fixture is a name or an object".into()),
     };
     let mut out = base;
-    for list in ["collections", "roles", "users", "items"] {
+    for list in ["collections", "roles", "users", "items", "change_sets"] {
         let mut v: Vec<Value> = out[list].as_array().cloned().unwrap_or_default();
         v.extend(own[list].as_array().cloned().unwrap_or_default());
         out[list] = Value::Array(v);
