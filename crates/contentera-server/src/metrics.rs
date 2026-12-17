@@ -26,6 +26,8 @@ pub struct Metrics {
     /// This node leads the scheduler.
     pub(crate) scheduler_leader: crate::leader::LeaderFlag,
     scheduler_passes: AtomicU64,
+    /// This node leads the change event relay.
+    pub(crate) relay_leader: crate::leader::LeaderFlag,
 }
 
 impl Metrics {
@@ -47,6 +49,11 @@ impl Metrics {
     /// Whether this node is the scheduler's leader right now.
     pub fn scheduler_leader(&self) -> bool {
         self.scheduler_leader.get()
+    }
+
+    /// Whether this node relays the change events right now.
+    pub fn relay_leader(&self) -> bool {
+        self.relay_leader.get()
     }
 
     /// Scheduler passes this node ran since it started.
@@ -169,6 +176,32 @@ pub async fn metrics(State(st): State<AppState>) -> Response {
         &node,
         m.scheduler_passes(),
     );
+    if let Some(e) = &st.events {
+        line(
+            &mut out,
+            "contentera_events_relay_leader",
+            "gauge",
+            "1 while this node relays the change event outbox to NATS.",
+            &node,
+            u8::from(m.relay_leader()),
+        );
+        line(
+            &mut out,
+            "contentera_events_published_total",
+            "counter",
+            "Change events this node published to NATS JetStream.",
+            &node,
+            e.relayed(),
+        );
+        line(
+            &mut out,
+            "contentera_events_nats_connected",
+            "gauge",
+            "1 while the NATS connection is up.",
+            &node,
+            u8::from(e.is_connected()),
+        );
+    }
     line(
         &mut out,
         "contentera_draining",

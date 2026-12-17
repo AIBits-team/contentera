@@ -864,3 +864,274 @@ async fn split_roles_serve_their_part_and_one_scheduler_acts() {
     }
     env.cleanup().await;
 }
+
+// ------------------------------------------------------- change events (D3)
+
+/// A throw-away `nats-server -js` on a free port, killed when dropped. The
+/// binary is `CONTENTERA_TEST_NATS_SERVER`, else `nats-server` on the `PATH`.
+struct Nats {
+    child: std::process::Child,
+    port: u16,
+    dir: std::path::PathBuf,
+}
+
+impl Nats {
+    fn binary() -> String {
+        if let Ok(bin) = std::env::var("CONTENTERA_TEST_NATS_SERVER") {
+            return bin;
+        }
+        std::env::var_os("PATH")
+            .and_then(|path| {
+                std::env::split_paths(&path)
+                    .map(|d| d.join("nats-server"))
+                    .find(|p| p.is_file())
+            })
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| {
+                panic!(
+                    "no nats-server: set CONTENTERA_TEST_NATS_SERVER to a nats-server binary \
+                     (https://github.com/nats-io/nats-server/releases)"
+                )
+            })
+    }
+
+    async fn start() -> Nats {
+        let bin = Nats::binary();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let dir = std::env::temp_dir().join(format!("contentera-nats-{}", uuid::Uuid::new_v4()));
+        let child = std::process::Command::new(&bin)
+            .args(["-js", "-a", "127.0.0.1", "-p", &port.to_string(), "-sd"])
+            .arg(&dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| {
+                panic!("cannot start {bin}: {e} (set CONTENTERA_TEST_NATS_SERVER)")
+            });
+        let nats = Nats { child, port, dir };
+        let up = wait_until(Duration::from_secs(10), || async {
+            tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .is_ok()
+        })
+        .await;
+        assert!(up.is_some(), "nats-server never listened on {port}");
+        nats
+    }
+
+    fn url(&self) -> String {
+        format!("nats://127.0.0.1:{}", self.port)
+    }
+
+    fn settings(&self) -> contentera_server::events::NatsSettings {
+        let mut s = contentera_server::events::NatsSettings::new(self.url());
+        s.relay_interval = Duration::from_millis(50);
+        s
+    }
+}
+
+impl Drop for Nats {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The next change event: (subject without the prefix, payload).
+async fn next_event(
+    msgs: &mut async_nats::jetstream::consumer::pull::Stream,
+    within: Duration,
+) -> Option<(String, serde_json::Value)> {
+    use futures_util::StreamExt;
+    let m = tokio::time::timeout(within, msgs.next())
+        .await
+        .ok()??
+        .unwrap();
+    m.ack().await.unwrap();
+    let subject = m
+        .subject
+        .as_str()
+        .strip_prefix("contentera.events.")
+        .unwrap()
+        .to_string();
+    Some((subject, serde_json::from_slice(&m.payload).unwrap()))
+}
+
+async fn outbox_rows(db: &TestDb) -> i64 {
+    let pool = db.pool(1).await;
+    let n = sqlx::query_scalar("SELECT count(*) FROM ochna_event_outbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    n
+}
+
+/// Writes through an `api` node reach NATS JetStream through the outbox,
+/// relayed by a `worker`: in commit order per item, never for a rolled-back
+/// write, kept in the outbox while no relay runs, and stored once when a row
+/// is published twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn change_events_reach_nats_in_order_and_survive_a_relay_outage() {
+    use contentera_server::ServiceRole as R;
+    let nats = Nats::start().await;
+    let settings = nats.settings();
+    let with_nats = |role| {
+        let mut o = role_options(role);
+        o.nats = Some(settings.clone());
+        o
+    };
+    let env = Env::with_options(with_nats(R::Api)).await;
+    let worker = env
+        .db
+        .node_opts("worker", SyncConfig::default(), with_nats(R::Worker))
+        .await;
+    let relaying = wait_until(Duration::from_secs(5), || async {
+        worker.metrics().relay_leader()
+    })
+    .await;
+    assert!(relaying.is_some(), "the worker never took the relay");
+    assert!(!env.node.metrics().relay_leader(), "an api node relays");
+
+    let js = async_nats::jetstream::new(async_nats::connect(nats.url()).await.unwrap());
+    let stream = wait_until(Duration::from_secs(10), || async {
+        js.get_stream(contentera_server::events::DEFAULT_STREAM)
+            .await
+            .is_ok()
+    })
+    .await;
+    assert!(stream.is_some(), "the relay never created the stream");
+    let consumer: async_nats::jetstream::consumer::PullConsumer = js
+        .get_stream(contentera_server::events::DEFAULT_STREAM)
+        .await
+        .unwrap()
+        .create_consumer(async_nats::jetstream::consumer::pull::Config::default())
+        .await
+        .unwrap();
+    let mut msgs = consumer.messages().await.unwrap();
+    let wait = Duration::from_secs(10);
+
+    // A schema change, then one item's whole life, in order.
+    env.collection("article", json!([{"name": "title", "type": "string"}]))
+        .await;
+    let (subject, ev) = next_event(&mut msgs, wait).await.expect("schema event");
+    assert_eq!(subject, "schema.article", "{ev}");
+    assert_eq!(ev["action"], "schema.apply");
+    assert_eq!(ev["collection"], "article");
+    // the api node heard it too and compared its schema
+    let heard = wait_until(Duration::from_secs(5), || async {
+        env.node.events().unwrap().schema_hints() > 0
+    })
+    .await;
+    assert!(heard.is_some(), "the api node never heard the schema event");
+
+    let (s, b) = env
+        .admin
+        .post("/items/article", json!({"title": "a"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["data"]["id"].as_str().unwrap().to_string();
+    for t in ["b", "c"] {
+        let (s, b) = env
+            .admin
+            .patch(&format!("/items/article/{id}"), json!({"title": t}))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    }
+    let (s, _) = env.admin.delete(&format!("/items/article/{id}")).await;
+    assert!(s.is_success());
+    for (version, action) in [(1, "create"), (2, "update"), (3, "update"), (4, "delete")] {
+        let (subject, ev) = next_event(&mut msgs, wait).await.expect("item event");
+        assert_eq!(subject, format!("item.article.{action}"), "{ev}");
+        assert_eq!(ev["key"], id.as_str(), "{ev}");
+        assert_eq!(ev["version"], version, "{ev}");
+        assert_eq!(ev["actor"]["kind"], "user", "{ev}");
+    }
+
+    // A rolled-back write leaves no event.
+    let pool = env.db.pool(1).await;
+    let mut tx = pool.begin().await.unwrap();
+    let activity: i64 = sqlx::query_scalar(
+        "INSERT INTO ochna_activity (actor_kind, actor_id, action, collection, item_key) \
+         VALUES ('system', gen_random_uuid(), 'item.create', 'article', 'ghost') RETURNING id",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ochna_revisions (activity_id, collection, item_key, version, data) \
+         VALUES ($1, 'article', 'ghost', 1, '{}')",
+    )
+    .bind(activity)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let inside: i64 = sqlx::query_scalar("SELECT count(*) FROM ochna_event_outbox")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(inside, 1, "the write's own transaction sees its event");
+    tx.rollback().await.unwrap();
+
+    // No relay: the event waits in the outbox, then the next relay sends it.
+    let report = worker.shutdown(Duration::from_secs(5)).await;
+    assert!(report.tasks_stopped);
+    let (s, b) = env
+        .admin
+        .post("/items/article", json!({"title": "later"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let later = b["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(outbox_rows(&env.db).await, 1);
+    assert!(
+        next_event(&mut msgs, Duration::from_millis(500))
+            .await
+            .is_none()
+    );
+    let worker = env
+        .db
+        .node_opts("worker-2", SyncConfig::default(), with_nats(R::Worker))
+        .await;
+    let (subject, ev) = next_event(&mut msgs, wait)
+        .await
+        .expect("event after the outage");
+    assert_eq!(subject, "item.article.create");
+    assert_eq!(
+        ev["key"],
+        later.as_str(),
+        "the rolled-back write was published: {ev}"
+    );
+    let drained = wait_until(Duration::from_secs(5), || async {
+        outbox_rows(&env.db).await == 0
+    })
+    .await;
+    assert!(drained.is_some());
+
+    // A row published twice (a relay that died before deleting it) is
+    // stored once.
+    sqlx::query(
+        "INSERT INTO ochna_event_outbox (subject, payload) \
+         SELECT 'item.article.create', $1::jsonb",
+    )
+    .bind(&ev)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (s, b) = env
+        .admin
+        .post("/items/article", json!({"title": "last"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let last = b["data"]["id"].as_str().unwrap().to_string();
+    let (_, ev) = next_event(&mut msgs, wait).await.expect("the last event");
+    assert_eq!(ev["key"], last.as_str(), "a duplicate was delivered: {ev}");
+    pool.close().await;
+
+    let _ = worker.shutdown(Duration::from_secs(5)).await;
+    env.cleanup().await;
+}

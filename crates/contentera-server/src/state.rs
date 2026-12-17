@@ -42,6 +42,8 @@ pub struct AppState {
     pub budgets: crate::budget::Budgets,
     /// What this node serves.
     pub role: crate::config::ServiceRole,
+    /// The NATS connection of the change events, when configured.
+    pub events: Option<Arc<crate::events::Events>>,
     /// `/metrics` counters.
     pub metrics: Arc<crate::metrics::Metrics>,
     /// Set when the node starts to drain before it stops: `/ready` answers
@@ -78,6 +80,7 @@ impl AppState {
             idempotency: crate::idempotency::Runtime::default(),
             budgets: crate::budget::Budgets::postgres(),
             role: crate::config::ServiceRole::All,
+            events: None,
             metrics: Arc::new(crate::metrics::Metrics::default()),
             draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -86,6 +89,12 @@ impl AppState {
     /// Count agent budgets here.
     pub fn with_budgets(mut self, budgets: crate::budget::Budgets) -> Self {
         self.budgets = budgets;
+        self
+    }
+
+    /// Publish change events through this connection.
+    pub fn with_events(mut self, events: Option<Arc<crate::events::Events>>) -> Self {
+        self.events = events;
         self
     }
 

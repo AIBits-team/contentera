@@ -275,6 +275,13 @@ async fn ready(State(st): State<AppState>) -> Response {
                     "standby"
                 });
             }
+            if let Some(e) = &st.events {
+                body["nats"] = json!(if e.is_connected() {
+                    "connected"
+                } else {
+                    "unavailable"
+                });
+            }
             if let Some(v) = st.budgets.valkey_connection() {
                 body["valkey"] = json!(if v.is_connected() {
                     "connected"

@@ -353,6 +353,9 @@ pub struct ServerOptions {
     /// Valkey (or Redis) for state shared by several nodes: agent budgets
     /// (`CONTENTERA_VALKEY_URL`). `None`: budgets are counted in PostgreSQL.
     pub valkey: Option<crate::valkey::ValkeySettings>,
+    /// NATS JetStream for the change events (`CONTENTERA_NATS_URL`, ADR-027).
+    /// `None`: no events are written or published.
+    pub nats: Option<crate::events::NatsSettings>,
 }
 
 /// Default of [`ServerOptions::hybrid_repair_interval`].
@@ -378,6 +381,7 @@ impl ServerOptions {
             role: ServiceRole::All,
             mcp_db: McpDatabase::default(),
             valkey: None,
+            nats: None,
         }
     }
 
@@ -496,6 +500,7 @@ impl ServerOptions {
             },
             mcp_db: McpDatabase::from_lookup(&get)?,
             valkey: crate::valkey::ValkeySettings::from_lookup(&get)?,
+            nats: crate::events::NatsSettings::from_lookup(&get)?,
         })
     }
 }

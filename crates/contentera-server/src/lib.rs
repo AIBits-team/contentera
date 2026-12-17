@@ -11,6 +11,7 @@ pub mod changesets;
 pub mod config;
 pub mod enforce;
 pub mod error;
+pub mod events;
 pub mod extract;
 pub mod flex;
 pub mod graphql;
@@ -190,6 +191,8 @@ pub struct Node {
     _purge: Task,
     _idempotency_purge: Task,
     _hybrid_repair: Task,
+    _relay: Task,
+    _schema_events: Task,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
 }
 
@@ -264,6 +267,10 @@ impl Node {
         }
         // Each background job runs on the roles that own it (ADR-027): an
         // `api`, `agent` or `mcp` node serves calls and nothing else.
+        let outbox_retention = opts
+            .nats
+            .as_ref()
+            .map_or(events::DEFAULT_OUTBOX_RETENTION, |n| n.outbox_retention);
         let purge = Task(maintenance.then(|| {
             let auth = auth.clone();
             tokio::spawn(async move {
@@ -272,6 +279,14 @@ impl Node {
                     tick.tick().await;
                     if let Err(e) = auth.purge_expired_tokens().await {
                         tracing::warn!(error = %e, "purging expired tokens failed");
+                    }
+                    match events::purge_outbox(auth.pool(), outbox_retention).await {
+                        Ok(0) => {}
+                        Ok(n) => tracing::warn!(
+                            dropped = n,
+                            "change events older than the outbox retention were dropped unpublished"
+                        ),
+                        Err(e) => tracing::warn!(error = %e, "purging the event outbox failed"),
                     }
                 }
             })
@@ -290,6 +305,23 @@ impl Node {
             service = service.with_flex_hook(flex.clone());
         }
         let sync = sync::spawn(service.clone(), sync_cfg);
+        // Change events (ADR-027): every node with NATS turns the outbox
+        // trigger on and listens to schema events; the `all` and `worker`
+        // nodes compete for the relay.
+        let events = match &opts.nats {
+            Some(settings) => {
+                events::enable(service.pool()).await?;
+                let e = events::Events::connect(settings, service.node_id()).await?;
+                tracing::info!(settings = ?settings, "change events are published to NATS");
+                Some(e)
+            }
+            None => None,
+        };
+        let schema_events = Task(
+            events
+                .as_ref()
+                .map(|e| e.spawn_schema_listener(service.clone())),
+        );
         let (omni, omni_worker) = match opts
             .omni
             .as_ref()
@@ -321,6 +353,7 @@ impl Node {
                 opts.body_limit,
             )
             .with_role(role)
+            .with_events(events.clone())
             .with_budgets(match &opts.valkey {
                 Some(settings) => {
                     let valkey = valkey::Valkey::connect(settings)?;
@@ -411,6 +444,29 @@ impl Node {
                 }
             })
         }));
+        let relay = Task(events.clone().filter(|_| maintenance).map(|e| {
+            let pool = service.pool().clone();
+            leader::spawn(
+                service.pool().clone(),
+                events::RELAY_LOCK_KEY,
+                "event relay",
+                e.settings().relay_interval,
+                opts.scheduler.leader_retry,
+                state.metrics.relay_leader.clone(),
+                move || {
+                    let (e, pool) = (e.clone(), pool.clone());
+                    async move {
+                        match e.relay(&pool).await {
+                            Ok(0) => {}
+                            Ok(n) => tracing::debug!(published = n, "change events relayed"),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "relaying change events failed")
+                            }
+                        }
+                    }
+                },
+            )
+        }));
         let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
         tracing::info!(role = role.as_str(), "node role");
         Ok(Node {
@@ -428,6 +484,8 @@ impl Node {
             _purge: purge,
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
+            _relay: relay,
+            _schema_events: schema_events,
             _omni_worker: omni_worker,
         })
     }
@@ -442,6 +500,11 @@ impl Node {
     /// This node's `/metrics` counters.
     pub fn metrics(&self) -> &std::sync::Arc<metrics::Metrics> {
         &self.state.metrics
+    }
+
+    /// This node's NATS connection for the change events, when configured.
+    pub fn events(&self) -> Option<&std::sync::Arc<events::Events>> {
+        self.state.events.as_ref()
     }
 
     /// Where this node counts agent budgets.
@@ -485,6 +548,8 @@ impl Node {
             _purge: purge,
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
+            _relay: relay,
+            _schema_events: schema_events,
             _omni_worker: mut omni_worker,
             state,
             ..
@@ -492,6 +557,11 @@ impl Node {
         state.start_draining();
         if let Some(v) = state.budgets.valkey_connection() {
             let _ = tokio::time::timeout(left() / 4, v.quit()).await;
+        }
+        relay.stop().await;
+        schema_events.stop().await;
+        if let Some(e) = &state.events {
+            let _ = tokio::time::timeout(left() / 4, e.close()).await;
         }
         drop(state);
         let mut tasks_stopped = match omni_worker.as_mut() {
