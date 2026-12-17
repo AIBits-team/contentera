@@ -50,6 +50,9 @@ struct Mock {
     articles: Vec<Uuid>,
     reads: AtomicUsize,
     log: Mutex<Vec<String>>,
+    /// When set, read `n` (counted from 0) sleeps `n % 4` milliseconds, so
+    /// reads finish out of order and while other resolvers are running.
+    latency: bool,
 }
 
 impl Mock {
@@ -59,12 +62,22 @@ impl Mock {
 
     /// `n_authors` authors; article `i` is written by author `i % n_authors`.
     fn with(n_authors: usize, n_articles: usize) -> Arc<Self> {
+        Mock::build(n_authors, n_articles, false)
+    }
+
+    /// Like [`Mock::with`], with uneven read latency.
+    fn slow(n_authors: usize, n_articles: usize) -> Arc<Self> {
+        Mock::build(n_authors, n_articles, true)
+    }
+
+    fn build(n_authors: usize, n_articles: usize, latency: bool) -> Arc<Self> {
         Arc::new(Mock {
             snapshot: Mutex::new(Arc::new(snapshot(1, false))),
             authors: (0..n_authors).map(|_| Uuid::new_v4()).collect(),
             articles: (0..n_articles).map(|_| Uuid::new_v4()).collect(),
             reads: AtomicUsize::new(0),
             log: Mutex::new(Vec::new()),
+            latency,
         })
     }
 }
@@ -98,8 +111,11 @@ impl Backend for Mock {
         collection: &str,
         params: ReadParams,
     ) -> Result<Output, GqlError> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
+        let n = self.reads.fetch_add(1, Ordering::SeqCst);
         self.log.lock().unwrap().push(collection.to_string());
+        if self.latency {
+            tokio::time::sleep(std::time::Duration::from_millis(n as u64 % 4)).await;
+        }
         let of_authors = params
             .filter
             .as_ref()
@@ -281,6 +297,51 @@ async fn the_relation_cap_applies_to_the_whole_level() {
                 .all(|a| a["article_by_author_id"] == Value::Null)
         );
         assert_eq!(*mock.log.lock().unwrap(), ["author", "article"]);
+    }
+}
+
+// Two root lists read concurrently, each with a relation field, while the
+// backend answers out of order: whichever finishes first, each relation field
+// is still one read for all its parents (and its cap counts all of them).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_fields_each_load_their_level_in_one_batch() {
+    const Q: &str = "{ a: author_list(limit: 1000) { items { article_by_author_id(limit: 1) { items { title } } } } \
+                     b: author_list(limit: 1000) { items { name x: article_by_author_id(limit: 1) { items { title } } } } }";
+    for _ in 0..5 {
+        let mock = Mock::slow(WIDE, WIDE);
+        let svc = GraphqlService::new(mock.clone(), wide_options());
+        let r = run(&svc, Q).await;
+        assert!(r.get("errors").is_none(), "{r}");
+        for list in ["a", "b"] {
+            let authors = r["data"][list]["items"].as_array().unwrap();
+            assert_eq!(authors.len(), WIDE);
+            for a in authors {
+                let field = if list == "a" {
+                    "article_by_author_id"
+                } else {
+                    "x"
+                };
+                assert_eq!(a[field]["items"].as_array().unwrap().len(), 1, "{a}");
+            }
+        }
+        let mut log = mock.log.lock().unwrap().clone();
+        log.sort();
+        assert_eq!(log, ["article", "article", "author", "author"]);
+
+        let mock = Mock::slow(WIDE, WIDE);
+        let opts = GraphqlOptions {
+            max_relation_rows: WIDE - 1,
+            ..wide_options()
+        };
+        let svc = GraphqlService::new(mock.clone(), opts);
+        let r = run(&svc, Q).await;
+        let errors = r["errors"].as_array().expect("errors");
+        assert_eq!(errors.len(), 2 * WIDE, "one error per parent of each field");
+        assert!(
+            errors
+                .iter()
+                .all(|e| e["extensions"]["code"] == "limit_exceeded")
+        );
     }
 }
 
