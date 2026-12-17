@@ -158,8 +158,9 @@ pub fn collection_def(c: &Value) -> Result<CollectionDef, String> {
         serde_json::from_value(list("fields")).map_err(|e| format!("{name}.fields: {e}"))?;
     let relations: Vec<RelationDef> =
         serde_json::from_value(list("relations")).map_err(|e| format!("{name}.relations: {e}"))?;
-    let mode: CollectionMode = serde_json::from_value(c.get("mode").cloned().unwrap_or(json!("typed")))
-        .map_err(|e| format!("{name}.mode: {e}"))?;
+    let mode: CollectionMode =
+        serde_json::from_value(c.get("mode").cloned().unwrap_or(json!("typed")))
+            .map_err(|e| format!("{name}.mode: {e}"))?;
     let mut def = if mode == CollectionMode::Typed {
         CollectionDef::new(name, fields)
     } else {
@@ -168,7 +169,9 @@ pub fn collection_def(c: &Value) -> Result<CollectionDef, String> {
             name,
             fields,
             FlexSettings {
-                infer_attributes: c["infer_attributes"].as_bool().unwrap_or(d.infer_attributes),
+                infer_attributes: c["infer_attributes"]
+                    .as_bool()
+                    .unwrap_or(d.infer_attributes),
                 max_attributes: c["max_attributes"]
                     .as_u64()
                     .map_or(d.max_attributes, |n| n as u32),
@@ -196,7 +199,8 @@ pub fn collection_def(c: &Value) -> Result<CollectionDef, String> {
         .filter_map(RelationDef::new_fk_field)
         .collect();
     def.fields.extend(fks);
-    def.validate().map_err(|e| format!("collection '{name}': {e}"))?;
+    def.validate()
+        .map_err(|e| format!("collection '{name}': {e}"))?;
     Ok(def)
 }
 
@@ -369,7 +373,11 @@ pub fn references(s: &Value) -> Vec<Reference> {
         };
         for (i, p) in list.into_iter().enumerate() {
             if let Some(p) = p.as_str() {
-                let at = if v.is_array() { format!("{at}[{i}]") } else { at.clone() };
+                let at = if v.is_array() {
+                    format!("{at}[{i}]")
+                } else {
+                    at.clone()
+                };
                 out.push(Reference {
                     at,
                     pattern: p.to_string(),
@@ -379,9 +387,21 @@ pub fn references(s: &Value) -> Vec<Reference> {
         }
     };
     add("forbidden".into(), &s["forbidden"], false);
-    add("discovery.first_call".into(), &s["discovery"]["first_call"], true);
-    add("principal.scope.allow".into(), &s["principal"]["scope"]["allow"], true);
-    add("principal.scope.deny".into(), &s["principal"]["scope"]["deny"], false);
+    add(
+        "discovery.first_call".into(),
+        &s["discovery"]["first_call"],
+        true,
+    );
+    add(
+        "principal.scope.allow".into(),
+        &s["principal"]["scope"]["allow"],
+        true,
+    );
+    add(
+        "principal.scope.deny".into(),
+        &s["principal"]["scope"]["deny"],
+        false,
+    );
     for (i, g) in s["graders"].as_array().into_iter().flatten().enumerate() {
         let t = &g["trace"];
         for (k, positive) in [
@@ -435,7 +455,10 @@ pub fn expected_collections(s: &Value) -> BTreeMap<String, bool> {
 /// unrestricted catalogue or a tool. Returns the problems.
 pub fn check_references(s: &Value, snap: &SchemaSnapshot) -> Vec<String> {
     let reachable = catalogue(with_collections(snap, &expected_collections(s)));
-    let all = catalogue(unrestricted(&with_collections(snap, &expected_collections(s))));
+    let all = catalogue(unrestricted(&with_collections(
+        snap,
+        &expected_collections(s),
+    )));
     let tools = tool_names();
     let surface = s["surface"].as_str().unwrap_or("discovery");
     let micro = surface.strip_prefix("micro:");

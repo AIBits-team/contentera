@@ -144,7 +144,10 @@ fn walk(root: &Value, s: &Value, v: &Value, path: &str) -> Result<(), String> {
     if let Some(Value::Array(allowed)) = s.get("enum")
         && !allowed.contains(v)
     {
-        return Err(format!("{path}: must be one of {}", Value::Array(allowed.clone())));
+        return Err(format!(
+            "{path}: must be one of {}",
+            Value::Array(allowed.clone())
+        ));
     }
     if let Some(c) = s.get("const")
         && c != v
@@ -171,7 +174,12 @@ fn walk(root: &Value, s: &Value, v: &Value, path: &str) -> Result<(), String> {
 }
 
 fn combinators(root: &Value, s: &Map<String, Value>, v: &Value, path: &str) -> Result<(), String> {
-    let branches = |k: &str| s.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let branches = |k: &str| {
+        s.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
     for b in branches("allOf") {
         walk(root, &b, v, path)?;
     }
@@ -194,7 +202,11 @@ fn combinators(root: &Value, s: &Map<String, Value>, v: &Value, path: &str) -> R
                     .unwrap_or_default();
                 return Err(best);
             }
-            _ => return Err(format!("{path}: matches more than one of the allowed forms")),
+            _ => {
+                return Err(format!(
+                    "{path}: matches more than one of the allowed forms"
+                ));
+            }
         }
     }
     if let Some(n) = s.get("not")
@@ -247,11 +259,17 @@ fn object(
 ) -> Result<(), String> {
     let n = obj.len() as u64;
     let count = |k: &str| s.get(k).and_then(Value::as_u64);
-    if count("minProperties").is_some_and(|m| n < m) || count("maxProperties").is_some_and(|m| n > m)
+    if count("minProperties").is_some_and(|m| n < m)
+        || count("maxProperties").is_some_and(|m| n > m)
     {
         return Err(format!("{path}: {n} keys is out of range"));
     }
-    for k in s.get("required").and_then(Value::as_array).into_iter().flatten() {
+    for k in s
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if let Some(k) = k.as_str()
             && !obj.contains_key(k)
         {
