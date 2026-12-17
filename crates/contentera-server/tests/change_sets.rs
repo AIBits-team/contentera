@@ -650,28 +650,47 @@ async fn autonomy_levels_decide_auto_apply_for_automation_only() {
 }
 
 #[tokio::test]
-async fn permission_ops_wait_for_a_person_and_are_not_applied_yet_and_publish_needs_a_workflow() {
+async fn permission_ops_wait_for_a_person_apply_undo_and_publish_needs_a_workflow() {
     let env = Env::new().await;
     env.article_collection().await;
     let a = env.article(json!({"title": "a"})).await;
+    let (s, _) = env.anon.get("/items/article").await;
+    assert_eq!(
+        s,
+        StatusCode::UNAUTHORIZED,
+        "the Public role reads nothing yet"
+    );
     let d = propose_ok(
         &env.admin,
         json!([{"kind": "permission", "role": null,
-                "permissions": [{"collection": "article", "action": "read"}]}]),
+                "permissions": [{"collection": "article", "action": "read", "fields": ["title"]}]}]),
     )
     .await;
     assert_eq!(d["plan"]["requires_human"], true);
     assert_eq!(d["decision"]["outcome"], "needs_approval");
-    assert!(
-        d["plan"]["ops"][0]["warnings"][0]
-            .as_str()
-            .unwrap()
-            .contains("not supported")
-    );
+    assert_eq!(d["plan"]["ops"][0]["reversible"], true, "{d}");
+    // Nothing changed before the approval.
+    let (s, _) = env.anon.get("/items/article").await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, b) = approve(&env.admin, &set_id(&d)).await;
-    assert_eq!(s, StatusCode::NOT_IMPLEMENTED, "{b}");
-    let (_, set) = env.admin.get(&format!("/change-sets/{}", set_id(&d))).await;
-    assert_eq!(set["data"]["status"], "failed");
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["data"]["status"], "applied", "{b}");
+    // Live at once, with the field limit; the stored permissions say so.
+    let (s, b) = env.anon.get("/items/article").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["data"][0]["title"], "a", "{b}");
+    assert!(b["data"][0].get("secret").is_none(), "{b}");
+    let (_, p) = env.admin.get("/roles/public/permissions").await;
+    assert_eq!(p["data"][0]["fields"], json!(["title"]), "{p}");
+    // Undo puts the previous permissions (none) back.
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{}/undo", set_id(&d)), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    assert_eq!(b["data"]["change_set"]["status"], "applied", "{b}");
+    let (s, _) = env.anon.get("/items/article").await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "undone");
 
     let d = propose_ok(
         &env.admin,

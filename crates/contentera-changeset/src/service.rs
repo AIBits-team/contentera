@@ -606,6 +606,11 @@ impl ChangeSetService {
         {
             warn!(error = %e, "post-apply snapshot refresh failed; sync loop will retry");
         }
+        if set.ops.iter().any(|o| o.kind == OpKind::Permission)
+            && let Err(e) = self.auth.reload_policy().await
+        {
+            warn!(error = %e, "post-apply policy reload failed; NOTIFY will retry");
+        }
         self.get(id).await
     }
 

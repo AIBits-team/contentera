@@ -235,78 +235,17 @@ impl AuthService {
         role_id: Option<Uuid>,
         permissions: Vec<PermissionInput>,
     ) -> Result<Vec<PermissionRecord>> {
-        let mut prepared = Vec::with_capacity(permissions.len());
-        let mut seen = std::collections::HashSet::new();
-        for p in permissions {
-            let p = validate_permission(p)?;
-            if !seen.insert((p.collection.clone(), p.action)) {
-                return Err(AuthError::DuplicatePermission);
-            }
-            prepared.push(p);
-        }
-
         let mut tx = self.pool.begin().await?;
-        // Serialise writers for the same role.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!(
-                "ochna_auth:perm:{}",
-                role_id.map(|r| r.to_string()).unwrap_or_default()
-            ))
-            .execute(&mut *tx)
-            .await?;
-        if let Some(role) = role_id {
-            let exists: Option<Uuid> =
-                sqlx::query_scalar("SELECT id FROM ochna_roles WHERE id = $1 FOR SHARE")
-                    .bind(role)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            if exists.is_none() {
-                return Err(AuthError::NotFound("role"));
-            }
-        }
-        sqlx::query("DELETE FROM ochna_permissions WHERE role_id IS NOT DISTINCT FROM $1")
-            .bind(role_id)
-            .execute(&mut *tx)
-            .await?;
-        let mut out = Vec::with_capacity(prepared.len());
-        for p in prepared {
-            let id = Uuid::new_v4();
-            sqlx::query(
-                "INSERT INTO ochna_permissions \
-                 (id, role_id, collection, action, fields, filter, validation, presets) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            )
-            .bind(id)
-            .bind(role_id)
-            .bind(&p.collection)
-            .bind(p.action.as_str())
-            .bind(&p.fields)
-            .bind(&p.filter)
-            .bind(&p.validation)
-            .bind(&p.presets)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| {
-                if unique_violation(&e).is_some() {
-                    AuthError::DuplicatePermission
-                } else {
-                    e.into()
-                }
-            })?;
-            out.push(PermissionRecord {
-                id,
-                role_id,
-                collection: p.collection,
-                action: p.action,
-                fields: p.fields,
-                filter: p.filter,
-                validation: p.validation,
-                presets: p.presets,
-            });
-        }
+        let out = replace_permissions_in(&mut tx, role_id, permissions).await?;
         tx.commit().await?;
         self.policy.reload(&self.pool).await?;
         Ok(out)
+    }
+
+    /// Reload the permission snapshot now (after a change made on another
+    /// transaction, for example a change set's).
+    pub async fn reload_policy(&self) -> Result<()> {
+        self.policy.reload(&self.pool).await
     }
 
     /// Stored permissions of one role (`None` = Public).
@@ -578,6 +517,115 @@ pub(crate) fn validate_permission(mut p: PermissionInput) -> Result<PermissionIn
         }
     }
     Ok(p)
+}
+
+/// Replace the permissions of a role (`None` = Public) on `conn`, inside the
+/// caller's transaction: validated, serialised per role, nothing reloaded
+/// (the caller reloads the policy after its commit). Used by
+/// [`AuthService::set_permissions`] and by change sets.
+pub async fn replace_permissions_in(
+    tx: &mut PgConnection,
+    role_id: Option<Uuid>,
+    permissions: Vec<PermissionInput>,
+) -> Result<Vec<PermissionRecord>> {
+    let mut prepared = Vec::with_capacity(permissions.len());
+    let mut seen = std::collections::HashSet::new();
+    for p in permissions {
+        let p = validate_permission(p)?;
+        if !seen.insert((p.collection.clone(), p.action)) {
+            return Err(AuthError::DuplicatePermission);
+        }
+        prepared.push(p);
+    }
+
+    // Serialise writers for the same role.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "ochna_auth:perm:{}",
+            role_id.map(|r| r.to_string()).unwrap_or_default()
+        ))
+        .execute(&mut *tx)
+        .await?;
+    if let Some(role) = role_id {
+        let exists: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM ochna_roles WHERE id = $1 FOR SHARE")
+                .bind(role)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if exists.is_none() {
+            return Err(AuthError::NotFound("role"));
+        }
+    }
+    sqlx::query("DELETE FROM ochna_permissions WHERE role_id IS NOT DISTINCT FROM $1")
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await?;
+    let mut out = Vec::with_capacity(prepared.len());
+    for p in prepared {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ochna_permissions \
+             (id, role_id, collection, action, fields, filter, validation, presets) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(id)
+        .bind(role_id)
+        .bind(&p.collection)
+        .bind(p.action.as_str())
+        .bind(&p.fields)
+        .bind(&p.filter)
+        .bind(&p.validation)
+        .bind(&p.presets)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            if unique_violation(&e).is_some() {
+                AuthError::DuplicatePermission
+            } else {
+                e.into()
+            }
+        })?;
+        out.push(PermissionRecord {
+            id,
+            role_id,
+            collection: p.collection,
+            action: p.action,
+            fields: p.fields,
+            filter: p.filter,
+            validation: p.validation,
+            presets: p.presets,
+        });
+    }
+    Ok(out)
+}
+
+/// The stored permissions of a role (`None` = Public) on `conn`, in the form
+/// [`replace_permissions_in`] takes (the inverse of a change set's
+/// permission operation).
+pub async fn permission_inputs_in(
+    conn: &mut PgConnection,
+    role_id: Option<Uuid>,
+) -> Result<Vec<PermissionInput>> {
+    let rows = sqlx::query(
+        "SELECT collection, action, fields, filter, validation, presets \
+         FROM ochna_permissions WHERE role_id IS NOT DISTINCT FROM $1 \
+         ORDER BY collection, action",
+    )
+    .bind(role_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(PermissionInput {
+                collection: row.try_get("collection")?,
+                action: row.try_get::<String, _>("action")?.parse()?,
+                fields: row.try_get("fields")?,
+                filter: row.try_get("filter")?,
+                validation: row.try_get("validation")?,
+                presets: row.try_get("presets")?,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

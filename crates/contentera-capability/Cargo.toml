@@ -1,0 +1,25 @@
+[package]
+name = "contentera-capability"
+description = "Capability framework of Contentera: providers declare what agents can do, one registry turns them into MCP tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+contentera-schema.workspace = true
+contentera-query.workspace = true
+contentera-auth.workspace = true
+contentera-changeset.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

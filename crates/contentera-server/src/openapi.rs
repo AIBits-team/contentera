@@ -1065,6 +1065,7 @@ fn agent_schemas(schemas: &mut Map<String, Value>) {
                 "max_runs_per_day": { "type": ["integer", "null"], "description": "change set proposals per UTC day (enforced)" },
                 "max_tokens_per_day": { "type": ["integer", "null"], "format": "int64", "description": "model tokens per UTC day, as the agent's runtime reports them (POST /agents/me/usage); enforced once reached" },
                 "max_tool_calls_per_day": { "type": ["integer", "null"], "description": "MCP tool calls per UTC day (enforced)" },
+                "capability_scope": { "type": ["object", "null"], "description": "capability scope (ADR-020): allow and deny patterns over capability names (items.article.*, items.*.{search,get}); null = everything the role allows", "properties": { "allow": { "type": "array", "items": { "type": "string" } }, "deny": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false },
                 "usage": { "type": "object", "description": "today's counters (UTC day)", "properties": {
                     "day": { "type": "string", "format": "date" },
                     "resets_at": { "type": "string", "format": "date-time" },
@@ -1124,6 +1125,7 @@ fn agent_schemas(schemas: &mut Map<String, Value>) {
                 "max_runs_per_day": { "type": ["integer", "null"] },
                 "max_tokens_per_day": { "type": ["integer", "null"] },
                 "max_tool_calls_per_day": { "type": ["integer", "null"] },
+                "capability_scope": { "type": ["object", "null"], "description": "capability scope (ADR-020): allow and deny patterns over capability names (items.article.*, items.*.{search,get}); null = everything the role allows", "properties": { "allow": { "type": "array", "items": { "type": "string" } }, "deny": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false },
             },
             "minProperties": 1, "additionalProperties": false,
         }),

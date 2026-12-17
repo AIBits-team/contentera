@@ -4,8 +4,15 @@
 //! the enforcement point; this module only renders it.
 
 use contentera_query::{Op, check_operator_for};
-use contentera_schema::{CollectionDef, FieldDef, FieldType};
+use contentera_schema::{CollectionDef, CollectionMode, FieldDef, FieldType};
 use serde_json::{Map, Value, json};
+
+/// Why a flex or hybrid collection has read capabilities only: change sets
+/// apply in one transaction of the main database, and these collections keep
+/// items (or a part of them) in the flex database.
+pub const NO_AGENT_WRITES: &str = "Change sets cannot write flex or hybrid collections yet (their items live \
+partly or wholly in the flex database, outside the change set's transaction), so agents can read this collection \
+but not create, update, delete or publish its items. A person writes them through the admin or the REST API.";
 
 /// URI of the resource describing a collection.
 pub fn collection_uri(name: &str) -> String {
@@ -180,6 +187,10 @@ pub fn collection_detail(c: &CollectionDef, readable: &Option<Vec<String>>) -> V
         .collect();
     if !relations.is_empty() {
         m.insert("relations".into(), Value::Array(relations));
+    }
+    if c.mode != CollectionMode::Typed {
+        m.insert("mode".into(), json!(c.mode.as_str()));
+        m.insert("agent_writes".into(), json!(NO_AGENT_WRITES));
     }
     m.insert("resource_uri".into(), json!(collection_uri(&c.name)));
     Value::Object(m)

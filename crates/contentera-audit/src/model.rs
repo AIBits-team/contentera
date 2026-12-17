@@ -40,6 +40,11 @@ pub mod actions {
     /// pseudo collection `$agents` (item = the agent id); recorded for the
     /// first refusal of a day and every 100th after it.
     pub const AGENT_BUDGET_EXCEEDED: &str = "agent.budget_exceeded";
+    /// One call of a capability through the capability framework (ADR-020):
+    /// name, catalogue version, arguments (secrets removed, long values
+    /// replaced by their size), outcome, duration and result size. Writes are
+    /// recorded in full by their change set; this ties them to the request.
+    pub const CAPABILITY_INVOKE: &str = "capability.invoke";
 }
 
 /// The pseudo collection under which schema revisions are stored: the item key
