@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { ApiError, api, describeError, type Role, type User } from '#lib/api/index.ts';
   import { formatTimestamp } from '#lib/datetime.ts';
@@ -112,12 +114,13 @@
 </svelte:head>
 
 <AdminOnly>
-  <div class="page-title">
-    <h1>Users</h1>
-    <button type="button" class="primary" aria-expanded={showForm} aria-controls="user-form" onclick={() => (showForm = !showForm)} data-testid="toggle-user-form">New user</button>
-  </div>
+  <PageHeader title="Users">
+    {#snippet actions()}
+      <button type="button" class="primary" aria-expanded={showForm} aria-controls="user-form" onclick={() => (showForm = !showForm)} data-testid="toggle-user-form">New user</button>
+    {/snippet}
+  </PageHeader>
 
-  {#if notice}<p class="banner ok" role="status" data-testid="users-notice">{notice}</p>{/if}
+  {#if notice}<Alert tone="ok" testid="users-notice">{notice}</Alert>{/if}
 
   {#if showForm}
     <form id="user-form" class="card form" onsubmit={create} novalidate>
@@ -148,7 +151,7 @@
           </select>
         </div>
       </div>
-      {#if formError}<p class="banner err" role="alert">{formError}</p>{/if}
+      {#if formError}<Alert tone="danger">{formError}</Alert>{/if}
       <div class="actions">
         <button type="submit" class="primary" disabled={creating} data-testid="create-user">{creating ? 'Creating…' : 'Create user'}</button>
         <button type="button" onclick={() => (showForm = false)}>Cancel</button>
@@ -157,7 +160,7 @@
   {/if}
 
   {#if error}
-    <p class="banner err" role="alert">{error}</p>
+    <Alert tone="danger">{error}</Alert>
   {:else if loading && users.length === 0}
     <p class="muted" role="status">Loading users…</p>
   {:else}
@@ -224,7 +227,7 @@
     }}
   >
     <p>The user and their API tokens are removed and all their sessions end. Consider suspending instead if you may need them back.</p>
-    {#if deleteError}<p class="banner err" role="alert">{deleteError}</p>{/if}
+    {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
 
@@ -255,9 +258,6 @@
   .hint {
     font-size: var(--text-sm);
     color: var(--text-muted);
-  }
-  .banner {
-    margin: 0 0 var(--space-3);
   }
   .row-actions {
     text-align: right;

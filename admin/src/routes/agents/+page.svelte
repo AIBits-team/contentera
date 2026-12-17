@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import {
     AUTONOMY_LEVELS,
@@ -273,19 +275,20 @@
 </svelte:head>
 
 <AdminOnly>
-  <div class="page-title">
-    <h1>Agents</h1>
-    {#if editing === null}
-      <button type="button" class="primary" onclick={startCreate} data-testid="new-agent">New agent</button>
-    {/if}
-  </div>
+  <PageHeader title="Agents">
+    {#snippet actions()}
+      {#if editing === null}
+        <button type="button" class="primary" onclick={startCreate} data-testid="new-agent">New agent</button>
+      {/if}
+    {/snippet}
+  </PageHeader>
   <p class="muted lead">
     An agent acts on behalf of its owner. It can do only what <strong>both</strong> the owner's role and its cap role allow, and is
     never an administrator unless both are administrator roles. Its tokens (<code>Bearer contentera_agt_…</code>) expire after 24 hours by
     default.
   </p>
 
-  {#if notice}<p class="banner ok" role="status">{notice}</p>{/if}
+  {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 
   {#if editing !== null}
     <form class="card form" onsubmit={save} novalidate data-testid="agent-form">
@@ -335,7 +338,7 @@
         <label for="a-desc">Description</label>
         <textarea id="a-desc" rows="2" bind:value={form.description} placeholder="What it does and who runs it"></textarea>
       </div>
-      {#if formError}<p class="banner err" role="alert">{formError}</p>{/if}
+      {#if formError}<Alert tone="danger">{formError}</Alert>{/if}
       <div class="actions">
         <button type="submit" class="primary" disabled={saving} data-testid="save-agent">{saving ? 'Saving…' : editing ? 'Save agent' : 'Create agent'}</button>
         <button type="button" onclick={() => (editing = null)}>Cancel</button>
@@ -344,7 +347,7 @@
   {/if}
 
   {#if error}
-    <p class="banner err" role="alert">{error}</p>
+    <Alert tone="danger">{error}</Alert>
   {:else if loading}
     <p class="muted" role="status">Loading agents…</p>
   {:else}
@@ -423,7 +426,7 @@
             <input id="at-exp" type="datetime-local" bind:value={tokenExpires} />
           </div>
         </div>
-        {#if tokenError}<p class="banner err" role="alert">{tokenError}</p>{/if}
+        {#if tokenError}<Alert tone="danger">{tokenError}</Alert>{/if}
         <div class="actions">
           <button type="submit" class="primary" disabled={issuing} data-testid="issue-agent-token">{issuing ? 'Issuing…' : 'Issue token'}</button>
         </div>
@@ -475,7 +478,7 @@
     }}
   >
     <p>The agent can no longer use this token, from its next request on. This cannot be undone.</p>
-    {#if revokeError}<p class="banner err" role="alert">{revokeError}</p>{/if}
+    {#if revokeError}<Alert tone="danger">{revokeError}</Alert>{/if}
   </ConfirmDialog>
 
   <ConfirmDialog
@@ -491,7 +494,7 @@
     }}
   >
     <p>The agent and all its tokens are deleted. This cannot be undone.</p>
-    {#if deleteError}<p class="banner err" role="alert">{deleteError}</p>{/if}
+    {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
 

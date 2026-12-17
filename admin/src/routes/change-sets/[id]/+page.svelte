@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { ApiError, api, describeError, type ChangeSet, type ChangeSetActivity } from '#lib/api/index.ts';
@@ -153,12 +154,12 @@
 <p class="back"><a href="/change-sets">&larr; All change sets</a></p>
 
 {#if error}
-  <div class="banner err" role="alert" data-testid="detail-error">
+  <Alert tone="danger" testid="detail-error">
     <p>
       {#if error.status === 404}This change set does not exist, or you are not allowed to see it.{:else}Cannot load this change set: {error.message}{/if}
     </p>
     <button type="button" onclick={() => load()}>Try again</button>
-  </div>
+  </Alert>
 {:else if loading || !set}
   <p class="muted" role="status">Loading change set…</p>
 {:else}
@@ -176,14 +177,14 @@
   </p>
 
   {#if notice}
-    <p class="banner ok" role="status" data-testid="notice">
+    <Alert tone="ok" testid="notice">
       {notice.text}
       {#if notice.href}<a href={notice.href}>{notice.link}</a>{/if}
-    </p>
+    </Alert>
   {/if}
-  {#if actionError}<p class="banner err" role="alert" data-testid="action-error">{actionError}</p>{/if}
+  {#if actionError}<Alert tone="danger" testid="action-error">{actionError}</Alert>{/if}
   {#if set.status === 'failed' || (set.error && set.status !== 'proposed')}
-    <p class="banner {set.status === 'failed' ? 'err' : 'warn'}" role="alert" data-testid="set-error">{set.error ?? 'Applying failed; nothing was changed.'}</p>
+    <Alert tone={set.status === 'failed' ? 'danger' : 'warn'} testid="set-error">{set.error ?? 'Applying failed; nothing was changed.'}</Alert>
   {/if}
 
   <section class="card" aria-labelledby="what-h" data-testid="what-changes">
@@ -264,7 +265,7 @@
   <section class="card" aria-labelledby="trail-h" data-testid="activity">
     <h2 id="trail-h">Activity</h2>
     {#if trailError}
-      <p class="banner err" role="alert">Cannot load the activity trail: {trailError}</p>
+      <Alert tone="danger">Cannot load the activity trail: {trailError}</Alert>
     {:else if trail.length === 0}
       <p class="muted">No activity recorded yet.</p>
     {:else}

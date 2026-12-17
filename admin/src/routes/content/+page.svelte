@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
 </script>
@@ -7,13 +9,14 @@
   <title>Content · Contentera admin</title>
 </svelte:head>
 
-<div class="page-title">
-  <h1>Content</h1>
-  {#if auth.isAdmin}<a class="button primary" href="/collections/new">New collection</a>{/if}
-</div>
+<PageHeader title="Content">
+  {#snippet actions()}
+    {#if auth.isAdmin}<a class="button primary" href="/collections/new">New collection</a>{/if}
+  {/snippet}
+</PageHeader>
 
 {#if live.schemaError}
-  <p class="banner err" role="alert">Could not load the schema: {live.schemaError}</p>
+  <Alert tone="danger">Could not load the schema: {live.schemaError}</Alert>
 {:else if !live.schema}
   <p class="muted" role="status">Loading collections…</p>
 {:else if live.schema.collections.length === 0}

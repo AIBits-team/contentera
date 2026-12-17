@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api, describeError, isMock, mcpEndpoint, mockAgentToken, type Agent, type ChangeSet } from '#lib/api/index.ts';
   import { loadAgentToken, looksLikeAgentToken, saveAgentToken } from '#lib/agent/connection.ts';
@@ -143,23 +145,23 @@
   <title>Agent panel · Contentera admin</title>
 </svelte:head>
 
-<div class="page-title"><h1>Agent panel</h1></div>
+<PageHeader title="Agent panel" />
 <p class="muted lead">
   Ask one of your agents to change the data model. The agent runs outside Contentera and works through the same checked, reviewed route as
   everyone: it only <strong>proposes</strong> a change set, and a reviewer approves it before anything is live.
 </p>
 
 {#if loadError}
-  <div class="banner err" role="alert" data-testid="agents-error">
+  <Alert tone="danger" testid="agents-error">
     <p>Cannot load your agents: {loadError}</p>
     <button type="button" onclick={() => loadAgents()}>Try again</button>
-  </div>
+  </Alert>
 {:else if loading}
   <p class="muted" role="status">Loading your agents…</p>
 {:else if agents.length === 0}
-  <div class="banner warn" data-testid="no-agents">
+  <Alert tone="warn" testid="no-agents">
     <p>You have no agents yet. An administrator creates an agent for you (Administration, Agents) and gives you its token.</p>
-  </div>
+  </Alert>
 {:else if agent}
   <div class="layout">
     <section class="card agent" aria-labelledby="agent-h" data-testid="agent-card">

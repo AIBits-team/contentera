@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { untrack } from 'svelte';
   import type { Permission } from '#lib/api/types.ts';
   import {
@@ -73,7 +74,7 @@
     {ACTION_LABEL[action]} on <code>{collection}</code>
   </h3>
   {#if orphan}
-    <p class="banner warn">This collection no longer exists in the schema. Only whole-permission editing is possible.</p>
+    <Alert flush tone="warn">This collection no longer exists in the schema. Only whole-permission editing is possible.</Alert>
   {/if}
 
   {#if features.fields}
@@ -114,7 +115,7 @@
           {/each}
         </ul>
         {#if fields && fields.length === 0}
-          <p class="banner warn">No fields selected: this role could {action === 'read' ? 'read only system fields' : 'write nothing'}.</p>
+          <Alert flush tone="warn">No fields selected: this role could {action === 'read' ? 'read only system fields' : 'write nothing'}.</Alert>
         {/if}
       {/if}
     </fieldset>
@@ -180,7 +181,7 @@
   {/if}
 
   {#if !valid}
-    <p class="banner err" role="alert">This permission has errors. Fix them before saving the role.</p>
+    <Alert flush tone="danger">This permission has errors. Fix them before saving the role.</Alert>
   {/if}
 </section>
 
@@ -234,9 +235,6 @@
   }
   .preset .field-error {
     grid-column: 1 / -1;
-    margin: 0;
-  }
-  .banner {
     margin: 0;
   }
   button.small {

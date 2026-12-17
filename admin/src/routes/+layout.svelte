@@ -1,9 +1,12 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { baseUrl, isMock, simulateRemoteChange, expireMockAccessTokens } from '#lib/api/index.ts';
   import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
+  import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
+  import Toaster from '#lib/components/kit/Toaster.svelte';
   import VersionBanner from '#lib/components/VersionBanner.svelte';
   import { HOME_PATH, LOGIN_PATH, isActivePath, loginUrl, safeNext } from '#lib/nav.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
@@ -75,10 +78,16 @@
   <title>Contentera admin</title>
 </svelte:head>
 
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && menuOpen) menuOpen = false;
+  }}
+/>
+
 <a class="skip-link" href="#main">Skip to content</a>
 
 {#if isMock}
-  <div class="mock-bar" data-testid="mock-bar">
+  <div class="mock-bar" data-testid="mock-bar" role="region" aria-label="Mock mode">
     <span>Mock mode: in-memory fake backend, nothing is persisted.</span>
     {#if signedIn}
       <button type="button" onclick={() => simulateRemoteChange()}>Simulate remote change</button>
@@ -123,6 +132,7 @@
         {/if}
       </span>
       <ConnectionStatus />
+      <ThemeToggle />
       <span class="user" data-testid="current-user">
         <span class="who">{auth.user?.first_name ?? auth.user?.email}</span>
         {#if auth.user?.role}<span class="tag">{auth.user.role.name}</span>{/if}
@@ -180,13 +190,18 @@
           {/each}
         </ul>
       {/if}
+
+      {#if auth.hasAppAccess}
+        <h2 class="nav-title">Help</h2>
+        <ul><li><a href="/kit" aria-current={isActivePath('/kit', path) ? 'page' : undefined}>Component kit</a></li></ul>
+      {/if}
     </nav>
 
     <main id="main" tabindex="-1">
       {#if !auth.hasAppAccess}
-        <div class="banner warn" role="alert">
+        <Alert tone="warn">
           <p>Your role has no access to the admin app. Ask an administrator to grant it.</p>
-        </div>
+        </Alert>
       {:else}
         {@render children()}
       {/if}
@@ -195,6 +210,7 @@
 {/if}
 
 <VersionBanner />
+<Toaster />
 
 <style>
   header {

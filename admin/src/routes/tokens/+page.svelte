@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { api, describeError, type ApiToken, type CreatedToken, type User } from '#lib/api/index.ts';
   import AdminOnly from '#lib/components/AdminOnly.svelte';
@@ -119,7 +121,7 @@
 </svelte:head>
 
 <AdminOnly>
-  <div class="page-title"><h1>API tokens</h1></div>
+  <PageHeader title="API tokens" />
   <p class="muted lead">
     A token acts as its user, with that user's current role. Send it as <code>Authorization: Bearer contentera_pat_…</code>.
   </p>
@@ -156,14 +158,14 @@
         <input id="t-exp" type="datetime-local" bind:value={expires} />
       </div>
     </div>
-    {#if createError}<p class="banner err" role="alert">{createError}</p>{/if}
+    {#if createError}<Alert flush tone="danger">{createError}</Alert>{/if}
     <div class="actions">
       <button type="submit" class="primary" disabled={creating} data-testid="create-token">{creating ? 'Creating…' : 'Create token'}</button>
     </div>
   </form>
 
   {#if error}
-    <p class="banner err" role="alert">{error}</p>
+    <Alert flush tone="danger">{error}</Alert>
   {:else if loading}
     <p class="muted" role="status">Loading tokens…</p>
   {:else}
@@ -208,7 +210,7 @@
     }}
   >
     <p>Anything using this token stops working immediately. This cannot be undone.</p>
-    {#if revokeError}<p class="banner err" role="alert">{revokeError}</p>{/if}
+    {#if revokeError}<Alert flush tone="danger">{revokeError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
 

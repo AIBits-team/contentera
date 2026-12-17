@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import ItemForm from '#lib/components/ItemForm.svelte';
@@ -28,7 +29,7 @@
     oncancel={() => goto(`/content/${name}`)}
   />
 {:else if live.schema}
-  <p class="banner err" role="alert">There is no collection called <code>{name}</code>.</p>
+  <Alert tone="danger">There is no collection called <code>{name}</code>.</Alert>
 {:else}
   <p class="muted" role="status">Loading…</p>
 {/if}

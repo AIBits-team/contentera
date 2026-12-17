@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Alert from '#lib/components/kit/Alert.svelte';
   import { untrack } from 'svelte';
   import type { Filter } from '#lib/api/types.ts';
   import {
@@ -114,7 +115,7 @@
     <button type="button" class="small" onclick={clear}>Clear</button>
   </div>
 
-  {#if notice}<p class="banner warn" role="status">{notice}</p>{/if}
+  {#if notice}<Alert flush tone="warn">{notice}</Alert>{/if}
 
   {#if mode === 'builder'}
     <FilterGroupEditor bind:node={root} {fields} errors={built.errors} {uid} />
@@ -185,9 +186,6 @@
   .mono {
     font-family: var(--font-mono);
     font-size: var(--text-sm);
-  }
-  .banner {
-    margin: 0;
   }
   .preview {
     border: 1px solid var(--border);

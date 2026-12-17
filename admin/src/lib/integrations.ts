@@ -56,7 +56,7 @@ export interface Channel {
   name: string;
   kind: string;
   status: string;
-  config: { endpoint: string; payload: RecordTree; response: Record<string,string> };
+  config: { authentication: { type: 'none' } | { type: 'bearer'; credential: string }; endpoint: string; payload: RecordTree; response: Record<string,string> };
 }
 export interface OmniAccess {
   custom_http: boolean;
@@ -65,6 +65,6 @@ export interface OmniAccess {
 export interface Draft {
   kind: 'custom_http';
   name: string;
-  config: Channel['config'] & { method: 'POST'; authentication: { type:'none' } | { type:'bearer'; credential:string } };
+  config: Channel['config'] & { method: 'POST' };
   credentials: Record<string,string>;
 }

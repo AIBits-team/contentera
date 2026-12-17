@@ -32,6 +32,21 @@ authentication. This saves nothing and does not verify POST handling or receipt 
 **Save channel** repeats the connection check and stores the channel. Readers can inspect
 mappings, and users with update permission can recheck a saved connection.
 
+### Reuse a mapping in Admin
+
+On a saved custom channel, select **Export template**. Version 1 JSON contains the
+authentication method, destination field names, source selections and receipt paths.
+Review these names and paths before sharing. The file excludes the endpoint, channel
+name, credential reference, token and fixed text values. API configurations that the
+visual builder cannot represent, such as literal arrays, cannot be exported.
+
+Select **Import template** to open a local draft. Supply a name, approved endpoint,
+any fixed text and fresh credentials. Verify the mappings before testing or saving.
+Importing alone makes no request to the receiver and leaves saved channels unchanged.
+Templates support up to 512 fields and 256 KiB per file. The 64 KiB payload limit still applies.
+
+### Create a channel through the API
+
 Send this JSON to `POST /omni/channels` with channel management permission.
 Replace the token placeholder with the actual credential. Only the separate
 `credentials` object is encrypted. All configuration and literal payload values are readable by channel readers.
