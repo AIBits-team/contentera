@@ -16,8 +16,9 @@ pub const DEFAULT_SCHEDULER_INTERVAL_SECS: u64 = 10;
 pub const DEFAULT_SCHEDULER_BATCH: u32 = 100;
 
 /// The background task that publishes and unpublishes items on schedule
-/// (`publish_at` / `unpublish_at`, ADR-013). Every node runs one; they need no
-/// coordination.
+/// (`publish_at` / `unpublish_at`, ADR-013). It runs on `all` and `scheduler`
+/// nodes, and only on the one that holds the scheduler's PostgreSQL advisory
+/// lock (the leader); the others wait to take over ([`crate::leader`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SchedulerOptions {
     /// Time between passes; `None` turns the task off on this node (scheduled
@@ -26,7 +27,14 @@ pub struct SchedulerOptions {
     /// Most items one pass claims per collection and direction in one
     /// transaction (1 to 1000); a pass repeats until nothing is left due.
     pub batch: u32,
+    /// How often a node that is not the leader tries to become it
+    /// (`CONTENTERA_LEADER_RETRY_MS`, default 5000): the longest a cluster
+    /// goes without a leader after the leader died.
+    pub leader_retry: std::time::Duration,
 }
+
+/// Default of [`SchedulerOptions::leader_retry`].
+pub const DEFAULT_LEADER_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Default for SchedulerOptions {
     fn default() -> Self {
@@ -35,12 +43,14 @@ impl Default for SchedulerOptions {
                 DEFAULT_SCHEDULER_INTERVAL_SECS,
             )),
             batch: DEFAULT_SCHEDULER_BATCH,
+            leader_retry: DEFAULT_LEADER_RETRY,
         }
     }
 }
 
 impl SchedulerOptions {
-    /// `CONTENTERA_SCHEDULER_INTERVAL_SECS` (0 = off) and `CONTENTERA_SCHEDULER_BATCH`.
+    /// `CONTENTERA_SCHEDULER_INTERVAL_SECS` (0 = off), `CONTENTERA_SCHEDULER_BATCH`
+    /// and `CONTENTERA_LEADER_RETRY_MS`.
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Result<Self> {
         let number = |key: &str| -> Result<Option<u64>> {
             match get(key).filter(|s| !s.trim().is_empty()) {
@@ -61,20 +71,47 @@ impl SchedulerOptions {
                 )));
             }
         };
+        let leader_retry = match number("CONTENTERA_LEADER_RETRY_MS")? {
+            None => DEFAULT_LEADER_RETRY,
+            Some(ms) if ms >= 10 => std::time::Duration::from_millis(ms),
+            Some(ms) => {
+                return Err(Error::Config(format!(
+                    "CONTENTERA_LEADER_RETRY_MS must be at least 10, got {ms}"
+                )));
+            }
+        };
         Ok(SchedulerOptions {
             interval: (secs > 0).then(|| std::time::Duration::from_secs(secs)),
             batch,
+            leader_retry,
         })
     }
 }
 
-/// What a node serves (ADR-004, ADR-025): `CONTENTERA_ROLE` or `--role`.
+/// What a node serves and runs (ADR-004, ADR-025, ADR-027): `CONTENTERA_ROLE`
+/// or `--role`. Every role embeds the whole engine; a role only decides which
+/// routes are reachable and which background jobs run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ServiceRole {
-    /// Everything: REST, GraphQL, SOAP, MCP, the admin bootstrap and every
-    /// background job. The default, and the only way to run one process.
+    /// Everything: REST, GraphQL, SOAP, MCP, omni, the admin bootstrap and
+    /// every background job. The default, and the only way to run one process.
     #[default]
     All,
+    /// The public and admin API: REST (login and admin included), GraphQL,
+    /// SOAP and `/openapi.json`. No `/mcp`, no `/omni`, no background job.
+    Api,
+    /// Background jobs only: omni deliveries, the hybrid repair, the token and
+    /// idempotency purges and the change event relay. Serves the operational
+    /// routes only.
+    Worker,
+    /// Scheduled publishing, with one active leader in the cluster (a
+    /// PostgreSQL advisory lock). Serves the operational routes only.
+    Scheduler,
+    /// The agent runtime: `/mcp` (toolsets and micro servers included) and the
+    /// routes an agent calls about itself (`/agents/me`, `/agents/me/usage`).
+    Agent,
+    /// Omnichannel publishing: the `/omni` API and the delivery worker.
+    Omni,
     /// Only `/mcp` (toolsets and micro servers included) with `/health`,
     /// `/ready` and `/metrics`; the engine is embedded but no other protocol
     /// is served and no scheduled job runs. Stateless: several such nodes
@@ -82,20 +119,90 @@ pub enum ServiceRole {
     Mcp,
 }
 
+/// Every role, in the order of the help text.
+pub const ROLES: [ServiceRole; 7] = [
+    ServiceRole::All,
+    ServiceRole::Api,
+    ServiceRole::Worker,
+    ServiceRole::Scheduler,
+    ServiceRole::Agent,
+    ServiceRole::Omni,
+    ServiceRole::Mcp,
+];
+
 impl ServiceRole {
     pub fn parse(raw: &str) -> std::result::Result<Self, String> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "all" => Ok(ServiceRole::All),
-            "mcp" => Ok(ServiceRole::Mcp),
-            other => Err(format!("unknown role '{other}' (expected 'all' or 'mcp')")),
+        let raw = raw.trim().to_ascii_lowercase();
+        if raw.is_empty() {
+            return Ok(ServiceRole::All);
         }
+        ROLES
+            .into_iter()
+            .find(|r| r.as_str() == raw)
+            .ok_or_else(|| format!("unknown role '{raw}' (expected one of {})", Self::names()))
+    }
+
+    /// `all, api, worker, ...` for messages.
+    pub fn names() -> String {
+        ROLES.map(|r| r.as_str()).join(", ")
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             ServiceRole::All => "all",
+            ServiceRole::Api => "api",
+            ServiceRole::Worker => "worker",
+            ServiceRole::Scheduler => "scheduler",
+            ServiceRole::Agent => "agent",
+            ServiceRole::Omni => "omni",
             ServiceRole::Mcp => "mcp",
         }
+    }
+
+    /// REST, GraphQL, SOAP, login and the admin API; creates the first
+    /// administrator.
+    pub fn serves_api(self) -> bool {
+        matches!(self, ServiceRole::All | ServiceRole::Api)
+    }
+
+    /// `/mcp` with its toolsets and micro servers.
+    pub fn serves_mcp(self) -> bool {
+        matches!(
+            self,
+            ServiceRole::All | ServiceRole::Agent | ServiceRole::Mcp
+        )
+    }
+
+    /// The `/omni` API (and the omni engine).
+    pub fn serves_omni(self) -> bool {
+        matches!(self, ServiceRole::All | ServiceRole::Omni)
+    }
+
+    /// The omni delivery worker (deliveries are claimed with `SKIP LOCKED`,
+    /// so any number of such nodes may run it).
+    pub fn runs_omni_worker(self) -> bool {
+        matches!(
+            self,
+            ServiceRole::All | ServiceRole::Worker | ServiceRole::Omni
+        )
+    }
+
+    /// The maintenance jobs: token and idempotency purges, the hybrid
+    /// repair, the change event relay and its retention purge.
+    pub fn runs_maintenance(self) -> bool {
+        matches!(self, ServiceRole::All | ServiceRole::Worker)
+    }
+
+    /// Scheduled publishing (one leader among the nodes that run it).
+    pub fn runs_scheduler(self) -> bool {
+        matches!(self, ServiceRole::All | ServiceRole::Scheduler)
+    }
+
+    /// Agent traffic: the node opens its pool with the `mcp` pool settings
+    /// (`CONTENTERA_MCP_DB_*`), so agent load cannot take the connections or
+    /// the time of the public API.
+    pub fn agent_pool(self) -> bool {
+        matches!(self, ServiceRole::Agent | ServiceRole::Mcp)
     }
 }
 
@@ -240,7 +347,8 @@ pub struct ServerOptions {
     pub hybrid_repair_interval: Option<std::time::Duration>,
     /// What this node serves (`CONTENTERA_ROLE`, `--role`).
     pub role: ServiceRole,
-    /// The pool of an `mcp` node (`CONTENTERA_MCP_DB_*`); unused by `all`.
+    /// The pool of an `mcp` or `agent` node (`CONTENTERA_MCP_DB_*`); unused
+    /// by the other roles.
     pub mcp_db: McpDatabase,
     /// Valkey (or Redis) for state shared by several nodes: agent budgets
     /// (`CONTENTERA_VALKEY_URL`). `None`: budgets are counted in PostgreSQL.
@@ -536,10 +644,12 @@ mod tests {
         .unwrap();
         assert_eq!(o.scheduler.interval, None);
         assert_eq!(o.scheduler.batch, 5);
+        assert_eq!(o.scheduler.leader_retry, DEFAULT_LEADER_RETRY);
         for (k, v) in [
             ("CONTENTERA_SCHEDULER_INTERVAL_SECS", "soon"),
             ("CONTENTERA_SCHEDULER_BATCH", "0"),
             ("CONTENTERA_SCHEDULER_BATCH", "1001"),
+            ("CONTENTERA_LEADER_RETRY_MS", "5"),
         ] {
             assert!(
                 ServerOptions::from_lookup(lookup(&[("CONTENTERA_JWT_SECRET", SECRET), (k, v)]))
@@ -564,11 +674,15 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(o.role, ServiceRole::Mcp);
+        for r in ROLES {
+            assert_eq!(ServiceRole::parse(r.as_str()), Ok(r));
+        }
+        assert_eq!(ServiceRole::parse(" Worker "), Ok(ServiceRole::Worker));
         assert_eq!(o.mcp_db.max_connections, 4);
         assert!(o.mcp_db.statement_timeout.is_zero());
         assert_eq!(o.valkey.unwrap().url, "redis://127.0.0.1:6379/2");
         for (k, v) in [
-            ("CONTENTERA_ROLE", "api"),
+            ("CONTENTERA_ROLE", "apis"),
             ("CONTENTERA_MCP_DB_MAX_CONNECTIONS", "0"),
             ("CONTENTERA_MCP_DB_STATEMENT_TIMEOUT_MS", "soon"),
             ("CONTENTERA_VALKEY_URL", "http://example.com"),

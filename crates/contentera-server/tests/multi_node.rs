@@ -257,30 +257,32 @@ impl Drop for Redis {
     }
 }
 
-/// An `mcp` node served on a real port, as a separate pod would be.
-struct McpPod {
+/// A node served on a real port, as a separate pod would be.
+struct Pod {
     node: contentera_server::Node,
     base: String,
     stop: tokio::sync::watch::Sender<bool>,
     server: tokio::task::JoinHandle<std::io::Result<()>>,
 }
 
-impl McpPod {
-    async fn start(
-        db: &TestDb,
-        id: &str,
-        valkey: contentera_server::valkey::ValkeySettings,
-    ) -> McpPod {
+impl Pod {
+    /// An `mcp` node counting budgets in `valkey`.
+    async fn mcp(db: &TestDb, id: &str, valkey: contentera_server::valkey::ValkeySettings) -> Pod {
         let mut opts = test_options();
         opts.role = contentera_server::ServiceRole::Mcp;
         opts.valkey = Some(valkey);
+        let pod = Pod::start(db, id, opts).await;
+        assert_eq!(pod.node.role(), contentera_server::ServiceRole::Mcp);
+        pod
+    }
+
+    async fn start(db: &TestDb, id: &str, opts: contentera_server::ServerOptions) -> Pod {
         let node = db.node_opts(id, SyncConfig::default(), opts).await;
-        assert_eq!(node.role(), contentera_server::ServiceRole::Mcp);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (stop, rx) = tokio::sync::watch::channel(false);
         let server = tokio::spawn(contentera_server::serve(listener, node.router.clone(), rx));
-        McpPod {
+        Pod {
             node,
             base,
             stop,
@@ -399,8 +401,8 @@ async fn two_mcp_nodes_share_budgets_and_see_schema_changes() {
     )
     .await;
 
-    let a = McpPod::start(&env.db, "mcp-a", valkey.clone()).await;
-    let b = McpPod::start(&env.db, "mcp-b", valkey.clone()).await;
+    let a = Pod::mcp(&env.db, "mcp-a", valkey.clone()).await;
+    let b = Pod::mcp(&env.db, "mcp-b", valkey.clone()).await;
     let client = http();
 
     // Only /mcp and the operational routes are served.
@@ -541,7 +543,7 @@ async fn a_stopping_mcp_node_finishes_its_in_flight_calls() {
         .await;
     let cap = admin_role(&env).await;
     let (_, bot) = agent(&env, json!({"name": "bot", "cap_role_id": cap})).await;
-    let pod = McpPod::start(&env.db, "mcp-a", redis.settings()).await;
+    let pod = Pod::mcp(&env.db, "mcp-a", redis.settings()).await;
 
     // Hold the call inside the database with a table lock.
     let url = env.db.url();
@@ -688,5 +690,177 @@ async fn an_mcp_node_cancels_slow_statements() {
     sqlx::query("ROLLBACK").execute(&mut lock).await.unwrap();
     drop(lock);
     let _ = node.shutdown(Duration::from_secs(5)).await;
+    env.cleanup().await;
+}
+
+// ------------------------------------------------------- split roles (D3)
+
+/// Options of a node of `role` with a fast scheduler and leader hand-over.
+fn role_options(role: contentera_server::ServiceRole) -> contentera_server::ServerOptions {
+    let mut o = test_options();
+    o.role = role;
+    o.scheduler.interval = Some(Duration::from_millis(100));
+    o.scheduler.leader_retry = Duration::from_millis(200);
+    o
+}
+
+/// The status of `GET`/`POST` `path` on `node` as `token`.
+async fn status_on(node: &contentera_server::Node, token: &str, post: bool, path: &str) -> u16 {
+    let c = Client::bearer(node, token);
+    let (s, _) = if post {
+        c.post(path, json!({})).await
+    } else {
+        c.get(path).await
+    };
+    s.as_u16()
+}
+
+/// An `api` node, a `worker`, two `scheduler` nodes and an `agent` node on
+/// one database: each serves only its part, exactly one scheduler publishes
+/// on schedule, and when it stops the other takes over.
+#[tokio::test(flavor = "multi_thread")]
+async fn split_roles_serve_their_part_and_one_scheduler_acts() {
+    use contentera_server::ServiceRole as R;
+    let env = Env::with_options(role_options(R::Api)).await;
+    assert_eq!(env.node.role(), R::Api);
+    let (s, b) = env
+        .admin
+        .post(
+            "/schema/collections",
+            json!({"name": "post", "workflow": "draft_publish",
+                   "fields": [{"name": "title", "type": "string"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (_, login) = Client::new(&env.node)
+        .post(
+            "/auth/login",
+            json!({"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}),
+        )
+        .await;
+    let token = login["data"]["access_token"].as_str().unwrap().to_string();
+    let cap = admin_role(&env).await;
+    let (_, bot) = agent(&env, json!({"name": "bot", "cap_role_id": cap})).await;
+
+    let start = |id: &'static str, role| {
+        let db = &env.db;
+        async move {
+            db.node_opts(id, SyncConfig::default(), role_options(role))
+                .await
+        }
+    };
+    let worker = start("worker", R::Worker).await;
+    let sched_a = start("sched-a", R::Scheduler).await;
+    let sched_b = start("sched-b", R::Scheduler).await;
+    let agent_node = start("agent", R::Agent).await;
+    let omni_node = start("omni", R::Omni).await;
+
+    // Each role serves its own routes and answers 404 for the others.
+    let api = &env.node;
+    for (node, path, post, served) in [
+        (api, "/items/post", false, true),
+        (api, "/graphql", true, true),
+        (api, "/schema", false, true),
+        (api, "/mcp", true, false),
+        (api, "/omni/status", false, false),
+        (&worker, "/items/post", false, false),
+        (&worker, "/mcp", true, false),
+        (&worker, "/auth/login", true, false),
+        (&sched_a, "/items/post", false, false),
+        (&sched_a, "/graphql", true, false),
+        (&agent_node, "/items/post", false, false),
+        (&agent_node, "/schema", false, false),
+        (&agent_node, "/agents", false, false),
+        (&omni_node, "/omni/status", false, true),
+        (&omni_node, "/items/post", false, false),
+    ] {
+        let s = status_on(node, &token, post, path).await;
+        assert_eq!(s != 404, served, "{} {path}: {s}", node.role().as_str());
+    }
+    // The agent runtime: /mcp and the agent's own routes.
+    assert_eq!(status_on(&agent_node, &bot, false, "/agents/me").await, 200);
+    let ready = Client::new(&sched_a).get("/ready").await;
+    assert_eq!(ready.0, StatusCode::OK, "{}", ready.1);
+    assert_eq!(ready.1["role"], "scheduler");
+
+    // Exactly one scheduler leads.
+    let leader = wait_until(Duration::from_secs(5), || async {
+        sched_a.metrics().scheduler_leader() || sched_b.metrics().scheduler_leader()
+    })
+    .await;
+    assert!(leader.is_some(), "no scheduler became the leader");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (lead, standby) = if sched_a.metrics().scheduler_leader() {
+        (sched_a, sched_b)
+    } else {
+        (sched_b, sched_a)
+    };
+    assert!(!standby.metrics().scheduler_leader());
+    for node in [api, &worker, &agent_node, &omni_node] {
+        assert!(!node.metrics().scheduler_leader());
+        assert_eq!(
+            node.metrics().scheduler_passes(),
+            0,
+            "{}",
+            node.role().as_str()
+        );
+    }
+    let (_, r) = Client::new(&standby).get("/ready").await;
+    assert_eq!(r["scheduler"], "standby", "{r}");
+    let (_, r) = Client::new(&lead).get("/ready").await;
+    assert_eq!(r["scheduler"], "leader", "{r}");
+
+    // A scheduled item is published by the leader alone.
+    let publish_soon = |c: &Client, title: &'static str| {
+        let c = c.with_token(token.clone());
+        async move {
+            let (s, b) = c.post("/items/post", json!({"title": title})).await;
+            assert_eq!(s, StatusCode::CREATED, "{b}");
+            let id = b["data"]["id"].as_str().unwrap().to_string();
+            let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+            let (s, b) = c
+                .put(
+                    &format!("/items/post/{id}/schedule"),
+                    json!({"publish_at": at.to_rfc3339()}),
+                )
+                .await;
+            assert_eq!(s, StatusCode::OK, "{b}");
+            id
+        }
+    };
+    let published = |id: String| {
+        let c = env.admin.clone();
+        async move {
+            wait_until(Duration::from_secs(10), || {
+                let (c, id) = (&c, &id);
+                async move {
+                    let (_, b) = c.get(&format!("/items/post/{id}")).await;
+                    b["data"]["status"] == "published"
+                }
+            })
+            .await
+            .is_some()
+        }
+    };
+    let id = publish_soon(&env.admin, "first").await;
+    assert!(published(id).await, "the leader never published");
+    assert!(lead.metrics().scheduler_passes() > 0);
+    assert_eq!(standby.metrics().scheduler_passes(), 0);
+
+    // The leader stops; the standby takes over within the retry.
+    let report = lead.shutdown(Duration::from_secs(5)).await;
+    assert!(report.tasks_stopped);
+    let took_over = wait_until(Duration::from_secs(5), || async {
+        standby.metrics().scheduler_leader()
+    })
+    .await;
+    assert!(took_over.is_some(), "the standby never took over");
+    let id = publish_soon(&env.admin, "second").await;
+    assert!(published(id).await, "the new leader never published");
+    assert!(standby.metrics().scheduler_passes() > 0);
+
+    for node in [worker, standby, agent_node, omni_node] {
+        let _ = node.shutdown(Duration::from_secs(5)).await;
+    }
     env.cleanup().await;
 }

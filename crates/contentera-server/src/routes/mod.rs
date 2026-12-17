@@ -71,46 +71,37 @@ fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
     }
 }
 
-/// The node's router for its role: everything for `all`, `/mcp` with the
-/// operational routes for `mcp`.
+/// The node's router for its role (ADR-027): every route for `all`; the
+/// role's own routes plus `/health`, `/ready` and `/metrics` for the others.
+/// A route a role does not serve answers `404`, like an unknown one.
 pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
     match state.role {
-        ServiceRole::All => full_router(state, cors, body_limit),
-        ServiceRole::Mcp => mcp_router(state, cors, body_limit),
+        ServiceRole::All => {
+            let routes = api_routes()
+                .merge(omni::routes())
+                .merge(crate::mcp::routes(&state));
+            layered(state, cors, body_limit, routes, true)
+        }
+        ServiceRole::Api => layered(state, cors, body_limit, api_routes(), true),
+        ServiceRole::Omni => layered(state, cors, body_limit, omni::routes(), true),
+        ServiceRole::Agent => {
+            let routes = agents::runtime_routes().merge(crate::mcp::routes(&state));
+            layered(state, cors, body_limit, routes, false)
+        }
+        ServiceRole::Mcp => {
+            let routes = crate::mcp::routes(&state);
+            layered(state, cors, body_limit, routes, false)
+        }
+        ServiceRole::Worker | ServiceRole::Scheduler => {
+            layered(state, cors, body_limit, Router::new(), false)
+        }
     }
 }
 
-/// The `mcp` role: `/mcp` (toolsets and micro servers included), `/health`,
-/// `/ready` and `/metrics`, nothing else. The REST handlers the capability
-/// framework reads through stay inside the node ([`rest_only`]); they are not
-/// reachable from outside. No request timeout (MCP is not bounded by it,
-/// statements are bounded by the role's `statement_timeout`) and no
-/// idempotency keys (a REST feature).
-fn mcp_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
-    let mut app = Router::new()
-        .route("/health", get(health))
-        .route("/ready", get(ready))
-        .route("/metrics", get(crate::metrics::metrics))
-        .merge(crate::mcp::routes(&state))
-        .fallback(no_such_route)
-        .method_not_allowed_fallback(method_not_allowed)
-        .layer(DefaultBodyLimit::max(body_limit))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            fresh_schema,
-        ))
-        .layer(TraceLayer::new_for_http());
-    if let Some(layer) = cors_layer(cors) {
-        app = app.layer(layer);
-    }
-    app.with_state(state)
-}
-
-fn full_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
-    let mut app = Router::new()
-        .route("/health", get(health))
-        .route("/ready", get(ready))
-        .route("/metrics", get(crate::metrics::metrics))
+/// What the `api` role serves: REST (login, admin, agents, change sets,
+/// activity, plugins), `/openapi.json`, GraphQL and SOAP.
+fn api_routes() -> Router<AppState> {
+    Router::new()
         .route("/openapi.json", get(openapi_json))
         .merge(schema::routes())
         .merge(auth::routes())
@@ -119,11 +110,29 @@ fn full_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router 
         .merge(admin::routes())
         .merge(activity::routes())
         .merge(agents::routes())
-        .merge(omni::routes())
         .merge(plugins::routes())
         .merge(crate::graphql::routes())
         .merge(soap::routes())
-        .merge(crate::mcp::routes(&state))
+}
+
+/// `routes` with the operational routes and the middleware stack. `rest`
+/// adds the request timeout and `Idempotency-Key` handling of REST; the MCP
+/// endpoint is never bounded by the timeout (statements are bounded by the
+/// agent pool's `statement_timeout` instead), so the `agent` and `mcp` roles
+/// go without both (the `/agents/me` routes of `agent` are short reads and
+/// one counter update).
+fn layered(
+    state: AppState,
+    cors: &CorsPolicy,
+    body_limit: usize,
+    routes: Router<AppState>,
+    rest: bool,
+) -> Router {
+    let mut app = Router::new()
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+        .route("/metrics", get(crate::metrics::metrics))
+        .merge(routes)
         .fallback(no_such_route)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(body_limit))
@@ -131,17 +140,20 @@ fn full_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router 
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             fresh_schema,
-        ))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            request_timeout,
-        ))
-        // outside the timeout: a keyed request's 504 is seen and recorded
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            crate::idempotency::middleware,
-        ))
-        .layer(TraceLayer::new_for_http());
+        ));
+    if rest {
+        app = app
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                request_timeout,
+            ))
+            // outside the timeout: a keyed request's 504 is seen and recorded
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                crate::idempotency::middleware,
+            ));
+    }
+    app = app.layer(TraceLayer::new_for_http());
     if let Some(layer) = cors_layer(cors) {
         app = app.layer(layer);
     }
@@ -256,6 +268,13 @@ async fn ready(State(st): State<AppState>) -> Response {
                 "role": st.role.as_str(),
                 "version": svc.handle().version(),
             });
+            if st.role.runs_scheduler() {
+                body["scheduler"] = json!(if st.metrics.scheduler_leader() {
+                    "leader"
+                } else {
+                    "standby"
+                });
+            }
             if let Some(v) = st.budgets.valkey_connection() {
                 body["valkey"] = json!(if v.is_connected() {
                     "connected"

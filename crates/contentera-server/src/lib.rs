@@ -15,6 +15,7 @@ pub mod extract;
 pub mod flex;
 pub mod graphql;
 pub mod idempotency;
+pub mod leader;
 pub mod mcp;
 pub mod metrics;
 pub mod openapi;
@@ -72,9 +73,9 @@ pub async fn with_shutdown_deadline<T>(
     }
 }
 
-/// The pool settings of a node: the `mcp` role has its own size and
-/// statement timeout (`CONTENTERA_MCP_DB_*`), every other role the general
-/// ones (`CONTENTERA_DB_*`).
+/// The pool settings of a node: the `mcp` and `agent` roles have their own
+/// size and statement timeout (`CONTENTERA_MCP_DB_*`), every other role the
+/// general ones (`CONTENTERA_DB_*`).
 pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolSettings {
     let mut s = contentera_db::PoolSettings {
         max_connections: cfg.db_max_connections,
@@ -82,7 +83,7 @@ pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolS
         connect_wait: cfg.db_connect_wait,
         statement_timeout: Duration::ZERO,
     };
-    if opts.role == ServiceRole::Mcp {
+    if opts.role.agent_pool() {
         s.max_connections = opts.mcp_db.max_connections;
         s.statement_timeout = opts.mcp_db.statement_timeout;
     }
@@ -239,7 +240,7 @@ impl Node {
         opts: ServerOptions,
     ) -> Result<Node> {
         let role = opts.role;
-        let jobs = role == ServiceRole::All;
+        let maintenance = role.runs_maintenance();
         migrate(&pool).await?;
         let auth = AuthService::init(pool.clone(), opts.auth.clone())
             .await
@@ -250,8 +251,8 @@ impl Node {
             .await
             .map_err(auth_err)?;
         // The first administrator is created by a node that serves the
-        // login and the admin API, not by an `mcp` node.
-        if let Some(admin) = opts.admin.as_ref().filter(|_| jobs) {
+        // login and the admin API.
+        if let Some(admin) = opts.admin.as_ref().filter(|_| role.serves_api()) {
             let outcome = auth
                 .bootstrap_admin(&admin.email, &admin.password)
                 .await
@@ -261,9 +262,9 @@ impl Node {
                 None => tracing::debug!("users exist, administrator bootstrap skipped"),
             }
         }
-        // Scheduled jobs run on `all` nodes only: an `mcp` node serves calls
-        // and nothing else (ADR-025).
-        let purge = Task(jobs.then(|| {
+        // Each background job runs on the roles that own it (ADR-027): an
+        // `api`, `agent` or `mcp` node serves calls and nothing else.
+        let purge = Task(maintenance.then(|| {
             let auth = auth.clone();
             tokio::spawn(async move {
                 let mut tick = tokio::time::interval(TOKEN_PURGE_INTERVAL);
@@ -289,7 +290,11 @@ impl Node {
             service = service.with_flex_hook(flex.clone());
         }
         let sync = sync::spawn(service.clone(), sync_cfg);
-        let (omni, omni_worker) = match opts.omni.as_ref().filter(|_| jobs) {
+        let (omni, omni_worker) = match opts
+            .omni
+            .as_ref()
+            .filter(|_| role.serves_omni() || role.runs_omni_worker())
+        {
             Some(settings) => {
                 let engine = contentera_omni::Omni::start(
                     service.pool().clone(),
@@ -298,8 +303,7 @@ impl Node {
                 )
                 .await
                 .map_err(|e| Error::Config(format!("omnichannel publishing: {e}")))?;
-                let worker = settings
-                    .worker
+                let worker = (settings.worker && role.runs_omni_worker())
                     .then(|| engine.spawn_worker(service.node_id().to_string()));
                 (Some(engine), worker)
             }
@@ -327,28 +331,45 @@ impl Node {
             });
         let changesets = state.changesets.clone();
         let enforcer = state.enforcer();
-        let scheduler = Task(opts.scheduler.interval.filter(|_| jobs).map(|every| {
-            let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(every);
-                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                loop {
-                    tick.tick().await;
-                    match enforcer.run_scheduled(chrono::Utc::now(), batch).await {
-                        Ok(run) if run.total() > 0 => tracing::info!(
-                            published = run.published,
-                            unpublished = run.unpublished,
-                            "scheduled publishing"
-                        ),
-                        Ok(_) => {}
-                        Err(e) => tracing::warn!(error = ?e, "scheduled publishing failed"),
-                    }
-                }
-            })
-        }));
-        // Expired idempotency records (ADR-021). Every node purges; the
-        // statement skips rows another node is deleting.
-        let idempotency_purge = Task(opts.idempotency.purge_interval.filter(|_| jobs).map(
+        // Scheduled publishing: one leader among the `all` and `scheduler`
+        // nodes (a PostgreSQL advisory lock, [`leader`]).
+        let scheduler = Task(
+            opts.scheduler
+                .interval
+                .filter(|_| role.runs_scheduler())
+                .map(|every| {
+                    let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
+                    let metrics = state.metrics.clone();
+                    leader::spawn(
+                        service.pool().clone(),
+                        leader::SCHEDULER_LOCK_KEY,
+                        "scheduler",
+                        every,
+                        opts.scheduler.leader_retry,
+                        state.metrics.scheduler_leader.clone(),
+                        move || {
+                            let (enforcer, metrics) = (enforcer.clone(), metrics.clone());
+                            async move {
+                                metrics.scheduler_pass();
+                                match enforcer.run_scheduled(chrono::Utc::now(), batch).await {
+                                    Ok(run) if run.total() > 0 => tracing::info!(
+                                        published = run.published,
+                                        unpublished = run.unpublished,
+                                        "scheduled publishing"
+                                    ),
+                                    Ok(_) => {}
+                                    Err(e) => {
+                                        tracing::warn!(error = ?e, "scheduled publishing failed")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }),
+        );
+        // Expired idempotency records (ADR-021). Every `all` and `worker` node
+        // purges; the statement skips rows another node is deleting.
+        let idempotency_purge = Task(opts.idempotency.purge_interval.filter(|_| maintenance).map(
             |every| {
                 let pool = service.pool().clone();
                 tokio::spawn(async move {
@@ -370,11 +391,11 @@ impl Node {
             },
         ));
         // Replays the flex part of committed hybrid writes whose flex commit
-        // was lost (ADR-023). Every node runs it; replays are serialised by
-        // row locks.
+        // was lost (ADR-023). Every `all` and `worker` node runs it; replays
+        // are serialised by row locks.
         let repair_every = opts
             .hybrid_repair_interval
-            .filter(|_| flex.is_some() && jobs);
+            .filter(|_| flex.is_some() && maintenance);
         let hybrid_repair = Task(repair_every.map(|every| {
             let enforcer = enforcer.clone();
             tokio::spawn(async move {
