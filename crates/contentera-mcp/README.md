@@ -9,7 +9,8 @@ The MCP (Model Context Protocol) adapter of Contentera ([ADR-011](https://github
   `contentera://collections/{name}`. Structured JSON results with size limits.
 - **Discovery** (ADR-020): `find_capabilities`, `describe_capability` and `invoke` reach every capability of the caller's
   catalogue. Toolsets (`ContenteraMcp::with_toolset`, mounted by the server at `/mcp/t/<name>`) also list chosen
-  capabilities as direct tools.
+  capabilities as direct tools. Micro servers (`ContenteraMcp::with_domain`, mounted at `/mcp/d/<domain>`, for
+  example `/mcp/d/schema` or `/mcp/d/items`) list one provider's capabilities as direct tools and nothing else.
 - **No authorisation here.** The host authenticates the request, puts the caller's `contentera_auth::Accountability` into the
   request extensions, and implements [`Backend`](src/backend.rs) on top of its enforcement point. Every read and every
   "what may this caller see" question goes through it.

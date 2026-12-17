@@ -28,7 +28,9 @@ tools (`contentera-mcp`).
 ## Catalogue, tailoring, scopes
 
 Each collection of the schema snapshot gets `items.<collection>.search/get/count/create/update/delete`, with argument
-schemas built from its fields (flex collections get the reads only until change sets can write them). The catalogue is
+schemas built from its fields and typed relations (ADR-019: a many-to-one through its key field `<name>_id`, a
+many-to-many as a list of ids; `expand` and dotted `fields` such as `author.name` on search and get, as in REST). Flex
+and hybrid collections get the reads only until change sets can write them, and their descriptions say so. The catalogue is
 derived per (schema version, policy version, role) and cached; `tailor()` hides what the role cannot do
 (`Reads::access`) and drops fields it may not read or write. An agent's capability scope (allow and deny patterns
 such as `items.article.*`, stored on the agent) narrows it further; hidden and unknown capabilities look the same.
@@ -42,5 +44,7 @@ provider's `invoke`. A write returns `Outcome::Propose` with change set operatio
 
 ## Tests
 
-`cargo test -p contentera-capability` (registry against an in-memory host). The HTTP tests are in
+`cargo test -p contentera-capability` (registry against an in-memory host). The L0 catalogue lint (name grammar,
+descriptions, JSON Schema 2020-12 validity, deterministic order, the token budget of the default tool surface) is
+`crates/contentera-mcp/tests/catalogue_lint.rs`; route coverage is `crates/contentera-server/tests/route_coverage.rs`. The HTTP tests are in
 `crates/contentera-server/tests/mcp.rs` and `crates/contentera-server/tests/capabilities.rs`.
