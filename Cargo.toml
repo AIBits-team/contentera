@@ -12,6 +12,7 @@ members = [
     "crates/contentera-flex",
     "crates/contentera-flex-grpc",
     "crates/contentera-changeset",
+    "crates/contentera-capability",
     "crates/contentera-mcp",
     "crates/contentera-audit",
     "crates/contentera-chaos",
@@ -36,6 +37,7 @@ contentera-auth = { path = "crates/contentera-auth" }
 contentera-graphql = { path = "crates/contentera-graphql" }
 contentera-soap = { path = "crates/contentera-soap" }
 contentera-changeset = { path = "crates/contentera-changeset" }
+contentera-capability = { path = "crates/contentera-capability" }
 contentera-mcp = { path = "crates/contentera-mcp" }
 contentera-audit = { path = "crates/contentera-audit" }
 contentera-omni = { path = "crates/contentera-omni" }

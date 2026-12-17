@@ -160,11 +160,14 @@ async fn handshake_discovery_and_tool_listing() {
             "count_items",
             "propose_changes",
             "get_change_set",
-            "list_change_sets"
+            "list_change_sets",
+            "find_capabilities",
+            "describe_capability",
+            "invoke"
         ]
     );
     for t in tools["tools"].as_array().unwrap() {
-        let propose = t["name"] == "propose_changes";
+        let propose = t["name"] == "propose_changes" || t["name"] == "invoke";
         assert_eq!(t["annotations"]["readOnlyHint"], !propose, "{t}");
         assert_eq!(t["annotations"]["destructiveHint"], false, "{t}");
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
@@ -213,7 +216,7 @@ async fn handshake_discovery_and_tool_listing() {
         String::from_utf8_lossy(&r.body)
     );
     let l = r.json();
-    assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 8, "{l}");
+    assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 11, "{l}");
     assert_eq!(l["result"]["cacheScope"], "private", "{l}");
 
     // A tool call on 2026-07-28 too.

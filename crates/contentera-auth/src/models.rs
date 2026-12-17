@@ -329,6 +329,8 @@ pub struct Agent {
     pub max_tokens_per_day: Option<i64>,
     /// MCP tool calls per UTC day (enforced, ADR-015); `None` = unlimited.
     pub max_tool_calls_per_day: Option<i32>,
+    /// Capability scope (ADR-020); `None` = everything the role allows.
+    pub capability_scope: Option<crate::CapabilityScope>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -348,6 +350,11 @@ impl Agent {
             max_runs_per_day: row.try_get("max_runs_per_day")?,
             max_tokens_per_day: row.try_get("max_tokens_per_day")?,
             max_tool_calls_per_day: row.try_get("max_tool_calls_per_day")?,
+            capability_scope: row
+                .try_get::<Option<sqlx::types::Json<crate::CapabilityScope>>, _>(
+                    "capability_scope",
+                )?
+                .map(|j| j.0),
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         })
@@ -356,7 +363,7 @@ impl Agent {
 
 pub(crate) const AGENT_COLUMNS: &str = "id, name, description, owner_user_id, status, \
      autonomy_level, cap_role_id, max_runs_per_day, max_tokens_per_day, max_tool_calls_per_day, \
-     created_at, updated_at";
+     capability_scope, created_at, updated_at";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NewAgent {

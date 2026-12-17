@@ -470,6 +470,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "contentera-capability"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "contentera-auth",
+ "contentera-changeset",
+ "contentera-query",
+ "contentera-schema",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "contentera-changeset"
 version = "0.0.1"
 dependencies = [
@@ -605,6 +621,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "contentera-auth",
+ "contentera-capability",
  "contentera-query",
  "contentera-schema",
  "http",

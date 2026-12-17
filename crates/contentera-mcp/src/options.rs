@@ -1,14 +1,10 @@
 //! Configuration of the MCP adapter. The server fills it from the environment
 //! (`CONTENTERA_MCP_*`, see `docs/configuration.md` and `docs/mcp.md`).
 
-/// Default cap on the serialised size of one tool result (64 KiB).
-pub const DEFAULT_MAX_RESULT_BYTES: usize = 64 * 1024;
-/// Default cap on the length of one string value inside a result.
-pub const DEFAULT_MAX_VALUE_CHARS: usize = 4000;
-/// Largest page `search_items` returns.
-pub const MAX_PAGE_SIZE: u32 = 100;
-/// Page size of `search_items` when the agent gives none.
-pub const DEFAULT_PAGE_SIZE: u32 = 20;
+pub use contentera_capability::{
+    args::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
+    shape::{DEFAULT_MAX_RESULT_BYTES, DEFAULT_MAX_VALUE_CHARS},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpOptions {
@@ -54,6 +50,14 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, String> {
 }
 
 impl McpOptions {
+    /// The result size limits.
+    pub fn limits(&self) -> contentera_capability::Limits {
+        contentera_capability::Limits {
+            max_result_bytes: self.max_result_bytes,
+            max_value_chars: self.max_value_chars,
+        }
+    }
+
     pub fn from_env() -> Result<Self, String> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }

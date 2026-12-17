@@ -216,6 +216,10 @@ struct PatchAgentBody {
     max_tokens_per_day: Option<Option<i64>>,
     #[serde(default, deserialize_with = "nullable")]
     max_tool_calls_per_day: Option<Option<i32>>,
+    /// Allow and deny patterns over capability names (ADR-020); `null`
+    /// clears the scope.
+    #[serde(default, deserialize_with = "nullable")]
+    capability_scope: Option<Option<contentera_auth::CapabilityScope>>,
 }
 
 async fn update_agent(
@@ -236,10 +240,22 @@ async fn update_agent(
         max_tokens_per_day: b.max_tokens_per_day,
         max_tool_calls_per_day: b.max_tool_calls_per_day,
     };
-    if upd.is_empty() {
+    if upd.is_empty() && b.capability_scope.is_none() {
         return Err(ApiError::invalid_operation("nothing to update"));
     }
-    let agent = with_usage(&st, vec![st.auth.update_agent(id, upd).await?]).await?;
+    // Validate before anything is written.
+    if let Some(Some(s)) = &b.capability_scope {
+        s.validate()?;
+    }
+    let mut agent = if upd.is_empty() {
+        st.auth.get_agent(id).await?
+    } else {
+        st.auth.update_agent(id, upd).await?
+    };
+    if let Some(scope) = b.capability_scope {
+        agent = st.auth.set_capability_scope(id, scope).await?;
+    }
+    let agent = with_usage(&st, vec![agent]).await?;
     Ok(data(agent[0].clone()))
 }
 

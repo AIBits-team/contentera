@@ -266,6 +266,28 @@ impl Enforcer {
             .readable_fields)
     }
 
+    /// What `who` may do with `collection`: `None` when `action` is not
+    /// allowed at all, otherwise the fields it covers (`None` = all) and the
+    /// fields its presets set. For adapters that *describe* what a caller can
+    /// do (the capability catalogue); every call is checked again here.
+    pub fn access(
+        &self,
+        who: &Accountability,
+        collection: &str,
+        action: Action,
+    ) -> Option<(Option<Vec<String>>, Vec<String>)> {
+        let perm = self
+            .auth
+            .policy()
+            .snapshot()
+            .resolve(who, collection, action)?;
+        let presets = match (action, perm.presets.as_object()) {
+            (Action::Create | Action::Update, Some(p)) => p.keys().cloned().collect(),
+            _ => Vec::new(),
+        };
+        Some((perm.fields, presets))
+    }
+
     // ------------------------------------------------------------- reads
 
     pub async fn read(

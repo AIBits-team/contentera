@@ -46,8 +46,8 @@ pub enum ChangeOp {
     /// administrator may apply it.
     ItemRestore { collection: String, data: Record },
     /// Replace the permissions of a role, like `PUT /roles/{id}/permissions`
-    /// (`role: null` is the Public role). Always needs a person; applying is
-    /// not supported yet.
+    /// (`role: null` is the Public role). Always needs a person (an
+    /// administrator approves); the inverse restores the previous ones.
     Permission {
         role: Option<Uuid>,
         permissions: Vec<PermissionInput>,

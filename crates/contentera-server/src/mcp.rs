@@ -24,12 +24,13 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use contentera_audit::AuditService;
-use contentera_auth::{Accountability, AuthService, Budget};
+use contentera_audit::{ActivityRecord, Actor, AuditService, actions};
+use contentera_auth::{Accountability, Action, AuthService, Budget, CapabilityScope};
 use contentera_changeset::{
     ChangeOp, ChangeSet, ChangeSetService, Decision, ListFilter, PlanReport, Proposal, Status,
 };
-use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, ToolError};
+use contentera_mcp::capability::{Access, CapabilityRegistry, InvokeRecord, toolsets};
+use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, Reads, ToolError};
 use contentera_query::Output;
 use contentera_schema::{SchemaService, SchemaSnapshot};
 use serde_json::{Value, json};
@@ -44,6 +45,9 @@ use crate::{
 
 /// The adapter's [`Backend`]: every call goes through the [`Enforcer`].
 pub struct ServerBackend {
+    /// The REST handlers, for [`Reads::rest_get`] (`None` in setups
+    /// without them).
+    rest: Option<Router>,
     enforcer: Enforcer,
     schema: SchemaService,
     changesets: ChangeSetService,
@@ -60,12 +64,21 @@ impl ServerBackend {
         audit: AuditService,
     ) -> Self {
         ServerBackend {
+            rest: None,
             enforcer,
             schema,
             changesets,
             auth,
             audit,
         }
+    }
+}
+
+impl ServerBackend {
+    /// Answer [`Reads::rest_get`] with these REST routes.
+    pub fn with_rest(mut self, rest: Router) -> Self {
+        self.rest = Some(rest);
+        self
     }
 }
 
@@ -163,9 +176,13 @@ async fn tool_error(e: ApiError) -> ToolError {
 }
 
 #[async_trait]
-impl Backend for ServerBackend {
+impl Reads for ServerBackend {
     fn snapshot(&self) -> Arc<SchemaSnapshot> {
         self.schema.snapshot()
+    }
+
+    fn policy_version(&self) -> u64 {
+        self.auth.policy().snapshot().version
     }
 
     async fn readable_fields(
@@ -200,67 +217,49 @@ impl Backend for ServerBackend {
         }
     }
 
-    /// Every tool call of an agent counts against `max_tool_calls_per_day`
-    /// (ADR-015); the same refusal as REST gives, `429
-    /// agent_budget_exceeded`.
-    async fn before_tool(&self, who: &Accountability, _tool: &str) -> Result<(), ToolError> {
-        match crate::budget::consume(&self.auth, &self.audit, who, Budget::ToolCalls).await {
-            Ok(()) => Ok(()),
-            Err(e) => Err(tool_error(e).await),
+    /// The REST handler's answer for `who`: the request carries the caller
+    /// as already authenticated, so the handler's own extractors and checks
+    /// decide, exactly as for a REST client with the same credential.
+    async fn rest_get(&self, who: &Accountability, path: &str) -> Result<Value, ToolError> {
+        use tower::ServiceExt;
+        let Some(rest) = self.rest.clone() else {
+            return Err(ToolError::not_supported("this server has no REST reads"));
+        };
+        let mut req = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .map_err(|e| ToolError::internal(e.to_string()))?;
+        req.extensions_mut()
+            .insert(crate::extract::Preauthenticated(who.clone()));
+        let resp = rest
+            .oneshot(req)
+            .await
+            .map_err(|e| ToolError::internal(e.to_string()))?;
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 16 << 20)
+            .await
+            .map_err(|e| ToolError::internal(e.to_string()))?;
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if status.is_success() {
+            return Ok(body);
         }
+        let err = &body["error"];
+        let mut out = ToolError::new(
+            status.as_u16(),
+            err["code"].as_str().unwrap_or("internal_error"),
+            err["message"].as_str().unwrap_or("internal error"),
+        );
+        if let Some(d) = err.get("details") {
+            out = out.with_details(d.clone());
+        }
+        Err(out)
     }
 
-    async fn propose_changes(
-        &self,
-        who: &Accountability,
-        title: String,
-        reason: String,
-        ops: Vec<Value>,
-    ) -> Result<Value, ToolError> {
-        if who.is_anonymous() {
-            return Err(ToolError::new(
-                401,
-                "unauthenticated",
-                "proposing changes needs a credential",
-            ));
+    fn access(&self, who: &Accountability, collection: &str, action: Action) -> Access {
+        match self.enforcer.access(who, collection, action) {
+            None => Access::Denied,
+            Some((fields, presets)) => Access::Allowed { fields, presets },
         }
-        let ops = ops
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| {
-                serde_json::from_value::<ChangeOp>(v).map_err(|e| {
-                    ToolError::invalid_arguments(format!("ops[{i}] is not a valid operation: {e}"))
-                        .with_details(json!({ "op": i }))
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        // No headers here: a non-agent caller counts as a person, whose sets
-        // always wait for an explicit approval.
-        let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
-        // One proposal, whatever happens to it (ADR-015): the same budget as REST.
-        if let Err(e) =
-            crate::budget::consume(&self.auth, &self.audit, who, Budget::Proposals).await
-        {
-            return Err(tool_error(e).await);
-        }
-        let p = match self
-            .changesets
-            .propose(Proposal { title, reason, ops }, author)
-            .await
-        {
-            Ok(p) => p,
-            Err(e) => return Err(changeset_error(e).await),
-        };
-        Ok(json!({
-            "id": p.change_set.id,
-            "status": p.change_set.status,
-            "risk": p.plan.risk,
-            "applied": p.applied,
-            "decision": p.decision,
-            "next_step": next_step(&p.change_set, Some(&p.decision), p.applied),
-            "plan": plan_preview(&p.plan),
-            "change_set": change_set_view(&p.change_set),
-        }))
     }
 
     async fn get_change_set(&self, who: &Accountability, id: Uuid) -> Result<Value, ToolError> {
@@ -336,23 +335,132 @@ impl Backend for ServerBackend {
     }
 }
 
+#[async_trait]
+impl Backend for ServerBackend {
+    /// Every tool call of an agent counts against `max_tool_calls_per_day`
+    /// (ADR-015); the same refusal as REST gives, `429
+    /// agent_budget_exceeded`.
+    async fn before_tool(&self, who: &Accountability, _tool: &str) -> Result<(), ToolError> {
+        match crate::budget::consume(&self.auth, &self.audit, who, Budget::ToolCalls).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(tool_error(e).await),
+        }
+    }
+
+    async fn propose(
+        &self,
+        who: &Accountability,
+        title: String,
+        reason: String,
+        ops: Vec<ChangeOp>,
+    ) -> Result<Value, ToolError> {
+        if who.is_anonymous() {
+            return Err(ToolError::new(
+                401,
+                "unauthenticated",
+                "proposing changes needs a credential",
+            ));
+        }
+        // No headers here: a non-agent caller counts as a person, whose sets
+        // always wait for an explicit approval.
+        let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
+        // One proposal, whatever happens to it (ADR-015): the same budget as REST.
+        if let Err(e) =
+            crate::budget::consume(&self.auth, &self.audit, who, Budget::Proposals).await
+        {
+            return Err(tool_error(e).await);
+        }
+        let p = match self
+            .changesets
+            .propose(Proposal { title, reason, ops }, author)
+            .await
+        {
+            Ok(p) => p,
+            Err(e) => return Err(changeset_error(e).await),
+        };
+        Ok(json!({
+            "id": p.change_set.id,
+            "status": p.change_set.status,
+            "risk": p.plan.risk,
+            "applied": p.applied,
+            "decision": p.decision,
+            "next_step": next_step(&p.change_set, Some(&p.decision), p.applied),
+            "plan": plan_preview(&p.plan),
+            "change_set": change_set_view(&p.change_set),
+        }))
+    }
+
+    /// An agent's capability scope, read fresh on every call so that a
+    /// change applies at once.
+    async fn capability_scope(
+        &self,
+        who: &Accountability,
+    ) -> Result<Option<CapabilityScope>, ToolError> {
+        let Some(agent) = who.agent_id else {
+            return Ok(None);
+        };
+        match self.auth.get_agent(agent).await {
+            Ok(a) => Ok(a.capability_scope),
+            Err(e) => Err(tool_error(ApiError::from(e)).await),
+        }
+    }
+
+    async fn record_invoke(&self, who: &Accountability, e: InvokeRecord) {
+        let activity =
+            ActivityRecord::new(Actor::from_accountability(who), actions::CAPABILITY_INVOKE)
+                .ip(who.ip.clone())
+                .change_set(e.change_set)
+                .summary(json!({
+                    "capability": e.capability,
+                    "catalogue_version": e.catalogue_version,
+                    "arguments": e.arguments,
+                    "outcome": e.outcome,
+                    "read_only": e.read_only,
+                    "duration_ms": e.duration_ms,
+                    "result_bytes": e.result_bytes,
+                }));
+        let logged = async {
+            let mut tx = self.audit.pool().begin().await?;
+            self.audit.record(&mut tx, activity, None).await?;
+            tx.commit()
+                .await
+                .map_err(contentera_audit::AuditError::from)
+        }
+        .await;
+        if let Err(err) = logged {
+            tracing::warn!(error = %err, "could not record a capability call");
+        }
+    }
+}
+
 /// The routes, or nothing when MCP is disabled.
 pub fn routes(state: &AppState) -> Router<AppState> {
     let options = state.mcp.as_ref().clone();
     if !options.enabled {
         return Router::new();
     }
-    let backend = Arc::new(ServerBackend::new(
-        state.enforcer(),
-        state.schema.clone(),
-        state.changesets.clone(),
-        state.auth.clone(),
-        state.audit.clone(),
-    ));
-    let service = contentera_mcp::streamable_http_service(backend, options);
-    Router::new()
-        .route_service("/mcp", service)
-        .route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))
+    let backend = Arc::new(
+        ServerBackend::new(
+            state.enforcer(),
+            state.schema.clone(),
+            state.changesets.clone(),
+            state.auth.clone(),
+            state.audit.clone(),
+        )
+        .with_rest(crate::routes::rest_only(state.clone())),
+    );
+    let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
+    let handler = contentera_mcp::ContenteraMcp::with_registry(registry, options);
+    let mut router =
+        Router::new().route_service("/mcp", contentera_mcp::service_for(handler.clone()));
+    // Toolsets (ADR-020): the same server, with chosen capabilities as tools.
+    for t in toolsets::BUILT_IN {
+        router = router.route_service(
+            &format!("/mcp/t/{}", t.name),
+            contentera_mcp::service_for(handler.clone().with_toolset(t)),
+        );
+    }
+    router.route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))
 }
 
 /// A 401 with a `WWW-Authenticate: Bearer` challenge, which MCP clients use
