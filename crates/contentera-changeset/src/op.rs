@@ -21,6 +21,13 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChangeOp {
+    PluginInstall {
+        package: contentera_plugin::Package,
+    },
+    PluginRemove {
+        name: String,
+        installation: Uuid,
+    },
     /// A schema change: `{"kind": "schema", "action": "add_field", ...}`.
     Schema(SchemaOp),
     /// Create one item. The server assigns `id`, `created_at`, `updated_at`.
@@ -40,11 +47,17 @@ pub enum ChangeOp {
         draft: bool,
     },
     /// Delete one item.
-    ItemDelete { collection: String, key: Uuid },
+    ItemDelete {
+        collection: String,
+        key: Uuid,
+    },
     /// Re-insert a whole row, system columns included (`id`, `created_at`,
     /// `updated_at`). Produced as the inverse of a delete; only an
     /// administrator may apply it.
-    ItemRestore { collection: String, data: Record },
+    ItemRestore {
+        collection: String,
+        data: Record,
+    },
     /// Replace the permissions of a role, like `PUT /roles/{id}/permissions`
     /// (`role: null` is the Public role). Always needs a person (an
     /// administrator approves); the inverse restores the previous ones.
@@ -267,6 +280,8 @@ impl From<&FieldPatchJson> for FieldPatch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OpKind {
+    PluginInstall,
+    PluginRemove,
     Schema,
     ItemCreate,
     ItemUpdate,
@@ -279,6 +294,8 @@ pub enum OpKind {
 impl OpKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            OpKind::PluginInstall => "plugin_install",
+            OpKind::PluginRemove => "plugin_remove",
             OpKind::Schema => "schema",
             OpKind::ItemCreate => "item_create",
             OpKind::ItemUpdate => "item_update",
@@ -398,6 +415,8 @@ impl SchemaOp {
 impl ChangeOp {
     pub fn kind(&self) -> OpKind {
         match self {
+            ChangeOp::PluginInstall { .. } => OpKind::PluginInstall,
+            ChangeOp::PluginRemove { .. } => OpKind::PluginRemove,
             ChangeOp::Schema(_) => OpKind::Schema,
             ChangeOp::ItemCreate { .. } => OpKind::ItemCreate,
             ChangeOp::ItemUpdate { .. } => OpKind::ItemUpdate,
@@ -430,6 +449,13 @@ impl ChangeOp {
     /// One line for lists and previews.
     pub fn summary(&self) -> String {
         match self {
+            ChangeOp::PluginInstall { package } => format!(
+                "install plugin '{}' with {:?}, caller_id={}",
+                package.name, package.extensions, package.caller_id
+            ),
+            ChangeOp::PluginRemove { name, installation } => {
+                format!("remove plugin '{name}' installed by {installation}")
+            }
             ChangeOp::Schema(s) => match s {
                 SchemaOp::CreateCollection { name, fields, .. } => {
                     format!("create collection '{name}' with {} field(s)", fields.len())

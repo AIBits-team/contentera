@@ -1260,9 +1260,9 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
         "ChangeOp".into(),
         json!({
             "type": "object",
-            "description": "One operation. kind: schema (with action create_collection | drop_collection | add_field | update_field | drop_field and the body of the matching /schema endpoint), item_create {collection, data, draft?}, item_update {collection, key, data, draft?}, item_delete {collection, key}, item_restore {collection, data} (administrators), permission {role, permissions}, publish {collection, key, unpublish?}. See docs/change-sets.md.",
+            "description": "One operation. kind: schema (with action create_collection | drop_collection | add_field | update_field | drop_field and the body of the matching /schema endpoint), item_create {collection, data, draft?}, item_update {collection, key, data, draft?}, item_delete {collection, key}, item_restore {collection, data} (administrators), permission {role, permissions}, publish {collection, key, unpublish?}, plugin_install {package}, plugin_remove {name, installation}.",
             "properties": {
-                "kind": { "type": "string", "enum": ["schema", "item_create", "item_update", "item_delete", "item_restore", "permission", "publish"] },
+                "kind": { "type": "string", "enum": ["schema", "item_create", "item_update", "item_delete", "item_restore", "permission", "publish", "plugin_install", "plugin_remove"] },
                 "action": { "type": "string", "enum": ["create_collection", "drop_collection", "add_field", "update_field", "drop_field"] },
                 "collection": { "type": "string" },
                 "key": { "type": "string", "format": "uuid" },
@@ -1278,7 +1278,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
             "type": "object",
             "properties": {
                 "base_schema_version": { "type": "integer" },
-                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive"] },
+                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive", "code"] },
                 "valid": { "type": "boolean" },
                 "permitted": { "type": "boolean" },
                 "requires_human": { "type": "boolean" },
@@ -1288,7 +1288,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
                     "seq": { "type": "integer" },
                     "kind": { "type": "string" },
                     "summary": { "type": "string" },
-                    "class": { "type": "string", "enum": ["instant", "rewrite", "destructive"] },
+                    "class": { "type": "string", "enum": ["instant", "rewrite", "destructive", "code"] },
                     "affected_rows": { "type": "integer" },
                     "permission": { "type": "object", "properties": {
                         "allowed": { "type": "boolean" }, "reason": { "type": "string" } } },
@@ -1321,7 +1321,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
                 "title": { "type": "string" },
                 "reason": { "type": "string" },
                 "status": { "type": "string", "enum": ["proposed", "approved", "applied", "rejected", "failed", "undone", "superseded"] },
-                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive"] },
+                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive", "code"] },
                 "author": { "type": "object", "properties": {
                     "kind": { "type": "string", "enum": ["user", "api_token", "agent"] },
                     "id": { "type": "string", "format": "uuid" },
@@ -1371,6 +1371,16 @@ pub fn build(snapshot: &SchemaSnapshot) -> Value {
     change_set_paths(&mut paths);
     agent_paths(&mut paths);
     omni_paths(&mut paths);
+    paths.insert("/plugins/{name}/invoke".into(), json!({"post":{
+        "summary":"Invoke an approved plugin with an administrator session",
+        "parameters":[{"in":"path","name":"name","required":true,"schema":{"type":"string"}}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{
+            "type":"object","required":["kind","input"],"properties":{
+                "kind":{"enum":["item_hook","field_validator","endpoint","capability_provider"]},"input":{}
+            }}}}},
+        "responses":{"200":{"description":"Plugin JSON result"},"403":{"description":"Permission denied"},
+        "404":{"description":"Plugin missing"},"422":{"description":"Guest failed"},"503":{"description":"Host busy"}}
+    }}));
     let mut schemas = Map::new();
     fixed_schemas(&mut schemas);
     agent_schemas(&mut schemas);

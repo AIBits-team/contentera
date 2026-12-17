@@ -249,6 +249,9 @@ impl Executor<'_> {
                      approval of a person who may approve this change applies them",
                 )
             }
+            ChangeOp::PluginInstall { .. } | ChangeOp::PluginRemove { .. } => {
+                admin_only("plugin changes")
+            }
             ChangeOp::Schema(_) => admin_only("schema changes"),
             ChangeOp::ItemRestore { .. } => admin_only("restoring a row with its system columns"),
             ChangeOp::Permission { .. } => admin_only("permission changes"),
@@ -272,7 +275,49 @@ impl Executor<'_> {
         op: &ChangeOp,
         plan: &mut OpPlan,
     ) -> Result<(Option<Vec<ChangeOp>>, bool), OpFailure> {
+        if plan.class == OpClass::Code
+            && self.change_set.is_some()
+            && !self.approver.is_some_and(is_human_admin)
+        {
+            return Err(OpFailure::new(
+                "forbidden",
+                "plugin changes require administrator approval",
+            ));
+        }
         match op {
+            ChangeOp::PluginInstall { package } => {
+                let plugin = package.clone();
+                contentera_plugin::isolated(move || plugin.validate())
+                    .await
+                    .map_err(|e| OpFailure::new("invalid_plugin", e.to_string()))?;
+                let result = sqlx::query("INSERT INTO ochna_plugins(name,installation,package) VALUES ($1,$2,$3) ON CONFLICT (name) DO NOTHING")
+                    .bind(&package.name).bind(self.change_set.unwrap_or_else(Uuid::new_v4))
+                    .bind(sqlx::types::Json(package)).execute(&mut *conn).await?;
+                if result.rows_affected() != 1 {
+                    return Err(OpFailure::new("plugin_exists", "plugin already installed"));
+                }
+                plan.affected_rows = 1;
+                plan.warnings.push("Review the component and grants. Remove it with a separate plugin_remove proposal.".into());
+                Ok((None, false))
+            }
+            ChangeOp::PluginRemove { name, installation } => {
+                let result =
+                    sqlx::query("DELETE FROM ochna_plugins WHERE name=$1 AND installation=$2")
+                        .bind(name)
+                        .bind(installation)
+                        .execute(&mut *conn)
+                        .await?;
+                if result.rows_affected() != 1 {
+                    return Err(OpFailure::new(
+                        "plugin_missing",
+                        "installation no longer exists",
+                    ));
+                }
+                plan.affected_rows = 1;
+                plan.warnings
+                    .push("Reinstallation requires a new approval.".into());
+                Ok((None, false))
+            }
             ChangeOp::Schema(s) => {
                 let inverse = self.exec_schema(conn, snapshot, s, plan).await?;
                 Ok((inverse, true))
@@ -639,6 +684,7 @@ impl Executor<'_> {
 /// schema operation that fails in the dry run).
 pub(crate) fn static_class(op: &ChangeOp) -> OpClass {
     match op {
+        ChangeOp::PluginInstall { .. } | ChangeOp::PluginRemove { .. } => OpClass::Code,
         ChangeOp::ItemDelete { .. } => OpClass::Destructive,
         ChangeOp::Schema(
             SchemaOp::DropCollection { .. }

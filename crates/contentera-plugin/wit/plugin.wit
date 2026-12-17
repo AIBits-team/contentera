@@ -1,0 +1,9 @@
+package contentera:plugin@0.1.0;
+
+world plugin {
+    enum extension { item-hook, field-validator, endpoint, capability-provider }
+    /// Requires the caller_id grant. No other host or WASI imports.
+    import caller-id: func() -> string;
+    /// Input and result are UTF-8 JSON. A field validator returns a JSON boolean.
+    export invoke: func(kind: extension, input: string) -> string;
+}

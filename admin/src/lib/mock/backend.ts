@@ -1624,7 +1624,7 @@ function handleChangeSets(method: string, path: string, query: URLSearchParams, 
     if (method === 'GET') {
       const status = query.get('status');
       const risk = query.get('risk');
-      if (risk && !['instant', 'rewrite', 'destructive'].includes(risk)) fail(400, 'invalid_request', `unknown risk class '${risk}'`);
+      if (risk && !['instant', 'rewrite', 'destructive', 'code'].includes(risk)) fail(400, 'invalid_request', `unknown risk class '${risk}'`);
       return data(200, e.list(c, { status, risk, author: query.get('author'), agent: query.get('agent'), limit: Number(query.get('limit') ?? 50) }));
     }
     if (method === 'POST') {

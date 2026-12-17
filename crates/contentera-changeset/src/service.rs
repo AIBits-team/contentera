@@ -84,6 +84,22 @@ impl ChangeSetService {
     /// a person's sets wait for an explicit approve.
     pub async fn propose(&self, proposal: Proposal, author: Author) -> Result<Proposed> {
         validate_proposal(&proposal, MAX_OPS)?;
+        if proposal
+            .ops
+            .iter()
+            .any(|op| static_class(op) == OpClass::Code)
+        {
+            if !author.kind.is_human() {
+                return Err(ChangeSetError::Forbidden(
+                    "plugin changes require an administrator session".into(),
+                ));
+            }
+            if proposal.ops.len() != 1 {
+                return Err(ChangeSetError::Validation(
+                    "submit one plugin operation in its own change set".into(),
+                ));
+            }
+        }
         let (set, plan, decision) = self
             .create(
                 proposal.title,
@@ -528,7 +544,7 @@ impl ChangeSetService {
         // must not be riskier than the approver's ability covers.
         if let Some((a, level)) = approval
             && !is_human_admin(a)
-            && !level.covers(level_of(risk))
+            && (risk == OpClass::Code || !level.covers(level_of(risk)))
         {
             drop(tx); // rolls everything back; the set stays proposed
             return Err(ChangeSetError::ApprovalDenied {
@@ -816,7 +832,7 @@ pub fn level_of(class: OpClass) -> ApprovalLevel {
     match class {
         OpClass::Instant => ApprovalLevel::Instant,
         OpClass::Rewrite => ApprovalLevel::Rewrite,
-        OpClass::Destructive => ApprovalLevel::Destructive,
+        OpClass::Destructive | OpClass::Code => ApprovalLevel::Destructive,
     }
 }
 
@@ -840,6 +856,12 @@ pub fn check_approval(set: &ChangeSet, who: &Accountability, level: ApprovalLeve
             message: "you cannot approve a change set that you or your agent proposed: \
                       another approver must review it"
                 .into(),
+        });
+    }
+    if set.ops.iter().any(|o| o.class == OpClass::Code) {
+        return Err(ChangeSetError::ApprovalDenied {
+            code: "approval_level_too_low",
+            message: "plugin changes require an administrator".into(),
         });
     }
     if set.ops.iter().any(|o| o.kind == OpKind::Permission) {

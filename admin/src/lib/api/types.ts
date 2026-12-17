@@ -14,7 +14,7 @@ export const FIELD_TYPES = [
 
 export type FieldType = (typeof FIELD_TYPES)[number];
 
-export const PLAN_CLASSES = ['instant', 'rewrite', 'destructive'] as const;
+export const PLAN_CLASSES = ['instant', 'rewrite', 'destructive', 'code'] as const;
 
 /** How disruptive a migration step is. */
 export type PlanClass = (typeof PLAN_CLASSES)[number];

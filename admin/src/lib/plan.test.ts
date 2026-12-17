@@ -15,6 +15,7 @@ const s = (cls: string, op = 'op'): PlanStep => ({ op, sql: 'SELECT 1', class: c
 
 describe('classMeta', () => {
   it('maps each class to a tone and confirm requirement', () => {
+    expect(classMeta('code')).toMatchObject({ label: 'Code', tone: 'danger', requiresConfirm: true });
     expect(classMeta('instant')).toMatchObject({ label: 'Instant', tone: 'ok', requiresConfirm: false });
     expect(classMeta('rewrite')).toMatchObject({ label: 'Rewrite', tone: 'warn', requiresConfirm: true });
     expect(classMeta('destructive')).toMatchObject({ label: 'Destructive', tone: 'danger', requiresConfirm: true });
@@ -55,7 +56,7 @@ describe('plan helpers', () => {
 
   it('counts and summarises', () => {
     const plan = [s('instant'), s('instant'), s('destructive')];
-    expect(countByClass(plan)).toEqual({ instant: 2, rewrite: 0, destructive: 1 });
+    expect(countByClass(plan)).toEqual({ instant: 2, rewrite: 0, destructive: 1, code: 0 });
     expect(summarizePlan(plan)).toBe('3 steps: 2 instant, 1 destructive');
     expect(summarizePlan([s('rewrite')])).toBe('1 step: 1 rewrite');
   });
