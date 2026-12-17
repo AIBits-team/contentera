@@ -682,7 +682,17 @@ async fn an_agent_sets_up_field_limited_permissions_and_nothing_applies_until_a_
     env.cleanup().await;
 }
 
-// ------------------------------------------------- relations, hybrid
+// ------------------------------------------ relations, hybrid, micro servers
+
+async fn names_at(c: &Client, path: &str) -> Vec<String> {
+    let tools = rpc_at(c, path, "tools/list", json!({})).await;
+    tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn relations_are_typed_writable_filterable_and_expandable() {
@@ -836,5 +846,131 @@ async fn relations_are_typed_writable_filterable_and_expandable() {
             .contains("cannot write flex or hybrid"),
         "{d}"
     );
+    env.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn micro_servers_serve_one_domain_as_direct_tools() {
+    let env = Env::new().await;
+    env.article_collection().await;
+    env.article(json!({"title": "alpha"})).await;
+
+    // /mcp/d/items: the items capabilities, and nothing else.
+    let names = names_at(&env.admin, "/mcp/d/items").await;
+    assert!(
+        names.contains(&"items.article.search".to_string()),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"items.article.create".to_string()),
+        "{names:?}"
+    );
+    assert!(names.iter().all(|n| n.starts_with("items.")), "{names:?}");
+    let (v, err) = tool_at(
+        &env.admin,
+        "/mcp/d/items",
+        "items.article.search",
+        json!({}),
+    )
+    .await;
+    assert!(!err, "{v}");
+    assert_eq!(v["items"][0]["title"], "alpha", "{v}");
+
+    // /mcp/d/schema: schema capabilities only; the shortcuts and the
+    // discovery tools are not tools here.
+    let names = names_at(&env.admin, "/mcp/d/schema").await;
+    assert!(names.contains(&"schema.field.add".to_string()), "{names:?}");
+    assert!(
+        names.contains(&"schema.relation.add".to_string()),
+        "{names:?}"
+    );
+    assert!(names.iter().all(|n| n.starts_with("schema.")), "{names:?}");
+    for (tool, args) in [
+        ("items.article.search", json!({})),
+        ("invoke", json!({"name": "items.article.search"})),
+        ("search_items", json!({"collection": "article"})),
+    ] {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                         "params": {"name": tool, "arguments": args}});
+        let r = env
+            .admin
+            .request(
+                Method::POST,
+                "/mcp/d/schema",
+                &[
+                    ("content-type", "application/json"),
+                    ("accept", "application/json, text/event-stream"),
+                    ("mcp-protocol-version", "2025-11-25"),
+                    ("host", "localhost:8080"),
+                ],
+                Body::from(msg.to_string()),
+            )
+            .await;
+        assert!(r.json().get("error").is_some(), "{tool}: {}", r.json());
+    }
+    let init = rpc_at(
+        &env.admin,
+        "/mcp/d/schema",
+        "initialize",
+        json!({"protocolVersion": "2025-11-25", "capabilities": {},
+               "clientInfo": {"name": "t", "version": "1"}}),
+    )
+    .await;
+    assert!(
+        init["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("'schema' capabilities only"),
+        "{init}"
+    );
+
+    // Same permission path: a reader role sees only what it may do.
+    let role = env.role("reader").await;
+    env.permissions(
+        &role,
+        json!([{"collection": "article", "action": "read", "fields": ["title"]}]),
+    )
+    .await;
+    let (_, reader) = env.user("reader", Some(&role)).await;
+    let names = names_at(&reader, "/mcp/d/items").await;
+    assert!(
+        names.contains(&"items.article.search".to_string()),
+        "{names:?}"
+    );
+    assert!(
+        !names.contains(&"items.article.create".to_string()),
+        "{names:?}"
+    );
+    assert!(
+        names_at(&reader, "/mcp/d/schema")
+            .await
+            .iter()
+            .all(|n| !n.ends_with(".add"))
+    );
+
+    // Same audit: the call above left a capability.invoke activity.
+    let (_, b) = env
+        .admin
+        .get("/activity?action=capability.invoke&limit=100")
+        .await;
+    assert!(
+        b["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["summary"]["capability"] == "items.article.search"),
+        "{b}"
+    );
+    // Unknown domains are not served.
+    let r = env
+        .admin
+        .request(
+            Method::POST,
+            "/mcp/d/nope",
+            &[("content-type", "application/json")],
+            Body::from("{}"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     env.cleanup().await;
 }

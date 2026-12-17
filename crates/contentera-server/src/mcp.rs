@@ -491,7 +491,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .with_state(state.clone()),
     );
     let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
-    let handler = contentera_mcp::ContenteraMcp::with_registry(registry, options);
+    let handler = contentera_mcp::ContenteraMcp::with_registry(registry.clone(), options);
     let mut router =
         Router::new().route_service("/mcp", contentera_mcp::service_for(handler.clone()));
     // Toolsets (ADR-020): the same server, with chosen capabilities as tools.
@@ -499,6 +499,14 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         router = router.route_service(
             &format!("/mcp/t/{}", t.name),
             contentera_mcp::service_for(handler.clone().with_toolset(t)),
+        );
+    }
+    // Micro servers (ADR-020): one provider's capabilities as direct tools,
+    // on the same registry, permission path and audit trail.
+    for d in registry.domains() {
+        router = router.route_service(
+            &format!("/mcp/d/{d}"),
+            contentera_mcp::service_for(handler.clone().with_domain(d)),
         );
     }
     router.route_layer(middleware::from_fn_with_state(state.clone(), mcp_auth))

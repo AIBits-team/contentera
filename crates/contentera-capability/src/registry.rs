@@ -130,6 +130,18 @@ impl CapabilityRegistry {
         self
     }
 
+    /// The domains of the providers, in catalogue order, each once. Each
+    /// can be served alone as a micro server (`/mcp/d/<domain>`).
+    pub fn domains(&self) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = Vec::new();
+        for p in &self.providers {
+            if !out.contains(&p.domain()) {
+                out.push(p.domain());
+            }
+        }
+        out
+    }
+
     pub fn host(&self) -> &Arc<dyn Host> {
         &self.host
     }
