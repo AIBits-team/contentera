@@ -124,6 +124,13 @@ const browser = await chromium.launch({ executablePath: chromePath(), headless: 
 const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 let page = await context.newPage();
+
+/** Switch the portal (User | Developer) if it is not the current one. */
+const portal = async (name) => {
+  const link = page.getByRole('group', { name: 'Portal' }).getByRole('link', { name });
+  if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
+  if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
+};
 page.setDefaultTimeout(10000);
 
 const problems = [];
@@ -214,6 +221,7 @@ await step('administrator signs in and lands on the content studio', async () =>
 });
 
 await step('data model builder: create a collection with one field of every type (dry run, review, apply)', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByLabel('Collection name').fill('articles');
@@ -500,6 +508,7 @@ const editorPassword = 'editor real pass 1';
 let editorRoleId = '';
 
 await step('roles: create the Editor role and its permission matrix (fields, row filter, preset), save', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Roles & permissions' }).click();
   await page.getByTestId('toggle-role-form').click();
   await page.getByLabel('Name').fill('Editor');
@@ -587,6 +596,7 @@ await step('role names must be unique (409 role_exists is shown)', async () => {
 });
 
 await step('users: create a user with the Editor role, change role, suspend, reactivate', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'Users' }).click();
   await page.getByTestId('toggle-user-form').click();
   await page.getByLabel('Email').fill(editorEmail);
@@ -627,6 +637,7 @@ await step('users: change the role of a user, then delete the invited user; a ro
   await invited.getByRole('button', { name: 'Delete invited.real@example.com' }).click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await page.getByTestId('user-row').filter({ hasText: 'invited.real@example.com' }).waitFor({ state: 'detached' });
+  await portal('Developer');
   await page.getByRole('link', { name: 'Roles & permissions' }).click();
   await page.getByTestId('role-row').filter({ hasText: 'Editor' }).getByRole('button', { name: /Delete/ }).click();
   await page.getByTestId('confirm-dialog-confirm').click();
@@ -638,6 +649,7 @@ await step('users: change the role of a user, then delete the invited user; a ro
 let tokenSecret = '';
 let adminTokenSecret = '';
 await step('API tokens: create for the admin, secret shown once, usable with curl', async () => {
+  await portal('Developer');
   await page.getByRole('link', { name: 'API tokens' }).click();
   await page.getByLabel('Name').fill('ci pipeline');
   await page.getByTestId('create-token').click();
@@ -849,6 +861,7 @@ await step('an expired access token is refreshed transparently (short TTL server
   await rows().first().waitFor();
   const before = refreshCalls.length;
   await page.waitForTimeout((ttl + 1.5) * 1000);
+  await portal('User');
   await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).click();
   await page.getByRole('button', { name: 'Next' }).click().catch(() => {});
   await rows().first().waitFor();

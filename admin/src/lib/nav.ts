@@ -25,3 +25,64 @@ export function isActivePath(href: string, pathname: string): boolean {
   if (href === '/') return pathname === '/';
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+/** The two halves of the admin: editors work in the User portal, builders and operators in the Developer portal. */
+export type Portal = 'user' | 'developer';
+
+export const USER_HOME = '/content';
+export const DEVELOPER_HOME = '/';
+
+const USER_PREFIXES = ['/content', '/integrations', '/change-sets', '/agent'];
+const DEVELOPER_PREFIXES = ['/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
+
+const under = (prefix: string, path: string) => path === prefix || path.startsWith(`${prefix}/`);
+
+/** Which portal a path belongs to. Paths in neither (the login page) belong to the User portal. */
+export function portalForPath(path: string): Portal {
+  if (path === DEVELOPER_HOME || DEVELOPER_PREFIXES.some((p) => under(p, path))) return 'developer';
+  if (USER_PREFIXES.some((p) => under(p, path))) return 'user';
+  return 'user';
+}
+
+export type NavIconName = 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book';
+
+export interface NavLink {
+  href: string;
+  label: string;
+  icon: NavIconName;
+}
+
+export interface NavGroup {
+  /** Group heading; empty for the first, unlabelled group. */
+  title: string;
+  links: NavLink[];
+}
+
+/** Links of the User portal after the collection list (which comes from the live schema). */
+export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
+  before: [{ title: '', links: [{ href: '/agent', label: 'Assistant', icon: 'spark' }] }],
+  after: [
+    { title: 'Publishing', links: [{ href: '/integrations', label: 'Integrations', icon: 'send' }] },
+    { title: 'Review', links: [{ href: '/change-sets', label: 'Change sets', icon: 'check' }] }
+  ]
+};
+
+export const DEVELOPER_GROUPS: NavGroup[] = [
+  {
+    title: 'Build',
+    links: [
+      { href: '/', label: 'Data model', icon: 'db' },
+      { href: '/collections/new', label: 'New collection', icon: 'plus' }
+    ]
+  },
+  { title: 'Agents and MCP', links: [{ href: '/agents', label: 'Agents', icon: 'bot' }] },
+  {
+    title: 'Access',
+    links: [
+      { href: '/roles', label: 'Roles & permissions', icon: 'shield' },
+      { href: '/users', label: 'Users', icon: 'user' },
+      { href: '/tokens', label: 'API tokens', icon: 'key' }
+    ]
+  },
+  { title: 'Help', links: [{ href: '/kit', label: 'Component kit', icon: 'book' }] }
+];

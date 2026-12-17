@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isActivePath, loginUrl, safeNext } from './nav';
+import { DEVELOPER_GROUPS, USER_GROUPS, isActivePath, loginUrl, portalForPath, safeNext } from './nav';
 
 describe('safeNext', () => {
   it('accepts local paths including query and hash', () => {
@@ -38,5 +38,26 @@ describe('isActivePath', () => {
     expect(isActivePath('/roles', '/roles/public')).toBe(true);
     expect(isActivePath('/roles', '/rolesx')).toBe(false);
     expect(isActivePath('/content/a', '/content/a/new')).toBe(true);
+  });
+});
+
+describe('portalForPath', () => {
+  it('puts building and operating screens in the Developer portal', () => {
+    for (const p of ['/', '/collections/new', '/roles', '/roles/public', '/users', '/tokens', '/agents', '/kit']) {
+      expect(portalForPath(p)).toBe('developer');
+    }
+  });
+  it('puts everyday screens in the User portal', () => {
+    for (const p of ['/content', '/content/articles/42', '/integrations', '/change-sets/7', '/agent', '/login']) {
+      expect(portalForPath(p)).toBe('user');
+    }
+  });
+  it('does not confuse /agent (assistant) with /agents (developer)', () => {
+    expect(portalForPath('/agent')).toBe('user');
+    expect(portalForPath('/agents')).toBe('developer');
+  });
+  it('every nav link belongs to the portal that lists it', () => {
+    for (const g of USER_GROUPS.before.concat(USER_GROUPS.after)) for (const l of g.links) expect(portalForPath(l.href)).toBe('user');
+    for (const g of DEVELOPER_GROUPS) for (const l of g.links) expect(portalForPath(l.href)).toBe('developer');
   });
 });
