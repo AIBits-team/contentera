@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, ApiError, describeError, isMock } from '#lib/api/index.ts';
+  import { exportTemplate, importTemplate, templateLimit } from '#lib/integration-templates.ts';
   import { defaults, payload, responsePath, sources, type Channel, type Draft, type OmniAccess } from '#lib/integrations.ts';
 
   let access = $state<OmniAccess>();
   let channels = $state<Channel[]>([]);
+  let picker = $state<HTMLInputElement>();
+  let imported = $state(false);
+  let dirty = $state(false);
   let loading = $state(true);
   let editing = $state(false);
   let pending = $state('');
@@ -47,6 +51,45 @@
     idPath = 'data.id';
     urlPath = 'data.url';
     editing = open;
+    dirty = imported = false;
+  }
+
+  async function loadTemplate(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || pending) return;
+    clearFeedback();
+    pending = 'import';
+    try {
+      if (file.size > templateLimit) throw new Error('Templates must be 256 KiB or smaller.');
+      const parsed = importTemplate(await file.text());
+      if (editing && dirty && !confirm('Replace your unsaved integration with this template?')) return;
+      reset(true);
+      rows = parsed.rows;
+      bearer = parsed.bearer;
+      idPath = parsed.idPath;
+      urlPath = parsed.urlPath;
+      imported = dirty = true;
+    } catch (e) { error = describeError(e); }
+    finally { pending = ''; }
+  }
+
+  function download(channel: Channel) {
+    clearFeedback();
+    try {
+      const json = exportTemplate(channel.config);
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'contentera-http-v1.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { error = describeError(e); }
+  }
+
+  function changed() {
+    dirty = true;
+    clearFeedback();
   }
 
   function draft(): Draft {
@@ -109,15 +152,24 @@
     <h1>{editing ? 'New HTTP integration' : 'Integrations'}</h1>
     <p class="muted">{editing ? 'Send approved posts to your own service.' : 'Manage custom HTTP channels for approved posts.'}</p>
   </div>
-  {#if !editing && access?.custom_http && access.access.create_channels}
-    <button class="primary" disabled={!!pending} onclick={() => reset(true)}>+ New integration</button>
+  {#if !loading && access?.custom_http && access.access.create_channels}
+    <div class="actions">
+      <input hidden type="file" accept=".json,application/json" bind:this={picker} onchange={(e) => loadTemplate(e.currentTarget)} />
+      <button disabled={!!pending} onclick={() => picker?.click()}>Import template</button>
+      {#if !editing}
+        <button class="primary" disabled={!!pending} onclick={() => reset(true)}>+ New integration</button>
+      {/if}
+    </div>
   {/if}
 </div>
 
 {#if loading}
   <p role="status">Loading integrations…</p>
 {:else if editing}
-  <form onsubmit={submit} oninput={clearFeedback}>
+  {#if imported}
+    <p class="banner" role="status">Template loaded locally. Review the mappings and enter a new name, approved endpoint, any fixed text and credentials before testing or saving.</p>
+  {/if}
+  <form onsubmit={submit} oninput={changed}>
     <fieldset disabled={!!pending}>
       <div class="columns">
         <div class="stack">
@@ -144,14 +196,14 @@
                 <label>Source<select aria-label={'Source ' + (i+1)} bind:value={row.source}>
                   {#each Object.entries(sources) as [key, label] (key)}<option value={key}>{label}</option>{/each}
                 </select></label>
-                <button type="button" class="remove" aria-label={'Remove field ' + (i+1)} disabled={rows.length===1} onclick={() => {rows.splice(i,1);clearFeedback();}}>×</button>
+                <button type="button" class="remove" aria-label={'Remove field ' + (i+1)} disabled={rows.length===1} onclick={() => {rows.splice(i,1);changed();}}>×</button>
               </div>
               {#if row.source === 'literal'}
-                <label>Fixed text<input bind:value={row.literal} /></label>
+                <label>Fixed text<input required={imported} bind:value={row.literal} /></label>
                 <p class="hint">Channel readers can see this text. Keep secrets in the access token field.</p>
               {/if}
             {/each}
-            <button type="button" class="link" onclick={() => {rows.push({key:'',source:'post.link',literal:''});clearFeedback();}}>+ Add field</button>
+            <button type="button" class="link" onclick={() => {rows.push({key:'',source:'post.link',literal:''});changed();}}>+ Add field</button>
           </section>
           <section>
             <h2><span>3</span> Response fields</h2>
@@ -197,10 +249,12 @@
         <div class="heading">
           <div><h2>{channel.name}</h2><p class="muted">POST · {channel.config.endpoint}</p></div>
           <strong>{channel.status}</strong>
+          <button disabled={!!pending} onclick={() => download(channel)}>Export template</button>
           {#if access?.access.update_channels && access.custom_http}
             <button disabled={!!pending} onclick={() => validate(channel)}>{pending === channel.id ? 'Testing…' : 'Test connection'}</button>
           {/if}
         </div>
+        <p class="hint">Templates include field mappings and authentication method. Names, endpoints, fixed text values and credentials stay out of the file.</p>
         <details><summary>View mappings</summary><pre>{JSON.stringify({payload:channel.config.payload,response:channel.config.response},null,2)}</pre></details>
       </section>
     {/each}
