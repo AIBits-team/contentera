@@ -45,16 +45,26 @@ import {
 import {
   COLLECTION_IDENT,
   annotation,
+  inverseOn,
+  junctionName,
+  keyField,
+  keyFieldDef,
+  managedField,
   normaliseField,
+  normaliseRelation,
   planAddField,
+  planAddRelation,
   planCreate,
   planDropCollection,
   planDropField,
+  planDropRelation,
   planPatchField,
+  planUpdateRelation,
   planWorkflow,
   statusIndex,
   workflowFields,
   validateField,
+  validateRelation,
   worstClass,
   type MockOperation
 } from './schema';
@@ -525,7 +535,33 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       if (fields.some((f) => isWorkflowField(f.name))) return validation('A field already uses a workflow field name');
       fields.push(...workflowFields());
     }
-    const ops = planCreate(name, fields);
+    // Typed relations (ADR-019): declared next to the fields, typed collections only.
+    const rawRelations = b.relations === undefined ? [] : b.relations;
+    if (!Array.isArray(rawRelations)) return validation('relations must be an array');
+    const relations: Relation[] = [];
+    const allFields = [...fields];
+    for (const rawRelation of rawRelations as Record<string, unknown>[]) {
+      const relation = normaliseRelation(rawRelation);
+      const problem = validateRelation(relation, {
+        source: null,
+        sourceName: name,
+        fields: allFields,
+        collections: state.collections,
+        existing: relations
+      });
+      if (problem) return validation(problem);
+      const key = keyField(relation);
+      if (key) {
+        const declared = allFields.find((f) => f.name === key);
+        if (declared && (declared.type !== 'uuid' || (declared.default !== null && declared.default !== undefined))) {
+          return validation(`field '${key}' cannot be the key of relation '${relation.name}': it must be a uuid without a default`);
+        }
+        if (!declared) allFields.push(keyFieldDef(relation));
+      }
+      relations.push(relation);
+    }
+    const ops = planCreate(name, allFields);
+    for (const relation of relations) ops.push(...planAddRelation(name, relation, { created: true }));
     if (workflow === 'draft_publish') ops.push(statusIndex(name, 'instant'));
     return change({
       ops,
@@ -533,11 +569,18 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       confirm,
       status: 201,
       apply: () => {
-        const col: Collection = { id: uuid(), name, workflow, fields: fields.map((f) => ({ ...f, id: uuid() })) };
+        const col: Collection = { id: uuid(), name, workflow, fields: allFields.map((f) => ({ ...f, id: uuid() })) };
         const description = annotation(b.description);
         const hint = annotation(b.agent_hint);
         if (description) col.description = description;
         if (hint) col.agent_hint = hint;
+        if (relations.length) {
+          col.relations = relations.map((r) => {
+            const saved: Relation = { ...r, id: uuid() };
+            if (saved.kind === 'many_to_many') saved.junction = junctionName(name, saved.name);
+            return saved;
+          });
+        }
         state.collections.push(col);
         state.collections.sort((a, c) => a.name.localeCompare(c.name));
         state.items[name] = [];
@@ -554,6 +597,12 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     const err = validateField(field);
     if (err) return validation(err);
     if (col.fields.some((f) => f.name === field.name)) return fail(409, 'conflict', `field '${field.name}' already exists`);
+    if (inverseOn(col, field.name, state.collections)) {
+      return fail(409, 'conflict', `'${field.name}' is the inverse side of a relation pointing at '${col.name}'`);
+    }
+    if ((col.relations ?? []).some((r) => r.name === field.name)) {
+      return validation(`'${field.name}' is already a relation of '${col.name}'`);
+    }
     const rows = state.items[col.name]?.length ?? 0;
     return change({
       ops: planAddField(col.name, field),
@@ -580,6 +629,10 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     if (col.workflow === 'draft_publish' && isWorkflowField(fname)) return validation('The workflow manages this field');
     const old = col.fields.find((f) => f.name === fname);
     if (!old) return fail(404, 'not_found', `unknown field '${fname}'`);
+    const owner = managedField(col, fname);
+    if (owner && method === 'DELETE') {
+      return validation(`'${fname}' is the key of relation '${owner.name}': drop the relation instead`);
+    }
     if (method === 'DELETE') {
       return change({
         ops: planDropField(col.name, fname),
@@ -604,7 +657,21 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     };
     const err = validateField(next);
     if (err) return validation(err);
+    if (owner) {
+      const structural =
+        next.name !== old.name ||
+        next.type !== old.type ||
+        next.nullable !== old.nullable ||
+        next.unique !== old.unique ||
+        JSON.stringify(next.default) !== JSON.stringify(old.default);
+      if (structural) {
+        return validation(`'${fname}' is the key of relation '${owner.name}': change the relation instead`);
+      }
+    }
     if (next.name !== old.name && col.fields.some((f) => f.name === next.name)) return validation(`duplicate field name '${next.name}'`);
+    if (next.name !== old.name && (col.relations ?? []).some((r) => r.name === next.name)) {
+      return validation(`'${next.name}' is already a relation of '${col.name}'`);
+    }
     return change({
       ops: planPatchField(col.name, old, next),
       dryRun,
@@ -617,6 +684,143 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
             item[next.name] = item[fname];
             delete item[fname];
           }
+        }
+        return col;
+      }
+    });
+  }
+
+  /* ------------------------------------------------------ relations (ADR-019) */
+
+  const relationsPath = /^\/schema\/collections\/([^/]+)\/relations$/.exec(path);
+  if (method === 'POST' && relationsPath) {
+    const col = collectionOf(decodeURIComponent(relationsPath[1]));
+    bodyObject(body);
+    const relation = normaliseRelation(b);
+    if ((col.relations ?? []).some((r) => r.name === relation.name)) {
+      return fail(409, 'conflict', `relation '${relation.name}' already exists on '${col.name}'`);
+    }
+    const problem = validateRelation(relation, {
+      source: col,
+      sourceName: col.name,
+      fields: col.fields,
+      collections: state.collections
+    });
+    if (problem) return validation(problem);
+    const key = keyField(relation);
+    const declared = key ? col.fields.find((f) => f.name === key) : undefined;
+    if (key && declared && (declared.type !== 'uuid' || (declared.default !== null && declared.default !== undefined))) {
+      return validation(`field '${key}' cannot be the key of relation '${relation.name}': it must be a uuid without a default`);
+    }
+    const adopt = declared !== undefined;
+    const rows = state.items[col.name]?.length ?? 0;
+    return change({
+      ops: planAddRelation(col.name, relation, { adopt }),
+      dryRun,
+      confirm,
+      status: 201,
+      precheck: () => {
+        if (relation.kind !== 'many_to_one') return;
+        if (relation.required && rows > 0) {
+          throw new HttpError(409, 'migration_failed', `cannot add a required relation to '${col.name}': the table has ${rows} rows`);
+        }
+        if (adopt && key) {
+          const known = new Set((state.items[relation.target] ?? []).map((i) => String(i.id)));
+          const dangling = (state.items[col.name] ?? []).some((i) => i[key] != null && !known.has(String(i[key])));
+          if (dangling) {
+            throw new HttpError(
+              409,
+              'migration_failed',
+              `cannot adopt '${key}': a row names an item of '${relation.target}' that does not exist`
+            );
+          }
+        }
+      },
+      apply: () => {
+        const saved: Relation = { ...relation, id: uuid() };
+        if (saved.kind === 'many_to_many') saved.junction = junctionName(col.name, saved.name);
+        col.relations = [...(col.relations ?? []), saved];
+        if (key && !adopt) {
+          col.fields.push({ ...keyFieldDef(relation), id: uuid() });
+          for (const item of state.items[col.name] ?? []) item[key] = null;
+        } else if (key && declared) {
+          declared.nullable = !relation.required;
+        }
+        if (saved.kind === 'many_to_many') {
+          for (const item of state.items[col.name] ?? []) item[saved.name] = [];
+        }
+        return col;
+      }
+    });
+  }
+
+  const relationPath = /^\/schema\/collections\/([^/]+)\/relations\/([^/]+)$/.exec(path);
+  if (relationPath && (method === 'PATCH' || method === 'DELETE')) {
+    const col = collectionOf(decodeURIComponent(relationPath[1]));
+    const rname = decodeURIComponent(relationPath[2]);
+    const before = (col.relations ?? []).find((r) => r.name === rname);
+    if (!before) return fail(404, 'not_found', `unknown relation '${rname}' on '${col.name}'`);
+    if (method === 'DELETE') {
+      return change({
+        ops: planDropRelation(col.name, before),
+        dryRun,
+        confirm,
+        status: 200,
+        apply: () => {
+          col.relations = (col.relations ?? []).filter((r) => r !== before);
+          const key = keyField(before);
+          if (key) {
+            const field = col.fields.find((f) => f.name === key);
+            if (field) field.nullable = true; // the column stays, as an ordinary uuid field
+          } else {
+            for (const item of state.items[col.name] ?? []) delete item[before.name];
+          }
+          return col;
+        }
+      });
+    }
+    bodyObject(body);
+    const patchKeys = ['on_delete', 'required', 'inverse', 'description', 'agent_hint'] as const;
+    if (!patchKeys.some((k) => k in b)) return validation('nothing to change');
+    const after: Relation = { ...before };
+    if ('on_delete' in b) after.on_delete = b.on_delete as Relation['on_delete'];
+    if ('required' in b) after.required = b.required === true;
+    for (const k of ['inverse', 'description', 'agent_hint'] as const) {
+      if (!(k in b)) continue;
+      const value = annotation(b[k]);
+      if (value) after[k] = value;
+      else delete after[k];
+    }
+    const problem = validateRelation(after, {
+      source: col,
+      sourceName: col.name,
+      fields: col.fields,
+      collections: state.collections,
+      existing: (col.relations ?? []).filter((r) => r !== before)
+    });
+    if (problem) return validation(problem);
+    const key = keyField(after);
+    return change({
+      ops: planUpdateRelation(col.name, before, after),
+      dryRun,
+      confirm,
+      status: 200,
+      precheck: () => {
+        if (!after.required || before.required || !key) return;
+        if ((state.items[col.name] ?? []).some((i) => i[key] == null)) {
+          throw new HttpError(
+            409,
+            'migration_failed',
+            `cannot make '${col.name}.${after.name}' required: a row has no ${key}`
+          );
+        }
+      },
+      apply: () => {
+        const next: Relation = { ...after, id: before.id, junction: before.junction };
+        col.relations = (col.relations ?? []).map((r) => (r === before ? next : r));
+        if (key) {
+          const field = col.fields.find((f) => f.name === key);
+          if (field) field.nullable = !next.required;
         }
         return col;
       }
@@ -654,8 +858,19 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
   }
   if (method === 'DELETE' && colPath) {
     const col = collectionOf(decodeURIComponent(colPath[1]));
+    const incoming = state.collections.flatMap((c) =>
+      c === col ? [] : (c.relations ?? []).filter((r) => r.target === col.name).map((r) => `${c.name}.${r.name}`)
+    );
+    if (incoming.length) {
+      return fail(409, 'conflict', `cannot drop '${col.name}': ${incoming.join(', ')} targets it`);
+    }
     return change({
-      ops: planDropCollection(col.name),
+      ops: [
+        ...(col.relations ?? [])
+          .filter((r) => r.kind === 'many_to_many')
+          .flatMap((r) => planDropRelation(col.name, r)),
+        ...planDropCollection(col.name)
+      ],
       dryRun,
       confirm,
       status: 200,
