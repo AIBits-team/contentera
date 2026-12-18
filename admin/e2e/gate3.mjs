@@ -17,6 +17,7 @@
  * Environment (real mode): CONTENTERA_URL, CONTENTERA_ADMIN_EMAIL, CONTENTERA_ADMIN_PASSWORD, REAL_ADMIN_PORT (5181), REAL_DIR (build-real)
  * Common: GATE3_SHOTS (default /tmp/contentera-agentui-shots), CHROME_PATH
  */
+import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -70,6 +71,13 @@ function chromePath() {
 let failures = 0;
 const results = [];
 let page;
+
+/** Switch the portal (User | Developer) if it is not the current one. */
+const portal = async (name) => {
+  const link = page.getByRole('group', { name: 'Portal' }).getByRole('link', { name });
+  if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
+  if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
+};
 async function step(name, fn) {
   try {
     await fn();
@@ -78,8 +86,8 @@ async function step(name, fn) {
   } catch (e) {
     failures += 1;
     results.push(['FAIL', name]);
+    await failureShot(page, join(shots, `${mode}-FAIL-${results.length}.png`));
     console.log(`  FAIL ${name}\n       ${String(e?.message ?? e).split('\n').slice(0, 8).join('\n       ')}`);
-    await page?.screenshot({ path: join(shots, `${mode}-FAIL-${results.length}.png`), fullPage: true }).catch(() => {});
   }
 }
 const expect = (cond, message) => {
@@ -225,13 +233,14 @@ if (real) {
 
 await step('the Editor signs in: the review menu is there, administration is not', async () => {
   await signIn(PEOPLE.editor);
-  expect((await page.locator('nav[aria-label=Main]').innerText()).includes('Agent panel'), 'agent panel in the nav');
+  expect((await page.locator('nav[aria-label=Main]').innerText()).includes('Assistant'), 'agent panel in the nav');
   expect((await nav('Change sets').count()) === 1, 'change sets in the nav');
   expect(!(await page.locator('nav[aria-label=Main]').innerText()).includes('Administration'), 'an Editor sees no administration menu');
 });
 
 await step('agent panel: the Editor sees their agent, its autonomy and its budgets', async () => {
-  await nav('Agent panel').click();
+  await portal('User');
+  await nav('Assistant').click();
   await page.getByTestId('agent-card').waitFor();
   expect((await text('agent-name')).includes('Content assistant'), 'agent name');
   expect((await text('agent-autonomy')) === 'draft', 'autonomy');
@@ -239,6 +248,7 @@ await step('agent panel: the Editor sees their agent, its autonomy and its budge
   expect(/0 of 200/.test(await text('budget-calls')), `tool call budget: ${await text('budget-calls')}`);
   expect((await text('runner')).includes('Scripted'), 'the scripted runner answers');
   await shot('01-agent-panel');
+  await checkAccessibility(page);
 });
 
 await step('the Editor gives the agent token and asks for a subtitle field', async () => {
@@ -271,6 +281,7 @@ await step('the budget meter moved: 1 proposal and 3 tool calls were counted', a
 });
 
 await step('the subtitle field is NOT live yet (the Editor cannot create items with it)', async () => {
+  await portal('User');
   await nav('articles').click();
   await page.getByTestId('new-item').click();
   await page.locator('form').first().waitFor();
@@ -278,8 +289,10 @@ await step('the subtitle field is NOT live yet (the Editor cannot create items w
 });
 
 await step('review screen: plain-language summary, risk instant, and the Editor cannot approve their own agent\'s change', async () => {
-  await nav('Agent panel').click();
+  await portal('User');
+  await nav('Assistant').click();
   await page.getByTestId('proposal').waitFor().catch(() => {});
+  await portal('User');
   await nav('Change sets').click();
   await page.getByTestId('change-set-row').first().waitFor();
   expect((await page.getByTestId('change-set-row').count()) === 1, 'one change set in the list');
@@ -299,6 +312,7 @@ await step('review screen: plain-language summary, risk instant, and the Editor 
   await page.getByText('Preview of the technical steps').click();
   expect(/add_column/.test(await text('preview')), 'the plan preview shows the technical step');
   await shot('03-review-as-editor');
+  await checkAccessibility(page);
 });
 
 await step('the Editor signs out; the Reviewer (not an administrator) signs in', async () => {
@@ -308,6 +322,7 @@ await step('the Editor signs out; the Reviewer (not an administrator) signs in',
 });
 
 await step('change sets list: filter by status and risk finds the proposal', async () => {
+  await portal('User');
   await nav('Change sets').click();
   await page.getByTestId('change-set-row').first().waitFor();
   await page.getByLabel('Status').selectOption('applied');
@@ -339,6 +354,7 @@ await step('the Reviewer approves it in the review screen and it is applied', as
 });
 
 await step('the field shows in the content form', async () => {
+  await portal('User');
   await nav('articles').click();
   await page.getByTestId('new-item').click();
   await page.locator('label', { hasText: /^\s*subtitle/ }).first().waitFor({ timeout: 15000 });
@@ -371,6 +387,7 @@ if (real) {
 }
 
 await step('undo from the same review screen removes the field again', async () => {
+  await portal('User');
   await nav('Change sets').click();
   await page.getByLabel('Status').selectOption('applied');
   await page.getByTestId('change-set-link').first().click();
@@ -385,6 +402,7 @@ await step('undo from the same review screen removes the field again', async () 
 });
 
 await step('after the undo the content form has no subtitle and REST agrees', async () => {
+  await portal('User');
   await nav('articles').click();
   await page.getByTestId('new-item').click();
   await page.locator('form').first().waitFor();
@@ -405,6 +423,7 @@ await step('after the undo the content form has no subtitle and REST agrees', as
 await step('responsive: the review screen and the agent panel fit a phone', async () => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByRole('button', { name: 'Menu' }).click();
+  await portal('User');
   await nav('Change sets').click();
   await page.getByTestId('list-empty').or(page.getByTestId('change-set-row').first()).waitFor();
   await page.getByTestId('change-set-row').first().waitFor();
@@ -422,6 +441,7 @@ for (const p of bad.slice(0, 15)) console.log(`  ${p}`);
 console.log(`screenshots: ${shots}`);
 console.log(`${results.filter((r) => r[0] === 'ok').length} passed, ${failures} failed`);
 
+if (bad.length) await failureShot(page, join(shots, `${mode}-FAIL-console.png`));
 await browser.close();
 server.close();
 process.exit(failures > 0 || bad.length > 0 ? 1 : 0);

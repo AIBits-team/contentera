@@ -1,5 +1,9 @@
 <script lang="ts">
-  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import { PageHeader, Button, Badge } from '#lib/components/kit/index.ts';
+  import McpServers from '../developer/McpServers.svelte';
+  import EvalRun from '../developer/EvalRun.svelte';
+  import { t } from '#lib/overview.ts';
+  import { budgetState } from '#lib/developer.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import {
@@ -34,8 +38,8 @@
   let busyRow = $state<string | null>(null);
   let rowError = $state<Record<string, string>>({});
 
-  type FormState = { name: string; description: string; owner_user_id: string; autonomy_level: AutonomyLevel; cap_role_id: string; max_runs: string; max_calls: string };
-  const emptyForm = (): FormState => ({ name: '', description: '', owner_user_id: auth.user?.id ?? '', autonomy_level: 'draft', cap_role_id: '', max_runs: '', max_calls: '' });
+  type FormState = { name: string; description: string; owner_user_id: string; autonomy_level: AutonomyLevel; cap_role_id: string; max_runs: string; max_calls: string; max_tokens: string };
+  const emptyForm = (): FormState => ({ name: '', description: '', owner_user_id: auth.user?.id ?? '', autonomy_level: 'draft', cap_role_id: '', max_runs: '', max_calls: '', max_tokens: '' });
   /** null = form hidden; '' = creating; otherwise the id of the agent being edited. */
   let editing = $state<string | null>(null);
   let form = $state<FormState>(emptyForm());
@@ -86,7 +90,7 @@
     }
   }
 
-  onMount(() => void load());
+  onMount(() => { if (auth.isAdmin) void load(); });
 
   function startCreate() {
     form = emptyForm();
@@ -102,6 +106,7 @@
       autonomy_level: a.autonomy_level,
       cap_role_id: a.cap_role_id ?? '',
       max_runs: a.max_runs_per_day === null ? '' : String(a.max_runs_per_day),
+      max_tokens: a.max_tokens_per_day == null ? '' : String(a.max_tokens_per_day),
       max_calls: a.max_tool_calls_per_day == null ? '' : String(a.max_tool_calls_per_day)
     };
     editing = a.id;
@@ -117,13 +122,14 @@
       return;
     }
     const budget = (text: string): number | null | undefined => {
-      if (!text.trim()) return null;
+      if (text == null || String(text).trim() === '') return null;
       const n = Number(text);
-      return Number.isInteger(n) && n >= 0 ? n : undefined;
+      return Number.isSafeInteger(n) && n >= 0 ? n : undefined;
     };
     const runs = budget(form.max_runs);
     const calls = budget(form.max_calls);
-    if (runs === undefined || calls === undefined) {
+    const modelTokens = budget(form.max_tokens);
+    if (modelTokens === undefined || runs === undefined || calls === undefined) {
       formError = 'A daily budget is a whole number, or empty for no limit.';
       return;
     }
@@ -135,6 +141,7 @@
       autonomy_level: form.autonomy_level,
       cap_role_id: form.cap_role_id || null,
       max_runs_per_day: runs,
+      max_tokens_per_day: modelTokens,
       max_tool_calls_per_day: calls
     };
     try {
@@ -271,28 +278,26 @@
 </script>
 
 <svelte:head>
-  <title>Agents · Contentera admin</title>
+  <title>{t('Agents and MCP')} · Contentera admin</title>
 </svelte:head>
 
 <AdminOnly>
-  <PageHeader title="Agents">
+  <PageHeader title={t('Agents and MCP')}>
     {#snippet actions()}
       {#if editing === null}
-        <button type="button" class="primary" onclick={startCreate} data-testid="new-agent">New agent</button>
+        <Button onclick={load} busy={loading}>{t('Refresh')}</Button>
+        <Button variant="primary" onclick={startCreate} data-testid="new-agent">{t('New agent')}</Button>
       {/if}
     {/snippet}
   </PageHeader>
-  <p class="muted lead">
-    An agent acts on behalf of its owner. It can do only what <strong>both</strong> the owner's role and its cap role allow, and is
-    never an administrator unless both are administrator roles. Its tokens (<code>Bearer contentera_agt_…</code>) expire after 24 hours by
-    default.
-  </p>
-
   {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 
   {#if editing !== null}
     <form class="card form" onsubmit={save} novalidate data-testid="agent-form">
-      <h2>{editing ? 'Edit agent' : 'New agent'}</h2>
+      <h2>{editing ? t('Edit agent') : t('New agent')}</h2>
+      <p class="muted lead">
+        {t("An agent can only use permissions shared by its owner and its cap role. Both must be administrators to grant administrator access. Agent tokens expire after 24 hours by default.")}
+      </p>
       <div class="grid">
         <div class="field">
           <label for="a-name">Name</label>
@@ -324,6 +329,11 @@
       </div>
       <div class="grid">
         <div class="field">
+          <label for="a-tokens">{t('Model tokens per day')}</label>
+          <input id="a-tokens" type="number" min="0" step="1" bind:value={form.max_tokens} placeholder={t('no limit')} />
+          <p class="muted small">{t('Reported by the agent runtime. Limits reset at 00:00 UTC.')}</p>
+        </div>
+        <div class="field">
           <label for="a-runs">Proposals per day</label>
           <input id="a-runs" type="number" min="0" step="1" bind:value={form.max_runs} placeholder="no limit" data-testid="budget-runs" />
           <p class="muted small">Change sets the agent may propose per UTC day.</p>
@@ -351,34 +361,44 @@
   {:else if loading}
     <p class="muted" role="status">Loading agents…</p>
   {:else}
-    <div class="table-wrap">
+    <section class="card roster">
+      <h2>{t('Agents')}</h2>
+      <p class="muted">{t('Daily usage resets at 00:00 UTC. Near budget starts at 80% of any limit.')}</p>
+    <div class="table-wrap" role="region" aria-label={t('Agent budgets and actions')}>
       <table class="data" data-testid="agents-table">
         <caption class="visually-hidden">Agents</caption>
         <thead>
-          <tr><th>Name</th><th>Owner</th><th>Autonomy</th><th>Cap role</th><th>Today</th><th>Status</th><th>Created</th><th><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th>{t('Agent')}</th><th>{t('Cap role')}</th><th>{t('Autonomy')}</th><th>{t('Tokens today')}</th><th>{t('Runs / calls')}</th><th>{t('Status')}</th><th><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           {#each agents as a (a.id)}
+            {@const state = budgetState(a)}
             <tr data-testid="agent-row">
               <td>
                 <strong>{a.name}</strong>
+                <div class="muted desc">{emailOf(a.owner_user_id)}</div>
+                <div class="muted desc">{t('Created ')}{formatTimestamp(a.created_at)}</div>
                 {#if a.description}<div class="muted desc">{a.description}</div>{/if}
                 {#if rowError[a.id]}<div class="field-error" role="alert">{rowError[a.id]}</div>{/if}
               </td>
-              <td>{emailOf(a.owner_user_id)}</td>
-              <td><span class="tag">{a.autonomy_level}</span></td>
-              <td>
+              <td data-label={t('Cap role')}>
                 {roleName(a.cap_role_id)}
                 {#if uselessWithoutCap(a.owner_user_id, a.cap_role_id)}<span class="tag warn" title="Admin owner without a cap role: no content rights">no access</span>{/if}
               </td>
-              <td class="usage" data-testid="agent-usage">
+              <td data-label={t('Autonomy')}><Badge>{a.autonomy_level}</Badge></td>
+              <td data-label={t('Tokens today')}>
+                <div class="usage">{a.usage?.tokens?.toLocaleString() ?? t('No data yet')} / {a.max_tokens_per_day?.toLocaleString() ?? '∞'}</div>
+                {#if a.usage?.tokens != null && a.max_tokens_per_day}
+                  <progress aria-label={t('Token usage for ') + a.name} max={a.max_tokens_per_day} value={Math.min(a.usage.tokens,a.max_tokens_per_day)}></progress>
+                {/if}
+              </td>
+              <td data-label={t('Runs / calls')} class="usage" data-testid="agent-usage">
                 {#if a.usage}
                   {a.usage.proposals}/{a.max_runs_per_day ?? '∞'} proposals<br />
                   {a.usage.tool_calls}/{a.max_tool_calls_per_day ?? '∞'} calls
                 {:else}–{/if}
               </td>
-              <td><span class="tag" class:ok={a.status === 'active'} class:warn={a.status === 'paused'}>{a.status}</span></td>
-              <td>{formatTimestamp(a.created_at)}</td>
+              <td data-label={t('Status')}><Badge tone={state === 'active' ? 'ok' : 'warn'}>{state}</Badge></td>
               <td class="row-actions">
                 <button type="button" class="small" onclick={() => startEdit(a)} aria-label="Edit agent {a.name}">Edit</button>
                 <button type="button" class="small" disabled={busyRow === a.id} onclick={() => togglePause(a)} aria-label="{a.status === 'active' ? 'Pause' : 'Resume'} agent {a.name}">
@@ -389,11 +409,12 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="8" class="empty">No agents yet.</td></tr>
+            <tr><td colspan="7" class="empty">{t('No agents yet.')}</td></tr>
           {/each}
         </tbody>
       </table>
     </div>
+    </section>
   {/if}
 
   {#if tokensOf}
@@ -496,6 +517,10 @@
     <p>The agent and all its tokens are deleted. This cannot be undone.</p>
     {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
+  <div class="panels">
+    <McpServers compact />
+    <EvalRun compact />
+  </div>
 </AdminOnly>
 
 <style>
@@ -562,10 +587,24 @@
   .secret > button {
     justify-self: start;
   }
-  .row-actions {
-    text-align: right;
-    white-space: nowrap;
+  .row-actions { min-width:9rem; text-align:right; }
+  .row-actions button { margin:.125rem; }
+  .roster h2 { margin:0; font-size:var(--text-lg); }
+  .roster p { font-size:var(--text-sm); }
+  .roster .table-wrap { position:relative; }
+  .roster td { overflow-wrap:anywhere; }
+  .roster td:first-child { min-width:10rem; }
+  @media (max-width: 68rem) {
+    .roster thead { position:absolute; clip-path:inset(100%); width:1px; overflow:hidden; }
+    .roster table, .roster tbody, .roster tr { display:block; }
+    .roster tr + tr { border-top:1px solid var(--border); }
+    .roster table.data td { display:block; border:0; padding:.4rem .75rem; }
+    .roster td[data-label]::before { content:attr(data-label); color:var(--text-muted); display:block; font-size:var(--text-sm); }
+    .roster .row-actions { text-align:left; }
   }
+  .usage { white-space:nowrap; }
+  progress { width:100%; height:.7rem; accent-color:var(--accent); }
+  .panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:1rem; margin-top:1rem; }
   .desc {
     font-size: 0.875em;
   }

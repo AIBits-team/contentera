@@ -13,6 +13,7 @@
  *  - `simulateRemoteChange()` bumps the schema version; `expireAccessTokens()` makes every
  *    access token expire so the refresh path can be tried
  */
+import type { Detail, Delivery } from '../omni';
 import {
   APPROVAL_LEVELS,
   AUTONOMY_LEVELS,
@@ -86,6 +87,8 @@ interface StoredAgentToken extends AgentToken {
 interface MockState {
   version: number;
   nodeId: string;
+  requests: number;
+  calls: { at: string; summary: { capability: string; outcome: string; duration_ms: number } }[];
   collections: Collection[];
   items: Record<string, Item[]>;
   drafts: Map<string, { version: number; patch: Record<string, unknown> }>;
@@ -95,6 +98,7 @@ interface MockState {
   permissions: Record<string, Permission[]>;
   users: MockAccount[];
   channels: Record<string, unknown>[];
+  posts: Detail[];
   tokens: StoredToken[];
   agents: Agent[];
   agentTokens: StoredAgentToken[];
@@ -148,14 +152,14 @@ function freshState(opts: MockOptions = {}): MockState {
   const created = '2026-01-01T09:00:00.000Z';
   const next: MockState = {
     version: 1,
-    nodeId: 'mock-node-1',
+    nodeId: 'mock-node-1', requests: 0, calls: [],
     collections: seed.collections,
     items: seed.items,
     drafts: new Map(), revisions: new Map(), revisionId: 0,
     roles: seed.roles,
     permissions: seed.permissions,
     users: seed.users,
-    channels: [],
+    channels: [], posts: [],
     tokens: [],
     agents: seed.agents,
     agentTokens: seed.agentTokens.map((t, i) => ({
@@ -1533,7 +1537,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
       };
       applyAgentFields(agent, b);
       state.agents.push(agent);
-      return data(201, agent);
+      return data(201, withUsage(agent));
     }
     return null;
   }
@@ -1546,7 +1550,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
       if (Object.keys(b).length === 0) fail(400, 'invalid_operation', 'nothing to update');
       applyAgentFields(agent, b);
       agent.updated_at = nowIso();
-      return data(200, agent);
+      return data(200, withUsage(agent));
     }
     if (method === 'DELETE') {
       state.agents = state.agents.filter((a) => a !== agent);
@@ -1558,7 +1562,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
   if ((sub === 'pause' || sub === 'resume') && method === 'POST' && !tokenId) {
     agent.status = sub === 'pause' ? 'paused' : 'active';
     agent.updated_at = nowIso();
-    return data(200, agent);
+    return data(200, withUsage(agent));
   }
   if (sub !== 'tokens') return null;
   if (!tokenId) {
@@ -1664,6 +1668,7 @@ const rpcResult = (id: unknown, result: unknown) => json(200, { jsonrpc: '2.0', 
 
 function handleMcp(method: string, path: string, body: unknown, p: Principal): Response | null {
   if (path !== '/mcp') return null;
+  state.requests++;
   if (method !== 'POST') return json(405, errorBody('method_not_allowed', 'the MCP endpoint takes POST requests'));
   const me = requireUser(p);
   const b = isObj(body) ? body : {};
@@ -1671,12 +1676,21 @@ function handleMcp(method: string, path: string, body: unknown, p: Principal): R
   const params = isObj(b.params) ? b.params : {};
   const answer = (res: Response) => res;
   const fromTool = (run: () => unknown): Response => {
+    const start = performance.now();
+    const record = (outcome: string) => {
+      state.calls.unshift({ at: new Date().toISOString(), summary: {
+        capability: String(params.name), outcome, duration_ms: Math.round(performance.now() - start)
+      } });
+      if (state.calls.length > 100) state.calls.pop();
+    };
     try {
       const value = run();
+      record('ok');
       return json(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, isError: false } });
     } catch (err) {
       const he = err instanceof EngineError ? err : err instanceof HttpError ? err : null;
       if (!he) throw err;
+      record(he.code);
       const error = { code: he.code, message: he.message, status: he.status, ...(he.details === undefined ? {} : { details: he.details }) };
       return json(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ error }) }], structuredContent: { error }, isError: true } });
     }
@@ -1752,6 +1766,9 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   const query = url.searchParams;
   const headers = new Headers(init?.headers);
 
+  if (method === 'GET' && path === '/metrics') {
+    return new Response(`contentera_mcp_requests_total{node="${state.nodeId}"} ${state.requests}\n`);
+  }
   if (method === 'GET' && path === '/health') return json(200, { status: 'ok' });
   if (method === 'GET' && path === '/ready') return json(200, { status: 'ready', node_id: state.nodeId, version: state.version });
 
@@ -1763,10 +1780,29 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
 
   const p = authenticate(headers);
 
+  if (method === 'GET' && path === '/activity') {
+    requireAdmin(p);
+    const since = query.get('since') ?? '';
+    const until = query.get('until') ?? '9999';
+    if (query.get('action') === 'capability.invoke') {
+      return data(200, state.calls.filter((c) => c.at >= since && c.at < until));
+    }
+    const count = state.engine.list(callerOf(p), { limit: Infinity }).filter((s) =>
+      s.author.kind === 'agent' && s.created_at >= since && s.created_at < until).length;
+    return data(200, [], { total_count: count });
+  }
+
   if (path.startsWith('/omni/')) {
     requireAdmin(p);
     if (method === 'GET' && path === '/omni/status') {
-      return data(200, { custom_http: true, access: { channels: true, create_channels: true, update_channels: true } });
+      return data(200, { custom_http: true, channels_needing_attention: 0, access: { channels: true, create_channels: true, update_channels: true, posts: true, create_posts: true, publish: true } });
+    }
+    if (method === 'GET' && path === '/omni/integrations') {
+      return data(200, Object.entries({ telegram: 4096, facebook: 63206, mastodon: 500, linkedin: 3000,
+        x: 280, zalo: 2000, youtube: 5000, tiktok: 2200, custom_http: 20000 }).map(([kind,max_text]) => ({
+          kind, max_text, max_caption: kind === 'telegram' ? 1024 : max_text,
+          can_delete: ['telegram','facebook','mastodon'].includes(kind)
+        })));
     }
     if (method === 'GET' && path === '/omni/channels') {
       const offset = Number(query.get('offset') ?? 0);
@@ -1778,6 +1814,62 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
       const row = {id:uuid(), name, kind, config, status:'active'};
       state.channels.push(row);
       return data(201, row);
+    }
+    const [, , resource, id, action] = path.split('/');
+    if (resource === 'channels' && method === 'PATCH') {
+      const channel = state.channels.find(c => c.id === id) ?? fail(404, 'not_found', 'Channel missing');
+      const patch = bodyObject(body);
+      if (patch.status) channel.status = patch.status;
+      return data(200, channel);
+    }
+    if (resource === 'posts') {
+      if (!id && method === 'GET') {
+        const start = Number(query.get('offset') ?? 0);
+        return data(200, state.posts.filter(p => !query.get('status') || p.status === query.get('status'))
+          .slice(start, start + Number(query.get('limit') ?? 50)));
+      }
+      if (!id && method === 'POST') {
+        const post = { ...bodyObject(body), id: uuid(), created_at: nowIso(), status: 'pending_approval', deliveries: [] } as unknown as Detail;
+        if (!post.body?.trim() || !post.channel_ids?.length) fail(422, 'invalid_value', 'Choose channels and enter a message');
+        state.posts.unshift(post);
+        return data(201, post);
+      }
+      const post = state.posts.find(p => p.id === id) ?? fail(404, 'not_found', 'Post missing');
+      if (method === 'PATCH' || action === 'approve' || action === 'reject') {
+        if (post.status !== 'pending_approval') fail(409, 'conflict', 'Post already reviewed');
+        const input = bodyObject(body);
+        if (method === 'PATCH') Object.assign(post, input);
+        else {
+          post.decision_note = String(input.note ?? '');
+          post.status = action === 'approve' ? 'approved' : 'rejected';
+          if (action === 'approve') post.deliveries = post.channel_ids.map(channel_id => ({
+            id: uuid(), channel_id, state: 'queued', attempt: 0
+          }));
+        }
+      }
+      if (action === 'cancel') {
+        post.status = 'cancelled';
+        for (const d of post.deliveries) if (d.state === 'queued') d.state = 'cancelled';
+      }
+      if (action === 'schedule') post.publish_at = bodyObject(body).publish_at as string | undefined;
+      for (const delivery of post.deliveries) {
+        if (delivery.state !== 'queued') continue;
+        delivery.next_attempt_at = post.publish_at;
+        if (!post.publish_at || Date.parse(post.publish_at) <= Date.now()) {
+          delivery.state = 'sent';
+          delivery.attempt++;
+        }
+      }
+      return data(200, post);
+    }
+    if (resource === 'deliveries') {
+      const delivery: Delivery = state.posts.flatMap(p => p.deliveries).find(d => d.id === id) ?? fail(404, 'not_found', 'Delivery missing');
+      if (action === 'cancel') delivery.state = 'cancelled';
+      if (action === 'unpublish') delivery.unpublished_at = nowIso();
+      if (action === 'retry') delivery.state = 'queued';
+      return data(200, { ...delivery, attempts: delivery.attempt ? [
+        { attempt: delivery.attempt, outcome: 'sent', node: state.nodeId, started_at: nowIso() }
+      ] : [] });
     }
     if (method === 'POST' && path.endsWith('/validate')) {
       const row = state.channels.find((c) => c.id === path.split('/')[3]);

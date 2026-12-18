@@ -17,7 +17,7 @@ POST /graphql -> Auth extractor (as REST) -> GraphqlService::execute(who, reques
                     -> limits::check (depth, complexity, size, introspection)
                     -> async-graphql dynamic schema (cached per schema version)
                         -> resolvers -> Backend (-> Enforcer -> contentera-query)
-                        -> RelLoader (per-request dataloader, batches relations)
+                        -> Batcher + RelLoader (per-request relation batches)
 ```
 
 ## Modules
@@ -28,7 +28,8 @@ POST /graphql -> Auth extractor (as REST) -> GraphqlService::execute(who, reques
 | `schema` | builds the dynamic schema: types, filters, sort, queries, mutations, resolvers |
 | `names` | collision-free type and field names for every collection |
 | `relations` | derives relations from the `<collection>_id` naming convention |
-| `loader` | the per-request dataloader (no N+1), per-key outcomes, relation row cap |
+| `batch` | the per-request relation batcher: a batch starts when the execution is idle, not after a delay |
+| `loader` | loads one batch (no N+1), per-key outcomes, relation row cap |
 | `limits` | depth / complexity / expanded-size measurement and introspection gating, run before execution |
 | `error` | `GqlError` to GraphQL error (`extensions.code`, `status`, `details`), per-field error paths |
 | `service` | `GraphqlService`: schema cache per version, `execute` |
@@ -39,8 +40,11 @@ POST /graphql -> Auth extractor (as REST) -> GraphqlService::execute(who, reques
 
 * **Schema per version.** `GraphqlService::schema()` compares `backend.snapshot().version` with the cached one and rebuilds
   only on a change (the same approach as `openapi.rs`). Requests in flight keep the schema `Arc` they started with.
-* **No N+1.** `many-to-one` and `one-to-many` fields resolve through a `DataLoader` created per request (so a loaded row is
-  never shared between callers). Keys are grouped by target collection and shape; each group is one `Backend::read`
+* **No N+1.** `many-to-one` and `one-to-many` fields resolve through a `Batcher` created per request (so a loaded row is
+  never shared between callers). A batch starts when the request's execution is idle (no resolver was woken by its
+  last poll), never after a time window, so a level is one batch however slow the machine is (a 1 ms
+  dataloader window split levels under CPU load). Keys are grouped by the relation field's response path, target
+  collection and shape; each group is one `Backend::read`
   (parent ids chunked at the 1000-value `_in` limit). Projections are the sub-selection (`fields`), looked ahead with
   `SelectionField`. `tests/batching.rs` counts reads with a mock backend to keep this honest.
 * **Relations by convention.** The registry has no relations; see `relations.rs` and the docs. Replace `Relations::derive`

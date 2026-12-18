@@ -8,7 +8,20 @@
   import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
   import Toaster from '#lib/components/kit/Toaster.svelte';
   import VersionBanner from '#lib/components/VersionBanner.svelte';
-  import { HOME_PATH, LOGIN_PATH, isActivePath, loginUrl, safeNext } from '#lib/nav.ts';
+  import type { NavIconName } from '#lib/nav.ts';
+  import NavIcon from '#lib/components/NavIcon.svelte';
+  import {
+    DEVELOPER_GROUPS,
+    DEVELOPER_HOME,
+    HOME_PATH,
+    LOGIN_PATH,
+    USER_GROUPS,
+    USER_HOME,
+    isActivePath,
+    loginUrl,
+    portalForPath,
+    safeNext
+  } from '#lib/nav.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
   import '#lib/styles/tokens.css';
@@ -58,20 +71,8 @@
     }
   }
 
-  // Everyone with app access: change sets (their own, or all for reviewers) and their agents.
-  const reviewLinks = [
-    { href: '/change-sets', label: 'Change sets' },
-    { href: '/agent', label: 'Agent panel' }
-  ];
-
-  const adminLinks = [
-    { href: '/', label: 'Data model' },
-    { href: '/collections/new', label: 'New collection' },
-    { href: '/roles', label: 'Roles & permissions' },
-    { href: '/users', label: 'Users' },
-    { href: '/tokens', label: 'API tokens' },
-    { href: '/agents', label: 'Agents' }
-  ];
+  // Only administrators see the Developer portal; everyone else stays in the User portal.
+  const portal = $derived(auth.isAdmin ? portalForPath(path) : 'user');
 </script>
 
 <svelte:head>
@@ -83,6 +84,19 @@
     if (e.key === 'Escape' && menuOpen) menuOpen = false;
   }}
 />
+
+{#snippet links(title: string, items: { href: string; label: string; icon: NavIconName }[])}
+  {#if title}<h2 class="nav-title">{title}</h2>{/if}
+  <ul>
+    {#each items as item (item.href)}
+      <li>
+        <a href={item.href} aria-current={isActivePath(item.href, path) ? 'page' : undefined}>
+          <NavIcon name={item.icon} />{item.label}
+        </a>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 <a class="skip-link" href="#main">Skip to content</a>
 
@@ -113,99 +127,97 @@
     <p class="muted" role="status">Redirecting to sign in…</p>
   </main>
 {:else}
-  <header>
-    <button
-      type="button"
-      class="menu-toggle"
-      aria-expanded={menuOpen}
-      aria-controls="sidebar"
-      onclick={() => (menuOpen = !menuOpen)}>Menu</button
-    >
-    <div class="brand"><a href={HOME_PATH}>Contentera <span class="muted">admin</span></a></div>
-    <div class="meta">
-      <span class="muted schema-meta" data-testid="schema-meta">
-        {#if live.schema}
-          schema v<strong data-testid="schema-version">{live.schema.version}</strong>
-          &middot; node <code data-testid="node-id">{live.schema.node_id}</code>
-        {:else}
-          schema &ndash;
-        {/if}
-      </span>
-      <ConnectionStatus />
-      <ThemeToggle />
-      <span class="user" data-testid="current-user">
-        <span class="who">{auth.user?.first_name ?? auth.user?.email}</span>
-        {#if auth.user?.role}<span class="tag">{auth.user.role.name}</span>{/if}
-      </span>
-      <button type="button" onclick={signOut} disabled={signingOut} data-testid="sign-out">Sign out</button>
-    </div>
-  </header>
-
-  <div class="shell">
+  <div class="app" data-portal={portal}>
     <nav id="sidebar" class:open={menuOpen} aria-label="Main">
-      <h2 class="nav-title">Content</h2>
-      {#if !auth.hasAppAccess}
-        <p class="muted small">No access to the admin app.</p>
-      {:else if live.schema}
-        {#if live.schema.collections.length === 0}
-          <p class="muted small">No collections yet.</p>
-        {:else}
-          <ul data-testid="collection-list">
-            {#each live.schema.collections as c (c.name)}
-              {@const href = `/content/${c.name}`}
-              <li>
-                <a {href} aria-current={isActivePath(href, path) ? 'page' : undefined}>{c.name}</a>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      {:else if live.schemaError}
-        <p class="muted small" role="alert">Schema unavailable.</p>
-      {:else}
-        <p class="muted small">Loading…</p>
-      {/if}
-
-      {#if auth.hasAppAccess}
-        <h2 class="nav-title">Publishing</h2>
-        <ul><li><a href="/integrations" aria-current={isActivePath('/integrations', path) ? 'page' : undefined}>Integrations</a></li></ul>
-        <h2 class="nav-title">Review</h2>
-        <ul>
-          {#each reviewLinks as item (item.href)}
-            <li>
-              <a href={item.href} aria-current={isActivePath(item.href, path) ? 'page' : undefined}>{item.label}</a>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      <a class="brand" href={HOME_PATH}>
+        <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M17 6.5A7 7 0 1 0 17 17.5" /><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none" /></svg>
+        Contentera
+      </a>
 
       {#if auth.isAdmin}
-        <h2 class="nav-title">Administration</h2>
-        <ul>
-          {#each adminLinks as item (item.href)}
-            <li>
-              <a href={item.href} aria-current={isActivePath(item.href, path) ? 'page' : undefined}
-                >{item.label}</a
-              >
-            </li>
-          {/each}
-        </ul>
+        <div class="switch" role="group" aria-label="Portal">
+          <a href={USER_HOME} aria-current={portal === 'user' ? 'true' : undefined}>User</a>
+          <a href={DEVELOPER_HOME} aria-current={portal === 'developer' ? 'true' : undefined}>Developer</a>
+        </div>
       {/if}
 
-      {#if auth.hasAppAccess}
-        <h2 class="nav-title">Help</h2>
-        <ul><li><a href="/kit" aria-current={isActivePath('/kit', path) ? 'page' : undefined}>Component kit</a></li></ul>
+      {#if !auth.hasAppAccess}
+        <p class="muted small">No access to the admin app.</p>
+      {:else if portal === 'user'}
+        {#each USER_GROUPS.before as group (group.title)}
+          {@render links(group.title, group.links)}
+        {/each}
+
+        <h2 class="nav-title">Content</h2>
+        {#if live.schema}
+          {#if live.schema.collections.length === 0}
+            <p class="muted small">No collections yet.</p>
+          {:else}
+            <ul data-testid="collection-list">
+              {#each live.schema.collections as c (c.name)}
+                {@const href = `/content/${c.name}`}
+                <li>
+                  <a {href} aria-current={isActivePath(href, path) ? 'page' : undefined}>
+                    <NavIcon name="doc" />{c.name}
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {:else if live.schemaError}
+          <p class="muted small" role="alert">Schema unavailable.</p>
+        {:else}
+          <p class="muted small">Loading…</p>
+        {/if}
+
+        {#each USER_GROUPS.after as group (group.title)}
+          {@render links(group.title, group.links)}
+        {/each}
+      {:else}
+        {#each DEVELOPER_GROUPS as group (group.title)}
+          {@render links(group.title, group.links)}
+        {/each}
       {/if}
     </nav>
 
-    <main id="main" tabindex="-1">
-      {#if !auth.hasAppAccess}
-        <Alert tone="warn">
-          <p>Your role has no access to the admin app. Ask an administrator to grant it.</p>
-        </Alert>
-      {:else}
-        {@render children()}
-      {/if}
-    </main>
+    <div class="content">
+      <header>
+        <button
+          type="button"
+          class="menu-toggle"
+          aria-expanded={menuOpen}
+          aria-controls="sidebar"
+          onclick={() => (menuOpen = !menuOpen)}>Menu</button
+        >
+        <div class="meta">
+          <span class="muted schema-meta" data-testid="schema-meta">
+            {#if live.schema}
+              schema v<strong data-testid="schema-version">{live.schema.version}</strong>
+              &middot; node <code data-testid="node-id">{live.schema.node_id}</code>
+            {:else}
+              schema &ndash;
+            {/if}
+          </span>
+          <ConnectionStatus />
+          <ThemeToggle />
+          <span class="user" data-testid="current-user">
+            <span class="who">{auth.user?.first_name ?? auth.user?.email}</span>
+            {#if auth.user?.role}<span class="tag">{auth.user.role.name}</span>{/if}
+          </span>
+          <button type="button" onclick={signOut} disabled={signingOut} data-testid="sign-out">Sign out</button>
+        </div>
+      </header>
+
+      <main id="main" tabindex="-1">
+        {#if !auth.hasAppAccess}
+          <Alert tone="warn">
+            <p>Your role has no access to the admin app. Ask an administrator to grant it.</p>
+          </Alert>
+        {:else}
+          {@render children()}
+        {/if}
+      </main>
+    </div>
   </div>
 {/if}
 
@@ -213,22 +225,22 @@
 <Toaster />
 
 <style>
+  .app {
+    display: grid;
+    grid-template-columns: 16.25rem minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  .content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
   header {
     display: flex;
     align-items: center;
     gap: var(--space-4);
     padding: var(--space-3) var(--space-5);
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
-  }
-  .brand {
-    font-weight: 700;
-    font-size: var(--text-lg);
-  }
-  .brand a {
-    color: var(--accent);
-    text-decoration: none;
   }
   .meta {
     margin-left: auto;
@@ -246,25 +258,74 @@
   .menu-toggle {
     display: none;
   }
-  .shell {
-    display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr);
-    min-height: calc(100vh - 4rem);
-  }
+
   nav {
-    padding: var(--space-4);
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    overflow-y: auto;
+    padding: var(--space-5) 0 var(--space-4);
     background: var(--surface);
-    border-right: 1px solid var(--border);
+    border-radius: 0 var(--radius-card) var(--radius-card) 0;
+    --nav-text: var(--text);
+    --nav-muted: var(--text-muted);
+    --nav-hover: var(--surface-2);
+    --nav-switch-bg: var(--surface-2);
+    --nav-switch-on-bg: var(--surface);
+    --nav-switch-on-text: var(--accent);
+    --nav-brand: var(--accent);
+    color: var(--nav-text);
+  }
+  [data-portal='developer'] nav {
+    background: var(--nav-dev-bg);
+    --nav-text: var(--nav-dev-text);
+    --nav-muted: var(--nav-dev-muted);
+    --nav-hover: var(--nav-dev-hover);
+    --nav-switch-bg: var(--nav-dev-border);
+    --nav-switch-on-bg: #374151;
+    --nav-switch-on-text: #ffffff;
+    --nav-brand: #a5b4fc;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-5) var(--space-4);
+    font-size: var(--text-lg);
+    font-weight: var(--weight-bold);
+    color: var(--nav-brand);
+    text-decoration: none;
+  }
+  .switch {
+    display: flex;
+    margin: 0 var(--space-4) var(--space-4);
+    padding: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--nav-switch-bg);
+  }
+  .switch a {
+    flex: 1;
+    text-align: center;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    color: var(--nav-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-strong);
+    text-decoration: none;
+  }
+  .switch a[aria-current='true'] {
+    background: var(--nav-switch-on-bg);
+    color: var(--nav-switch-on-text);
+    box-shadow: 0 2px 8px rgb(17 24 39 / 0.14);
   }
   .nav-title {
-    font-size: var(--text-sm);
+    font-size: 0.6875rem;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-    margin: var(--space-4) 0 var(--space-2);
-  }
-  .nav-title:first-child {
-    margin-top: 0;
+    letter-spacing: 0.08em;
+    color: var(--nav-muted);
+    margin: var(--space-4) 0 var(--space-1);
+    padding: 0 var(--space-5);
   }
   nav ul {
     list-style: none;
@@ -273,31 +334,34 @@
     display: grid;
     gap: 2px;
   }
-  nav a {
-    display: block;
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-1);
-    color: var(--text);
+  nav li a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 2.5rem;
+    padding: 0 var(--space-5);
+    color: var(--nav-text);
     text-decoration: none;
+    font-weight: 500;
     overflow-wrap: anywhere;
   }
-  nav a:hover {
-    background: var(--surface-2);
+  nav li a:hover {
+    background: var(--nav-hover);
   }
-  nav a[aria-current='page'] {
-    background: var(--surface-2);
-    font-weight: 600;
-    box-shadow: inset 3px 0 0 var(--accent);
+  nav li a[aria-current='page'] {
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-weight: var(--weight-strong);
   }
   .small {
     font-size: var(--text-sm);
-    margin: 0;
+    margin: 0 var(--space-5);
   }
   main {
     max-width: 80rem;
     width: 100%;
     margin: 0 auto;
-    padding: var(--space-5);
+    padding: var(--space-3) var(--space-5) var(--space-5);
     min-width: 0;
   }
   main:focus {
@@ -327,6 +391,9 @@
   }
 
   @media (max-width: 52rem) {
+    .app {
+      grid-template-columns: minmax(0, 1fr);
+    }
     header {
       padding: var(--space-3);
     }
@@ -336,13 +403,11 @@
     .schema-meta {
       display: none;
     }
-    .shell {
-      grid-template-columns: minmax(0, 1fr);
-    }
     nav {
       display: none;
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
+      position: static;
+      height: auto;
+      border-radius: 0;
     }
     nav.open {
       display: block;

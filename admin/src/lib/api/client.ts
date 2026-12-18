@@ -397,7 +397,7 @@ export class ContenteraClient {
     );
   }
 
-  async draftInfo(collection: string, id: string): Promise<{ version: number; changed_fields: string[] } | null> {
+  async draftInfo(collection: string, id: string): Promise<{ version: number; changed_fields: string[]; updated_at?: string; updated_by?: string } | null> {
     try {
       return data((await this.request('GET', `/items/${enc(collection)}/${enc(id)}/draft`)).body);
     } catch (e) {

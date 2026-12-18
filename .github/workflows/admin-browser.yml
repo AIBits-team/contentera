@@ -1,0 +1,78 @@
+name: Admin browser
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    # Stable branch-protection context. No path filters, including on docs-only PRs.
+    name: admin-browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      SMOKE_SHOTS: ${{ github.workspace }}/admin-shots/mock
+      REAL_SHOTS: ${{ github.workspace }}/admin-shots/real
+      GATE3_SHOTS: ${{ github.workspace }}/admin-shots/review
+    steps:
+      - name: Check out the proposed merge (SHA-256 repository)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: admin/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: admin/pnpm-lock.yaml
+      - name: Install locked browser dependencies
+        working-directory: admin
+        run: |
+          pnpm install --frozen-lockfile --prefer-offline
+          google-chrome --version
+      - name: Playwright and axe with the mock backend
+        working-directory: admin
+        run: |
+          pnpm smoke
+          GATE3_MODE=mock node e2e/gate3.mjs
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Ensure PostgreSQL 16 is available
+        run: |
+          if [[ ! -x /usr/lib/postgresql/16/bin/initdb ]]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-16
+          fi
+      - name: Playwright and axe with PostgreSQL, Contentera and local platform mocks
+        working-directory: admin
+        env:
+          REAL_OMNI: "1"
+        run: pnpm smoke:real:boot
+      - name: Upload only failed browser steps
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-browser-failures-${{ github.run_attempt }}
+          path: ${{ github.workspace }}/admin-shots/**/*FAIL-*.png
+          if-no-files-found: warn
+          retention-days: 5
