@@ -136,6 +136,20 @@ const portal = async (name) => {
   if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
   if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
 };
+
+/**
+ * The layout polls the schema every 3s, so a schema change made through the API raises a toast in
+ * the bottom-right corner. It floats over the buttons the following steps click: dismiss it.
+ */
+const dismissSchemaChange = async () => {
+  const dismiss = page.getByTestId('version-banner').getByRole('button', { name: 'Dismiss' });
+  try {
+    await dismiss.click({ timeout: 5000 });
+  } catch {
+    /* no toast: the schema did not change */
+  }
+};
+
 page.setDefaultTimeout(10000);
 
 const problems = [];
@@ -585,6 +599,7 @@ await step('relation editors: picker, many-to-many list, inline create, save and
 
   await portal('User');
   await relationFlow(page, { collection: 'rel_books', one: 'author', many: 'tags', pickOne: 'Grace Hopper', pickMany: 'release' });
+  await dismissSchemaChange();
 });
 
 /* ------------------------------------------------ roles, permissions, a restricted user */
