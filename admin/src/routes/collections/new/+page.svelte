@@ -5,11 +5,24 @@
     describeError,
     isConfirmationRequired,
     FIELD_TYPES,
+    ON_DELETE_RULES,
+    RELATION_KINDS,
     type PlanStep
   } from '#lib/api/index.ts';
   import AdminOnly from '#lib/components/AdminOnly.svelte';
   import PlanView from '#lib/components/PlanView.svelte';
   import {
+    defaultOnDelete,
+    isValidRelations,
+    newRelationRow,
+    relationKindLabel,
+    relationTargets,
+    toRelationInputs,
+    validateRelations,
+    type RelationRow
+  } from '#lib/collection-relations.ts';
+  import {
+    IDENTIFIER,
     MAX_ANNOTATION,
     isValid,
     newRow,
@@ -27,6 +40,7 @@
   let enableWorkflow = $state(false);
   let notes = $state<CollectionNotes>({ description: '', agent_hint: '' });
   let rows = $state<FieldRow[]>([newRow()]);
+  let relations = $state<RelationRow[]>([]);
   let step = $state<Step>('edit');
   let plan = $state<PlanStep[]>([]);
   let busy = $state(false);
@@ -37,6 +51,17 @@
   let showErrors = $state(false);
 
   const errors = $derived(validateForm(name, rows, notes, enableWorkflow));
+  const relationErrors = $derived(
+    validateRelations(relations, {
+      source: name.trim(),
+      fields: rows,
+      collections: live.schema?.collections ?? []
+    })
+  );
+  /** The typed collections, plus this one while it is being named. */
+  const targets = $derived(
+    relationTargets(live.schema?.collections ?? [], IDENTIFIER.test(name.trim()) ? name.trim() : undefined)
+  );
   const needsConfirm = $derived(requiresConfirmation(plan));
   const locked = $derived(step !== 'edit' || busy);
 
@@ -48,15 +73,39 @@
     rows = rows.filter((r) => r.key !== key);
   }
 
+  function addRelation() {
+    relations.push(newRelationRow());
+  }
+
+  function removeRelation(key: number) {
+    relations = relations.filter((r) => r.key !== key);
+  }
+
+  /** The delete rule follows the kind (ADR-019 defaults); a many-to-many has no required flag. */
+  function kindChanged(rel: RelationRow) {
+    rel.on_delete = defaultOnDelete(rel.kind);
+    if (rel.kind === 'many_to_many') rel.required = false;
+  }
+
+  const onDeleteOptions = (rel: RelationRow) =>
+    rel.kind === 'many_to_many' ? ['restrict', 'cascade'] : ON_DELETE_RULES;
+
+  /** The create request, with the relations when there are any. */
+  function request() {
+    const body = toRequest(name, rows, notes, enableWorkflow);
+    if (relations.length) body.relations = toRelationInputs(relations);
+    return body;
+  }
+
   async function preview(event: SubmitEvent) {
     event.preventDefault();
     showErrors = true;
-    if (!isValid(errors)) return;
+    if (!isValid(errors) || !isValidRelations(relationErrors)) return;
     busy = true;
     error = null;
     notice = null;
     try {
-      const res = await api.createCollection(toRequest(name, rows, notes, enableWorkflow), { dryRun: true });
+      const res = await api.createCollection(request(), { dryRun: true });
       plan = res.plan;
       step = 'review';
     } catch (e) {
@@ -76,7 +125,7 @@
     error = null;
     notice = null;
     try {
-      const res = await api.createCollection(toRequest(name, rows, notes, enableWorkflow), {
+      const res = await api.createCollection(request(), {
         confirm: needsConfirm
       });
       appliedVersion = res.version;
@@ -109,6 +158,7 @@
     enableWorkflow = false;
     notes = { description: '', agent_hint: '' };
     rows = [newRow()];
+    relations = [];
     plan = [];
     step = 'edit';
     showErrors = false;
@@ -239,6 +289,56 @@
       </div>
       {#if showErrors && errors.fields}<p class="err">{errors.fields}</p>{/if}
       <button type="button" onclick={addRow}>Add field</button>
+    </fieldset>
+
+    <fieldset disabled={locked}>
+      <legend>Relations</legend>
+      {#if relations.length === 0}
+        <p class="muted">No relations. A relation links items of another collection; both must be typed.</p>
+      {/if}
+      <div class="rows">
+        {#each relations as rel, i (rel.key)}
+          <div class="row rel-row" data-testid="relation-row">
+            <div>
+              <input
+                type="text"
+                aria-label="Relation {i + 1} name"
+                bind:value={rel.name}
+                autocomplete="off"
+                spellcheck="false"
+                aria-invalid={showErrors && relationErrors[rel.key] ? 'true' : undefined}
+              />
+              {#if showErrors && relationErrors[rel.key]}<p class="err">{relationErrors[rel.key]}</p>{/if}
+            </div>
+            <select aria-label="Relation {i + 1} kind" bind:value={rel.kind} onchange={() => kindChanged(rel)}>
+              {#each RELATION_KINDS as kind (kind)}<option value={kind}>{relationKindLabel(kind)}</option>{/each}
+            </select>
+            <select aria-label="Relation {i + 1} target" bind:value={rel.target}>
+              <option value="">Choose a collection</option>
+              {#each targets as target (target)}<option value={target}>{target}</option>{/each}
+            </select>
+            <select aria-label="Relation {i + 1} on delete" bind:value={rel.on_delete}>
+              {#each onDeleteOptions(rel) as rule (rule)}<option value={rule}>{rule}</option>{/each}
+            </select>
+            <label class="check">
+              <input type="checkbox" bind:checked={rel.required} disabled={rel.kind !== 'many_to_one'} />
+              <span>Required</span>
+            </label>
+            <button type="button" onclick={() => removeRelation(rel.key)} aria-label="Remove relation {i + 1}">Remove</button>
+            <div class="rel-inverse">
+              <label for="rel-inverse-{rel.key}">Inverse name <span class="optional">(optional)</span></label>
+              <input
+                id="rel-inverse-{rel.key}"
+                type="text"
+                bind:value={rel.inverse}
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+          </div>
+        {/each}
+      </div>
+      <button type="button" onclick={addRelation} data-testid="add-relation">Add relation</button>
     </fieldset>
 
     {#if step === 'edit'}
@@ -383,6 +483,15 @@
   }
   .card.ok {
     border-color: var(--ok-fg);
+  }
+  .rel-row {
+    grid-template-columns: minmax(8rem, 2fr) minmax(8rem, 1fr) minmax(8rem, 1fr) minmax(7rem, 1fr) 6rem auto;
+  }
+  .rel-inverse {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: var(--space-1);
+    max-width: 24rem;
   }
   @media (max-width: 40rem) {
     .row {

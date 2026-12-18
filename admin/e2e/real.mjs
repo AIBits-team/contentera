@@ -22,6 +22,7 @@ import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { relationFlow } from './relations.mjs';
+import { builderRelationsFlow } from './builder-relations.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -599,6 +600,28 @@ await step('relation editors: picker, many-to-many list, inline create, save and
 
   await portal('User');
   await relationFlow(page, { collection: 'rel_books', one: 'author', many: 'tags', pickOne: 'Grace Hopper', pickMany: 'release' });
+  await dismissSchemaChange();
+});
+
+await step('collection builder: relations on a new and on an existing collection', async () => {
+  await portal('Developer');
+  await builderRelationsFlow(page, {
+    collection: 'rel_reviews',
+    one: 'reviewer',
+    oneTarget: 'rel_authors',
+    many: 'topics',
+    manyTarget: 'rel_tags',
+    inverse: 'reviews'
+  });
+  const schema = await curl('GET', '/schema', { token: await adminToken() });
+  const root = schema.body?.data?.collections ? schema.body.data : schema.body;
+  const reviews = root.collections.find((c) => c.name === 'rel_reviews');
+  const saved = reviews?.relations?.map((r) => [r.name, r.kind, r.target, r.on_delete]);
+  expect(
+    JSON.stringify(saved) === JSON.stringify([['reviewer', 'many_to_one', 'rel_authors', 'cascade']]),
+    `relations: ${JSON.stringify(reviews?.relations)}`
+  );
+  expect(reviews?.fields?.some((f) => f.name === 'reviewer_id') === true, 'the key field exists');
   await dismissSchemaChange();
 });
 
