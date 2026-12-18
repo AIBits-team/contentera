@@ -20,8 +20,8 @@ for the schema endpoints).
 | `/roles`, `/roles/{id}`       | Roles list/create, and the permission matrix per collection and action (read, create, update, delete, and publish for workflow collections) with field restrictions, filter (same builder), presets and validation. Includes the `public` role. Saved with `PUT /roles/{id}/permissions`. |
 | `/users`                      | Users: list, create, suspend/activate, change role.                                                            |
 | `/tokens`                     | API tokens: create (the secret is shown once, with a copy button) and revoke.                                  |
-| `/`                           | Data model (the Phase 0 schema view): fields, typed relations (add, change, drop) and the key fields they manage. Admin only for changes. |
-| `/collections/new`            | Collection builder with dry-run plan review and destructive-change confirmation; fields and relations. Admin only. |
+| `/`                           | Data model (the Phase 0 schema view): fields, typed relations (add, change, drop) and the key fields they manage, the storage mode of each collection, the flex settings of a flex or hybrid collection, and the promotion of a flex field into the table or of a flex collection to typed. Admin only for changes. |
+| `/collections/new`            | Collection builder with dry-run plan review and destructive-change confirmation; fields, relations, and the mode (typed, flex or hybrid) with its flex settings and, for hybrid, where each field is stored. Admin only. |
 
 Roles, users, tokens and the collection builder need the `admin` role; other users see
 an explanatory notice. Everything except `/login` requires a session.
@@ -122,7 +122,8 @@ version to see the change banner) and "Expire access token" (the next request ge
 Chrome (`/usr/bin/google-chrome`, or set `CHROME_PATH`) through login, throttling,
 paging, sort, filter builder and JSON, search, create with server error mapping,
 edit/delete, bulk delete, permission matrix save, users, tokens, the relation editors,
-relations in the collection builder, refresh after
+relations in the collection builder, flex and hybrid mode (settings, a flex field moved into the
+table, a flex collection promoted to typed), refresh after
 expiry, the mobile menu, dark scheme and sign out. It fails on any console error.
 Screenshots go to `/tmp/contentera-admin-shots`.
 
@@ -130,7 +131,8 @@ Screenshots go to `/tmp/contentera-admin-shots`.
 
 The mock is only as good as its author's reading of `docs/api-phase1.md`. `e2e/real.mjs` drives the same headless
 Chrome through the admin against a real `contentera-server` and PostgreSQL, with no mock involved: sign in and the 429
-countdown, the collection builder (every field type, duplicate name, relations on a new and on an existing collection),
+countdown, the collection builder (every field type, duplicate name, relations on a new and on an existing collection, flex
+and hybrid mode with a flex field promoted into the table and a flex collection promoted to typed),
 the relation editors (picker, many-to-many list, inline create), items (create with server error mapping,
 edit sending only changed fields, delete, bulk delete, page size, sort, filter builder and JSON filters for many
 operators, search), roles and permissions (field allow-list, row filter, validation, preset, `public` role,
@@ -146,7 +148,8 @@ pnpm smoke:real:boot        # one command: postgres (crates/scripts/test-pg.sh) 
 ```
 
 `e2e/run-real.sh` starts a throw-away PostgreSQL 16 (port 5441, `/tmp/contentera-pg-realE2E`, no docker), creates a fresh
-database, builds and starts `contentera-server` with an administrator, CORS for the admin origin, a **6 second** access token
+database plus a flex database next to it (`<db>_flex`, for flex and hybrid collections), builds and starts
+`contentera-server` with an administrator, CORS for the admin origin, a **6 second** access token
 lifetime (so the refresh path is exercised for real) and a short login throttle, runs `pnpm smoke:real`, then stops the
 server and PostgreSQL (`REAL_KEEP=1` keeps PostgreSQL). Useful variables: `REAL_PG_PORT`, `REAL_PG_DIR`, `REAL_PG_SOCK`,
 `REAL_SERVER_PORT`, `REAL_ADMIN_PORT`, `CONTENTERA_SERVER_BIN` (skip `cargo build`), `CARGO_TARGET_DIR`.

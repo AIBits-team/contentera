@@ -8,6 +8,7 @@
 #   REAL_PG_PORT (5441)  REAL_PG_DIR (/tmp/contentera-pg-realE2E)  REAL_PG_SOCK (/tmp/pgsock-realE2E)
 #   REAL_SERVER_PORT (8095)  REAL_ADMIN_PORT (5180)  REAL_ACCESS_TTL_SECS (6)
 #   CONTENTERA_SERVER_BIN  path of a built contentera-server (default: cargo build into CARGO_TARGET_DIR)
+# Every server also gets its own flex database (<db>_flex) for flex and hybrid collections (ADR-008, ADR-023).
 #   REAL_OMNI=1  include the local Telegram, Facebook and Mastodon platform tests
 #   REAL_KEEP=1  leave postgres running afterwards
 # Postgres and the server are stopped on exit (also on failure) and the database is dropped.
@@ -35,6 +36,8 @@ chmod 777 "$PGSOCKDIR"
 
 as_pg() { if [ "$(id -u)" -eq 0 ]; then su postgres -s /bin/bash -c "$*"; else bash -c "$*"; fi; }
 as_pg "$pgbin/createdb -h '$PGSOCKDIR' -p $PGPORT -U postgres '$db'"
+# The flex database of the first server; the server applies its migrations at startup.
+as_pg "$pgbin/createdb -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_flex'"
 
 server_pid=""
 cleanup() {
@@ -45,6 +48,8 @@ cleanup() {
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null || true
   as_pg "$pgbin/dropdb --force --if-exists -h '$PGSOCKDIR' -p $PGPORT -U postgres '$db'" 2>/dev/null || true
   as_pg "$pgbin/dropdb --force --if-exists -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_gate3'" 2>/dev/null || true
+  as_pg "$pgbin/dropdb --force --if-exists -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_flex'" 2>/dev/null || true
+  as_pg "$pgbin/dropdb --force --if-exists -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_gate3_flex'" 2>/dev/null || true
   if [ "${REAL_KEEP:-0}" != "1" ]; then "$repo/crates/scripts/test-pg.sh" stop >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
@@ -63,6 +68,7 @@ log="${REAL_SERVER_LOG:-/tmp/contentera-real-e2e-server.log}"
 start_server() {
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null || true
   DATABASE_URL="postgres://postgres@127.0.0.1:$PGPORT/$1" \
+  CONTENTERA_FLEX_DATABASE_URL="postgres://postgres@127.0.0.1:$PGPORT/${1}_flex" \
   CONTENTERA_BIND="127.0.0.1:$server_port" \
   CONTENTERA_ADMIN_EMAIL="$admin_email" \
   CONTENTERA_ADMIN_PASSWORD="$admin_password" \
@@ -114,6 +120,7 @@ REAL_LOGIN_MAX_FAILURES=3 \
 # Roadmap exit gate 3 (docs/roadmap.md): the agent panel, the review screen and a non-administrator approver, on a
 # fresh database (e2e/gate3.mjs sets up its own collection, roles, people and agent through the REST API).
 as_pg "$pgbin/createdb -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_gate3'"
+as_pg "$pgbin/createdb -h '$PGSOCKDIR' -p $PGPORT -U postgres '${db}_gate3_flex'"
 start_server "${db}_gate3" 900
 cd "$admin"
 CONTENTERA_URL="$url" \

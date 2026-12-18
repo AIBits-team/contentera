@@ -1,8 +1,19 @@
 <script lang="ts">
+  import FlexSettings from '#lib/components/FlexSettings.svelte';
+  import PromoteField from '#lib/components/PromoteField.svelte';
   import RelationSettings from '#lib/components/RelationSettings.svelte';
   import WorkflowSettings from '#lib/components/WorkflowSettings.svelte';
   import { Alert, Button, DataTable, EmptyState, PageHeader, Spinner, type Column } from '#lib/components/kit/index.ts';
   import type { Collection } from '#lib/api/index.ts';
+  import {
+    canPromoteField,
+    flexSummary,
+    hasFlexPart,
+    modeLabel,
+    modeOf,
+    storageLabel,
+    storageOf
+  } from '#lib/collection-mode.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
 
@@ -17,6 +28,10 @@
     { key: 'unique', label: 'Unique' },
     { key: 'default', label: 'Default' }
   ];
+
+  /** A hybrid collection also shows where the values of each field live (ADR-023). */
+  const columnsOf = (col: Collection): Column[] =>
+    modeOf(col) === 'hybrid' ? [...columns, { key: 'storage', label: 'Storage' }] : columns;
 </script>
 
 <svelte:head>
@@ -46,15 +61,24 @@
     {#each live.schema.collections as col (col.name)}
       <section class="card" data-testid="collection" aria-labelledby="col-{col.name}">
         <div class="col-head">
-          <h2 id="col-{col.name}"><code>{col.name}</code></h2>
+          <div class="col-title">
+            <h2 id="col-{col.name}"><code>{col.name}</code></h2>
+            <span class="tag" data-testid="mode">{modeLabel(col.mode)}</span>
+          </div>
           <a href="/content/{col.name}">Browse items</a>
         </div>
+        {#if hasFlexPart(col.mode)}<p class="muted" data-testid="flex-summary">{flexSummary(col)}</p>{/if}
         {#if auth.isAdmin}
           {#key JSON.stringify([col.id, col.name, col.workflow])}
             <WorkflowSettings collection={col} />
           {/key}
+          {#if hasFlexPart(col.mode)}
+            {#key JSON.stringify([col.id, col.name, col.mode, col.infer_attributes, col.max_attributes])}
+              <FlexSettings collection={col} />
+            {/key}
+          {/if}
         {/if}
-        <DataTable caption="Fields of {col.name}" {columns} rows={col.fields} rowKey={(f) => f.name}>
+        <DataTable caption="Fields of {col.name}" columns={columnsOf(col)} rows={col.fields} rowKey={(f) => f.name}>
           {#snippet cell(f, c)}
             {#if c.key === 'name'}
               {@const owner = keyOwner(col, f.name)}
@@ -63,10 +87,13 @@
             {:else if c.key === 'type'}{f.type}
             {:else if c.key === 'nullable'}{f.nullable ? 'yes' : 'no'}
             {:else if c.key === 'unique'}{f.unique ? 'yes' : 'no'}
+            {:else if c.key === 'storage'}
+              {storageLabel(storageOf(f))}
+              {#if auth.isAdmin && canPromoteField(col, f)}<PromoteField collection={col} field={f} />{/if}
             {:else}{f.default === null || f.default === undefined ? '–' : JSON.stringify(f.default)}{/if}
           {/snippet}
         </DataTable>
-        {#if auth.isAdmin}
+        {#if auth.isAdmin && modeOf(col) === 'typed'}
           <RelationSettings collection={col} collections={live.schema.collections} />
         {/if}
       </section>
@@ -80,6 +107,11 @@
     justify-content: space-between;
     align-items: baseline;
     gap: var(--space-3);
+  }
+  .col-title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
   }
   .list {
     display: grid;
