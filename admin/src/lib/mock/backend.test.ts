@@ -117,10 +117,11 @@ describe('schema endpoints', () => {
   });
 
   it('deleting a collection needs confirmation', async () => {
-    expect(await admin.deleteCollection('tags').catch((e: unknown) => e)).toBeInstanceOf(ConfirmationRequiredError);
-    const res = await admin.deleteCollection('tags', { confirm: true });
+    // `authors` and `tags` are targets of the relations of `books` (ADR-019); `articles` is not.
+    expect(await admin.deleteCollection('articles').catch((e: unknown) => e)).toBeInstanceOf(ConfirmationRequiredError);
+    const res = await admin.deleteCollection('articles', { confirm: true });
     expect(res.plan[0].class).toBe('destructive');
-    expect((await admin.getSchema()).collections.map((c) => c.name)).toEqual(['articles', 'authors', 'books']);
+    expect((await admin.getSchema()).collections.map((c) => c.name)).toEqual(['tags', 'authors', 'books']);
   });
 
   it('adds fields: nullable instantly, NOT NULL without default is a rewrite', async () => {
@@ -540,6 +541,136 @@ describe('relations (ADR-019)', () => {
   });
 });
 
+describe('relation schema endpoints (ADR-019)', () => {
+  const schemaOf = async (name: string) => (await admin.getSchema()).collections.find((c) => c.name === name)!;
+  const text = [{ name: 'body', type: 'text' as const }];
+
+  it('creates a collection with relations: key field, junction, instant plan', async () => {
+    const res = await admin.createCollection({
+      name: 'reviews',
+      fields: text,
+      relations: [
+        { name: 'book', kind: 'many_to_one', target: 'books', on_delete: 'cascade', inverse: 'reviews' },
+        { name: 'tags', kind: 'many_to_many', target: 'tags' }
+      ]
+    });
+    expect(res.plan.map((p) => p.op)).toEqual(['create_table', 'add_foreign_key', 'add_index', 'create_junction_table']);
+    expect(res.plan.every((p) => p.class === 'instant')).toBe(true);
+    const reviews = await schemaOf('reviews');
+    expect(reviews.fields.map((f) => f.name)).toEqual(['body', 'book_id']);
+    expect(reviews.fields.find((f) => f.name === 'book_id')).toMatchObject({ type: 'uuid', nullable: true });
+    expect(reviews.relations?.map((r) => [r.name, r.kind, r.on_delete, r.junction])).toEqual([
+      ['book', 'many_to_one', 'cascade', undefined],
+      ['tags', 'many_to_many', 'cascade', 'j_reviews__tags']
+    ]);
+  });
+
+  it('refuses relations that break the ADR rules', async () => {
+    const bad = (relations: unknown[]) =>
+      code(admin.createCollection({ name: 'reviews', fields: text, relations: relations as never }));
+    expect(await bad([{ name: 'body', kind: 'many_to_one', target: 'books' }])).toBe('422 validation_error');
+    expect(await bad([{ name: 'a', kind: 'one_to_many', target: 'books' }])).toBe('422 validation_error');
+    expect(await bad([{ name: 'a', kind: 'many_to_one', target: 'nope' }])).toBe('422 validation_error');
+    expect(await bad([{ name: 'a', kind: 'many_to_many', target: 'books', required: true }])).toBe('422 validation_error');
+    expect(await bad([{ name: 'a', kind: 'many_to_many', target: 'books', on_delete: 'set_null' }])).toBe('422 validation_error');
+    const required = { name: 'a', kind: 'many_to_one', target: 'books', required: true, on_delete: 'set_null' };
+    expect(await bad([required])).toBe('422 validation_error');
+    const twice = [
+      { name: 'a', kind: 'many_to_one', target: 'books' },
+      { name: 'a', kind: 'many_to_one', target: 'tags' }
+    ];
+    expect(await bad(twice)).toBe('422 validation_error');
+    expect(await bad([{ name: 'a', kind: 'many_to_one', target: 'books', inverse: 'title' }])).toBe('422 validation_error');
+    expect((await admin.getSchema()).collections.map((c) => c.name)).not.toContain('reviews');
+  });
+
+  it('adds a relation to an existing collection, adopting a uuid key field as a rewrite', async () => {
+    await admin.createCollection({
+      name: 'reviews',
+      fields: [...text, { name: 'book_id', type: 'uuid' as const, nullable: true }]
+    });
+    const dry = await admin.addRelation('reviews', { name: 'book', kind: 'many_to_one', target: 'books' }, { dryRun: true });
+    expect(dry.plan.map((p) => [p.op, p.class])).toEqual([
+      ['add_foreign_key', 'rewrite'],
+      ['add_index', 'rewrite']
+    ]);
+    expect((await schemaOf('reviews')).relations).toBeUndefined();
+    await admin.addRelation('reviews', { name: 'book', kind: 'many_to_one', target: 'books' }, { confirm: true });
+    const reviews = await schemaOf('reviews');
+    expect(reviews.relations?.map((r) => [r.name, r.kind, r.target, r.on_delete])).toEqual([
+      ['book', 'many_to_one', 'books', 'restrict']
+    ]);
+    expect(reviews.fields.filter((f) => f.name === 'book_id')).toHaveLength(1);
+    const again = admin.addRelation('reviews', { name: 'book', kind: 'many_to_one', target: 'books' });
+    expect(await code(again)).toBe('409 conflict');
+  });
+
+  it('adds an optional many-to-one instantly and a required one as a rewrite', async () => {
+    await admin.createCollection({ name: 'reviews', fields: text });
+    const optional = await admin.addRelation('reviews', { name: 'book', kind: 'many_to_one', target: 'books' });
+    expect(optional.plan.map((p) => p.op)).toEqual(['add_column', 'add_foreign_key', 'add_index']);
+    expect(optional.plan.every((p) => p.class === 'instant')).toBe(true);
+    const required = { name: 'editor', kind: 'many_to_one' as const, target: 'authors', required: true };
+    const dry = await admin.addRelation('reviews', required, { dryRun: true });
+    expect(dry.plan.map((p) => [p.op, p.class])).toEqual([
+      ['add_column', 'rewrite'],
+      ['add_foreign_key', 'instant'],
+      ['add_index', 'instant']
+    ]);
+    expect(await code(admin.addRelation('reviews', required))).toBe('409 confirmation_required');
+  });
+
+  it('updates the delete rule and the inverse, then drops both kinds', async () => {
+    const patched = await admin.updateRelation('books', 'author', { on_delete: 'cascade', inverse: 'written' });
+    expect(patched.plan.map((p) => p.op)).toEqual(['alter_foreign_key', 'set_relation_meta']);
+    expect((await schemaOf('books')).relations?.find((r) => r.name === 'author')).toMatchObject({
+      on_delete: 'cascade',
+      inverse: 'written'
+    });
+    expect(await code(admin.updateRelation('books', 'author', {}))).toBe('422 validation_error');
+    expect(await code(admin.updateRelation('books', 'nope', { on_delete: 'cascade' }))).toBe('404 not_found');
+    const cleared = await admin.updateRelation('books', 'author', { inverse: null });
+    expect(cleared.plan.map((p) => p.op)).toEqual(['set_relation_meta']);
+    expect((await schemaOf('books')).relations?.find((r) => r.name === 'author')?.inverse).toBeUndefined();
+
+    // a many-to-one keeps its column and its data
+    const dropKey = await admin.deleteRelation('books', 'author');
+    expect(dropKey.plan.map((p) => [p.op, p.class])).toEqual([
+      ['drop_foreign_key', 'instant'],
+      ['drop_index', 'instant']
+    ]);
+    const afterKey = await schemaOf('books');
+    expect(afterKey.relations?.map((r) => r.name)).toEqual(['tags']);
+    expect(afterKey.fields.some((f) => f.name === 'author_id')).toBe(true);
+    expect((await admin.listItems('books')).data[0].author_id).toBeTruthy();
+
+    // a many-to-many is destructive and takes its links with it
+    expect(await code(admin.deleteRelation('books', 'tags'))).toBe('409 confirmation_required');
+    const dropList = await admin.deleteRelation('books', 'tags', { confirm: true });
+    expect(dropList.plan.map((p) => [p.op, p.class])).toEqual([['drop_junction_table', 'destructive']]);
+    expect((await schemaOf('books')).relations).toEqual([]);
+    expect((await admin.listItems('books')).data[0].tags).toBeUndefined();
+  });
+
+  it('keeps the key field of a relation managed', async () => {
+    expect(await code(admin.deleteField('books', 'author_id'))).toBe('422 validation_error');
+    expect(await code(admin.updateField('books', 'author_id', { nullable: false }))).toBe('422 validation_error');
+    expect(await code(admin.updateField('books', 'author_id', { type: 'string' }))).toBe('422 validation_error');
+    expect((await admin.updateField('books', 'author_id', { description: 'Who wrote it' })).plan).toEqual([]);
+  });
+
+  it('refuses to drop a targeted collection and to reuse a relation or inverse name', async () => {
+    await admin.createCollection({
+      name: 'reviews',
+      fields: text,
+      relations: [{ name: 'book', kind: 'many_to_one', target: 'books', inverse: 'reviews' }]
+    });
+    expect(await code(admin.deleteCollection('books'))).toBe('409 conflict');
+    expect(await code(admin.addField('books', { name: 'reviews', type: 'string' }))).toBe('409 conflict');
+    expect(await code(admin.addField('reviews', { name: 'book', type: 'string' }))).toBe('422 validation_error');
+    expect(await code(admin.updateField('reviews', 'body', { name: 'book' }))).toBe('422 validation_error');
+  });
+});
 async function fetchJson(method: string, path: string, body: unknown, c: ContenteraClient): Promise<Response> {
   return fakeBackendFetch(`http://mock.test${path}`, {
     method,
