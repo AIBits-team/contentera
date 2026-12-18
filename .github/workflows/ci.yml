@@ -255,7 +255,7 @@ jobs:
           package_json_file: admin/package.json
       - uses: actions/setup-node@v4
         with:
-          # Node 22 is what admin/README.md and infra docs require.
+          # Node 22 is what the admin documentation and infra docs require.
           node-version: 22
           cache: pnpm
           cache-dependency-path: admin/pnpm-lock.yaml
