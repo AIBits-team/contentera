@@ -30,7 +30,7 @@ describe('schema endpoints', () => {
   it('require authentication and app access', async () => {
     expect(await code(anon.getSchema())).toBe('401 unauthenticated');
     const s = await editor.getSchema();
-    expect(s.collections.map((c) => c.name)).toEqual(['articles', 'tags']);
+    expect(s.collections.map((c) => c.name)).toEqual(['articles', 'tags', 'authors', 'books']);
     expect(await code(editor.createCollection({ name: 'x', fields }))).toBe('403 forbidden');
     await admin.createUser({ email: 'noapp@example.com', password: 'longenough' });
     const noApp = mk();
@@ -120,7 +120,7 @@ describe('schema endpoints', () => {
     expect(await admin.deleteCollection('tags').catch((e: unknown) => e)).toBeInstanceOf(ConfirmationRequiredError);
     const res = await admin.deleteCollection('tags', { confirm: true });
     expect(res.plan[0].class).toBe('destructive');
-    expect((await admin.getSchema()).collections.map((c) => c.name)).toEqual(['articles']);
+    expect((await admin.getSchema()).collections.map((c) => c.name)).toEqual(['articles', 'authors', 'books']);
   });
 
   it('adds fields: nullable instantly, NOT NULL without default is a rewrite', async () => {
@@ -477,6 +477,66 @@ describe('agents', () => {
     };
     expect(await roleList(plain.id)).toBe(403);
     expect(await roleList(root.id)).toBe(200);
+  });
+});
+
+describe('relations (ADR-019)', () => {
+  const bookRows = async () => (await admin.listItems('books')).data;
+  const authorRows = async () => (await admin.listItems('authors')).data;
+  const tagIds = async () => (await admin.listItems('tags')).data.map((t) => t.id);
+
+  it('exposes relations in the schema and their values on items', async () => {
+    const schema = await admin.getSchema();
+    const books = schema.collections.find((c) => c.name === 'books')!;
+    expect(books.relations?.map((r) => [r.name, r.kind, r.target])).toEqual([
+      ['author', 'many_to_one', 'authors'],
+      ['tags', 'many_to_many', 'tags']
+    ]);
+    const rows = await bookRows();
+    expect(rows).toHaveLength(4);
+    expect(rows[0].author_id).toBe((await authorRows())[0].id);
+    expect(Array.isArray(rows[0].tags)).toBe(true);
+    expect(rows[2].tags).toEqual([]);
+    expect(rows[3].author_id).toBeNull();
+  });
+
+  it('writes a many-to-one key and replaces a many-to-many list', async () => {
+    const [first] = await bookRows();
+    const [, second] = await authorRows();
+    const tags = await tagIds();
+    const saved = await admin.updateItem('books', first.id, { author_id: second.id, tags: [tags[2], tags[0]] });
+    expect(saved.author_id).toBe(second.id);
+    expect(saved.tags).toEqual([tags[2], tags[0]]);
+    const cleared = await admin.updateItem('books', first.id, { tags: [] });
+    expect(cleared.tags).toEqual([]);
+    expect(cleared.author_id).toBe(second.id);
+    const unlinked = await admin.updateItem('books', first.id, { author_id: null });
+    expect(unlinked.author_id).toBeNull();
+  });
+
+  it('refuses references that name no item, duplicates and values of the wrong shape', async () => {
+    const [first] = await bookRows();
+    const tags = await tagIds();
+    const missing = '00000000-0000-4000-8000-0000000000ff';
+    expect(await code(admin.updateItem('books', first.id, { author_id: missing }))).toBe('400 invalid_reference');
+    expect(await code(admin.updateItem('books', first.id, { tags: [missing] }))).toBe('400 invalid_reference');
+    expect(await code(admin.updateItem('books', first.id, { tags: [tags[0], tags[0]] }))).toBe('400 invalid_value');
+    expect(await code(admin.updateItem('books', first.id, { tags: null }))).toBe('400 invalid_value');
+    expect(await code(admin.updateItem('books', first.id, { tags: 'x' }))).toBe('400 invalid_value');
+    const err = await admin.updateItem('books', first.id, { author_id: missing }).catch((e: unknown) => e);
+    expect((err as ApiError).details).toMatchObject({ field: 'author_id', relation: 'author', target: 'authors' });
+  });
+
+  it('creates an item with relation values and applies the role allow-list', async () => {
+    const [author] = await authorRows();
+    const tags = await tagIds();
+    const created = await admin.createItem('books', { title: 'New book', author_id: author.id, tags: [tags[1]] });
+    expect(created.author_id).toBe(author.id);
+    expect(created.tags).toEqual([tags[1]]);
+    const bare = await admin.createItem('books', { title: 'Bare book' });
+    expect(bare.author_id).toBeNull();
+    expect(bare.tags).toEqual([]);
+    expect(await code(editor.updateItem('books', created.id, { unknown: 1 }))).toBe('422 unknown_field');
   });
 });
 

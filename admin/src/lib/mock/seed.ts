@@ -84,10 +84,41 @@ export function buildSeed(opts: { items?: boolean; demoAgent?: boolean } = {}): 
       id: seedId(0xc011, 2),
       name: 'tags',
       fields: [f(11, 'name', 'string', false, true), f(12, 'color', 'string', true)]
+    },
+    {
+      id: seedId(0xc011, 3),
+      name: 'authors',
+      fields: [f(21, 'name', 'string', false, true), f(22, 'bio', 'text', true)]
+    },
+    {
+      id: seedId(0xc011, 4),
+      name: 'books',
+      // `author_id` is the managed key field of the `author` relation (ADR-019).
+      fields: [f(31, 'title', 'string', false), f(32, 'author_id', 'uuid', true)],
+      relations: [
+        {
+          id: seedId(0xbe1a7, 1),
+          name: 'author',
+          kind: 'many_to_one',
+          target: 'authors',
+          on_delete: 'restrict',
+          required: false,
+          inverse: 'books'
+        },
+        {
+          id: seedId(0xbe1a7, 2),
+          name: 'tags',
+          kind: 'many_to_many',
+          target: 'tags',
+          on_delete: 'cascade',
+          inverse: 'books',
+          junction: 'j_books__tags'
+        }
+      ]
     }
   ];
 
-  const items: Record<string, Item[]> = { articles: [], tags: [] };
+  const items: Record<string, Item[]> = { articles: [], tags: [], authors: [], books: [] };
   if (opts.items !== false) {
     const topics = ['Rust', 'Postgres', 'Svelte', 'Caching', 'Auth', 'Migrations', 'Filters', 'Roles', 'Tokens', 'Search'];
     for (let i = 1; i <= 57; i++) {
@@ -117,6 +148,29 @@ export function buildSeed(opts: { items?: boolean; demoAgent?: boolean } = {}): 
         color: ['#c2410c', '#2563eb', '#16a34a', '#9333ea', null][i]
       });
     });
+    ['Ada Lovelace', 'Grace Hopper', 'Alan Turing'].forEach((name, i) => {
+      items.authors.push({
+        id: seedId(0xa07, i + 1),
+        created_at: T0,
+        updated_at: T0,
+        name,
+        bio: i === 1 ? null : `A short biography of ${name}.`
+      });
+    });
+    const book = (n: number, title: string, author: number | null, tagIds: number[]) => ({
+      id: seedId(0xb00c, n),
+      created_at: T0,
+      updated_at: T0,
+      title,
+      author_id: author === null ? null : seedId(0xa07, author),
+      tags: tagIds.map((t) => seedId(0x7a65, t))
+    });
+    items.books.push(
+      book(1, 'Notes on the Analytical Engine', 1, [1, 2]),
+      book(2, 'Compiling for humans', 2, [2]),
+      book(3, 'On computable numbers', 3, []),
+      book(4, 'An anonymous pamphlet', null, [3, 5])
+    );
   }
 
   const roles: MockRole[] = [
@@ -146,11 +200,31 @@ export function buildSeed(opts: { items?: boolean; demoAgent?: boolean } = {}): 
         validation: null,
         presets: null
       },
-      { collection: 'tags', action: 'read', fields: null, filter: null, ...none }
+      { collection: 'tags', action: 'read', fields: null, filter: null, ...none },
+      { collection: 'authors', action: 'read', fields: null, filter: null, ...none },
+      { collection: 'books', action: 'read', fields: null, filter: null, ...none },
+      {
+        collection: 'books',
+        action: 'create',
+        fields: ['title', 'author_id', 'tags'],
+        filter: null,
+        validation: null,
+        presets: null
+      },
+      {
+        collection: 'books',
+        action: 'update',
+        fields: ['title', 'author_id', 'tags'],
+        filter: null,
+        validation: null,
+        presets: null
+      }
     ],
     [REVIEWER_ROLE_ID]: [
       { collection: 'articles', action: 'read', fields: null, filter: null, ...none },
-      { collection: 'tags', action: 'read', fields: null, filter: null, ...none }
+      { collection: 'tags', action: 'read', fields: null, filter: null, ...none },
+      { collection: 'authors', action: 'read', fields: null, filter: null, ...none },
+      { collection: 'books', action: 'read', fields: null, filter: null, ...none }
     ],
     public: [
       {

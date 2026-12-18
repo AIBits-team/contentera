@@ -11,6 +11,7 @@ import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
+import { relationFlow } from './relations.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -144,7 +145,7 @@ await step('admin signs in and is sent to the original target', async () => {
 await step('sidebar lists the collections', async () => {
   await page.getByTestId('collection-list').waitFor();
   const items = await page.getByTestId('collection-list').getByRole('link').allInnerTexts();
-  expect(items.join(',') === 'articles,tags', `got ${items}`);
+  expect(items.join(',') === 'articles,tags,authors,books', `got ${items}`);
 });
 
 await step('items table: server-side paging with total_count (starting on page 2 from the login redirect)', async () => {
@@ -472,6 +473,11 @@ await step('announce a CMS item and reject the proposal without delivery', async
   await page.getByTestId('confirm-dialog-confirm').click();
   await detail.getByText('rejected', { exact: true }).waitFor();
   expect(await detail.getByTestId('delivery').count() === 0, 'rejected proposal not queued');
+});
+
+await step('relation editors: picker, many-to-many list, inline create, save and reload', async () => {
+  await portal('User');
+  await relationFlow(page);
 });
 
 await step('sign out returns to the login page and drops the session', async () => {

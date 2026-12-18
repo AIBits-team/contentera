@@ -21,6 +21,7 @@ import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
+import { relationFlow } from './relations.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -135,6 +136,20 @@ const portal = async (name) => {
   if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
   if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
 };
+
+/**
+ * The layout polls the schema every 3s, so a schema change made through the API raises a toast in
+ * the bottom-right corner. It floats over the buttons the following steps click: dismiss it.
+ */
+const dismissSchemaChange = async () => {
+  const dismiss = page.getByTestId('version-banner').getByRole('button', { name: 'Dismiss' });
+  try {
+    await dismiss.click({ timeout: 5000 });
+  } catch {
+    /* no toast: the schema did not change */
+  }
+};
+
 page.setDefaultTimeout(10000);
 
 const problems = [];
@@ -550,6 +565,41 @@ await step('workflow editor publishes, previews, detects conflicts, discards, sc
   await page.getByText('archived', { exact: true }).waitFor();
   await page.getByText('Recent revisions', { exact: true }).click();
   await page.getByText(/item\.schedule ·/).waitFor();
+});
+
+/* ------------------------------------------------ relation editors (C2, ADR-019) */
+
+await step('relation editors: picker, many-to-many list, inline create, save and reload', async () => {
+  const token = await adminToken();
+  const create = async (body) => {
+    const r = await curl('POST', '/schema/collections', { token, body });
+    expect(r.status === 201, 'create ' + body.name + ': ' + r.status + ' ' + r.raw.slice(0, 200));
+  };
+  await create({ name: 'rel_authors', fields: [{ name: 'name', type: 'string' }, { name: 'bio', type: 'text', nullable: true }] });
+  await create({ name: 'rel_tags', fields: [{ name: 'name', type: 'string', unique: true }, { name: 'color', type: 'string', nullable: true }] });
+  await create({
+    name: 'rel_books',
+    fields: [{ name: 'title', type: 'string' }],
+    relations: [
+      { name: 'author', kind: 'many_to_one', target: 'rel_authors', inverse: 'books' },
+      { name: 'tags', kind: 'many_to_many', target: 'rel_tags', inverse: 'books' }
+    ]
+  });
+  const item = async (collection, body) => {
+    const r = await curl('POST', '/items/' + collection, { token, body });
+    expect(r.status === 201, 'create item of ' + collection + ': ' + r.status + ' ' + r.raw.slice(0, 200));
+    return r.body.data.id;
+  };
+  const ada = await item('rel_authors', { name: 'Ada Lovelace' });
+  await item('rel_authors', { name: 'Grace Hopper' });
+  const news = await item('rel_tags', { name: 'news' });
+  const howto = await item('rel_tags', { name: 'howto' });
+  await item('rel_tags', { name: 'release' });
+  await item('rel_books', { title: 'Notes on the Analytical Engine', author_id: ada, tags: [news, howto] });
+
+  await portal('User');
+  await relationFlow(page, { collection: 'rel_books', one: 'author', many: 'tags', pickOne: 'Grace Hopper', pickMany: 'release' });
+  await dismissSchemaChange();
 });
 
 /* ------------------------------------------------ roles, permissions, a restricted user */

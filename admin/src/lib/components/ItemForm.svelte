@@ -1,7 +1,7 @@
 <script lang="ts">
   import Alert from '#lib/components/kit/Alert.svelte';
   import { untrack } from 'svelte';
-  import { ApiError, api, describeError, type Collection, type Item } from '#lib/api/index.ts';
+  import { ApiError, api, describeError, managedKeyFields, type Collection, type Item } from '#lib/api/index.ts';
   import {
     buildFormFields,
     initialValues,
@@ -12,8 +12,19 @@
     type FieldErrors,
     type RawValues
   } from '#lib/items/form.ts';
+  import {
+    initialRelationValues,
+    moveRelationErrors,
+    relationFields,
+    relationPayload,
+    relationsDirty,
+    validateRelationValues,
+    type RelationValues
+  } from '#lib/items/relations.ts';
+  import { live } from '#lib/stores/live.svelte.ts';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import FieldInput from './FieldInput.svelte';
+  import RelationInput from './RelationInput.svelte';
 
   interface Props {
     collection: Collection;
@@ -32,33 +43,46 @@
 
   const uid = $props.id();
   const mode = $derived(item ? 'update' : 'create');
-  const fields = $derived(buildFormFields(collection));
+  // The key fields of many-to-one relations are edited through their relation, not as a raw uuid.
+  const fields = $derived(buildFormFields(collection).filter((f) => !managedKeyFields(collection).has(f.name)));
+  const relations = $derived(relationFields(collection));
 
   // The form is created for one item; the page remounts it (with {#key}) when the item changes.
-  const initial = untrack(() => initialValues(buildFormFields(collection), item));
+  const initial = untrack(() => initialValues(fields, item));
+  const initialRelations = untrack(() => initialRelationValues(relations, item));
   let values = $state<RawValues>({ ...initial });
+  let relationValues = $state<RelationValues>({ ...initialRelations });
   let errors = $state<FieldErrors>({});
+  let relationErrors = $state<FieldErrors>({});
   let general = $state<string[]>([]);
   let busy = $state(false);
   let confirmDelete = $state(false);
   let deleting = $state(false);
   let deleteError = $state<string | null>(null);
 
-  const dirty = $derived(isDirty(initial, values));
+  const dirty = $derived(isDirty(initial, values) || relationsDirty(initialRelations, relationValues));
+  const invalidCount = $derived(Object.keys(errors).length + Object.keys(relationErrors).length);
 
   $effect(() => onediting?.(dirty || busy || deleting));
 
+  /** Move focus to the first invalid control; a relation is addressed as `rel-<name>`. */
+  function focusFirst(names: string[]) {
+    const first = names[0];
+    if (first) document.getElementById(uid + '-' + first)?.focus();
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    // A form nested in this one (inline create inside a relation picker) must not reach this handler.
+    event.stopPropagation();
     general = [];
     errors = validateValues(fields, values);
-    if (Object.keys(errors).length > 0) {
-      // Move focus to the first invalid field.
-      const first = Object.keys(errors)[0];
-      document.getElementById(`${uid}-${first}`)?.focus();
+    relationErrors = validateRelationValues(relations, relationValues);
+    if (invalidCount > 0) {
+      focusFirst([...Object.keys(errors), ...Object.keys(relationErrors).map((name) => 'rel-' + name)]);
       return;
     }
-    const payload = toPayload(fields, values, mode, item);
+    const payload = { ...toPayload(fields, values, mode, item), ...relationPayload(relations, relationValues, mode, item) };
     if (mode === 'update' && Object.keys(payload).length === 0) {
       general = ['Nothing has changed.'];
       return;
@@ -71,11 +95,13 @@
       onsaved(result, mode);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'version_conflict') onconflict?.();
-      const mapped = mapServerErrors(e, fields);
-      errors = mapped.fields;
+      // The server names the key of a relation (author_id, tags) in details.field.
+      const mapped = mapServerErrors(e, [...fields, ...relations.map((r) => ({ name: r.key }))]);
+      const split = moveRelationErrors(mapped.fields, relations);
+      errors = split.fields;
+      relationErrors = split.relations;
       general = mapped.general;
-      const first = Object.keys(mapped.fields)[0];
-      if (first) document.getElementById(`${uid}-${first}`)?.focus();
+      focusFirst([...Object.keys(split.fields), ...Object.keys(split.relations).map((name) => 'rel-' + name)]);
     } finally {
       busy = false;
     }
@@ -106,7 +132,7 @@
     </dl>
   {/if}
 
-  {#if fields.length === 0}
+  {#if fields.length === 0 && relations.length === 0}
     <p class="muted">This collection has no fields yet.</p>
   {/if}
 
@@ -114,11 +140,22 @@
     {#each fields as f (f.name)}
       <FieldInput field={f} {values} error={errors[f.name]} {uid} disabled={busy} />
     {/each}
+    {#each relations as rf (rf.relation.name)}
+      <RelationInput
+        id={uid + '-rel-' + rf.relation.name}
+        relation={rf.relation}
+        target={live.schema?.collections.find((c) => c.name === rf.relation.target)}
+        value={relationValues[rf.relation.name]}
+        onchange={(next) => (relationValues[rf.relation.name] = next)}
+        error={relationErrors[rf.relation.name]}
+        disabled={busy}
+      />
+    {/each}
   </div>
 
-  {#if Object.keys(errors).length > 0}
+  {#if invalidCount > 0}
     <Alert flush tone="danger">
-      Fix {Object.keys(errors).length === 1 ? 'the highlighted field' : `${Object.keys(errors).length} highlighted fields`} and save again.
+      Fix {invalidCount === 1 ? 'the highlighted field' : invalidCount + ' highlighted fields'} and save again.
     </Alert>
   {/if}
   {#each general as g, i (i)}
