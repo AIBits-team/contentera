@@ -73,3 +73,24 @@ Fuel meters guest execution. Compilation runs in the server process and has no
 separate CPU or memory quota. Limit installations to reviewed artifacts.
 Upgrade every node before proposing a code change. Older nodes cannot decode
 the new risk and operation kinds.
+
+## Operator-provisioned components
+
+The [plugin SDK](../contentera-cli/README.md) can package larger runtimes such
+as componentize-js. This option is disabled by default. The inline 512 KiB cap,
+request size limit, extension permissions and approval process remain unchanged.
+
+1. Review the compiled artifact and verify its SHA-256 digest against the proposal.
+2. On every API node, place the file named `<64 lowercase hex digits>.wasm`
+   in a dedicated directory controlled by the operator. Give the server read-only
+   access. Keep uploads, source trees and unreviewed components outside it.
+3. Set `CONTENTERA_PLUGIN_ARTIFACT_DIR` to that absolute directory and restart.
+   The proposal contains `"component":"sha256:<digest>"`. The host reads a bounded
+   file and checks its digest on planning, approval and every invocation. A missing
+   or modified file prevents execution. Retain it until removal is approved.
+
+Provisioned components may use up to 16 MiB of binary data, 32 MiB of guest
+memory, 16,384 entries per table and 20 million fuel units per call. Other limits
+remain unchanged. Use an optimized server build. A JavaScript engine can take
+several seconds to compile per call, and debug builds may exceed the request
+timeout. Measure this cost before deployment.

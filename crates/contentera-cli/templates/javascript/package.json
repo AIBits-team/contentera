@@ -1,0 +1,8 @@
+{
+  "name": "contentera-plugin",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bytecodealliance/componentize-js": "0.25.0"
+  }
+}
