@@ -11,6 +11,7 @@ import {
 import { TokenStore } from './tokens';
 import {
   COLLECTION_MODES,
+  FIELD_STORAGES,
   FIELD_TYPES,
   PLAN_CLASSES,
   RELATION_KINDS,
@@ -23,6 +24,7 @@ import {
   type ChangeSetActivity,
   type ChangeSetFilter,
   type UndoResult,
+  type CollectionPatch,
   type CreateCollectionInput,
   type CreatedAgentToken,
   type CreatedToken,
@@ -162,6 +164,12 @@ function assertSchema(v: unknown): Schema {
     if (c.mode !== undefined && !(COLLECTION_MODES as readonly string[]).includes(c.mode as string)) {
       throw new ProtocolError(`Unknown mode of collection "${c.name}"`);
     }
+    if (c.infer_attributes !== undefined && typeof c.infer_attributes !== 'boolean') {
+      throw new ProtocolError(`Malformed infer_attributes of collection "${c.name}"`);
+    }
+    if (c.max_attributes !== undefined && typeof c.max_attributes !== 'number') {
+      throw new ProtocolError(`Malformed max_attributes of collection "${c.name}"`);
+    }
     if (c.relations !== undefined) {
       // Omitted for a collection without relations; a malformed one is a protocol error.
       if (!Array.isArray(c.relations)) throw new ProtocolError(`Malformed relations of collection "${c.name}"`);
@@ -183,6 +191,9 @@ function assertSchema(v: unknown): Schema {
         !(FIELD_TYPES as readonly string[]).includes(f.type as string)
       ) {
         throw new ProtocolError(`Malformed field in collection "${c.name}"`);
+      }
+      if (f.storage !== undefined && !(FIELD_STORAGES as readonly string[]).includes(f.storage as string)) {
+        throw new ProtocolError(`Unknown storage of field "${f.name}" in collection "${c.name}"`);
       }
     }
   }
@@ -323,6 +334,10 @@ export class ContenteraClient {
     if (input.workflow) body.workflow = input.workflow;
     if (input.description) body.description = input.description;
     if (input.agent_hint) body.agent_hint = input.agent_hint;
+    // The server defaults to a typed collection; the flex settings exist on flex and hybrid only.
+    if (input.mode && input.mode !== 'typed') body.mode = input.mode;
+    if (input.infer_attributes !== undefined) body.infer_attributes = input.infer_attributes;
+    if (input.max_attributes !== undefined) body.max_attributes = input.max_attributes;
     if (input.relations?.length) body.relations = input.relations;
     if (opts.confirm) body.confirm = true;
     return assertPlanResponse(
@@ -330,11 +345,24 @@ export class ContenteraClient {
     );
   }
 
-  async setWorkflow(collection: string, workflow: WorkflowMode, opts: MutationOptions = {}): Promise<PlanResponse> {
-    const body = { workflow, ...(opts.confirm && { confirm: true }) };
+  /**
+   * Change a collection's annotations, workflow or flex settings (`instant`), or promote a flex
+   * collection to typed (`mode: 'typed'`, a rewrite that must be the only change in the request).
+   */
+  async updateCollection(
+    collection: string,
+    patch: CollectionPatch,
+    opts: MutationOptions = {}
+  ): Promise<PlanResponse> {
+    const body: CollectionPatch & { confirm?: boolean } = { ...patch };
+    if (opts.confirm) body.confirm = true;
     return assertPlanResponse(
       (await this.request('PATCH', `/schema/collections/${enc(collection)}`, { body, query: dry(opts) })).body
     );
+  }
+
+  async setWorkflow(collection: string, workflow: WorkflowMode, opts: MutationOptions = {}): Promise<PlanResponse> {
+    return this.updateCollection(collection, { workflow }, opts);
   }
 
   /** Add one field to an existing collection. */

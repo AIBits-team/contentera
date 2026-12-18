@@ -14,11 +14,22 @@ export const FIELD_TYPES = [
 
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+/** Where the values of a field of a hybrid collection live (ADR-023). */
+export const FIELD_STORAGES = ['typed', 'flex'] as const;
+export type FieldStorage = (typeof FIELD_STORAGES)[number];
+
 export const PLAN_CLASSES = ['instant', 'rewrite', 'destructive', 'code'] as const;
 
 /** How the items of a collection are stored (ADR-001, ADR-008, ADR-023). */
 export const COLLECTION_MODES = ['typed', 'flex', 'hybrid'] as const;
 export type CollectionMode = (typeof COLLECTION_MODES)[number];
+
+/** Attributes a flex or hybrid collection may have unless `max_attributes` says otherwise. */
+export const DEFAULT_MAX_ATTRIBUTES = 256;
+/** Upper bound the server accepts for `max_attributes`. */
+export const MAX_ATTRIBUTES_LIMIT = 1000;
+/** Upper bound on the typed fields of a collection. */
+export const MAX_TYPED_FIELDS = 256;
 
 /** Typed relations (ADR-019): a relation is declared on its source collection. */
 export const RELATION_KINDS = ['many_to_one', 'many_to_many'] as const;
@@ -94,7 +105,7 @@ export interface Field {
   /** Guidance for AI agents (optional, plain text). */
   agent_hint?: string;
   /** Hybrid collections only: where the values of the field live (ADR-023). */
-  storage?: 'typed' | 'flex';
+  storage?: FieldStorage;
 }
 
 export type WorkflowMode = 'none' | 'draft_publish';
@@ -142,6 +153,8 @@ export interface FieldInput {
   default?: unknown | null;
   description?: string | null;
   agent_hint?: string | null;
+  /** Hybrid collections only: `flex` keeps the values in the flex part. */
+  storage?: FieldStorage;
 }
 
 /** Partial field change for PATCH /schema/collections/{c}/fields/{f}. */
@@ -162,6 +175,18 @@ export interface CreateCollectionInput {
   /** Typed relations; typed collections only. */
   relations?: RelationInput[];
   confirm?: boolean;
+}
+
+/** Partial collection change for PATCH /schema/collections/{name}. `null` clears a text. */
+export interface CollectionPatch {
+  description?: string | null;
+  agent_hint?: string | null;
+  workflow?: WorkflowMode;
+  /** Only `typed`, and only on a flex collection: promotes it (a rewrite, on its own). */
+  mode?: CollectionMode;
+  /** Flex and hybrid collections only. */
+  infer_attributes?: boolean;
+  max_attributes?: number;
 }
 
 /** One migration operation, normalised from the server's `operations[]`. */

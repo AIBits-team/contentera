@@ -1,4 +1,12 @@
-import { FIELD_TYPES, isWorkflowField, type CreateCollectionInput, type FieldInput, type FieldType } from './api/types';
+import {
+  FIELD_TYPES,
+  isWorkflowField,
+  type CreateCollectionInput,
+  type FieldInput,
+  type FieldStorage,
+  type FieldType
+} from './api/types';
+import { newModeSettings, toModeInput, type ModeSettings } from './collection-mode';
 
 export interface FieldRow {
   /** Stable key for keyed {#each}; not sent to the server. */
@@ -7,6 +15,8 @@ export interface FieldRow {
   type: FieldType;
   nullable: boolean;
   unique: boolean;
+  /** Hybrid collections only: where the values live (ADR-023). */
+  storage: FieldStorage;
   /** Optional plain-text annotations. */
   description: string;
   agent_hint: string;
@@ -42,6 +52,7 @@ export function newRow(partial: Partial<Omit<FieldRow, 'key'>> = {}): FieldRow {
     type: 'string',
     nullable: false,
     unique: false,
+    storage: 'typed',
     description: '',
     agent_hint: '',
     ...partial
@@ -100,7 +111,8 @@ export function toRequest(
   name: string,
   rows: readonly FieldRow[],
   notes: CollectionNotes = { description: '', agent_hint: '' },
-  enableWorkflow = false
+  enableWorkflow = false,
+  mode: ModeSettings = newModeSettings()
 ): Omit<CreateCollectionInput, 'confirm'> {
   const req: Omit<CreateCollectionInput, 'confirm'> = {
     name: name.trim(),
@@ -111,6 +123,8 @@ export function toRequest(
         nullable: r.nullable,
         unique: r.unique
       };
+      // `storage` exists on the fields of a hybrid collection only: elsewhere the mode decides.
+      if (mode.mode === 'hybrid' && r.storage === 'flex') f.storage = 'flex';
       // Annotations are optional: only sent when filled in.
       if (r.description.trim()) f.description = r.description.trim();
       if (r.agent_hint.trim()) f.agent_hint = r.agent_hint.trim();
@@ -120,5 +134,6 @@ export function toRequest(
   if (enableWorkflow) req.workflow = 'draft_publish';
   if (notes.description.trim()) req.description = notes.description.trim();
   if (notes.agent_hint.trim()) req.agent_hint = notes.agent_hint.trim();
+  Object.assign(req, toModeInput(mode));
   return req;
 }
