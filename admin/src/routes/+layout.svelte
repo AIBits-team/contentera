@@ -22,6 +22,7 @@
     portalForPath,
     safeNext
   } from '#lib/nav.ts';
+  import { clearConversations } from '#lib/agent/history.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
   import '#lib/styles/tokens.css';
@@ -66,6 +67,7 @@
     signingOut = true;
     try {
       await auth.logout();
+      clearConversations(); // conversations stay in this browser only while the person is signed in
     } finally {
       signingOut = false;
     }

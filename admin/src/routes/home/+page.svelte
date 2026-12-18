@@ -1,0 +1,248 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import Alert from '#lib/components/kit/Alert.svelte';
+  import Button from '#lib/components/kit/Button.svelte';
+  import EmptyState from '#lib/components/kit/EmptyState.svelte';
+  import ClassBadge from '#lib/components/ClassBadge.svelte';
+  import { api, describeError, type ChangeSet } from '#lib/api/index.ts';
+  import { followReviews } from '#lib/api/events.ts';
+  import { authorLabel } from '#lib/changesets/summary.ts';
+  import { formatTimestamp } from '#lib/datetime.ts';
+  import { saveHandoff } from '#lib/agent/handoff.ts';
+  import { loadConversations, type Conversation } from '#lib/agent/history.ts';
+  import { auth } from '#lib/stores/auth.svelte.ts';
+
+  /** Starting points a person can pick instead of typing; each is something the agent that ships with the admin can do. */
+  const SUGGESTIONS = [
+    'Add a text field called subtitle to articles',
+    'Add a yes/no field called featured to articles'
+  ];
+
+  let prompt = $state('');
+  let needs = $state<ChangeSet[]>([]);
+  let loadingNeeds = $state(true);
+  let needsError = $state<string | null>(null);
+  let recent = $state<Conversation[]>([]);
+
+  const name = $derived(auth.user?.first_name?.trim() || auth.user?.email?.split('@')[0] || 'there');
+  const greeting = $derived.by(() => {
+    const hour = new Date().getHours();
+    return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  });
+
+  /** Hand the prompt to the Assistant, which sends it as a new conversation. */
+  function ask(text: string) {
+    const value = text.trim();
+    if (!value) return;
+    saveHandoff(value);
+    void goto('/agent');
+  }
+
+  async function loadNeeds(quiet = false) {
+    if (!quiet) loadingNeeds = true;
+    try {
+      const proposed = await api.listChangeSets({ status: 'proposed', limit: 20 });
+      // Only what this person may approve: a set proposed by their own agent waits for someone else.
+      needs = proposed.filter((set) => set.abilities?.approve.allowed === true);
+      needsError = null;
+    } catch (e) {
+      needsError = describeError(e);
+    } finally {
+      loadingNeeds = false;
+    }
+  }
+
+  onMount(() => {
+    // Only this person's conversations: a shared browser profile must not show someone else's.
+    recent = auth.user?.id ? loadConversations(auth.user.id).slice(0, 5) : [];
+    void loadNeeds();
+    return followReviews(() => loadNeeds(true));
+  });
+</script>
+
+<svelte:head>
+  <title>Home · Contentera admin</title>
+</svelte:head>
+
+<section class="hero" aria-labelledby="home-h">
+  <h1 id="home-h" data-testid="home-greeting">{greeting}, {name}. What should we do today?</h1>
+  <form
+    class="ask"
+    onsubmit={(e) => {
+      e.preventDefault();
+      ask(prompt);
+    }}
+  >
+    <label for="home-ask">Ask the assistant</label>
+    <textarea
+      id="home-ask"
+      rows="2"
+      bind:value={prompt}
+      placeholder="Ask anything about your content: add a field, find items, change the model…"
+      data-testid="home-ask"
+      onkeydown={(e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(prompt);
+      }}
+    ></textarea>
+    <div class="ask-row">
+      <span class="muted small">Every change comes back as a proposal for you to review.</span>
+      <Button variant="primary" type="submit" disabled={!prompt.trim()} data-testid="home-send">Ask</Button>
+    </div>
+  </form>
+  <ul class="chips" aria-label="Suggestions" data-testid="home-suggestions">
+    {#each SUGGESTIONS as suggestion (suggestion)}
+      <li><button type="button" class="chip" onclick={() => ask(suggestion)}>{suggestion}</button></li>
+    {/each}
+  </ul>
+</section>
+
+<div class="columns">
+  <section class="card" aria-labelledby="needs-h">
+    <div class="head">
+      <h2 id="needs-h">Needs you</h2>
+      {#if needs.length}
+        <Button href="/change-sets" variant="link" size="sm" data-testid="needs-all">
+          Review {needs.length} change {needs.length === 1 ? 'set' : 'sets'}
+        </Button>
+      {/if}
+    </div>
+    {#if needsError}
+      <Alert tone="danger" testid="needs-error">
+        <p>Cannot load what needs you: {needsError}</p>
+        <button type="button" onclick={() => loadNeeds()}>Try again</button>
+      </Alert>
+    {:else if loadingNeeds}
+      <p class="muted" role="status">Loading…</p>
+    {:else if needs.length === 0}
+      <EmptyState
+        title="Nothing needs you"
+        description="When an agent or a person proposes a change you may approve, it appears here."
+        testid="needs-empty"
+      />
+    {:else}
+      <ul class="rows" data-testid="needs-list">
+        {#each needs as set (set.id)}
+          <li>
+            <a href="/change-sets/{set.id}" data-testid="needs-item"><strong>{set.title}</strong></a>
+            <span class="muted small">{authorLabel(set)} · {formatTimestamp(set.created_at)}</span>
+            <ClassBadge cls={set.risk} />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section class="card" aria-labelledby="recent-h">
+    <div class="head">
+      <h2 id="recent-h">Recent conversations</h2>
+    </div>
+    {#if recent.length === 0}
+      <EmptyState
+        title="No conversations yet"
+        description="Ask something above and it shows up here, so you can pick it up again."
+        testid="recent-empty"
+      />
+    {:else}
+      <ul class="rows" data-testid="recent-list">
+        {#each recent as conversation (conversation.id)}
+          <li>
+            <a href="/agent?conversation={conversation.id}" data-testid="recent-item"><strong>{conversation.title}</strong></a>
+            <span class="muted small">{formatTimestamp(conversation.updatedAt)}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <Button href="/agent" data-testid="open-assistant">Open the assistant</Button>
+  </section>
+</div>
+
+<style>
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+    margin-bottom: var(--space-5);
+  }
+  h1 {
+    margin: 0;
+    text-align: center;
+    font-size: var(--text-2xl, 1.75rem);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--text-lg);
+  }
+  .ask {
+    display: grid;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: 54rem;
+    padding: var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+  }
+  .ask textarea {
+    width: 100%;
+    resize: vertical;
+  }
+  .ask-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-width: 54rem;
+  }
+  .chip {
+    border-radius: 999px;
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+  @media (max-width: 60rem) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .card {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .rows {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .rows li {
+    display: grid;
+    gap: var(--space-1);
+    justify-items: start;
+  }
+  .small {
+    font-size: var(--text-sm);
+  }
+</style>

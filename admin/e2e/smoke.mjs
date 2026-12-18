@@ -14,6 +14,7 @@ import { integrationFlow } from './integrations.mjs';
 import { relationFlow } from './relations.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
+import { homeFlow } from './home.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -519,7 +520,10 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
   });
   await page.locator('#probe').click();
   await page.getByTestId('admin-only').waitFor();
+  await page.evaluate(() => document.querySelector('#probe')?.remove()); // the probe is this test's own; leave the page as it was
 });
+
+await step('User Home: ask from the landing page, resume the conversation, keep it private', () => homeFlow(page, shot));
 
 const real = problems.filter((p) => !/favicon|Failed to load resource/.test(p));
 console.log(`\nbrowser console problems: ${real.length}`);

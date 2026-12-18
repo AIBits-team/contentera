@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { followReviews } from '#lib/api/events.ts';
+  import { takeHandoff } from '#lib/agent/handoff.ts';
+  import { getConversation, newConversationId, saveConversation, type StoredEntry } from '#lib/agent/history.ts';
+  import { auth } from '#lib/stores/auth.svelte.ts';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount, tick, untrack } from 'svelte';
@@ -28,6 +32,8 @@
     message = '';
     partial = '';
     sets = {};
+    conversationId = newConversationId();
+    pendingPrompt = '';
   }
   const EXAMPLES = ['Add a text field called subtitle to articles', 'Add a yes/no field called featured to articles'];
 
@@ -48,6 +54,10 @@
   /** Live copies of the change sets the agent proposed, by id. */
   let sets = $state<Record<string, { set: ChangeSet } | { failed: string }>>({});
   let nextId = 0;
+  /** The conversation this screen is holding; saved in this browser so Home can list and reopen it. */
+  let conversationId = newConversationId();
+  /** The prompt Home handed over. It stays in the box until it is sent, so adding the token does not lose it. */
+  let pendingPrompt = '';
   let log = $state<HTMLElement>();
   let demoToken = $state<string | null>(null);
 
@@ -79,7 +89,7 @@
   });
 
   onMount(() => {
-    void loadAgents();
+    void start();
     void mockAgentToken().then((t) => (demoToken = t));
     const discovery = new AbortController();
     if (!isMock) void availableModel(discovery.signal).then(name => model = name).catch(() => {});
@@ -108,15 +118,68 @@
 
   function saveToken() {
     if (!agent) return;
+    const keep = pendingPrompt;
     resetChat();
     saveAgentToken(agent.id, token);
     tokenOpen = !looksLikeAgentToken(token);
+    if (keep) message = keep;
   }
 
   function useDemoToken() {
     if (!demoToken) return;
     token = demoToken;
     saveToken();
+  }
+
+  /** Keep the transcript in this browser: no server stores conversations, and no token is written. */
+  function record() {
+    const ownerId = auth.user?.id;
+    // Without a signed-in person there is nobody to keep the conversation for.
+    if (!agent || !ownerId || entries.length === 0) return;
+    const stored: StoredEntry[] = entries.map((e) =>
+      e.kind === 'me'
+        ? { kind: 'me', text: e.text }
+        : e.kind === 'problem'
+          ? { kind: 'problem', text: e.text, ...(e.code ? { code: e.code } : {}) }
+          : { kind: 'agent', reply: e.reply }
+    );
+    saveConversation({
+      id: conversationId,
+      ownerId,
+      agentId: agent.id,
+      title: '',
+      updatedAt: new Date().toISOString(),
+      entries: stored
+    });
+  }
+
+  /** Open the conversation Home asked for, or send the prompt Home handed over. */
+  async function start() {
+    await loadAgents();
+    const asked = page.url.searchParams.get('conversation');
+    const stored = asked ? getConversation(asked) : null;
+    // A conversation belongs to the person who held it: never reopen someone else's.
+    if (stored && stored.ownerId === auth.user?.id) {
+      if (agents.some((a) => a.id === stored.agentId)) selectedId = stored.agentId;
+      await tick(); // the selection effect resets the chat and loads that agent's token
+      conversationId = stored.id;
+      entries = stored.entries.map((e) =>
+        e.kind === 'me'
+          ? { id: nextId++, kind: 'me', text: e.text }
+          : e.kind === 'problem'
+            ? { id: nextId++, kind: 'problem', text: e.text, code: e.code }
+            : { id: nextId++, kind: 'agent', reply: e.reply }
+      );
+      for (const e of stored.entries) if (e.kind === 'agent' && e.reply.changeSet) void watch(e.reply.changeSet.id);
+      void scroll();
+      return;
+    }
+    const prompt = takeHandoff();
+    if (!prompt) return;
+    pendingPrompt = prompt;
+    message = prompt;
+    await tick();
+    await send();
   }
 
   async function scroll() {
@@ -132,6 +195,7 @@
       tokenOpen = true;
       return;
     }
+    pendingPrompt = '';
     sending = true;
     active = new AbortController();
     const signal = active.signal;
@@ -165,6 +229,7 @@
       partial = '';
       active = undefined;
       sending = false;
+      record();
       void loadAgents(true);
       void scroll();
     }
