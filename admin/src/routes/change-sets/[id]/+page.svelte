@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { followReviews } from '#lib/api/events.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
@@ -12,7 +13,6 @@
   import { live } from '#lib/stores/live.svelte.ts';
 
   const id = $derived(page.params.id ?? '');
-  const POLL_MS = 3000;
   // A plain copy of the id: the derived value is inert once the route is left, and these functions outlive it.
   let current = '';
 
@@ -75,10 +75,7 @@
 
   // Live status: follow a set that is waiting (someone else may decide it).
   onMount(() => {
-    const t = setInterval(() => {
-      if (document.visibilityState !== 'hidden' && set?.status === 'proposed') void load(true);
-    }, POLL_MS);
-    return () => clearInterval(t);
+    return followReviews(() => load(true));
   });
 
   async function run<T>(what: 'approve' | 'reject' | 'undo', fn: () => Promise<T>): Promise<T | null> {
