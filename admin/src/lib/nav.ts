@@ -1,7 +1,7 @@
 /** Navigation helpers (pure). */
 
 export const LOGIN_PATH = '/login';
-export const HOME_PATH = '/content';
+export const HOME_PATH = '/home';
 
 /**
  * Where to go after signing in. Only same-origin absolute paths are accepted, so a crafted
@@ -29,10 +29,10 @@ export function isActivePath(href: string, pathname: string): boolean {
 /** The two halves of the admin: editors work in the User portal, builders and operators in the Developer portal. */
 export type Portal = 'user' | 'developer';
 
-export const USER_HOME = '/content';
+export const USER_HOME = '/home';
 export const DEVELOPER_HOME = '/developer/overview';
 
-const USER_PREFIXES = ['/omni', '/content', '/integrations', '/change-sets', '/agent'];
+const USER_PREFIXES = ['/home', '/omni', '/content', '/integrations', '/change-sets', '/agent'];
 const DEVELOPER_PREFIXES = ['/developer', '/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
 
 const under = (prefix: string, path: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -44,7 +44,7 @@ export function portalForPath(path: string): Portal {
   return 'user';
 }
 
-export type NavIconName = 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book';
+export type NavIconName = 'home' | 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book';
 
 export interface NavLink {
   href: string;
@@ -60,7 +60,15 @@ export interface NavGroup {
 
 /** Links of the User portal after the collection list (which comes from the live schema). */
 export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
-  before: [{ title: '', links: [{ href: '/agent', label: 'Assistant', icon: 'spark' }] }],
+  before: [
+    {
+      title: '',
+      links: [
+        { href: USER_HOME, label: 'Home', icon: 'home' },
+        { href: '/agent', label: 'Assistant', icon: 'spark' }
+      ]
+    }
+  ],
   after: [
     { title: 'Publishing', links: [{ href: '/omni', label: 'Omni', icon: 'send' }, { href: '/integrations', label: 'Integrations', icon: 'send' }] },
     { title: 'Review', links: [{ href: '/change-sets', label: 'Change sets', icon: 'check' }] }
