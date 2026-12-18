@@ -23,6 +23,7 @@ pub struct AppState {
     pub openapi: Arc<OpenApiCache>,
     pub graphql: Arc<GraphqlService>,
     pub soap: Arc<SoapService>,
+    pub(crate) reviews: crate::routes::review_events::Reviews,
     /// Change sets. The author's autonomy level comes from the caller's
     /// account (`Accountability::autonomy`, set for agents only).
     pub changesets: ChangeSetService,
@@ -63,6 +64,7 @@ impl AppState {
             Arc::new(Enforcer::new(schema.clone(), auth.clone())),
         );
         AppState {
+            reviews: Default::default(),
             changesets,
             audit: AuditService::new(schema.pool().clone()),
             schema,

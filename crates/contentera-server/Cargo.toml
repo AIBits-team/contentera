@@ -15,6 +15,8 @@ name = "contentera-server"
 path = "src/main.rs"
 
 [dependencies]
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 contentera-plugin.workspace = true
 contentera-core.workspace = true
 contentera-db.workspace = true
@@ -48,8 +50,6 @@ wat = "1.252"
 base64.workspace = true
 contentera-omni = { workspace = true, features = ["test-support"] }
 http-body-util.workspace = true
-# a real HTTP client for nodes served on ports (multi_node)
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
 
 [lints]
 workspace = true
