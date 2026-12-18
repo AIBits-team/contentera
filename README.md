@@ -27,6 +27,7 @@ production, and no releases exist yet.
   ([docs/content-workflow.md](https://github.com/AIBits-team/contentera-plan/blob/main/content-workflow.md)).
 - **Admin UI.** Content browser and editor, collection builder with plan review, roles and
   permission matrix, users and API tokens, plus a mock mode that needs no server.
+- **WebAssembly plugins.** [Build and test a Rust or JavaScript plugin](crates/contentera-cli/README.md) and submit it for administrator approval.
 - **Omnichannel publishing.** Publish one approved, scheduled post to Telegram, a Facebook Page and Mastodon
   (`/omni`): encrypted channel credentials, per-channel rate limits and back-off, retries that do not duplicate, results
   recorded. Tested against local servers that follow each platform's API; not yet run against the real platforms
@@ -35,7 +36,7 @@ production, and no releases exist yet.
 - **Local tooling.** docker compose for PostgreSQL, a no-Docker PostgreSQL script, `just`
   recipes, a server container image, and CI with PostgreSQL 16.
 
-Not built yet: hybrid collections (designed, [ADR-018](https://github.com/AIBits-team/contentera-plan/blob/main/adr/018-flex-unique-promotion-and-relations.md)), relations with integrity (foreign keys), single-attribute promotion, file storage, plugins, and release packaging. See the
+Not built yet: hybrid collections (designed, [ADR-018](https://github.com/AIBits-team/contentera-plan/blob/main/adr/018-flex-unique-promotion-and-relations.md)), relations with integrity (foreign keys), single-attribute promotion, file storage and release packaging. See the
 [roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md) for the plan and the current state.
 
 ## Quickstart

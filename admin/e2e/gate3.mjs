@@ -280,6 +280,44 @@ await step('the budget meter moved: 1 proposal and 3 tool calls were counted', a
   expect(/[2-9] of 200/.test(calls), `tool calls: ${calls}`);
 });
 
+if (real) {
+  await step('a streamed fixture calls real MCP and uses the returned collection', async () => {
+    let turns = 0;
+    let received = false;
+    let leaked = false;
+    const endpoint = '**/agent/model';
+    await page.route(endpoint, async route => {
+      const request = route.request();
+      const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type' };
+      if (request.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+      if (request.method() === 'GET') return route.fulfill({ headers, json: { model: 'fixture' } });
+      const body = request.postDataJSON();
+      leaked ||= JSON.stringify(body).includes(agentToken);
+      const result = body.messages.at(-1).content[0];
+      received ||= result.type === 'tool_result' && result.tool_use_id === 'one' && result.content.includes('title');
+      const events = ++turns === 1 ? [
+        { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'one', name: 'describe_collection', input: {} } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"collection":"articles"}' } },
+        { type: 'content_block_stop', index: 0 }
+      ] : [{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Found the title field.' } }];
+      events.push({ type: 'message_stop' });
+      await route.fulfill({ headers, contentType: 'text/event-stream', body: events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
+    });
+    try {
+      await page.reload();
+      await page.getByLabel('Answer with').selectOption({ label: 'Local model · fixture' });
+      await page.getByTestId('agent-message').fill('Describe articles');
+      await page.getByTestId('send').click();
+      await page.getByText('Found the title field.', { exact: true }).waitFor();
+      expect(turns === 2 && received && !leaked, 'two turns with MCP output and no agent credentials');
+      await page.getByRole('button', { name: 'New conversation' }).click();
+      expect(await page.getByTestId('msg-agent').count() === 0, 'conversation cleared');
+    } finally {
+      await page.unroute(endpoint);
+    }
+  });
+}
+
 await step('the subtitle field is NOT live yet (the Editor cannot create items with it)', async () => {
   await portal('User');
   await nav('articles').click();
@@ -343,7 +381,20 @@ await step('the Reviewer approves it in the review screen and it is applied', as
   await page.getByTestId('approve').waitFor();
   expect(!(await page.getByTestId('approve').isDisabled()), 'the approver can approve');
   await shot('05-review-as-reviewer');
+  // Keep another signed-in review open. It must react without navigation or manual refresh.
+  const observer = real ? await context.newPage() : null;
+  if (observer) {
+    observer.setDefaultTimeout(8000);
+    const connected = observer.waitForResponse(r => r.url().endsWith('/change-sets/events') && r.status() === 200);
+    await observer.goto(page.url());
+    await connected;
+    await observer.getByTestId('status-tag').filter({ hasText: 'Waiting for approval' }).first().waitFor();
+  }
   await page.getByTestId('approve').click();
+  if (observer) {
+    await observer.getByTestId('status-tag').filter({ hasText: 'Applied (live)' }).first().waitFor();
+    await observer.close();
+  }
   await page.getByTestId('notice').waitFor();
   expect(/Approved and applied/.test(await text('notice')), `notice: ${await text('notice')}`);
   expect(/Applied \(live\)/.test(await page.getByTestId('status-tag').first().innerText()), 'status applied');

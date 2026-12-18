@@ -939,3 +939,74 @@ async fn plugin_install_invoke_and_remove_require_approval() {
     assert_eq!(env.admin.post(route, input).await.0, StatusCode::NOT_FOUND);
     env.cleanup().await;
 }
+
+#[tokio::test]
+async fn review_stream_signals_committed_changes_without_sending_content() {
+    use axum::{body::Body, http::Request};
+    use http_body_util::BodyExt;
+    use std::time::Duration;
+    use tower::ServiceExt;
+
+    let env = Env::new().await;
+    env.article_collection().await;
+    let anon = Client::new(&env.node);
+    assert_eq!(
+        anon.get("/change-sets/events").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, login) = anon
+        .post(
+            "/auth/login",
+            json!({"email": common::ADMIN_EMAIL, "password": common::ADMIN_PASSWORD}),
+        )
+        .await;
+    let jwt = login["data"]["access_token"].as_str().unwrap();
+    let response = env
+        .node
+        .router
+        .clone()
+        .oneshot(
+            Request::get("/change-sets/events")
+                .header("authorization", format!("Bearer {jwt}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    async fn event(body: &mut Body) -> String {
+        let frame = tokio::time::timeout(Duration::from_secs(3), body.frame())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap()
+    }
+    assert_eq!(event(&mut body).await.trim(), "data: ready");
+    let proposal = propose_ok(
+        &env.admin,
+        json!([{"kind":"item_create", "collection":"article","data":{"title":"private title"}}]),
+    )
+    .await;
+    assert_eq!(event(&mut body).await.trim(), "data: changed");
+    assert_eq!(
+        approve(&env.admin, &set_id(&proposal)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(event(&mut body).await.trim(), "data: changed");
+}
+
+#[tokio::test]
+async fn local_model_is_private_and_disabled_by_default() {
+    let env = Env::new().await;
+    let anon = Client::new(&env.node);
+    assert_eq!(anon.get("/agent/model").await.0, StatusCode::UNAUTHORIZED);
+    let (_, config) = env.admin.get("/agent/model").await;
+    assert_eq!(config, json!({"model": null}));
+    let input = json!({"system": "test", "messages": [], "tools": []});
+    assert_eq!(
+        env.admin.post("/agent/model", input).await.0,
+        StatusCode::FORBIDDEN
+    );
+}

@@ -83,3 +83,26 @@ fn reject_unknown_imports_invalid_manifests_and_oversized_input() {
     p.component = STANDARD.encode(vec![0; 512 * 1024 + 1]);
     assert!(matches!(p.validate(), Err(Error::Invalid)));
 }
+
+#[test]
+fn external_artifacts_require_a_verified_file_on_every_load() {
+    use contentera_plugin::digest;
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = wat::parse_str(ECHO).unwrap();
+    let hash = digest(&bytes);
+    let path = dir.path().join(format!("{hash}.wasm"));
+    let mut p = package(ECHO);
+    p.component = format!("sha256:{hash}");
+    let call = |p: &Package, root: Option<&std::path::Path>| {
+        p.invoke_in(Kind::Endpoint, &json!(42), "user", root)
+    };
+    let root = Some(dir.path());
+    assert!(matches!(call(&p, None), Err(Error::Artifact)));
+    assert!(matches!(call(&p, root), Err(Error::Artifact)));
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(call(&p, root).unwrap(), json!(42));
+    std::fs::write(&path, b"replacement").unwrap();
+    assert!(matches!(call(&p, root), Err(Error::Artifact)));
+    p.component = "sha256:../untrusted".into();
+    assert!(matches!(call(&p, root), Err(Error::Artifact)));
+}
