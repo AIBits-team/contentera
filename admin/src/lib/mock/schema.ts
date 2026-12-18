@@ -3,6 +3,7 @@ import {
   FIELD_TYPES,
   WORKFLOW_FIELDS,
   type Collection,
+  type CollectionMode,
   type Field,
   type FieldType,
   type OnDeleteRule,
@@ -73,7 +74,23 @@ export function normaliseField(raw: Record<string, unknown>): Field {
   const hint = annotation(raw.agent_hint);
   if (description) f.description = description;
   if (hint) f.agent_hint = hint;
+  // The server serialises `storage` only when it is `flex` (ADR-023).
+  if (raw.storage === 'flex') f.storage = 'flex';
   return f;
+}
+
+/** `storage` as the server parses it; the default (`typed`) is not sent. */
+export function storageError(raw: unknown): string | null {
+  if (raw === undefined || raw === 'typed' || raw === 'flex') return null;
+  return `unknown field storage '${String(raw)}' (expected 'typed' or 'flex')`;
+}
+
+export function isFlexField(f: Field): boolean {
+  return f.storage === 'flex';
+}
+
+export function hasFlexPart(mode: CollectionMode | undefined): boolean {
+  return mode === 'flex' || mode === 'hybrid';
 }
 
 const op = (kind: string, cls: PlanClass, description: string, ...sql: string[]): MockOperation => ({
@@ -435,8 +452,98 @@ export function planDropRelation(source: string, r: Relation): MockOperation[] {
   ];
 }
 
+/** Annotations live in the registry only: no DDL. */
+export function planAnnotations(collection: string, field?: string): MockOperation {
+  return op(
+    'set_annotations',
+    'instant',
+    field
+      ? `update annotations of c_${collection}.${field} (metadata only)`
+      : `update annotations of c_${collection} (metadata only)`,
+    '-- no SQL: the registry only'
+  );
+}
+
 export function worstClass(ops: readonly MockOperation[]): PlanClass {
   if (ops.some((o) => o.class === 'destructive')) return 'destructive';
   if (ops.some((o) => o.class === 'rewrite')) return 'rewrite';
   return 'instant';
+}
+/* ------------------------------------------- flex and hybrid (ADR-008, ADR-018, ADR-023) */
+
+/** A registry-only operation: the flex database changes, there is no DDL in the main one. */
+function flexify(o: MockOperation): MockOperation {
+  return { ...o, description: `flex, no DDL: ${o.description}`, sql: [] };
+}
+
+export function planFlexOptions(collection: string, infer: boolean, max: number): MockOperation {
+  return flexify(
+    op(
+      'set_flex_options',
+      'instant',
+      `set flex options of ${collection}: infer_attributes=${infer}, max_attributes=${max}`
+    )
+  );
+}
+
+/** A flex collection: the typed plan, marked as registry-only. */
+export function planCreateFlex(name: string, fields: Field[]): MockOperation[] {
+  return planCreate(name, fields).map(flexify);
+}
+
+/** A hybrid collection: a table of its typed fields; the flex fields need no DDL. */
+export function planCreateHybrid(name: string, fields: Field[], infer: boolean, max: number): MockOperation[] {
+  return [...planCreate(name, fields.filter((f) => !isFlexField(f))), planFlexOptions(name, infer, max)];
+}
+
+/** Adding a field: a column, or an attribute when the field (or the whole collection) is flex. */
+export function planAddFieldIn(collection: string, mode: CollectionMode | undefined, f: Field): MockOperation[] {
+  const ops = planAddField(collection, f);
+  return mode === 'flex' || isFlexField(f) ? ops.map(flexify) : ops;
+}
+
+/** Changing a field: the typed plan, registry-only while the field lives in the flex part. */
+export function planPatchFieldIn(
+  collection: string,
+  mode: CollectionMode | undefined,
+  old: Field,
+  next: Field
+): MockOperation[] {
+  const ops = planPatchField(collection, old, next);
+  const flex = mode === 'flex' || isFlexField(old) || isFlexField(next);
+  return flex ? ops.map(flexify) : ops;
+}
+
+/** Dropping a field: a column, or an attribute. */
+export function planDropFieldIn(collection: string, mode: CollectionMode | undefined, f: Field): MockOperation[] {
+  const ops = planDropField(collection, f.name);
+  return mode === 'flex' || isFlexField(f) ? ops.map(flexify) : ops;
+}
+
+/** Moving a flex field of a hybrid collection into the table (ADR-023): a rewrite. */
+export function planPromoteField(collection: string, f: Field): MockOperation[] {
+  // The column is added plain; the copy installs what the field declares afterwards.
+  const plain: Field = { ...f, nullable: true, unique: false, default: null };
+  return [
+    op(
+      'promote_field',
+      'rewrite',
+      `promote flex field c_${collection}.${f.name} (${f.type}) to a column: add the column, copy every value ` +
+        'from the flex part in the same transaction, then remove the flex values after the commit',
+      `ALTER TABLE ${table(collection)} ADD COLUMN ${columnSql(plain)}`
+    )
+  ];
+}
+
+/** Moving a flex collection into a table (ADR-018): a rewrite that creates the table. */
+export function planPromoteCollection(name: string, fields: Field[]): MockOperation[] {
+  return [
+    op(
+      'promote_collection',
+      'rewrite',
+      `promote flex collection ${name} to typed: create table c_${name}, copy every item with its id ` +
+        'and timestamps in the same transaction, then remove the flex data after the commit'
+    ),
+    ...planCreate(name, fields)
+  ];
 }

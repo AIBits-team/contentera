@@ -671,6 +671,120 @@ describe('relation schema endpoints (ADR-019)', () => {
     expect(await code(admin.updateField('reviews', 'body', { name: 'book' }))).toBe('422 validation_error');
   });
 });
+describe('flex and hybrid schema endpoints (ADR-008, ADR-023)', () => {
+  const schemaOf = async (name: string) => (await admin.getSchema()).collections.find((c) => c.name === name)!;
+  const title = { name: 'title', type: 'string' as const };
+  const extra = { name: 'extra', type: 'text' as const, storage: 'flex' as const };
+
+  it('creates a hybrid collection: a table of the typed fields plus the flex settings', async () => {
+    const res = await admin.createCollection({
+      name: 'events',
+      mode: 'hybrid',
+      infer_attributes: true,
+      max_attributes: 20,
+      fields: [title, extra]
+    });
+    expect(res.plan.map((p) => [p.op, p.class])).toEqual([
+      ['create_table', 'instant'],
+      ['set_flex_options', 'instant']
+    ]);
+    expect(res.plan[0].sql).toContain('"title"');
+    expect(res.plan[0].sql).not.toContain('"extra"');
+    const events = await schemaOf('events');
+    expect(events).toMatchObject({ mode: 'hybrid', infer_attributes: true, max_attributes: 20 });
+    expect(events.fields.find((f) => f.name === 'extra')?.storage).toBe('flex');
+    expect(events.fields.find((f) => f.name === 'title')?.storage).toBeUndefined();
+  });
+
+  it('creates a flex collection with registry-only operations and the default settings', async () => {
+    const res = await admin.createCollection({ name: 'logs', mode: 'flex', fields: [title] });
+    expect(res.plan.every((p) => p.class === 'instant')).toBe(true);
+    expect(res.plan[0].sql).toBe('');
+    expect(res.plan[0].description).toMatch(/^flex, no DDL/);
+    expect(await schemaOf('logs')).toMatchObject({ mode: 'flex', infer_attributes: false, max_attributes: 256 });
+  });
+
+  it('refuses the flex settings, the storage and the relations where they do not exist', async () => {
+    const bad = (input: Parameters<typeof admin.createCollection>[0]) => code(admin.createCollection(input));
+    expect(await bad({ name: 'a', fields: [title], infer_attributes: true })).toBe('422 validation_error');
+    expect(await bad({ name: 'a', fields: [title], max_attributes: 10 })).toBe('422 validation_error');
+    expect(await bad({ name: 'a', fields: [extra] })).toBe('422 validation_error');
+    expect(await bad({ name: 'a', mode: 'flex', fields: [extra] })).toBe('422 validation_error');
+    expect(await bad({ name: 'a', mode: 'flex', fields: [title], max_attributes: 0 })).toBe('422 validation_error');
+    expect(await bad({ name: 'a', mode: 'nope' as never, fields: [title] })).toBe('422 validation_error');
+    const storage = [{ name: 'x', type: 'string' as const, storage: 'nope' as never }];
+    expect(await bad({ name: 'a', mode: 'hybrid', fields: storage })).toBe('422 validation_error');
+    const relation = [{ name: 'book', kind: 'many_to_one' as const, target: 'books' }];
+    expect(await bad({ name: 'a', mode: 'hybrid', fields: [title], relations: relation })).toBe('422 validation_error');
+    expect((await admin.getSchema()).collections.map((c) => c.name)).not.toContain('a');
+  });
+
+  it('keeps the managed workflow fields of a hybrid collection in the table', async () => {
+    await admin.createCollection({ name: 'events', mode: 'hybrid', workflow: 'draft_publish', fields: [title, extra] });
+    const managed = (await schemaOf('events')).fields.filter((f) =>
+      ['status', 'published_at', 'publish_at', 'unpublish_at'].includes(f.name)
+    );
+    expect(managed).toHaveLength(4);
+    expect(managed.every((f) => f.storage === undefined)).toBe(true);
+  });
+
+  it('adds a flex field without DDL and bounds the flex part by max_attributes', async () => {
+    await admin.createCollection({ name: 'events', mode: 'hybrid', max_attributes: 2, fields: [title, extra] });
+    const flex = await admin.addField('events', { name: 'more', type: 'text', storage: 'flex' });
+    expect(flex.plan.map((p) => [p.op, p.class, p.sql])).toEqual([['add_column', 'instant', '']]);
+    expect(flex.plan[0].description).toMatch(/^flex, no DDL/);
+    const third = admin.addField('events', { name: 'third', type: 'text', storage: 'flex' });
+    expect(await code(third)).toBe('422 validation_error');
+    const typed = await admin.addField('events', { name: 'note', type: 'text' });
+    expect(typed.plan.map((p) => [p.op, p.sql !== ''])).toEqual([['add_column', true]]);
+  });
+
+  it('changes the flex settings instantly and refuses them on a typed collection', async () => {
+    await admin.createCollection({ name: 'events', mode: 'flex', fields: [title] });
+    const res = await admin.updateCollection('events', { infer_attributes: true, max_attributes: 40 });
+    expect(res.plan.map((p) => [p.op, p.class])).toEqual([['set_flex_options', 'instant']]);
+    expect(await schemaOf('events')).toMatchObject({ infer_attributes: true, max_attributes: 40 });
+    expect((await admin.updateCollection('events', { max_attributes: 40 })).plan).toEqual([]);
+    expect(await code(admin.updateCollection('articles', { max_attributes: 10 }))).toBe('422 validation_error');
+    expect(await code(admin.updateCollection('events', {}))).toBe('422 validation_error');
+    expect(await code(admin.updateCollection('events', { max_attributes: 1001 }))).toBe('422 validation_error');
+  });
+
+  it('promotes a flex collection to typed as a rewrite, and refuses every other mode change', async () => {
+    await admin.createCollection({ name: 'logs', mode: 'flex', fields: [title] });
+    const dry = await admin.updateCollection('logs', { mode: 'typed' }, { dryRun: true });
+    expect(dry.plan.map((p) => [p.op, p.class])).toEqual([
+      ['promote_collection', 'rewrite'],
+      ['create_table', 'instant']
+    ]);
+    expect((await schemaOf('logs')).mode).toBe('flex');
+    expect(await code(admin.updateCollection('logs', { mode: 'typed' }))).toBe('409 confirmation_required');
+    const combined = admin.updateCollection('logs', { mode: 'typed', max_attributes: 10 });
+    expect(await code(combined)).toBe('422 validation_error');
+    await admin.updateCollection('logs', { mode: 'typed' }, { confirm: true });
+    const logs = await schemaOf('logs');
+    expect(logs.mode).toBe('typed');
+    expect(logs.infer_attributes).toBeUndefined();
+    expect(await code(admin.updateCollection('logs', { mode: 'flex' }))).toBe('422 validation_error');
+    expect(await code(admin.updateCollection('articles', { mode: 'flex' }))).toBe('422 validation_error');
+  });
+
+  it('promotes a flex field of a hybrid collection into the table as a rewrite', async () => {
+    await admin.createCollection({ name: 'events', mode: 'hybrid', fields: [title, extra] });
+    const dry = await admin.updateField('events', 'extra', { storage: 'typed' }, { dryRun: true });
+    expect(dry.plan.map((p) => [p.op, p.class])).toEqual([['promote_field', 'rewrite']]);
+    expect(dry.plan[0].sql).toContain('ADD COLUMN "extra"');
+    expect((await schemaOf('events')).fields.find((f) => f.name === 'extra')?.storage).toBe('flex');
+    const combined = admin.updateField('events', 'extra', { storage: 'typed', nullable: false });
+    expect(await code(combined)).toBe('422 validation_error');
+    expect(await code(admin.updateField('events', 'extra', { storage: 'typed' }))).toBe('409 confirmation_required');
+    await admin.updateField('events', 'extra', { storage: 'typed' }, { confirm: true });
+    expect((await schemaOf('events')).fields.find((f) => f.name === 'extra')?.storage).toBeUndefined();
+    expect(await code(admin.updateField('events', 'title', { storage: 'flex' }))).toBe('422 validation_error');
+    expect(await code(admin.updateField('articles', 'title', { storage: 'flex' }))).toBe('422 validation_error');
+    expect(await code(admin.updateField('events', 'title', { storage: 'nope' as never }))).toBe('422 validation_error');
+  });
+});
 async function fetchJson(method: string, path: string, body: unknown, c: ContenteraClient): Promise<Response> {
   return fakeBackendFetch(`http://mock.test${path}`, {
     method,
