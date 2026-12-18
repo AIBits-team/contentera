@@ -32,8 +32,10 @@ pub mod auth;
 pub mod change_sets;
 pub mod expand;
 pub mod items;
+mod model;
 pub mod omni;
 pub mod plugins;
+pub(crate) mod review_events;
 pub mod schema;
 pub mod soap;
 
@@ -116,6 +118,8 @@ fn full_router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router 
         .merge(auth::routes())
         .merge(items::routes())
         .merge(change_sets::routes())
+        .route("/change-sets/events", get(review_events::events))
+        .route("/agent/model", get(model::available).post(model::complete))
         .merge(admin::routes())
         .merge(activity::routes())
         .merge(agents::routes())

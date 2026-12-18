@@ -814,6 +814,7 @@ dependencies = [
  "contentera-schema",
  "contentera-soap",
  "fred",
+ "futures-util",
  "http-body-util",
  "mimalloc",
  "reqwest",

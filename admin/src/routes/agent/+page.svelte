@@ -1,18 +1,35 @@
 <script lang="ts">
+  import { followReviews } from '#lib/api/events.ts';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api, describeError, isMock, mcpEndpoint, mockAgentToken, type Agent, type ChangeSet } from '#lib/api/index.ts';
   import { loadAgentToken, looksLikeAgentToken, saveAgentToken } from '#lib/agent/connection.ts';
   import { McpClient, McpError } from '#lib/agent/mcp.ts';
-  import { getRunner, type AgentReply } from '#lib/agent/runner.ts';
+  import { availableModel, localModel } from '#lib/agent/local.ts';
+  import { t } from '#lib/overview.ts';
+  import { getRunner, McpHttpRunner, type AgentReply } from '#lib/agent/runner.ts';
   import ClassBadge from '#lib/components/ClassBadge.svelte';
   import StatusTag from '#lib/components/StatusTag.svelte';
   import { formatTimestamp } from '#lib/datetime.ts';
 
-  const runner = getRunner();
+  const demo = getRunner();
+  const local = new McpHttpRunner({ model: localModel });
+  let model = $state<string | null>(null);
+  let live = $state(false);
+  const runner = $derived(live ? local : demo);
+  let active: AbortController | undefined;
+  let partial = $state('');
+
+  function resetChat() {
+    demo.reset?.();
+    local.reset();
+    entries = [];
+    message = '';
+    partial = '';
+    sets = {};
+  }
   const EXAMPLES = ['Add a text field called subtitle to articles', 'Add a yes/no field called featured to articles'];
-  const POLL_MS = 3000;
 
   type Entry =
     | { id: number; kind: 'me'; text: string }
@@ -55,6 +72,7 @@
   $effect(() => {
     const stored = selectedId ? loadAgentToken(selectedId) : '';
     untrack(() => {
+      resetChat();
       token = stored;
       tokenOpen = !!selectedId && !looksLikeAgentToken(stored);
     });
@@ -63,14 +81,18 @@
   onMount(() => {
     void loadAgents();
     void mockAgentToken().then((t) => (demoToken = t));
-    const t = setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
-      void pollSets();
-    }, POLL_MS);
-    return () => clearInterval(t);
+    const discovery = new AbortController();
+    if (!isMock) void availableModel(discovery.signal).then(name => model = name).catch(() => {});
+    const stop = followReviews(refreshSets);
+    return () => {
+      discovery.abort();
+      active?.abort();
+      runner.reset?.();
+      stop();
+    };
   });
 
-  async function pollSets() {
+  async function refreshSets() {
     for (const [id, s] of Object.entries(sets)) {
       if ('failed' in s || s.set.status === 'proposed') await watch(id);
     }
@@ -86,6 +108,7 @@
 
   function saveToken() {
     if (!agent) return;
+    resetChat();
     saveAgentToken(agent.id, token);
     tokenOpen = !looksLikeAgentToken(token);
   }
@@ -110,22 +133,37 @@
       return;
     }
     sending = true;
+    active = new AbortController();
+    const signal = active.signal;
     message = '';
     entries.push({ id: nextId++, kind: 'me', text });
     void scroll();
     try {
       const mcp = new McpClient({ url: mcpEndpoint.url, token: token.trim(), fetch: mcpEndpoint.fetch });
-      const reply = await runner.run(text, { mcp });
+      const reply = await runner.run(text, {
+        mcp, signal,
+        onText(delta) {
+          partial += delta;
+          void scroll();
+        }
+      });
+      signal.throwIfAborted();
       entries.push({ id: nextId++, kind: 'agent', reply });
       if (reply.changeSet) await watch(reply.changeSet.id);
       if (reply.error?.code === 'agent_budget_exceeded') {
         entries.push({ id: nextId++, kind: 'problem', code: 'agent_budget_exceeded', text: budgetText(reply.error.details) });
       }
     } catch (err) {
+      if (signal.aborted) {
+        entries.push({ id: nextId++, kind: 'problem', text: 'Stopped. Check Change sets for any proposal already sent.' });
+        return;
+      }
       const refused = err instanceof McpError && (err.status === 401 || err.status === 403);
       entries.push({ id: nextId++, kind: 'problem', code: refused ? 'token' : undefined, text: err instanceof Error ? err.message : String(err) });
       if (refused) tokenOpen = true;
     } finally {
+      partial = '';
+      active = undefined;
       sending = false;
       void loadAgents(true);
       void scroll();
@@ -147,8 +185,7 @@
 
 <PageHeader title="Agent panel" />
 <p class="muted lead">
-  Ask one of your agents to change the data model. The agent runs outside Contentera and works through the same checked, reviewed route as
-  everyone: it only <strong>proposes</strong> a change set, and a reviewer approves it before anything is live.
+  {t('Ask an agent about your content or propose a change. Its permissions and autonomy determine whether a proposal needs review or takes effect immediately.')}
 </p>
 
 {#if loadError}
@@ -168,7 +205,7 @@
       <h2 id="agent-h">Your agent</h2>
       {#if agents.length > 1}
         <label for="agent-select">Agent</label>
-        <select id="agent-select" bind:value={selectedId} data-testid="agent-select">
+        <select id="agent-select" bind:value={selectedId} disabled={sending} data-testid="agent-select">
           {#each agents as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
       {:else}
@@ -207,11 +244,11 @@
 
       <h3>Connection</h3>
       {#if connected && !tokenOpen}
-        <p class="small" data-testid="token-state">Token stored for this tab. <button type="button" class="link" onclick={() => (tokenOpen = true)}>Change</button></p>
+        <p class="small" data-testid="token-state">Token stored for this tab. <button type="button" class="link" disabled={sending} onclick={() => (tokenOpen = true)}>Change</button></p>
       {:else}
         <form class="token" onsubmit={(e) => { e.preventDefault(); saveToken(); }}>
           <label for="agent-token">Agent token</label>
-          <input id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} placeholder="contentera_agt_…" data-testid="agent-token" />
+          <input id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} disabled={sending} placeholder="contentera_agt_…" data-testid="agent-token" />
           <p class="muted small">
             An administrator mints it on the Agents page and it is shown once. It stays in this browser tab only and is sent only to <code>/mcp</code> of this server.
           </p>
@@ -221,11 +258,22 @@
           </div>
         </form>
       {/if}
+      {#if model}
+        <label for="model">{t('Answer with')}</label>
+        <select id="model" disabled={sending} bind:value={live} onchange={resetChat}>
+          <option value={false}>{demo.name}</option>
+          <option value={true}>{t('Local model')} · {model}</option>
+        </select>
+        {#if live}<p class="small">{t('Messages and tool results go to Ollama on this server. Switching models clears this conversation.')}</p>{/if}
+      {/if}
       <p class="muted small runner" data-testid="runner">Answered by: <strong>{runner.name}</strong>. {runner.description}</p>
     </section>
 
     <section class="card chat" aria-labelledby="chat-h">
-      <h2 id="chat-h">Ask {agent.name}</h2>
+      <div class="actions">
+        <h2 id="chat-h">Ask {agent.name}</h2>
+        <button type="button" disabled={sending} onclick={resetChat}>{t('New conversation')}</button>
+      </div>
       <div class="log" bind:this={log} role="log" aria-live="polite" aria-label="Conversation" data-testid="log">
         {#if entries.length === 0}
           <p class="muted">Nothing yet. Describe what you want, for example:</p>
@@ -276,6 +324,7 @@
             </div>
           {/if}
         {/each}
+        {#if partial}<div class="bubble agent" data-testid="streaming">{partial}</div>{/if}
         {#if sending}<p class="muted" role="status" data-testid="working">The agent is working…</p>{/if}
       </div>
 
@@ -285,6 +334,7 @@
           onkeydown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) void send(ev); }}></textarea>
         <div class="actions">
           <button type="submit" class="primary" disabled={sending || !message.trim() || agent.status !== 'active'} data-testid="send">{sending ? 'Sending…' : 'Send'}</button>
+          {#if sending}<button type="button" onclick={() => active?.abort()}>{t('Stop')}</button>{/if}
           <span class="muted small">Ctrl+Enter sends.</span>
           {#if agent.status !== 'active'}<span class="warn-text small">This agent is paused.</span>{/if}
           {#if !connected}<span class="muted small">Add the agent token first.</span>{/if}
