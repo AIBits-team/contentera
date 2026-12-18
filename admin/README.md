@@ -20,8 +20,8 @@ for the schema endpoints).
 | `/roles`, `/roles/{id}`       | Roles list/create, and the permission matrix per collection and action (read, create, update, delete, and publish for workflow collections) with field restrictions, filter (same builder), presets and validation. Includes the `public` role. Saved with `PUT /roles/{id}/permissions`. |
 | `/users`                      | Users: list, create, suspend/activate, change role.                                                            |
 | `/tokens`                     | API tokens: create (the secret is shown once, with a copy button) and revoke.                                  |
-| `/`                           | Data model (the Phase 0 schema view). Admin only for changes.                                                  |
-| `/collections/new`            | Collection builder with dry-run plan review and destructive-change confirmation. Admin only.                   |
+| `/`                           | Data model (the Phase 0 schema view): fields, typed relations (add, change, drop) and the key fields they manage. Admin only for changes. |
+| `/collections/new`            | Collection builder with dry-run plan review and destructive-change confirmation; fields and relations. Admin only. |
 
 Roles, users, tokens and the collection builder need the `admin` role; other users see
 an explanatory notice. Everything except `/login` requires a session.
@@ -121,7 +121,8 @@ version to see the change banner) and "Expire access token" (the next request ge
 `pnpm smoke` builds the mock site and drives it with `playwright-core` and the system
 Chrome (`/usr/bin/google-chrome`, or set `CHROME_PATH`) through login, throttling,
 paging, sort, filter builder and JSON, search, create with server error mapping,
-edit/delete, bulk delete, permission matrix save, users, tokens, refresh after
+edit/delete, bulk delete, permission matrix save, users, tokens, the relation editors,
+relations in the collection builder, refresh after
 expiry, the mobile menu, dark scheme and sign out. It fails on any console error.
 Screenshots go to `/tmp/contentera-admin-shots`.
 
@@ -129,7 +130,8 @@ Screenshots go to `/tmp/contentera-admin-shots`.
 
 The mock is only as good as its author's reading of `docs/api-phase1.md`. `e2e/real.mjs` drives the same headless
 Chrome through the admin against a real `contentera-server` and PostgreSQL, with no mock involved: sign in and the 429
-countdown, the collection builder (every field type, duplicate name), items (create with server error mapping,
+countdown, the collection builder (every field type, duplicate name, relations on a new and on an existing collection),
+the relation editors (picker, many-to-many list, inline create), items (create with server error mapping,
 edit sending only changed fields, delete, bulk delete, page size, sort, filter builder and JSON filters for many
 operators, search), roles and permissions (field allow-list, row filter, validation, preset, `public` role,
 `role_exists`, `role_in_use`), users (weak password, invited, suspended cannot sign in, role change, delete), API tokens

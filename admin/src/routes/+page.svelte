@@ -1,8 +1,14 @@
 <script lang="ts">
+  import RelationSettings from '#lib/components/RelationSettings.svelte';
   import WorkflowSettings from '#lib/components/WorkflowSettings.svelte';
   import { Alert, Button, DataTable, EmptyState, PageHeader, Spinner, type Column } from '#lib/components/kit/index.ts';
+  import type { Collection } from '#lib/api/index.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
+
+  /** The many-to-one whose key field this is, if any (ADR-019: the field is managed). */
+  const keyOwner = (col: Collection, field: string) =>
+    (col.relations ?? []).find((r) => r.kind === 'many_to_one' && `${r.name}_id` === field);
 
   const columns: Column[] = [
     { key: 'name', label: 'Field' },
@@ -50,13 +56,19 @@
         {/if}
         <DataTable caption="Fields of {col.name}" {columns} rows={col.fields} rowKey={(f) => f.name}>
           {#snippet cell(f, c)}
-            {#if c.key === 'name'}<code>{f.name}</code>
+            {#if c.key === 'name'}
+              {@const owner = keyOwner(col, f.name)}
+              <code>{f.name}</code>
+              {#if owner}<span class="tag">key of {owner.name}</span>{/if}
             {:else if c.key === 'type'}{f.type}
             {:else if c.key === 'nullable'}{f.nullable ? 'yes' : 'no'}
             {:else if c.key === 'unique'}{f.unique ? 'yes' : 'no'}
             {:else}{f.default === null || f.default === undefined ? '–' : JSON.stringify(f.default)}{/if}
           {/snippet}
         </DataTable>
+        {#if auth.isAdmin}
+          <RelationSettings collection={col} collections={live.schema.collections} />
+        {/if}
       </section>
     {/each}
   </div>
