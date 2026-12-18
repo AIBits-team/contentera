@@ -11,12 +11,13 @@
   import { formatTimestamp } from '#lib/datetime.ts';
   import { saveHandoff } from '#lib/agent/handoff.ts';
   import { loadConversations, type Conversation } from '#lib/agent/history.ts';
+  import { t } from '#lib/overview.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
 
   /** Starting points a person can pick instead of typing; each is something the agent that ships with the admin can do. */
   const SUGGESTIONS = [
-    'Add a text field called subtitle to articles',
-    'Add a yes/no field called featured to articles'
+    t('Add a text field called subtitle to articles'),
+    t('Add a yes/no field called featured to articles')
   ];
 
   let prompt = $state('');
@@ -25,10 +26,10 @@
   let needsError = $state<string | null>(null);
   let recent = $state<Conversation[]>([]);
 
-  const name = $derived(auth.user?.first_name?.trim() || auth.user?.email?.split('@')[0] || 'there');
+  const name = $derived(auth.user?.first_name?.trim() || auth.user?.email?.split('@')[0] || t('there'));
   const greeting = $derived.by(() => {
     const hour = new Date().getHours();
-    return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    return hour < 12 ? t('Good morning') : hour < 18 ? t('Good afternoon') : t('Good evening');
   });
 
   /** Hand the prompt to the Assistant, which sends it as a new conversation. */
@@ -66,7 +67,7 @@
 </svelte:head>
 
 <section class="hero" aria-labelledby="home-h">
-  <h1 id="home-h" data-testid="home-greeting">{greeting}, {name}. What should we do today?</h1>
+  <h1 id="home-h" data-testid="home-greeting">{greeting}, {name}. {t('What should we do today?')}</h1>
   <form
     class="ask"
     onsubmit={(e) => {
@@ -74,23 +75,23 @@
       ask(prompt);
     }}
   >
-    <label for="home-ask">Ask the assistant</label>
+    <label for="home-ask">{t('Ask the assistant')}</label>
     <textarea
       id="home-ask"
       rows="2"
       bind:value={prompt}
-      placeholder="Ask anything about your content: add a field, find items, change the model…"
+      placeholder={t('Ask anything about your content: add a field, find items, change the model…')}
       data-testid="home-ask"
       onkeydown={(e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(prompt);
       }}
     ></textarea>
     <div class="ask-row">
-      <span class="muted small">Every change comes back as a proposal for you to review.</span>
-      <Button variant="primary" type="submit" disabled={!prompt.trim()} data-testid="home-send">Ask</Button>
+      <span class="muted small">{t('Every change comes back as a proposal for you to review.')}</span>
+      <Button variant="primary" type="submit" disabled={!prompt.trim()} data-testid="home-send">{t('Ask')}</Button>
     </div>
   </form>
-  <ul class="chips" aria-label="Suggestions" data-testid="home-suggestions">
+  <ul class="chips" aria-label={t('Suggestions')} data-testid="home-suggestions">
     {#each SUGGESTIONS as suggestion (suggestion)}
       <li><button type="button" class="chip" onclick={() => ask(suggestion)}>{suggestion}</button></li>
     {/each}
@@ -100,24 +101,24 @@
 <div class="columns">
   <section class="card" aria-labelledby="needs-h">
     <div class="head">
-      <h2 id="needs-h">Needs you</h2>
+      <h2 id="needs-h">{t('Needs you')}</h2>
       {#if needs.length}
         <Button href="/change-sets" variant="link" size="sm" data-testid="needs-all">
-          Review {needs.length} change {needs.length === 1 ? 'set' : 'sets'}
+          {t('Review')} {needs.length} {needs.length === 1 ? t('change set') : t('change sets')}
         </Button>
       {/if}
     </div>
     {#if needsError}
       <Alert tone="danger" testid="needs-error">
-        <p>Cannot load what needs you: {needsError}</p>
-        <button type="button" onclick={() => loadNeeds()}>Try again</button>
+        <p>{t('Cannot load what needs you:')} {needsError}</p>
+        <button type="button" onclick={() => loadNeeds()}>{t('Try again')}</button>
       </Alert>
     {:else if loadingNeeds}
-      <p class="muted" role="status">Loading…</p>
+      <p class="muted" role="status">{t('Loading…')}</p>
     {:else if needs.length === 0}
       <EmptyState
-        title="Nothing needs you"
-        description="When an agent or a person proposes a change you may approve, it appears here."
+        title={t('Nothing needs you')}
+        description={t('When an agent or a person proposes a change you may approve, it appears here.')}
         testid="needs-empty"
       />
     {:else}
@@ -135,12 +136,12 @@
 
   <section class="card" aria-labelledby="recent-h">
     <div class="head">
-      <h2 id="recent-h">Recent conversations</h2>
+      <h2 id="recent-h">{t('Recent conversations')}</h2>
     </div>
     {#if recent.length === 0}
       <EmptyState
-        title="No conversations yet"
-        description="Ask something above and it shows up here, so you can pick it up again."
+        title={t('No conversations yet')}
+        description={t('Ask something above and it shows up here, so you can pick it up again.')}
         testid="recent-empty"
       />
     {:else}
@@ -153,7 +154,7 @@
         {/each}
       </ul>
     {/if}
-    <Button href="/agent" data-testid="open-assistant">Open the assistant</Button>
+    <Button href="/agent" data-testid="open-assistant">{t('Open the assistant')}</Button>
   </section>
 </div>
 

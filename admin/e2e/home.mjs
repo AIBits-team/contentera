@@ -10,7 +10,19 @@ import { checkAccessibility } from './browser-checks.mjs';
  */
 export async function homeFlow(page, shot) {
   const nav = (name) => page.locator('nav[aria-label=Main]').getByRole('link', { name, exact: true });
+  const theme = page.getByTestId('theme-toggle');
+  const original = await theme.inputValue();
   const prompt = 'Add a text field called subtitle to articles';
+
+  /** Every screen passes axe in both themes. */
+  async function axeInBothThemes(name) {
+    for (const mode of ['light', 'dark']) {
+      await theme.selectOption(mode);
+      await shot(name + '-' + mode);
+      await checkAccessibility(page);
+    }
+    await theme.selectOption(original);
+  }
 
   await nav('Home').click();
   await page.waitForURL(/\/home$/);
@@ -20,8 +32,7 @@ export async function homeFlow(page, shot) {
   await page.getByTestId('recent-empty').waitFor();
   await page.waitForFunction(() =>
     !!document.querySelector('[data-testid=needs-empty], [data-testid=needs-list], [data-testid=needs-error]'));
-  await shot('12-home');
-  await checkAccessibility(page);
+  await axeInBothThemes('12-home');
 
   // A prompt typed on Home is handed to the Assistant, which sends it.
   await page.getByTestId('home-ask').fill(prompt);
@@ -74,5 +85,5 @@ export async function homeFlow(page, shot) {
   // What the editor's agent proposed now waits for the administrator.
   await page.getByTestId('needs-item').first().waitFor();
   assert.match(await page.getByTestId('needs-list').innerText(), /Add field "subtitle" to "articles"/);
-  await checkAccessibility(page);
+  await axeInBothThemes('14-home-as-admin');
 }
