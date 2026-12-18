@@ -36,6 +36,8 @@ import {
   type Permission,
   type PlanResponse,
   type PlanStep,
+  type RelationInput,
+  type RelationPatch,
   type Role,
   type RoleInput,
   type Schema,
@@ -321,6 +323,7 @@ export class ContenteraClient {
     if (input.workflow) body.workflow = input.workflow;
     if (input.description) body.description = input.description;
     if (input.agent_hint) body.agent_hint = input.agent_hint;
+    if (input.relations?.length) body.relations = input.relations;
     if (opts.confirm) body.confirm = true;
     return assertPlanResponse(
       (await this.request('POST', '/schema/collections', { body, query: dry(opts) })).body
@@ -367,6 +370,48 @@ export class ContenteraClient {
     return assertPlanResponse(
       (
         await this.request('DELETE', `/schema/collections/${enc(collection)}/fields/${enc(field)}`, {
+          query: dry(opts, opts.confirm)
+        })
+      ).body
+    );
+  }
+
+  /** Add a typed relation to an existing collection (ADR-019). */
+  async addRelation(collection: string, relation: RelationInput, opts: MutationOptions = {}): Promise<PlanResponse> {
+    const body: RelationInput & { confirm?: boolean } = { ...relation };
+    if (opts.confirm) body.confirm = true;
+    return assertPlanResponse(
+      (await this.request('POST', `/schema/collections/${enc(collection)}/relations`, { body, query: dry(opts) })).body
+    );
+  }
+
+  /** Change the delete rule, `required`, the inverse name or the annotations of a relation. */
+  async updateRelation(
+    collection: string,
+    relation: string,
+    patch: RelationPatch,
+    opts: MutationOptions = {}
+  ): Promise<PlanResponse> {
+    const body: RelationPatch & { confirm?: boolean } = { ...patch };
+    if (opts.confirm) body.confirm = true;
+    return assertPlanResponse(
+      (
+        await this.request('PATCH', `/schema/collections/${enc(collection)}/relations/${enc(relation)}`, {
+          body,
+          query: dry(opts)
+        })
+      ).body
+    );
+  }
+
+  /**
+   * Drop a relation. A many-to-one keeps its column and data (the key becomes an ordinary uuid
+   * field); a many-to-many drops its junction table and every link, so it needs `confirm`.
+   */
+  async deleteRelation(collection: string, relation: string, opts: MutationOptions = {}): Promise<PlanResponse> {
+    return assertPlanResponse(
+      (
+        await this.request('DELETE', `/schema/collections/${enc(collection)}/relations/${enc(relation)}`, {
           query: dry(opts, opts.confirm)
         })
       ).body
