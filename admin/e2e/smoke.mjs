@@ -13,6 +13,7 @@ import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { relationFlow } from './relations.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
+import { builderModeFlow } from './builder-mode.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -484,6 +485,11 @@ await step('relation editors: picker, many-to-many list, inline create, save and
 await step('collection builder: relations on a new and on an existing collection', async () => {
   await portal('Developer');
   await builderRelationsFlow(page);
+});
+
+await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
+  await portal('Developer');
+  await builderModeFlow(page);
 });
 
 await step('sign out returns to the login page and drops the session', async () => {

@@ -4,6 +4,7 @@
     api,
     describeError,
     isConfirmationRequired,
+    COLLECTION_MODES,
     FIELD_TYPES,
     ON_DELETE_RULES,
     RELATION_KINDS,
@@ -31,6 +32,18 @@
     type CollectionNotes,
     type FieldRow
   } from '#lib/collection-form.ts';
+  import {
+    MAX_ATTRIBUTES_LIMIT,
+    hasFlexPart,
+    isValidStorage,
+    maxAttributesError,
+    modeHint,
+    modeLabel,
+    newModeSettings,
+    storageLabel,
+    validateStorage,
+    type ModeSettings
+  } from '#lib/collection-mode.ts';
   import { applyLabel, requiresConfirmation, risky } from '#lib/plan.ts';
   import { live } from '#lib/stores/live.svelte.ts';
 
@@ -41,6 +54,7 @@
   let notes = $state<CollectionNotes>({ description: '', agent_hint: '' });
   let rows = $state<FieldRow[]>([newRow()]);
   let relations = $state<RelationRow[]>([]);
+  let mode = $state<ModeSettings>(newModeSettings());
   let step = $state<Step>('edit');
   let plan = $state<PlanStep[]>([]);
   let busy = $state(false);
@@ -51,12 +65,38 @@
   let showErrors = $state(false);
 
   const errors = $derived(validateForm(name, rows, notes, enableWorkflow));
+  /** Relations need typed collections on both sides (ADR-019). */
+  const relationsAllowed = $derived(mode.mode === 'typed');
   const relationErrors = $derived(
-    validateRelations(relations, {
-      source: name.trim(),
-      fields: rows,
-      collections: live.schema?.collections ?? []
-    })
+    relationsAllowed
+      ? validateRelations(relations, {
+          source: name.trim(),
+          mode: mode.mode,
+          fields: rows,
+          collections: live.schema?.collections ?? []
+        })
+      : {}
+  );
+  const storageErrors = $derived(
+    validateStorage(
+      rows.map((r) => ({ name: r.name.trim(), storage: r.storage })),
+      mode.mode,
+      {
+        workflow: enableWorkflow,
+        relationKeys: relations
+          .filter((r) => r.kind === 'many_to_one')
+          .map((r) => r.name.trim() + '_id'),
+        max_attributes: mode.max_attributes
+      }
+    )
+  );
+  const modeError = $derived(hasFlexPart(mode.mode) ? maxAttributesError(mode.max_attributes) : undefined);
+  const blocked = $derived(
+    !isValid(errors) ||
+      !isValidRelations(relationErrors) ||
+      !isValidStorage(storageErrors) ||
+      !!modeError ||
+      (!relationsAllowed && relations.length > 0)
   );
   /** The typed collections, plus this one while it is being named. */
   const targets = $derived(
@@ -92,15 +132,15 @@
 
   /** The create request, with the relations when there are any. */
   function request() {
-    const body = toRequest(name, rows, notes, enableWorkflow);
-    if (relations.length) body.relations = toRelationInputs(relations);
+    const body = toRequest(name, rows, notes, enableWorkflow, mode);
+    if (relationsAllowed && relations.length) body.relations = toRelationInputs(relations);
     return body;
   }
 
   async function preview(event: SubmitEvent) {
     event.preventDefault();
     showErrors = true;
-    if (!isValid(errors) || !isValidRelations(relationErrors)) return;
+    if (blocked) return;
     busy = true;
     error = null;
     notice = null;
@@ -159,6 +199,7 @@
     notes = { description: '', agent_hint: '' };
     rows = [newRow()];
     relations = [];
+    mode = newModeSettings();
     plan = [];
     step = 'edit';
     showErrors = false;
@@ -205,6 +246,38 @@
       {#if showErrors && errors.name}<p class="err" id="col-name-err">{errors.name}</p>{/if}
     </div>
 
+    <fieldset disabled={locked}>
+      <legend>Storage mode</legend>
+      <div class="field">
+        <label for="col-mode">Mode</label>
+        <select id="col-mode" bind:value={mode.mode} data-testid="col-mode">
+          {#each COLLECTION_MODES as m (m)}<option value={m}>{modeLabel(m)}</option>{/each}
+        </select>
+        <p class="muted">{modeHint(mode.mode)}</p>
+      </div>
+      {#if hasFlexPart(mode.mode)}
+        <label class="check">
+          <input type="checkbox" bind:checked={mode.infer_attributes} data-testid="infer-attributes" />
+          <span>Define unknown fields from written values</span>
+        </label>
+        <div class="field">
+          <label for="col-max-attributes">Most attributes</label>
+          <input
+            id="col-max-attributes"
+            type="number"
+            min="1"
+            max={MAX_ATTRIBUTES_LIMIT}
+            step="1"
+            bind:value={mode.max_attributes}
+            data-testid="max-attributes"
+            aria-invalid={showErrors && modeError ? 'true' : undefined}
+            aria-describedby={showErrors && modeError ? 'col-max-attributes-err' : undefined}
+          />
+          {#if showErrors && modeError}<p class="err" id="col-max-attributes-err">{modeError}</p>{/if}
+        </div>
+      {/if}
+    </fieldset>
+
     <div class="notes">
       <div class="field">
         <label for="col-description">Description <span class="optional">(optional)</span></label>
@@ -236,11 +309,13 @@
     <fieldset disabled={locked}>
       <legend>Fields</legend>
       <div class="rows">
-        <div class="row head" aria-hidden="true">
-          <span>Name</span><span>Type</span><span class="options">Options</span><span></span>
+        <div class="row head" class:hybrid={mode.mode === 'hybrid'} aria-hidden="true">
+          <span>Name</span><span>Type</span><span class="options">Options</span>
+          {#if mode.mode === 'hybrid'}<span>Storage</span>{/if}
+          <span></span>
         </div>
         {#each rows as row, i (row.key)}
-          <div class="row" data-testid="field-row">
+          <div class="row" class:hybrid={mode.mode === 'hybrid'} data-testid="field-row">
             <div>
               <input
                 type="text"
@@ -250,7 +325,9 @@
                 spellcheck="false"
                 aria-invalid={showErrors && errors.rows[row.key] ? 'true' : undefined}
               />
-              {#if showErrors && errors.rows[row.key]}<p class="err">{errors.rows[row.key]}</p>{/if}
+              {#if showErrors && (errors.rows[row.key] || storageErrors.rows[i])}
+                <p class="err">{errors.rows[row.key] ?? storageErrors.rows[i]}</p>
+              {/if}
             </div>
             <select aria-label="Field {i + 1} type" bind:value={row.type}>
               {#each FIELD_TYPES as t (t)}<option value={t}>{t}</option>{/each}
@@ -261,6 +338,12 @@
             <label class="check"
               ><input type="checkbox" bind:checked={row.unique} /> <span>Unique</span></label
             >
+            {#if mode.mode === 'hybrid'}
+              <select aria-label="Field {i + 1} storage" bind:value={row.storage} data-testid="field-storage">
+                <option value="typed">{storageLabel('typed')}</option>
+                <option value="flex">{storageLabel('flex')}</option>
+              </select>
+            {/if}
             <button
               type="button"
               onclick={() => removeRow(row.key)}
@@ -288,10 +371,23 @@
         {/each}
       </div>
       {#if showErrors && errors.fields}<p class="err">{errors.fields}</p>{/if}
+      {#if showErrors && storageErrors.flex}<p class="err">{storageErrors.flex}</p>{/if}
+      {#if showErrors && storageErrors.typed}<p class="err">{storageErrors.typed}</p>{/if}
       <button type="button" onclick={addRow}>Add field</button>
     </fieldset>
 
-    <fieldset disabled={locked}>
+    {#if !relationsAllowed}
+      <p class="muted">Relations need a typed collection: choose the Typed mode to link items of another collection.</p>
+      {#if relations.length}
+        <p class="err">
+          The {relations.length} relation{relations.length === 1 ? '' : 's'} below cannot be saved in this mode.
+        </p>
+        <button type="button" onclick={() => (relations = [])} disabled={locked} data-testid="clear-relations">
+          Remove relations
+        </button>
+      {/if}
+    {/if}
+    <fieldset disabled={locked || !relationsAllowed}>
       <legend>Relations</legend>
       {#if relations.length === 0}
         <p class="muted">No relations. A relation links items of another collection; both must be typed.</p>
@@ -451,6 +547,9 @@
   .row-notes textarea + textarea {
     margin-top: var(--space-2);
   }
+  .row.hybrid {
+    grid-template-columns: minmax(8rem, 2fr) minmax(7rem, 1fr) 6rem 6rem minmax(8rem, 1fr) auto;
+  }
   .row.head {
     font-size: var(--text-sm);
     color: var(--text-muted);
@@ -494,7 +593,8 @@
     max-width: 24rem;
   }
   @media (max-width: 40rem) {
-    .row {
+    .row,
+    .row.hybrid {
       grid-template-columns: 1fr 1fr;
     }
     .row.head {

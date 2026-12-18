@@ -23,6 +23,7 @@ import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { relationFlow } from './relations.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
+import { builderModeFlow } from './builder-mode.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -622,6 +623,20 @@ await step('collection builder: relations on a new and on an existing collection
     `relations: ${JSON.stringify(reviews?.relations)}`
   );
   expect(reviews?.fields?.some((f) => f.name === 'reviewer_id') === true, 'the key field exists');
+  await dismissSchemaChange();
+});
+
+await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
+  await portal('Developer');
+  await builderModeFlow(page, { hybrid: 'mode_events', flex: 'mode_logs', dismiss: dismissSchemaChange });
+  const schema = await curl('GET', '/schema', { token: await adminToken() });
+  const root = schema.body?.data?.collections ? schema.body.data : schema.body;
+  const events = root.collections.find((c) => c.name === 'mode_events');
+  expect(events?.mode === 'hybrid', `mode: ${JSON.stringify(events?.mode)}`);
+  expect(events?.infer_attributes === true && events?.max_attributes === 30, `flex settings: ${JSON.stringify(events)}`);
+  expect(events?.fields?.every((f) => f.storage === undefined) === true, 'the promoted field is a column');
+  const logs = root.collections.find((c) => c.name === 'mode_logs');
+  expect(logs?.mode === 'typed', `promoted mode: ${JSON.stringify(logs?.mode)}`);
   await dismissSchemaChange();
 });
 
