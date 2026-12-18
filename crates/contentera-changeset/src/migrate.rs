@@ -30,6 +30,10 @@ pub const STEPS: &[Step] = &[
         name: "0002_plugins",
         sql: include_str!("../migrations/0002_plugins.sql"),
     },
+    Step {
+        name: "0003_review_events",
+        sql: include_str!("../migrations/0003_review_events.sql"),
+    },
 ];
 
 /// Hex sha256 of a step's SQL.
