@@ -17,6 +17,9 @@ import type { Detail, Delivery } from '../omni';
 import {
   APPROVAL_LEVELS,
   AUTONOMY_LEVELS,
+  DEFAULT_MAX_ATTRIBUTES,
+  MAX_ATTRIBUTES_LIMIT,
+  MAX_TYPED_FIELDS,
   PERMISSION_ACTIONS,
   isWorkflowField,
   type Agent,
@@ -45,23 +48,32 @@ import {
 import {
   COLLECTION_IDENT,
   annotation,
+  hasFlexPart,
   inverseOn,
+  isFlexField,
   junctionName,
   keyField,
   keyFieldDef,
   managedField,
   normaliseField,
   normaliseRelation,
-  planAddField,
+  planAddFieldIn,
   planAddRelation,
+  planAnnotations,
   planCreate,
+  planCreateFlex,
+  planCreateHybrid,
   planDropCollection,
-  planDropField,
+  planDropFieldIn,
   planDropRelation,
-  planPatchField,
+  planFlexOptions,
+  planPatchFieldIn,
+  planPromoteCollection,
+  planPromoteField,
   planUpdateRelation,
   planWorkflow,
   statusIndex,
+  storageError,
   workflowFields,
   validateField,
   validateRelation,
@@ -519,14 +531,47 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     if (!COLLECTION_IDENT.test(name) || name.startsWith('ochna_')) {
       return validation(`invalid collection name '${name}': must match [a-z][a-z0-9_]{0,60}`);
     }
+    // The mode and the flex settings (ADR-008, ADR-023).
+    const rawMode = b.mode === undefined ? 'typed' : b.mode;
+    if (rawMode !== 'typed' && rawMode !== 'flex' && rawMode !== 'hybrid') {
+      return validation(`unknown collection mode '${String(rawMode)}' (expected 'typed', 'flex' or 'hybrid')`);
+    }
+    const mode = rawMode;
+    const wantsFlex = b.infer_attributes !== undefined || b.max_attributes !== undefined;
+    if (wantsFlex && !hasFlexPart(mode)) {
+      return validation('infer_attributes and max_attributes only exist on flex and hybrid collections');
+    }
+    if (b.infer_attributes !== undefined && typeof b.infer_attributes !== 'boolean') {
+      return validation('infer_attributes must be a boolean');
+    }
+    if (
+      b.max_attributes !== undefined &&
+      (!Number.isInteger(b.max_attributes) ||
+        (b.max_attributes as number) < 1 ||
+        (b.max_attributes as number) > MAX_ATTRIBUTES_LIMIT)
+    ) {
+      return validation(`max_attributes must be between 1 and ${MAX_ATTRIBUTES_LIMIT}`);
+    }
+    const infer = b.infer_attributes === true;
+    const max = b.max_attributes === undefined ? DEFAULT_MAX_ATTRIBUTES : (b.max_attributes as number);
     const raw = b.fields === undefined ? [] : b.fields;
     if (!Array.isArray(raw)) return validation('fields must be an array');
-    const fields = (raw as Record<string, unknown>[]).map(normaliseField);
+    const rawFields = raw as Record<string, unknown>[];
+    const fields = rawFields.map(normaliseField);
     const seen = new Set<string>();
-    for (const f of fields) {
-      const err = validateField(f) ?? (seen.has(f.name) ? `duplicate field name '${f.name}'` : null);
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      const err =
+        validateField(f) ??
+        storageError(rawFields[i].storage) ??
+        (seen.has(f.name) ? `duplicate field name '${f.name}'` : null);
       if (err) return validation(err);
       seen.add(f.name);
+      if (isFlexField(f) && mode !== 'hybrid') {
+        return validation(
+          `field '${f.name}': storage "flex" is for hybrid collections (mode: "hybrid"); in a ${mode} collection every field is stored ${mode === 'flex' ? 'in the flex database' : 'in the table'}`
+        );
+      }
     }
     if (state.collections.some((c) => c.name === name)) return fail(409, 'conflict', `collection '${name}' already exists`);
     const workflow = b.workflow ?? 'none';
@@ -538,6 +583,11 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     // Typed relations (ADR-019): declared next to the fields, typed collections only.
     const rawRelations = b.relations === undefined ? [] : b.relations;
     if (!Array.isArray(rawRelations)) return validation('relations must be an array');
+    if (mode !== 'typed' && (rawRelations as unknown[]).length) {
+      return validation(
+        `collection '${name}' is a ${mode} collection: typed relations (ADR-019) need typed collections on both sides`
+      );
+    }
     const relations: Relation[] = [];
     const allFields = [...fields];
     for (const rawRelation of rawRelations as Record<string, unknown>[]) {
@@ -560,7 +610,25 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       }
       relations.push(relation);
     }
-    const ops = planCreate(name, allFields);
+    // The declared fields must fit: the flex part in max_attributes, the table in the typed limit.
+    const flexFields = allFields.filter(isFlexField).length;
+    if (mode === 'flex' && allFields.length > max) {
+      return validation(`a flex collection with max_attributes ${max} cannot declare ${allFields.length} fields`);
+    }
+    if (mode === 'hybrid') {
+      if (flexFields > max) {
+        return validation(`a hybrid collection with max_attributes ${max} cannot declare ${flexFields} flex fields`);
+      }
+      if (allFields.length - flexFields > MAX_TYPED_FIELDS) {
+        return validation(`a collection can have at most ${MAX_TYPED_FIELDS} typed fields`);
+      }
+    }
+    const ops =
+      mode === 'flex'
+        ? planCreateFlex(name, allFields)
+        : mode === 'hybrid'
+          ? planCreateHybrid(name, allFields, infer, max)
+          : planCreate(name, allFields);
     for (const relation of relations) ops.push(...planAddRelation(name, relation, { created: true }));
     if (workflow === 'draft_publish') ops.push(statusIndex(name, 'instant'));
     return change({
@@ -570,6 +638,11 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       status: 201,
       apply: () => {
         const col: Collection = { id: uuid(), name, workflow, fields: allFields.map((f) => ({ ...f, id: uuid() })) };
+        if (mode !== 'typed') {
+          col.mode = mode;
+          col.infer_attributes = infer;
+          col.max_attributes = max;
+        }
         const description = annotation(b.description);
         const hint = annotation(b.agent_hint);
         if (description) col.description = description;
@@ -594,8 +667,23 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     const col = collectionOf(decodeURIComponent(fieldsPath[1]));
     bodyObject(body);
     const field = normaliseField(b);
-    const err = validateField(field);
+    const err = validateField(field) ?? storageError(b.storage);
     if (err) return validation(err);
+    if (isFlexField(field) && col.mode !== 'hybrid') {
+      return validation(
+        `field '${field.name}': storage "flex" is for hybrid collections (mode: "hybrid"); in a ${col.mode ?? 'typed'} collection every field is stored ${col.mode === 'flex' ? 'in the flex database' : 'in the table'}`
+      );
+    }
+    const limit = col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES;
+    const flexCount = col.fields.filter(isFlexField).length + (isFlexField(field) ? 1 : 0);
+    if (col.mode === 'flex' && col.fields.length + 1 > limit) {
+      return validation(
+        `a flex collection with max_attributes ${limit} cannot declare ${col.fields.length + 1} fields`
+      );
+    }
+    if (col.mode === 'hybrid' && flexCount > limit) {
+      return validation(`a hybrid collection with max_attributes ${limit} cannot declare ${flexCount} flex fields`);
+    }
     if (col.fields.some((f) => f.name === field.name)) return fail(409, 'conflict', `field '${field.name}' already exists`);
     if (inverseOn(col, field.name, state.collections)) {
       return fail(409, 'conflict', `'${field.name}' is the inverse side of a relation pointing at '${col.name}'`);
@@ -605,7 +693,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     }
     const rows = state.items[col.name]?.length ?? 0;
     return change({
-      ops: planAddField(col.name, field),
+      ops: planAddFieldIn(col.name, col.mode, field),
       dryRun,
       confirm,
       status: 201,
@@ -635,7 +723,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     }
     if (method === 'DELETE') {
       return change({
-        ops: planDropField(col.name, fname),
+        ops: planDropFieldIn(col.name, col.mode, old),
         dryRun,
         confirm,
         status: 200,
@@ -647,6 +735,36 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       });
     }
     bodyObject(body);
+    // Moving a flex field of a hybrid collection into the table (ADR-023): a rewrite on its own.
+    const storageProblem = storageError(b.storage);
+    if (storageProblem) return validation(storageProblem);
+    if (b.storage !== undefined && b.storage !== (old.storage ?? 'typed')) {
+      if (col.mode !== 'hybrid') {
+        return validation(
+          `'${col.name}' is a ${col.mode ?? 'typed'} collection: storage applies to the fields of hybrid collections`
+        );
+      }
+      if (b.storage === 'flex') {
+        return validation(`field '${fname}' is stored in the table: moving a typed field to the flex part is not supported`);
+      }
+      if (owner) {
+        return validation(`'${fname}' is the key of relation '${owner.name}': change the relation instead`);
+      }
+      const others = ['name', 'type', 'nullable', 'unique', 'default', 'description', 'agent_hint'];
+      if (others.some((k) => k in b)) {
+        return validation('promoting a field to the table cannot be combined with other changes');
+      }
+      return change({
+        ops: planPromoteField(col.name, old),
+        dryRun,
+        confirm,
+        status: 200,
+        apply: () => {
+          delete old.storage;
+          return col;
+        }
+      });
+    }
     const next: Field = {
       ...old,
       name: typeof b.name === 'string' ? b.name : old.name,
@@ -673,7 +791,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       return validation(`'${next.name}' is already a relation of '${col.name}'`);
     }
     return change({
-      ops: planPatchField(col.name, old, next),
+      ops: planPatchFieldIn(col.name, col.mode, old, next),
       dryRun,
       confirm,
       status: 200,
@@ -830,7 +948,73 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
   const colPath = /^\/schema\/collections\/([^/]+)$/.exec(path);
   if (method === 'PATCH' && colPath) {
     const col = collectionOf(decodeURIComponent(colPath[1]));
-    const workflow = b.workflow;
+    const patchKeys = ['description', 'agent_hint', 'workflow', 'mode', 'infer_attributes', 'max_attributes'];
+    if (!patchKeys.some((k) => k in b)) {
+      return validation(
+        'nothing to change: give description, agent_hint, workflow, mode, infer_attributes and/or max_attributes'
+      );
+    }
+    const wantsFlex = b.infer_attributes !== undefined || b.max_attributes !== undefined;
+    if (wantsFlex && !hasFlexPart(col.mode)) {
+      return validation(
+        `'${col.name}' is a typed collection: infer_attributes and max_attributes only exist on flex and hybrid collections`
+      );
+    }
+    // The mode: only a flex collection can be promoted to typed, and only on its own (ADR-018).
+    if (b.mode !== undefined) {
+      if (b.mode !== 'typed' && b.mode !== 'flex' && b.mode !== 'hybrid') {
+        return validation(`unknown collection mode '${String(b.mode)}' (expected 'typed', 'flex' or 'hybrid')`);
+      }
+      if (b.mode !== (col.mode ?? 'typed')) {
+        if (col.mode !== 'flex' || b.mode !== 'typed') {
+          return validation(
+            `cannot change the mode of '${col.name}' from ${col.mode ?? 'typed'} to ${b.mode}: only a flex collection can be promoted to typed`
+          );
+        }
+        if (wantsFlex || 'description' in b || 'agent_hint' in b || 'workflow' in b) {
+          return validation('promoting a collection to typed cannot be combined with other changes');
+        }
+        return change({
+          ops: planPromoteCollection(col.name, col.fields),
+          dryRun,
+          confirm,
+          status: 200,
+          apply: () => {
+            col.mode = 'typed';
+            delete col.infer_attributes;
+            delete col.max_attributes;
+            return col;
+          }
+        });
+      }
+    }
+    if (b.infer_attributes !== undefined && typeof b.infer_attributes !== 'boolean') {
+      return validation('infer_attributes must be a boolean');
+    }
+    if (
+      b.max_attributes !== undefined &&
+      (!Number.isInteger(b.max_attributes) ||
+        (b.max_attributes as number) < 1 ||
+        (b.max_attributes as number) > MAX_ATTRIBUTES_LIMIT)
+    ) {
+      return validation(`max_attributes must be between 1 and ${MAX_ATTRIBUTES_LIMIT}`);
+    }
+    const infer = b.infer_attributes === undefined ? col.infer_attributes === true : b.infer_attributes === true;
+    const max =
+      b.max_attributes === undefined ? (col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES) : (b.max_attributes as number);
+    if (wantsFlex) {
+      const flexFields = col.fields.filter(isFlexField).length;
+      if (col.mode === 'flex' && col.fields.length > max) {
+        return validation(`a flex collection with max_attributes ${max} cannot declare ${col.fields.length} fields`);
+      }
+      if (col.mode === 'hybrid' && flexFields > max) {
+        return validation(`a hybrid collection with max_attributes ${max} cannot declare ${flexFields} flex fields`);
+      }
+    }
+    const flexChanged =
+      wantsFlex && (infer !== (col.infer_attributes === true) || max !== (col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES));
+    const annotationsChanged = 'description' in b || 'agent_hint' in b;
+    const workflow = b.workflow === undefined ? (col.workflow ?? 'none') : b.workflow;
     if (workflow !== 'none' && workflow !== 'draft_publish') return validation('Unknown workflow');
     const enable = workflow === 'draft_publish';
     const changed = workflow !== (col.workflow ?? 'none');
@@ -838,7 +1022,11 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       return validation('A field already uses a workflow field name');
     }
     return change({
-      ops: changed ? planWorkflow(col.name, enable) : [],
+      ops: [
+        ...(changed ? planWorkflow(col.name, enable) : []),
+        ...(flexChanged ? [planFlexOptions(col.name, infer, max)] : []),
+        ...(annotationsChanged ? [planAnnotations(col.name)] : [])
+      ],
       dryRun, confirm, status: 200,
       apply: () => {
         const managed = workflowFields();
@@ -851,6 +1039,20 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
             if (enable) row[f.name] = f.name === 'status' ? 'published' : null;
             else delete row[f.name];
           }
+        }
+        if (wantsFlex) {
+          col.infer_attributes = infer;
+          col.max_attributes = max;
+        }
+        if ('description' in b) {
+          const value = annotation(b.description);
+          if (value) col.description = value;
+          else delete col.description;
+        }
+        if ('agent_hint' in b) {
+          const value = annotation(b.agent_hint);
+          if (value) col.agent_hint = value;
+          else delete col.agent_hint;
         }
         return col;
       }
