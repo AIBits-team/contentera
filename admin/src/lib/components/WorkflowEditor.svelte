@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { t } from '#lib/overview.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { api, ApiError, describeError, type Collection, type Item } from '#lib/api/index.ts';
   import { formatTimestamp, isoToLocalInput, localInputToIso } from '#lib/datetime.ts';
+  import VersionDiff from './VersionDiff.svelte';
+  import Button from './kit/Button.svelte';
+  import Badge from './kit/Badge.svelte';
   import ItemForm from './ItemForm.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
@@ -83,6 +87,12 @@
     }
   }
 
+  function confirmationTitle(action: Action) {
+    if (action === 'discard') return t('Discard pending changes?');
+    if (action === 'publish' && draft) return t('Publish version {version}?').replace('{version}', String(draft.version));
+    return `${action[0].toUpperCase() + action.slice(1)} this item?`;
+  }
+
   function transition(action: Action) {
     return mutate(() => api.transitionItem(collection.name, item.id, action, typed ? draft?.version ?? 0 : undefined), {
       publish: 'Published.', unpublish: 'Moved to draft.', archive: 'Archived.', discard: 'Pending changes discarded.'
@@ -107,18 +117,31 @@
   <section class="card" aria-label="Publishing">
     {#if typeof liveItem.status === 'string'}<p>Status <strong class="tag">{liveItem.status}</strong></p>{/if}
     {#if draft}
-      <p role="status"><strong>Pending changes</strong> · Version {draft.version}</p>
-      <details>
-        <summary>Preview pending changes</summary>
-        <dl>{#each draft.changed_fields as field (field)}
-          <dt>{field}</dt><dd>{JSON.stringify(editable[field])}</dd>
-        {/each}</dl>
-      </details>
-      <button type="button" disabled={locked} onclick={() => confirm = 'discard'}>Discard pending changes</button>
+      <div class="review">
+        <div class="line" role="status">
+          <Badge tone="warn">{t('Pending changes')}</Badge>
+          <strong>{t('Version')} {draft.version}</strong>
+          {#if draft.updated_at}<span class="muted">{t('Saved')} {formatTimestamp(draft.updated_at)}</span>{/if}
+        </div>
+        {#if draft.updated_by}<p class="muted">{t('Last edited by')} {draft.updated_by}</p>{/if}
+        <p>{canPublish ? t('Review the saved changes before publishing.') : t('A publisher can review and publish these changes.')}
+          {t('Only fields you can read are shown.')}</p>
+        <details open>
+          <summary>{t('Compare with published')}</summary>
+          <VersionDiff published={liveItem} pending={editable} fields={draft.changed_fields} />
+        </details>
+        {#if editing}<p role="status">{t('Save your edits to update the comparison.')}</p>{/if}
+        <div class="line">
+          {#if canPublish}
+            <Button variant="primary" disabled={locked} onclick={() => confirm = 'publish'}>{t('Approve and publish')}</Button>
+          {/if}
+          <Button disabled={locked} onclick={() => confirm = 'discard'}>{t('Discard pending changes')}</Button>
+        </div>
+      </div>
     {/if}
     {#if canPublish}
-      {#if liveItem.status !== 'published' || draft}
-        <button type="button" class="primary" disabled={locked} onclick={() => confirm = 'publish'}>Publish</button>
+      {#if liveItem.status !== 'published' && !draft}
+        <Button variant="primary" disabled={locked} onclick={() => confirm = 'publish'}>{t('Publish')}</Button>
       {/if}
       {#if liveItem.status === 'published' || liveItem.status === undefined}
         <button type="button" disabled={locked} onclick={() => confirm = 'unpublish'}>Unpublish</button>
@@ -157,15 +180,24 @@
 {/if}
 
 {#if confirm}
-  <ConfirmDialog open title={confirm === 'discard' ? 'Discard pending changes?' : `${confirm[0].toUpperCase() + confirm.slice(1)} this item?`}
+  <ConfirmDialog open title={confirmationTitle(confirm)}
+    confirmLabel={confirm === 'publish' && draft ? t('Approve and publish') : t('Confirm')}
     danger={confirm !== 'publish'} {busy} oncancel={() => { if (!busy) confirm = null; }}
     onconfirm={() => { if (confirm && !busy) void transition(confirm); }}>
-    {#if confirm === 'discard'}<p>The published item will stay live.</p>{/if}
+    {#if draft && liveItem && editable && (confirm === 'publish' || confirm === 'discard')}
+      <p>{confirm === 'publish' ? t('All saved changes will go live immediately.') : t('The published item will stay live. This removes the shared draft.')}
+        {t('Only fields you can read are shown.')}</p>
+      <VersionDiff published={liveItem} pending={editable} fields={draft.changed_fields} />
+    {/if}
   </ConfirmDialog>
 {/if}
 
 <style>
   section, form { display: grid; gap: var(--space-2); justify-items: start; }
   fieldset { border: 0; margin: var(--space-3) 0; padding: 0; min-width: 0; }
-  dd { margin-inline-start: var(--space-3); overflow-wrap: anywhere; }
+  section { grid-template-columns: minmax(0, 1fr); }
+  .review { width: 100%; overflow-wrap: anywhere; }
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .review details { margin-block: var(--space-3); }
+  .review summary { margin-bottom: var(--space-2); }
 </style>

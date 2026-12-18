@@ -529,11 +529,16 @@ await step('workflow editor publishes, previews, detects conflicts, discards, sc
   await page.getByLabel(/^title/).fill('Pending title');
   await page.getByTestId('save-item').click();
   await page.getByText('Pending changes', { exact: true }).waitFor();
-  await page.getByText('Preview pending changes', { exact: true }).click();
-  await page.getByText('"Pending title"', { exact: true }).waitFor();
+  const diff = page.getByTestId('version-diff');
+  await diff.getByText('"First title"', { exact: true }).waitFor();
+  await diff.getByText('"Pending title"', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Approve and publish' }).click();
+  const review = page.getByRole('dialog', { name: /Publish version/ });
+  await review.getByText('"Pending title"', { exact: true }).waitFor();
+  await review.getByRole('button', { name: 'Cancel' }).click();
   expect((await curl('GET', uri, { token: await adminToken() })).body.data.title === 'First title', 'published title must stay live');
   await curl('PATCH', uri, { token: await adminToken(), body: { title: 'Another edit' } });
-  await confirmAction('Publish');
+  await confirmAction('Approve and publish');
   await page.getByRole('button', { name: 'Reload item' }).click();
   await page.waitForFunction(() => document.querySelector('[data-field=title] input')?.value === 'Another edit');
   await confirmAction('Discard pending changes');
@@ -603,6 +608,8 @@ await step('roles: create the Editor role and its permission matrix (fields, row
   await validation.getByLabel('Value of condition 1').fill('100');
   await page.getByLabel('View channels').check();
   await shot('11-permission-matrix');
+  await page.getByLabel('Allow read on editor_posts').check();
+  await page.getByLabel('Allow update on editor_posts').check();
   await page.getByTestId('save-permissions').click();
   await page.getByTestId('permissions-saved').waitFor();
 });
@@ -617,7 +624,7 @@ await step('saved permissions round-trip through the server (GET /roles/{id}/per
   expect(JSON.stringify(read.filter).includes('_gte'), `read filter ${JSON.stringify(read.filter)}`);
   const create = r.body.data.find((p) => p.action === 'create');
   expect(create.presets?.body === 'created by an editor', `presets ${JSON.stringify(create.presets)}`);
-  const update = r.body.data.find((p) => p.action === 'update');
+  const update = r.body.data.find((p) => p.action === 'update' && p.collection === 'articles');
   expect(JSON.stringify(update.validation).includes('_gte'), `validation ${JSON.stringify(update.validation)}`);
   // reload the page and see the same matrix
   await page.goto(`${origin}/roles/${editorRoleId}`);
@@ -857,6 +864,48 @@ await step('editor: deleting a visible row works (delete filter applies)', async
   await page.getByTestId('delete-selected').click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await waitRange(/0 items/);
+});
+
+await step('a writer saves a draft and a separate publisher reviews and approves it', async () => {
+  const token = await adminToken();
+  const row = await curl('POST', '/items/editor_posts', { token, body: { title: 'Live headline' } });
+  const uri = `/items/editor_posts/${row.body.data.id}`;
+  const url = `${origin}/content/editor_posts/${row.body.data.id}`;
+  expect((await curl('POST', uri + '/publish', { token })).status === 200, 'publish initial version');
+  await page.goto(url);
+  await page.getByLabel(/^title/).fill('Writer revision');
+  await page.getByTestId('save-item').click();
+  await page.getByTestId('version-diff').getByText('"Writer revision"').waitFor();
+  expect(await page.getByRole('button', { name: 'Approve and publish' }).count() === 0, 'writer cannot publish');
+  await adminPage.goto(url);
+  const diff = adminPage.getByTestId('version-diff');
+  await diff.getByText('"Live headline"').waitFor();
+  await diff.getByText('"Writer revision"').waitFor();
+  const theme = adminPage.getByTestId('theme-toggle');
+  const original = await theme.inputValue();
+  const viewport = adminPage.viewportSize();
+  try {
+    for (const mode of ['light', 'dark']) {
+      await theme.selectOption(mode);
+      await shot('editor-review-' + mode, adminPage);
+      await checkAccessibility(adminPage);
+    }
+    await adminPage.setViewportSize({ width: 390, height: 844 });
+    await shot('editor-review-mobile', adminPage);
+    expect(await diff.evaluate(el => {
+      const [before, after] = el.querySelectorAll('dd');
+      return after.getBoundingClientRect().top > before.getBoundingClientRect().bottom &&
+        el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth;
+    }), 'stack published and pending values on mobile without overflow');
+  } finally {
+    await adminPage.setViewportSize(viewport);
+    await theme.selectOption(original);
+  }
+  await adminPage.getByRole('button', { name: 'Approve and publish' }).click();
+  await adminPage.getByRole('dialog').getByRole('button', { name: 'Approve and publish' }).click();
+  await adminPage.getByText('Published.', { exact: true }).waitFor();
+  await diff.waitFor({ state: 'detached' });
+  expect((await curl('GET', uri, { token: await adminToken() })).body.data.title === 'Writer revision', 'approved title live');
 });
 
 await step('editor: admin pages show the notice and the admin API refuses', async () => {
