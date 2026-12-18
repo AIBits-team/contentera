@@ -54,7 +54,7 @@ API is not stable, nothing is hardened for production, and no releases exist yet
 - **WebAssembly plugins.** The `contentera` CLI scaffolds a Rust or JavaScript plugin from a
   template, builds it, tests the component against the host and packs it into an install proposal
   to submit for administrator approval
-  ([plugin SDK](crates/contentera-cli/README.md)).
+  ([plugin SDK](https://github.com/AIBits-team/contentera/wiki/Plugin-SDK)).
 - **Omnichannel publishing.** Publish one approved, scheduled post to Telegram, a Facebook Page and Mastodon
   (`/omni`): encrypted channel credentials, per-channel rate limits and back-off, retries that do not duplicate, results
   recorded. Tested against local servers that follow each platform's API; not yet run against the real platforms
@@ -114,19 +114,21 @@ for the admin and the SDK.
 
 | Path | Contents |
 | ---- | -------- |
-| `crates/` | Rust workspace: `contentera-server` (binary, REST, enforcement), the libraries `contentera-core`, `contentera-db`, `contentera-schema`, `contentera-query`, `contentera-auth`, `contentera-graphql`, `contentera-soap`, `contentera-flex`, `contentera-flex-grpc`, `contentera-changeset`, `contentera-capability`, `contentera-mcp`, `contentera-audit`, `contentera-chaos`, `contentera-omni`, `contentera-plugin`, and `contentera-cli` (the plugin tool); `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
-| `admin/` | Svelte 5 + SvelteKit admin SPA (pnpm), built as a static site |
+| `crates/` | Rust workspace: `contentera-server` (binary, REST, enforcement), the libraries `contentera-core`, `contentera-db`, `contentera-schema`, `contentera-query`, `contentera-auth`, `contentera-graphql`, `contentera-soap`, `contentera-flex`, `contentera-flex-grpc`, `contentera-changeset`, `contentera-capability`, `contentera-mcp`, `contentera-audit`, `contentera-chaos`, `contentera-omni`, `contentera-plugin`, and `contentera-cli` (the plugin tool, [documentation](https://github.com/AIBits-team/contentera/wiki/Plugin-SDK)); `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
+| `admin/` | Svelte 5 + SvelteKit admin SPA (pnpm), built as a static site ([documentation](https://github.com/AIBits-team/contentera/wiki/Admin-UI)) |
 | `sdks/js/` | `@contentera/client`: TypeScript client and `contentera codegen` type generator |
 | `docs/` | Quickstart, configuration, architecture overview, roadmap, API contracts and ADRs |
 | `infra/` | docker-compose, server Dockerfile, local PostgreSQL helper script |
 | `evals/` | Agent eval harness: scenarios, fixtures, checks and the runner contract ([evals/SPEC.md](evals/SPEC.md)) |
-| `bench/` | Load and latency harness against a release server and a fresh PostgreSQL ([bench/README.md](bench/README.md)) |
+| `bench/` | Load and latency harness against a release server and a fresh PostgreSQL ([documentation](https://github.com/AIBits-team/contentera/wiki/Load-harness)) |
 | `conformance/` | Cross-protocol conformance suite: every scenario through REST, GraphQL and SOAP, with a generated report ([conformance/README.md](conformance/README.md)) |
 
 The stack: Rust, PostgreSQL 16, Svelte 5 / SvelteKit (admin, pnpm). NATS JetStream and Valkey
 are part of the design (ADR-004) and the compose file, but the server does not use them yet.
 
 ## Documentation
+
+- [Wiki](https://github.com/AIBits-team/contentera/wiki): the developer documentation for the admin, the crates, the plugin SDK and the load harness, and a public roadmap.
 
 The documentation links below require access to the private [contentera-plan repository](https://github.com/AIBits-team/contentera-plan). Contributors can check it out locally with `git clone https://github.com/AIBits-team/contentera-plan.git docs`.
 
@@ -140,7 +142,7 @@ The documentation links below require access to the private [contentera-plan rep
 - [Resilience and the chaos suite](https://github.com/AIBits-team/contentera-plan/blob/main/resilience.md)
 - [Roadmap](https://github.com/AIBits-team/contentera-plan/blob/main/roadmap.md)
 - [Architecture decision records](https://github.com/AIBits-team/contentera-plan/blob/main/adr/README.md)
-- [Admin UI](admin/README.md), [Admin UI design](https://github.com/AIBits-team/contentera-plan/blob/main/admin-ui.md) and [JavaScript SDK](sdks/js/README.md)
+- [Admin UI](https://github.com/AIBits-team/contentera/wiki/Admin-UI), [Admin UI design](https://github.com/AIBits-team/contentera-plan/blob/main/admin-ui.md) and [JavaScript SDK](sdks/js/README.md)
 
 ## Contributing
 
