@@ -10,8 +10,10 @@ import {
 } from './errors';
 import { TokenStore } from './tokens';
 import {
+  COLLECTION_MODES,
   FIELD_TYPES,
   PLAN_CLASSES,
+  RELATION_KINDS,
   type Agent,
   type AgentInput,
   type WorkflowMode,
@@ -154,6 +156,23 @@ function assertSchema(v: unknown): Schema {
   for (const c of root.collections) {
     if (!isRecord(c) || typeof c.name !== 'string' || !Array.isArray(c.fields)) {
       throw new ProtocolError('Malformed collection in /schema response');
+    }
+    if (c.mode !== undefined && !(COLLECTION_MODES as readonly string[]).includes(c.mode as string)) {
+      throw new ProtocolError(`Unknown mode of collection "${c.name}"`);
+    }
+    if (c.relations !== undefined) {
+      // Omitted for a collection without relations; a malformed one is a protocol error.
+      if (!Array.isArray(c.relations)) throw new ProtocolError(`Malformed relations of collection "${c.name}"`);
+      for (const r of c.relations) {
+        if (
+          !isRecord(r) ||
+          typeof r.name !== 'string' ||
+          typeof r.target !== 'string' ||
+          !(RELATION_KINDS as readonly string[]).includes(r.kind as string)
+        ) {
+          throw new ProtocolError(`Malformed relation in collection "${c.name}"`);
+        }
+      }
     }
     for (const f of c.fields) {
       if (

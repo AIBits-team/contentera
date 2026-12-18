@@ -16,6 +16,68 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 
 export const PLAN_CLASSES = ['instant', 'rewrite', 'destructive', 'code'] as const;
 
+/** How the items of a collection are stored (ADR-001, ADR-008, ADR-023). */
+export const COLLECTION_MODES = ['typed', 'flex', 'hybrid'] as const;
+export type CollectionMode = (typeof COLLECTION_MODES)[number];
+
+/** Typed relations (ADR-019): a relation is declared on its source collection. */
+export const RELATION_KINDS = ['many_to_one', 'many_to_many'] as const;
+export type RelationKind = (typeof RELATION_KINDS)[number];
+
+/** What happens to the referencing rows when a target item is deleted. */
+export const ON_DELETE_RULES = ['restrict', 'cascade', 'set_null'] as const;
+export type OnDeleteRule = (typeof ON_DELETE_RULES)[number];
+
+export interface Relation {
+  /** Server-assigned, stable. */
+  id?: string;
+  name: string;
+  kind: RelationKind;
+  /** The target collection (may be the source itself). */
+  target: string;
+  /** Default: `restrict` for many-to-one, `cascade` for many-to-many. */
+  on_delete?: OnDeleteRule;
+  /** Many-to-one only: the key is NOT NULL. */
+  required?: boolean;
+  /** Name of the read-only inverse side on the target. */
+  inverse?: string;
+  /** Many-to-many only: the junction table, chosen by the server. */
+  junction?: string;
+  description?: string;
+  agent_hint?: string;
+}
+
+/** A relation as sent to the server (`id` and `junction` are ignored there). */
+export interface RelationInput {
+  name: string;
+  kind: RelationKind;
+  target: string;
+  on_delete?: OnDeleteRule;
+  required?: boolean;
+  inverse?: string;
+  description?: string;
+  agent_hint?: string;
+}
+
+/** Partial relation change for PATCH /schema/collections/{c}/relations/{r}. `null` clears a text. */
+export interface RelationPatch {
+  on_delete?: OnDeleteRule;
+  required?: boolean;
+  inverse?: string | null;
+  description?: string | null;
+  agent_hint?: string | null;
+}
+
+/** The field a relation's value is written under on an item. */
+export function relationKey(relation: Pick<Relation, 'name' | 'kind'>): string {
+  return relation.kind === 'many_to_one' ? `${relation.name}_id` : relation.name;
+}
+
+/** Fields owned by a relation of the collection: the `<name>_id` key of each many-to-one. */
+export function managedKeyFields(collection: Pick<Collection, 'relations'>): Set<string> {
+  return new Set((collection.relations ?? []).filter((r) => r.kind === 'many_to_one').map((r) => `${r.name}_id`));
+}
+
 /** How disruptive a migration step is. */
 export type PlanClass = (typeof PLAN_CLASSES)[number];
 
@@ -31,6 +93,8 @@ export interface Field {
   description?: string;
   /** Guidance for AI agents (optional, plain text). */
   agent_hint?: string;
+  /** Hybrid collections only: where the values of the field live (ADR-023). */
+  storage?: 'typed' | 'flex';
 }
 
 export type WorkflowMode = 'none' | 'draft_publish';
@@ -47,14 +111,16 @@ export interface Collection {
   description?: string;
   /** Guidance for AI agents (optional, plain text). */
   agent_hint?: string;
-  /** How the items are stored: a table per collection (`typed`, the default) or flex (EAV, ADR-008). */
-  mode?: 'typed' | 'flex';
+  /** How the items are stored: a table per collection (`typed`, the default), flex (EAV, ADR-008) or hybrid (ADR-023). */
+  mode?: CollectionMode;
   workflow?: WorkflowMode;
-  /** Flex collections only: define unknown fields from written values. */
+  /** Flex and hybrid collections only: define unknown fields from written values. */
   infer_attributes?: boolean;
-  /** Flex collections only: most attributes (declared and inferred). */
+  /** Flex and hybrid collections only: most attributes (declared and inferred). */
   max_attributes?: number;
   fields: Field[];
+  /** Typed relations (ADR-019); omitted by the server for a collection that declares none. */
+  relations?: Relation[];
 }
 
 export interface Schema {
@@ -86,7 +152,15 @@ export interface CreateCollectionInput {
   name: string;
   description?: string;
   agent_hint?: string;
+  /** `typed` (default), `flex` or `hybrid`; the flex modes need the flex database. */
+  mode?: CollectionMode;
+  /** Flex and hybrid only. */
+  infer_attributes?: boolean;
+  /** Flex and hybrid only. */
+  max_attributes?: number;
   fields: FieldInput[];
+  /** Typed relations; typed collections only. */
+  relations?: RelationInput[];
   confirm?: boolean;
 }
 

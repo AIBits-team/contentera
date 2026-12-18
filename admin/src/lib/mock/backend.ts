@@ -27,7 +27,8 @@ import {
   type Field,
   type Item,
   type Permission,
-  type PermissionAction
+  type PermissionAction,
+  type Relation
 } from '../api/types';
 import {
   QueryError,
@@ -430,11 +431,18 @@ function me(p: Principal): Response {
 
 /* ---------------------------------------------------------------------- schema */
 
+/** Typed relations of a collection (ADR-019). */
+const relationsOf = (c: Collection) => c.relations ?? [];
+
+/** A many-to-many value lives under the relation name; a many-to-one uses its ordinary key field. */
+const listRelations = (c: Collection) => relationsOf(c).filter((r) => r.kind === 'many_to_many');
+
 const typesOf = (c: Collection): TypeMap => ({
   id: 'uuid',
   created_at: 'timestamp',
   updated_at: 'timestamp',
-  ...Object.fromEntries(c.fields.map((f) => [f.name, f.type]))
+  ...Object.fromEntries(c.fields.map((f) => [f.name, f.type])),
+  ...Object.fromEntries(listRelations(c).map((r) => [r.name, 'json' as const]))
 });
 
 function collectionOf(name: string): Collection {
@@ -683,7 +691,9 @@ function scopeFor(p: Principal, collection: string, action: PermissionAction): S
 }
 
 const allowedFields = (scope: Scope, c: Collection): string[] =>
-  scope !== 'admin' && scope.fields ? [...SYSTEM_FIELDS, ...scope.fields] : [...SYSTEM_FIELDS, ...c.fields.map((f) => f.name)];
+  scope !== 'admin' && scope.fields
+    ? [...SYSTEM_FIELDS, ...scope.fields]
+    : [...SYSTEM_FIELDS, ...c.fields.map((f) => f.name), ...listRelations(c).map((r) => r.name)];
 
 function scopeAst(scope: Scope, types: TypeMap): Ast | null {
   if (scope === 'admin' || !scope.filter || Object.keys(scope.filter).length === 0) return null;
@@ -723,6 +733,26 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function invalidValue(field: string, message: string): never {
   return fail(400, 'invalid_value', `invalid value for field '${field}': ${message}`, { field });
+}
+
+/** The ids of a many-to-many value: unique uuids that name items of the target. */
+function relationList(r: Relation, value: unknown): string[] {
+  if (!Array.isArray(value)) invalidValue(r.name, 'expected a list of ids');
+  if (value.length > 1000) invalidValue(r.name, 'at most 1000 ids');
+  const ids = value.map((id) =>
+    typeof id === 'string' && UUID_RE.test(id) ? id.toLowerCase() : invalidValue(r.name, 'expected a list of uuids')
+  );
+  if (new Set(ids).size !== ids.length) invalidValue(r.name, 'the same item is linked twice');
+  for (const id of ids) {
+    if (!(state.items[r.target] ?? []).some((t) => t.id === id)) {
+      fail(400, 'invalid_reference', `field '${r.name}' names no item of '${r.target}'`, {
+        field: r.name,
+        relation: r.name,
+        target: r.target
+      });
+    }
+  }
+  return ids;
 }
 
 /** Convert one written value to its stored form, as the server does. */
@@ -782,13 +812,14 @@ function prepareWrite(
   const row = raw as Record<string, unknown>;
   checkNoSystemFields(row);
   const allowed = new Set(allowedFields(scope, c));
+  const known = new Set([...c.fields.map((f) => f.name), ...listRelations(c).map((r) => r.name)]);
   for (const key of Object.keys(row)) {
-    if (!c.fields.some((f) => f.name === key)) fail(422, 'unknown_field', `unknown field '${key}' in collection '${c.name}'`);
+    if (!known.has(key)) fail(422, 'unknown_field', `unknown field '${key}' in collection '${c.name}'`);
     if (!allowed.has(key)) fail(403, 'field_not_allowed', `field '${key}' is not allowed (not in the role's allow-list)`, { field: key });
   }
   const presets = scope !== 'admin' && scope.presets ? (resolveDeep(scope.presets, ctx) as Record<string, unknown>) : {};
   for (const key of Object.keys(presets)) {
-    if (!c.fields.some((f) => f.name === key)) fail(422, 'unknown_field', `unknown field '${key}' in a preset`);
+    if (!known.has(key)) fail(422, 'unknown_field', `unknown field '${key}' in a preset`);
   }
   const merged = { ...row, ...presets };
   if (c.workflow === 'draft_publish') {
@@ -801,6 +832,30 @@ function prepareWrite(
       if (f.default !== null && f.default !== undefined) out[f.name] = coerce(f, f.default);
       else if (!f.nullable) fail(422, 'missing_field', `field '${f.name}' is required`);
       else out[f.name] = null;
+    }
+  }
+  // Relations (ADR-019): the key of a many-to-one must name an item of the target; a
+  // many-to-many is the whole ordered id list, which replaces the links on update.
+  for (const r of relationsOf(c)) {
+    if (r.kind === 'many_to_many') {
+      if (r.name in merged) out[r.name] = relationList(r, merged[r.name]);
+      else if (!existing) out[r.name] = [];
+      continue;
+    }
+    const key = `${r.name}_id`;
+    if (key in out) {
+      const id = out[key];
+      if (id === null) {
+        if (r.required) invalidValue(key, 'this relation is required');
+      } else if (typeof id !== 'string' || !(state.items[r.target] ?? []).some((t) => t.id === id)) {
+        fail(400, 'invalid_reference', `field '${key}' names no item of '${r.target}'`, {
+          field: key,
+          relation: r.name,
+          target: r.target
+        });
+      }
+    } else if (!existing && r.required) {
+      fail(422, 'missing_field', `field '${key}' is required`);
     }
   }
   return out;
