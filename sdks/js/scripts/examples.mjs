@@ -31,11 +31,21 @@ export async function verifyExamples(url, credentials) {
 
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' });
   try {
-    for (const framework of ['html', 'alpine', 'angular', 'angularjs', 'preact', 'solid', 'lit', 'jquery', 'pwa', 'react', 'vue', 'svelte', 'astro']) {
+    for (const framework of ['next', 'nuxt', 'sveltekit', 'ionic', 'html', 'alpine', 'angular', 'angularjs', 'preact', 'solid', 'lit', 'jquery', 'pwa', 'react', 'vue', 'svelte', 'astro']) {
       const title = framework + ' article';
       await articles.update(row.id, { title });
       const root = resolve('examples', framework);
-      if (['html', 'alpine', 'jquery', 'pwa'].includes(framework)) {
+      const output = { next: 'out', nuxt: '.output/public' }[framework] ?? 'dist';
+      if (['next', 'nuxt', 'sveltekit'].includes(framework)) {
+        const [tool, ...args] = {
+          next: ['next', 'build', '--webpack'],
+          nuxt: ['nuxt', 'generate'],
+          sveltekit: ['vite', 'build']
+        }[framework];
+        execFileSync(resolve('node_modules/.bin', tool), args, {
+          cwd: root, stdio: 'inherit', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', NUXT_TELEMETRY_DISABLED: '1' }
+        });
+      } else if (['html', 'alpine', 'jquery', 'pwa'].includes(framework)) {
         const dist = resolve(root, 'dist');
         mkdirSync(dist, { recursive: true });
         copyFileSync('dist/contentera.global.js', resolve(dist, 'contentera.global.js'));
@@ -56,7 +66,7 @@ export async function verifyExamples(url, credentials) {
         await build({ root, plugins: framework === 'svelte' ? [svelte()] : [], esbuild: { jsx: 'automatic' } });
       }
       const server = await preview({
-        root, preview: { host: '127.0.0.1', port: 0, proxy: {
+        root, configFile: false, build: { outDir: output }, preview: { host: '127.0.0.1', port: 0, proxy: {
           '/api': { target: url, rewrite: path => path.slice(4) }
         } }
       });

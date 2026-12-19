@@ -2,3 +2,8 @@ node_modules/
 dist/
 coverage/
 examples/astro/.astro/
+examples/next/.next/
+examples/next/out/
+examples/nuxt/.nuxt/
+examples/nuxt/.output/
+examples/sveltekit/.svelte-kit/

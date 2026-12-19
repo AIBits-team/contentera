@@ -5,6 +5,7 @@
     "moduleResolution": "Bundler",
     "types": [
       "node",
+      "vite/client",
       "svelte"
     ],
     "jsx": "react-jsx",
@@ -16,6 +17,7 @@
   "include": [
     "posts.ts",
     "react/*.tsx",
+    "ionic/*.tsx",
     "vue/*.ts",
     "svelte/*.ts",
     "svelte/*.svelte",

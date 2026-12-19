@@ -53,7 +53,7 @@ through a same-origin `/api` proxy. Keep administrative tokens out of client cod
 
 | Framework | Export | Example |
 | --- | --- | --- |
-| React | `useContentera` from `@contentera/client/react` | [Hook and refresh button](examples/react/main.tsx) |
+| React | `useContentera` from `@contentera/client/react` | [Hook and refresh button](examples/react/Articles.tsx) |
 | Vue | `useContentera` from `@contentera/client/vue` | [Reactive query](examples/vue/main.ts) |
 | Svelte | `contenteraStore` from `@contentera/client/svelte` | [Readable store](examples/svelte/Articles.svelte) |
 | Astro | `contenteraLoader` from `@contentera/client/astro` | [Content collection](examples/astro/src/content.config.ts) and [static page](examples/astro/src/pages/index.astro) |
@@ -119,17 +119,22 @@ The worker only caches the specific anonymous title query and skips private or n
 responses. Keep personal data out of this cache. Refresh after reconnecting to see edits.
 Offline writes are outside this example.
 
-### Using the bindings in other applications
+### Framework applications
 
-These are integration suggestions beyond the example suite.
+All four production builds read articles in the browser through the same-origin `/api`
+proxy. Serve the listed output directory at the site root with that proxy configured.
 
-- In Next.js, use the React hook in a component marked `'use client'`.
-- In Nuxt, mount the Vue example inside `<ClientOnly>`.
-- In SvelteKit, use the store in a browser component or call the client directly in
-  `load` with `createClient({ url: '/api', fetch })` using the supplied fetch function.
-- In Ionic, select the Angular, React or Vue binding used by your app.
+| Application | Integration | Output under the example directory |
+| --- | --- | --- |
+| [Next.js App Router](examples/next/app/page.jsx) | A client page reuses the React hook in a static export. | `out` |
+| [Nuxt](examples/nuxt/app/app.vue) | A prerendered page wraps the [Vue query](examples/nuxt/app/components/ArticleList.vue) in `ClientOnly`. | `.output/public` |
+| [SvelteKit](examples/sveltekit/src/routes/+page.svelte) | A browser-only route uses the shared Svelte store with the static adapter. | `dist` |
+| [Ionic React](examples/ionic/main.tsx) | An Ionic page hosts the React query inside `IonContent`. | `dist` |
 
-### Run the 13 examples
+The checks cover web rendering and refresh. Offline caching is exercised separately in
+the PWA example. The Ionic example targets browsers and does not require a native build.
+
+### Run the 17 examples
 
 From `sdks/js`, use Node 22.12+, pnpm 10, Rust, PostgreSQL 16 and Chrome.
 Set `PGBIN` and `CHROME_PATH` if PostgreSQL and Chrome are outside the standard Linux paths.
