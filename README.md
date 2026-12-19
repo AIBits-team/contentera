@@ -128,6 +128,8 @@ are part of the design (ADR-004) and the compose file, but the server does not u
 
 ## Documentation
 
+[Set up the optional Secret Manager](infra/vault/README.md) for the packaged admin and CLI.
+
 Use `contentera monitoring start` to [monitor a local server with Grafana and Prometheus](infra/monitoring/README.md).
 
 [Build the public documentation](sdks/js/guides/README.md) for the quickstart, SDK examples,

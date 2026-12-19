@@ -591,6 +591,7 @@ version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "contentera-plugin",
+ "reqwest",
  "serde",
  "serde_json",
  "wit-component 0.252.0",
@@ -812,6 +813,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "chacha20poly1305",
  "chrono",
  "contentera-audit",
  "contentera-auth",
@@ -828,6 +830,7 @@ dependencies = [
  "contentera-soap",
  "fred",
  "futures-util",
+ "getrandom 0.4.4",
  "http-body-util",
  "mimalloc",
  "reqwest",
@@ -841,6 +844,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "wat",
+ "zeroize",
 ]
 
 [[package]]
@@ -3304,6 +3308,7 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",

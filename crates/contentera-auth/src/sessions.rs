@@ -163,7 +163,7 @@ impl AuthService {
         let (refresh, _) =
             insert_refresh_token(&mut conn, &self.cfg, row.id, Uuid::new_v4(), ip, user_agent)
                 .await?;
-        self.token_pair(&row, refresh)
+        self.token_pair(&row, refresh, true)
     }
 
     /// Exchange a refresh token for a new access + refresh token.
@@ -248,7 +248,7 @@ impl AuthService {
                 .execute(&mut *tx)
                 .await?;
                 tx.commit().await?;
-                self.token_pair(&user, new_secret)
+                self.token_pair(&user, new_secret, false)
             }
         }
     }
@@ -287,10 +287,40 @@ impl AuthService {
         )
     }
 
-    fn token_pair(&self, user: &AuthRow, refresh: SecretString) -> Result<TokenPair> {
-        let (access, claims) = self
-            .jwt
-            .issue(user.id, user.role_id, user.admin, user.app)?;
+    /// Vault access requires a current human administrator and a real password login.
+    pub async fn recent_admin(&self, token: &str) -> Result<Uuid> {
+        let claims = self.jwt.verify(token)?;
+        let now = jsonwebtoken::get_current_timestamp();
+        if !claims.password_login
+            || !claims.admin
+            || claims.iat > now
+            || now - claims.iat >= 300
+            || now >= claims.exp
+        {
+            return Err(AuthError::TokenInvalid);
+        }
+        let mut conn = self.pool.acquire().await?;
+        let row = auth_row_by_id(&mut conn, claims.sub)
+            .await?
+            .filter(|u| u.status == UserStatus::Active && u.admin)
+            .ok_or(AuthError::TokenInvalid)?;
+        Ok(row.id)
+    }
+
+    fn token_pair(
+        &self,
+        user: &AuthRow,
+        refresh: SecretString,
+        password_login: bool,
+    ) -> Result<TokenPair> {
+        let (access, claims) = self.jwt.issue_session(
+            user.id,
+            user.role_id,
+            user.admin,
+            user.app,
+            jsonwebtoken::get_current_timestamp(),
+            password_login,
+        )?;
         Ok(TokenPair {
             access_token: SecretString::new(access),
             refresh_token: refresh,

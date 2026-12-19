@@ -142,6 +142,29 @@ impl Omni {
                 .fetch_all(&self.pool)
                 .await?;
         for (id, env) in rows {
+            if env.starts_with("sm1.") {
+                self.vault.load(id, &env).await?;
+                continue;
+            }
+            if self.vault.managed() {
+                let value = self.vault.open(id, &env)?;
+                let reference = self.vault.save(id, &value).await?;
+                let count = sqlx::query(
+                    "UPDATE ochna_omni_channels SET credentials=$2 WHERE id=$1 AND credentials=$3",
+                )
+                .bind(id)
+                .bind(reference)
+                .bind(env)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
+                if count != 1 {
+                    return Err(OmniError::Vault(
+                        "channel changed during migration, retry startup".into(),
+                    ));
+                }
+                continue;
+            }
             if self.vault.is_current(&env) {
                 continue;
             }
@@ -321,7 +344,7 @@ impl Omni {
         }
         let (rate, burst) = self.check_rate(kind, &config, new.rate_per_minute, new.burst)?;
         let id = Uuid::new_v4();
-        let sealed = self.vault.seal(id, &new.credentials)?;
+        let sealed = self.vault.save(id, &new.credentials).await?;
         let mut tx = self.pool.begin().await?;
         let row: ChannelRecord = sqlx::query_as(AssertSqlSafe(format!(
             "INSERT INTO ochna_omni_channels \
@@ -363,7 +386,7 @@ impl Omni {
         .ok_or(OmniError::NotFound("channel"))?;
         let kind =
             Kind::parse(&kind).ok_or_else(|| OmniError::Internal("unknown channel kind".into()))?;
-        Ok((kind, config, self.vault.open(id, &sealed)?))
+        Ok((kind, config, self.vault.load(id, &sealed).await?))
     }
 
     /// Change a channel. New credentials or config are validated against the
@@ -453,7 +476,7 @@ impl Omni {
             return Err(OmniError::invalid("nothing to update"));
         }
         let sealed = match patch.credentials {
-            Some(_) => Some(self.vault.seal(id, &creds)?),
+            Some(_) => Some(self.vault.save(id, &creds).await?),
             None => None,
         };
         let mut tx = self.pool.begin().await?;
