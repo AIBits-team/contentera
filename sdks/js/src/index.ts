@@ -40,7 +40,7 @@ export type {
   UpdateOf
 } from './types.js';
 
-export type { FieldType, SchemaCollection, SchemaField, SchemaSnapshot } from './schema.js';
+export type { CollectionMode, FieldType, SchemaCollection, SchemaField, SchemaSnapshot } from './schema.js';
 
 export { generateTypes, parseSchema } from './codegen/index.js';
 export type { GenerateOptions } from './codegen/index.js';

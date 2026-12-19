@@ -2,7 +2,7 @@
 
 Typed JavaScript/TypeScript client and type generator for [Contentera](../../README.md).
 
-- Zero runtime dependencies; only the standard `fetch` (browsers, Node 20+, Deno, Bun, edge runtimes).
+- The core client has zero runtime dependencies and uses standard `fetch` (browsers, Node 20+, Deno, Bun, edge runtimes).
 - ESM with type declarations (consumers need TypeScript 5.4 or newer for the typed API).
 - Field names and value types of filters, sorts, selected fields and create/update bodies are checked at
   compile time, from types generated out of your schema (`contentera codegen`).
@@ -43,6 +43,57 @@ await articles.update(created.id, { title: 'Hello again' });
 ```
 
 Without a type argument (`createClient({ url })`) every collection and field is accepted and values are `unknown`.
+
+## Framework bindings
+
+Use the subpath for your framework. The peers are optional and the main client never imports them.
+The examples use the CLI-generated [collection types](examples/contentera.generated.ts).
+Only the codegen process needs schema access. The browser examples read publicly visible items
+through a same-origin `/api` proxy. Keep administrative tokens out of client code.
+
+| Framework | Export | Example |
+| --- | --- | --- |
+| React | `useContentera` from `@contentera/client/react` | [Hook and refresh button](examples/react/main.tsx) |
+| Vue | `useContentera` from `@contentera/client/vue` | [Reactive query](examples/vue/main.ts) |
+| Svelte | `contenteraStore` from `@contentera/client/svelte` | [Readable store](examples/svelte/Articles.svelte) |
+| Astro | `contenteraLoader` from `@contentera/client/astro` | [Content collection](examples/astro/src/content.config.ts) and [static page](examples/astro/src/pages/index.astro) |
+
+Pass an SDK request function to the browser bindings. Forward the options argument to let the binding
+cancel a request on refresh or unmount. The result type follows the selected fields.
+
+```ts
+import { createClient, type RequestOptions } from '@contentera/client';
+import type { Collections } from './contentera.generated';
+
+const client = createClient<Collections>({ url: '/api' });
+export const load = (options?: RequestOptions) =>
+  client.items('web_posts').list({ fields: ['id', 'title'], limit: 20 }, options);
+```
+
+- React returns `{ data, loading, error, refresh }`. Keep the function identity stable across renders.
+  Use `useCallback` for queries that depend on props.
+- Vue returns `{ state, refresh }`. Read `state.value` in script. Dependencies read in the function
+  before its first await trigger a reload.
+- Svelte exposes `loading`, `data` and `error` through the store value. Subscribers share one request.
+  Call `store.refresh()` to retry.
+- Astro calls the supplied function at build time. Return all rows you want published with unique
+  string IDs. Fetch additional pages in the callback for a collection larger than a single page.
+  The loader validates the batch against your collection schema before replacing cached entries.
+
+### Run the four examples
+
+From `sdks/js`, use Node 22.12+, pnpm 10, Rust, PostgreSQL 16 and Chrome.
+Set `PGBIN` and `CHROME_PATH` if PostgreSQL and Chrome are outside the standard Linux paths.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test:e2e
+pnpm test:examples
+```
+
+The example suite starts a disposable database and server, seeds `web_posts`, grants anonymous
+read access to the title, regenerates the types and checks each production build in headless Chrome.
+It updates the row to verify refresh in React, Vue and Svelte. Astro renders its snapshot at build time.
 
 ## Client
 
@@ -186,6 +237,9 @@ proxy pages) and `details`. `status` is `0` for errors raised by the client itse
 `no_refresh_token`).
 
 ## `contentera codegen`
+
+Typed, flex and hybrid collections share the same generated interface. For hybrid collections,
+generated field comments identify typed and flex storage when the schema provides it.
 
 ```sh
 contentera codegen --url http://localhost:8080 [--token T] [--out contentera.generated.ts] [--watch] [--interval 2]
