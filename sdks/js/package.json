@@ -74,6 +74,7 @@
     "test:watch": "vitest",
     "test:integration": "vitest run -c vitest.integration.config.ts",
     "test:e2e": "node scripts/e2e.mjs",
+    "docs:build": "pnpm build && node scripts/e2e.mjs --docs",
     "test:examples": "pnpm build && node scripts/e2e.mjs --examples"
   },
   "devDependencies": {
@@ -96,6 +97,7 @@
     "globals": "^17.15.0",
     "jquery": "^4.1.0",
     "lit": "^3.3.3",
+    "marked": "^17.0.6",
     "next": "^16.5.3",
     "nuxt": "^4.7.1",
     "playwright-core": "1.65.2",

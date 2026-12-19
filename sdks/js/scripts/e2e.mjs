@@ -156,6 +156,12 @@ async function main() {
   await waitHealthy(shortUrl, short, 'short-lived-token node');
   log(`servers: ${mainUrl} and ${shortUrl}`);
 
+  if (process.argv.includes('--docs')) {
+    const { buildDocs } = await import('./docs.mjs');
+    await buildDocs(mainUrl, { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    return 0;
+  }
+
   if (process.argv.includes('--examples')) {
     const { verifyExamples } = await import('./examples.mjs');
     await verifyExamples(mainUrl, { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
