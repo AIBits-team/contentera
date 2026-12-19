@@ -4,6 +4,7 @@ export const starters = [
     "title": "Articles",
     "subtitle": "Title, summary and story",
     "bg": "#eeeaff",
+    "ink": "#6453cc",
     "fields": [
       {
         "name": "title",
@@ -27,6 +28,7 @@ export const starters = [
     "title": "Products",
     "subtitle": "Name, price and description",
     "bg": "#dff4eb",
+    "ink": "#228363",
     "fields": [
       {
         "name": "name",
@@ -50,6 +52,7 @@ export const starters = [
     "title": "Events",
     "subtitle": "Event name, date and location",
     "bg": "#ffebdc",
+    "ink": "#c55c29",
     "fields": [
       {
         "name": "event_name",
@@ -73,6 +76,7 @@ export const starters = [
     "title": "Team members",
     "subtitle": "Name, role and bio",
     "bg": "#e0efff",
+    "ink": "#3973c9",
     "fields": [
       {
         "name": "name",
@@ -96,6 +100,7 @@ export const starters = [
     "title": "FAQs",
     "subtitle": "Question and answer",
     "bg": "#fbe6f0",
+    "ink": "#bb467b",
     "fields": [
       {
         "name": "question",
@@ -114,6 +119,7 @@ export const starters = [
     "title": "Start from scratch",
     "subtitle": "Choose your own questions",
     "bg": "#edeff4",
+    "ink": "#65708d",
     "fields": []
   }
 ] as const;

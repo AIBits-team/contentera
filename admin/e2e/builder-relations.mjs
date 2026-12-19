@@ -26,6 +26,7 @@ export async function builderRelationsFlow(page, o = {}) {
 
   // A new collection with a many-to-one: the key field comes with it.
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await checkAccessibility(page);
   await page.getByRole('button', { name: /^FAQs/ }).click();
   await page.getByLabel('Entry preview').getByText('How long does shipping take?').waitFor();
@@ -51,6 +52,7 @@ export async function builderRelationsFlow(page, o = {}) {
 
   // The data model lists the relation and marks the key field it manages.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const card = page.getByRole('region', { name: collection, exact: true });
   await card.waitFor();
   const panel = card.getByRole('region', { name: 'Relations of ' + collection });
@@ -103,4 +105,30 @@ export async function builderRelationsFlow(page, o = {}) {
   assert.equal(await rowsOf(panel).count(), 1, 'the many-to-one is still there');
 
   await checkAccessibility(page);
+
+  // Exercise the full-screen path separately from the advanced editor.
+  await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('button', { name: /^Products/ }).click();
+  await page.getByLabel('Collection name').fill('Guided products');
+  const preview = page.getByLabel('Entry preview');
+  assert.equal(await preview.getByLabel(/Name/).inputValue(), 'Canvas tote');
+  await page.getByRole('button', { name: 'Show blank form' }).click();
+  assert.equal(await preview.getByLabel(/Name/).inputValue(), '');
+  await checkAccessibility(page);
+  await page.getByRole('button', { name: 'Relationship map' }).click();
+  const filter = page.getByPlaceholder('Filter cards');
+  if (await filter.isVisible()) await filter.fill(oneTarget);
+  await page.getByLabel('Connect from Guided products').dragTo(page.locator('[data-node="' + oneTarget + '"]'));
+  await page.getByLabel('Label on the form').fill('Owner');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await page.getByRole('button', { name: 'One · Owner' }).waitFor();
+  await checkAccessibility(page);
+  await page.getByRole('button', { name: 'Form builder' }).click();
+  await page.getByRole('button', { name: /Review form/ }).click();
+  await page.getByTestId('plan-review').waitFor();
+  assert.match(await page.getByTestId('plan-review').innerText(), /add_foreign_key/);
+  await page.getByTestId('apply').click();
+  await page.getByTestId('applied').waitFor();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
+  await page.getByRole('region', { name: 'guided_products', exact: true }).getByText('key of owner').waitFor();
 }

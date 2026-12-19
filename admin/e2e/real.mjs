@@ -285,7 +285,9 @@ await step('agent budgets, MCP connection, eval reports and axe', async () => {
 await step('data model builder: create a collection with one field of every type (dry run, review, apply)', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('articles');
   const fields = [
     ['title', 'string', { nullable: false }],
@@ -320,7 +322,7 @@ await step('data model builder: create a collection with one field of every type
 });
 
 await step('the collection builder reports a duplicate collection as an error', async () => {
-  await page.goto(`${origin}/collections/new`);
+  await page.goto(`${origin}/collections/new?advanced=1`);
   await page.getByLabel('Collection name').fill('articles');
   await page.getByLabel('Field 1 name').fill('title');
   await page.getByRole('button', { name: 'Preview migration' }).click();
@@ -329,7 +331,7 @@ await step('the collection builder reports a duplicate collection as an error', 
 });
 
 await step('data model page lists the new collection with its fields', async () => {
-  await page.goto(`${origin}/`);
+  await page.goto(`${origin}/?manage=1`);
   const card = page.getByTestId('collection').filter({ hasText: 'articles' });
   await card.waitFor();
   const text = await card.innerText();

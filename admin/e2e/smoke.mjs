@@ -370,8 +370,10 @@ await step('agents: create, pause/resume, issue and revoke a token', async () =>
 await step('data model page and the collection builder still work behind auth', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByTestId('collection').first().waitFor();
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('notes');
   await page.getByLabel('Draft / publish workflow').check();
   await page.getByLabel('Field 1 name').fill('title');
@@ -386,6 +388,7 @@ await step('data model page and the collection builder still work behind auth', 
 await step('workflow settings preview destructive and rewrite changes before applying', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const notes = page.getByRole('region', { name: 'notes', exact: true });
   const workflow = notes.getByLabel('Draft / publish workflow');
   expect(await workflow.isChecked(), 'new collection should have the workflow');
