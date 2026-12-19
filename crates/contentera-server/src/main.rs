@@ -1,6 +1,7 @@
 //! `contentera-server` binary. Configuration is entirely environment based, see
 //! `contentera_core::config` and `contentera_server::config`.
 
+mod vault;
 use std::path::PathBuf;
 
 use axum::Router;
@@ -36,6 +37,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(role) = role_argument()? {
         opts.role = role;
     }
+    let managed_omni = std::env::var_os("CONTENTERA_VAULT_OMNI").is_some();
+    let manager = if std::env::var_os("CONTENTERA_VAULT_KEY_FILE").is_some()
+        || std::env::var_os("CONTENTERA_VAULT_DATABASE_URL_FILE").is_some()
+        || managed_omni
+    {
+        if opts.role != ServiceRole::All
+            || std::env::var_os("CONTENTERA_ADMIN_DIR").is_none()
+            || std::env::var("CONTENTERA_DEV_INSECURE").is_ok_and(|v| v != "0")
+        {
+            return Err("vault requires the full node, packaged admin and secure mode".into());
+        }
+        let vault = std::sync::Arc::new(vault::Vault::load().await?);
+        if managed_omni {
+            if std::env::var("CONTENTERA_VAULT_OMNI").as_deref() != Ok("1") {
+                return Err("set CONTENTERA_VAULT_OMNI=1 or omit it".into());
+            }
+            let mut settings = vault.omni().await?;
+            settings.vault = settings.vault.with_channels(vault.clone());
+            opts.omni = Some(settings);
+        }
+        Some(vault)
+    } else {
+        None
+    };
     let node = Node::start(&cfg, opts).await?;
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
@@ -72,7 +97,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let bind =
             std::env::var("CONTENTERA_ADMIN_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
         let listener = tokio::net::TcpListener::bind(&bind).await?;
-        let app = Router::new()
+        let management = match manager {
+            Some(vault) => vault::routes(vault, node.auth.clone()),
+            None => Router::new(),
+        };
+        let app = management
             .nest("/api", node.router.clone())
             .nest_service("/_app", ServeDir::new(dir.join("_app")))
             .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));

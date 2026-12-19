@@ -1,6 +1,7 @@
 //! Scaffold plugins, compile components and prepare reviewable change sets.
 mod monitoring;
 mod scaffold;
+mod secrets;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use contentera_plugin::{Kind, MAX_ARTIFACT_BYTES, MAX_BYTES, Package, digest};
 use serde::Deserialize;
@@ -159,10 +160,12 @@ fn plugin(args: &[String]) -> Result<()> {
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args.last().is_some_and(|s| s == "--help" || s == "-h") {
-        println!("{HELP}\n{}", monitoring::HELP);
+        println!("{HELP}\n{}\n{}", monitoring::HELP, secrets::HELP);
         return ExitCode::SUCCESS;
     }
-    let result = if args[0] == "plugin" {
+    let result = if args[0] == "secrets" {
+        secrets::execute(&args[1..])
+    } else if args[0] == "plugin" {
         plugin(&args[1..])
     } else if args[0] == "monitoring" {
         monitoring::execute(&args[1..])

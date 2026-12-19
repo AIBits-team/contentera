@@ -126,6 +126,9 @@ pub struct AccessClaims {
     pub app: bool,
     /// Issued at (unix seconds).
     pub iat: u64,
+    /// True only for the initial password exchange, never a refresh.
+    #[serde(default)]
+    pub password_login: bool,
     /// Expiry (unix seconds).
     pub exp: u64,
     /// Unique token id.
@@ -206,7 +209,20 @@ impl JwtCodec {
         app: bool,
         iat: u64,
     ) -> Result<(String, AccessClaims)> {
+        self.issue_session(user_id, role, admin, app, iat, false)
+    }
+
+    pub(crate) fn issue_session(
+        &self,
+        user_id: Uuid,
+        role: Option<Uuid>,
+        admin: bool,
+        app: bool,
+        iat: u64,
+        password_login: bool,
+    ) -> Result<(String, AccessClaims)> {
         let claims = AccessClaims {
+            password_login,
             sub: user_id,
             role,
             admin,
@@ -396,6 +412,7 @@ mod tests {
             role: None,
             admin: true,
             app: true,
+            password_login: false,
             iat: now_secs(),
             exp: now_secs() + 900,
             jti: Uuid::new_v4(),

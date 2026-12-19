@@ -1,0 +1,141 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import AdminOnly from '#lib/components/AdminOnly.svelte';
+  import { Button, PageHeader } from '#lib/components/kit/index.ts';
+  import { api } from '#lib/api/index.ts';
+  import { t } from '#lib/overview.ts';
+
+  type Row = { path: string; revision: number; enabled: boolean; editable: boolean };
+  type Version = { revision: number; created_at: string };
+  let rows = $state<Row[]>([]);
+  let history = $state<Version[]>([]);
+  let selected = $state<Row | null>(null);
+  let busy = $state(false);
+  let ready = $state(false);
+  let message = $state('');
+
+  async function request<T>(body: object): Promise<T> {
+    const token = api.tokens.access;
+    if (!token) throw new Error();
+    const response = await fetch('/_management/secrets', {
+      method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (response.status === 409) throw new Error('conflict');
+    if (response.status === 403) throw new Error('access');
+    if (!response.ok) throw new Error();
+    return await response.json() as T;
+  }
+
+  async function run(task: () => Promise<void>) {
+    busy = true;
+    message = '';
+    try {
+      await task();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      message = reason === 'conflict' ? t('Version conflict. Refresh before editing.') :
+        reason === 'access' ? t('Sign in again with a vault grant. Access requires a fresh login.') :
+        t('Secret Manager unavailable. Check the packaged admin configuration.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function refresh() {
+    selected = null;
+    history = [];
+    ready = false;
+    rows = await request<Row[]>({ action: 'list' });
+    ready = true;
+  }
+
+  function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const path = selected?.path ?? fields.get('path');
+    const expected = selected?.revision ?? 0;
+    form.reset();
+    void run(async () => {
+      await request({ action: 'set', path, expected, value: fields.get('value') });
+      await refresh();
+      message = t('Secret saved.');
+    });
+  }
+
+  onMount(() => { void run(refresh); });
+</script>
+
+<svelte:head><title>{t('Secrets')} · Contentera</title></svelte:head>
+<AdminOnly>
+  <PageHeader title={t('Secrets')} />
+  <p>{t('Values are encrypted and never displayed. Sign in within five minutes of managing secrets.')}</p>
+  <Button disabled={busy} onclick={() => run(refresh)}>{t('Refresh')}</Button>
+  <p role="status">{message}</p>
+  {#if ready}
+    {#each rows as row (row.path)}
+      <div class="entry">
+        <strong>{row.path}</strong>
+        <span>v{row.revision} · {row.enabled ? t('Active') : t('Disabled')}</span>
+        <Button size="sm" disabled={busy} onclick={() => run(async () => {
+          const versions = await request<Version[]>({ action: 'history', path: row.path });
+          selected = row;
+          history = versions;
+        })}>{t('Manage')}</Button>
+      </div>
+    {:else}
+      <p>{t('No secrets in your namespaces yet.')}</p>
+    {/each}
+    {#key selected}
+      <h2>{selected?.path ?? t('Create secret')}</h2>
+      {#if selected}
+        <Button disabled={busy} onclick={() => { selected = null; history = []; }}>{t('Back to create')}</Button>
+        <h3>{t('Stored versions')}</h3>
+        {#each history as version (version.revision)}
+          <div class="entry">
+            <strong>v{version.revision} · {new Date(version.created_at).toLocaleString()}</strong>
+            {#if selected.editable && version.revision < selected.revision}
+              <Button size="sm" disabled={busy} onclick={() => {
+                const row = selected;
+                if (row && window.confirm(t('Restore this value as a new active version?'))) void run(async () => {
+                  await request({ action: 'restore', path: row.path, source: version.revision, expected: row.revision });
+                  await refresh();
+                  message = t('Version restored.');
+                });
+              }}>{t('Restore')}</Button>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+      {#if !selected || selected.editable}
+        <form onsubmit={submit} autocomplete="off">
+          {#if !selected}
+            <label>{t('Namespace/name')}<input name="path" required placeholder="integrations/mail" /></label>
+          {/if}
+          <label>{t('New value')}<input name="value" required type="password" autocomplete="new-password" /></label>
+          <Button variant="primary" type="submit" disabled={busy}>{selected ? t('Replace value') : t('Create secret')}</Button>
+        </form>
+        {#if selected?.enabled}
+          <Button variant="danger" disabled={busy} onclick={() => {
+            const row = selected;
+            if (row && window.confirm(t('Disable this secret?'))) void run(async () => {
+              await request({ action: 'disable', path: row.path, expected: row.revision });
+              await refresh();
+              message = t('Secret disabled.');
+            });
+          }}>{t('Disable')}</Button>
+        {/if}
+      {/if}
+    {/key}
+  {/if}
+</AdminOnly>
+
+<style>
+  .entry { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); padding:var(--space-3) 0; border-bottom:1px solid var(--border); }
+  strong { overflow-wrap:anywhere; margin-right:auto; }
+  form, label { display:grid; gap:var(--space-2); }
+  form { max-width:32rem; margin:var(--space-4) 0; gap:var(--space-3); }
+  form :global(button) { justify-self:start; }
+</style>

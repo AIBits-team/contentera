@@ -97,6 +97,7 @@ export const DEVELOPER_GROUPS: NavGroup[] = [
     links: [
       { href: '/roles', label: 'Roles & permissions', icon: 'shield' },
       { href: '/users', label: 'Users', icon: 'user' },
+      { href: '/developer/secrets', label: 'Secrets', icon: 'key' },
       { href: '/tokens', label: 'API tokens', icon: 'key' }
     ]
   },
