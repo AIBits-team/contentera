@@ -2,7 +2,7 @@
 
 Typed JavaScript/TypeScript client and type generator for [Contentera](../../README.md).
 
-- Zero runtime dependencies; only the standard `fetch` (browsers, Node 20+, Deno, Bun, edge runtimes).
+- The core client has zero runtime dependencies and uses standard `fetch` (browsers, Node 20+, Deno, Bun, edge runtimes).
 - ESM with type declarations (consumers need TypeScript 5.4 or newer for the typed API).
 - Field names and value types of filters, sorts, selected fields and create/update bodies are checked at
   compile time, from types generated out of your schema (`contentera codegen`).
@@ -43,6 +43,112 @@ await articles.update(created.id, { title: 'Hello again' });
 ```
 
 Without a type argument (`createClient({ url })`) every collection and field is accepted and values are `unknown`.
+
+## Framework bindings
+
+Use the subpath for your framework. The peers are optional and the main client never imports them.
+The TypeScript examples use the CLI-generated [collection types](examples/contentera.generated.ts).
+Only the codegen process needs schema access. The browser examples read publicly visible items
+through a same-origin `/api` proxy. Keep administrative tokens out of client code.
+
+| Framework | Export | Example |
+| --- | --- | --- |
+| React | `useContentera` from `@contentera/client/react` | [Hook and refresh button](examples/react/Articles.tsx) |
+| Vue | `useContentera` from `@contentera/client/vue` | [Reactive query](examples/vue/main.ts) |
+| Svelte | `contenteraStore` from `@contentera/client/svelte` | [Readable store](examples/svelte/Articles.svelte) |
+| Astro | `contenteraLoader` from `@contentera/client/astro` | [Content collection](examples/astro/src/content.config.ts) and [static page](examples/astro/src/pages/index.astro) |
+| Angular 21 | `injectContentera` from `@contentera/client/angular` | [Signals](examples/angular/main.ts) |
+| AngularJS 1.8 (legacy) | `bindContentera` from `@contentera/client/angularjs` | [Scope binding](examples/angularjs/main.js) |
+| Preact | `useContentera` from `@contentera/client/preact` | [Hook](examples/preact/main.ts) |
+| Solid | `createContentera` from `@contentera/client/solid` | [Signals](examples/solid/main.ts) |
+| Lit | `defineContenteraElements` from `@contentera/client/browser` | [Web Component](examples/lit/main.ts) |
+| HTML | `Contentera.defineContenteraElements` | [Script tag](examples/html/index.html) |
+| Alpine.js | `Contentera.watchQuery` | [Component lifecycle](examples/alpine/index.html) |
+| jQuery | Browser bundle | [Refresh button](examples/jquery/index.html) |
+| Offline PWA | Browser bundle | [Page](examples/pwa/index.html) and [service worker](examples/pwa/sw.js) |
+
+Pass an SDK request function to the browser bindings. Forward the options argument to let the binding
+cancel a request on refresh or unmount. The result type follows the selected fields.
+
+```ts
+import { createClient, type RequestOptions } from '@contentera/client';
+import type { Collections } from './contentera.generated';
+
+const client = createClient<Collections>({ url: '/api' });
+export const load = (options?: RequestOptions) =>
+  client.items('web_posts').list({ fields: ['id', 'title'], limit: 20 }, options);
+```
+
+- React and Preact return `{ data, loading, error, refresh }`. Keep the function identity stable across renders.
+  Use `useCallback` for queries that depend on props.
+- Vue returns `{ state, refresh }`. Read `state.value` in script. Dependencies read in the function
+  before its first await trigger a reload.
+- Svelte exposes `loading`, `data` and `error` through the store value. Subscribers share one request.
+  Call `store.refresh()` to retry.
+- Astro calls the supplied function at build time. Return all rows you want published with unique
+  string IDs. Fetch additional pages in the callback for a collection larger than a single page.
+  The loader validates the batch against your collection schema before replacing cached entries.
+- Angular and Solid expose `state()` and `refresh()`. Call the Angular helper in an injection
+  context and the Solid helper inside a component. Both clean up pending requests on disposal.
+- For existing AngularJS pages, call `bindContentera($scope, load)` and read `view.state` on the
+  returned view. The binding uses the digest cycle and stops on `$destroy`.
+
+### Add Contentera to an existing page
+
+Copy `dist/contentera.global.js` from the built package to your site's assets directory.
+This example needs anonymous read access to the title and a same-origin API at `/api`.
+
+```html
+<contentera-list api="/api" collection="web_posts" field="title"></contentera-list>
+<script src="/assets/contentera.global.js"></script>
+<script>Contentera.defineContenteraElements()</script>
+```
+
+The element renders up to 20 values as text, omits credentials and supports `.refresh()`.
+Listen for `contentera-load` and `contentera-error` on the element. For custom rendering,
+use `Contentera.createClient` and `Contentera.watchQuery(load, render)`. Call the returned
+handle's `stop()` when removing the view. Module consumers can import the same functions
+from `@contentera/client/browser` and register elements after the browser mounts.
+
+### Offline reads
+
+The PWA example owns its service worker. The SDK never registers one automatically.
+Serve the demo on a dedicated origin over HTTPS or localhost. After a successful online
+refresh under worker control, the shell and the public title list can reload offline.
+The worker only caches the specific anonymous title query and skips private or no-store
+responses. Keep personal data out of this cache. Refresh after reconnecting to see edits.
+Offline writes are outside this example.
+
+### Framework applications
+
+All four production builds read articles in the browser through the same-origin `/api`
+proxy. Serve the listed output directory at the site root with that proxy configured.
+
+| Application | Integration | Output under the example directory |
+| --- | --- | --- |
+| [Next.js App Router](examples/next/app/page.jsx) | A client page reuses the React hook in a static export. | `out` |
+| [Nuxt](examples/nuxt/app/app.vue) | A prerendered page wraps the [Vue query](examples/nuxt/app/components/ArticleList.vue) in `ClientOnly`. | `.output/public` |
+| [SvelteKit](examples/sveltekit/src/routes/+page.svelte) | A browser-only route uses the shared Svelte store with the static adapter. | `dist` |
+| [Ionic React](examples/ionic/main.tsx) | An Ionic page hosts the React query inside `IonContent`. | `dist` |
+
+The checks cover web rendering and refresh. Offline caching is exercised separately in
+the PWA example. The Ionic example targets browsers and does not require a native build.
+
+### Run the 17 examples
+
+From `sdks/js`, use Node 22.12+, pnpm 10, Rust, PostgreSQL 16 and Chrome.
+Set `PGBIN` and `CHROME_PATH` if PostgreSQL and Chrome are outside the standard Linux paths.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test:e2e
+pnpm test:examples
+```
+
+The example suite starts a disposable database and server, seeds `web_posts`, grants anonymous
+read access to the title, regenerates the types and checks each production build in headless Chrome.
+It checks refresh after a server edit in each interactive example and tests offline reload and
+reconnection in the PWA. Astro renders its snapshot at build time.
 
 ## Client
 
@@ -186,6 +292,9 @@ proxy pages) and `details`. `status` is `0` for errors raised by the client itse
 `no_refresh_token`).
 
 ## `contentera codegen`
+
+Typed, flex and hybrid collections share the same generated interface. For hybrid collections,
+generated field comments identify typed and flex storage when the schema provides it.
 
 ```sh
 contentera codegen --url http://localhost:8080 [--token T] [--out contentera.generated.ts] [--watch] [--interval 2]

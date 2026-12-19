@@ -1,4 +1,4 @@
-// Plain-tsc build: clean dist/, compile, mark the CLI entry executable.
+// SDK build: clean dist/, compile, mark the CLI entry executable.
 import { chmodSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -16,3 +16,18 @@ if (res.status !== 0) process.exit(res.status ?? 1);
 
 chmodSync(join(root, 'dist', 'cli.js'), 0o755);
 console.log('built dist/');
+
+// A self-contained classic script for sites without a bundler or import map.
+const { build } = await import('vite');
+await build({
+  configFile: false,
+  build: {
+    emptyOutDir: false,
+    lib: {
+      entry: join(root, 'src/web/browser.ts'),
+      name: 'Contentera',
+      formats: ['iife'],
+      fileName: () => 'contentera.global.js'
+    }
+  }
+});

@@ -75,6 +75,61 @@ jobs:
           cache-on-failure: false
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+  web-sdk:
+    name: Web SDK and framework examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        working-directory: sdks/js
+    steps:
+      - name: Check out (SHA-256 repository)
+        # actions/checkout runs `git init` with the SHA-1 object format, so it cannot fetch from
+        # this repository (object format sha256): it reports "couldn't find remote ref <sha>".
+        # (jobs with a `defaults.run.working-directory` would otherwise run this in a missing dir)
+        working-directory: ${{ github.workspace }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: sdks/js/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build && pnpm typecheck && pnpm lint && pnpm test
+      - name: Check PostgreSQL and Chrome
+        run: |
+          if [[ ! -x /usr/lib/postgresql/16/bin/initdb ]]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-16
+          fi
+          google-chrome --version
+      - run: cargo build --locked -p contentera-server --bin contentera-server
+        working-directory: ${{ github.workspace }}
+      - name: SDK integration and browser examples on disposable databases
+        env:
+          CONTENTERA_E2E_SERVER_BIN: ${{ github.workspace }}/target/debug/contentera-server
+        run: |
+          pnpm test:e2e
+          pnpm test:examples
+          git diff --exit-code -- examples/contentera.generated.ts
+
   plugin-sdk:
     name: Build and pack external plugin samples
     runs-on: ubuntu-latest

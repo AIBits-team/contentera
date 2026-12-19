@@ -156,6 +156,12 @@ async function main() {
   await waitHealthy(shortUrl, short, 'short-lived-token node');
   log(`servers: ${mainUrl} and ${shortUrl}`);
 
+  if (process.argv.includes('--examples')) {
+    const { verifyExamples } = await import('./examples.mjs');
+    await verifyExamples(mainUrl, { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    return 0;
+  }
+
   const vitest = join(jsRoot, 'node_modules', 'vitest', 'vitest.mjs');
   const run = spawn(process.execPath, [vitest, 'run', '-c', 'vitest.integration.config.ts', ...process.argv.slice(2)], {
     cwd: jsRoot,

@@ -242,3 +242,14 @@ describe('parseSchema', () => {
     ).toThrow(/duplicate field/);
   });
 });
+
+it('keeps storage metadata and emits both sides of a hybrid collection', () => {
+  const parsed = parseSchema({ version: 1, collections: [{ name: 'posts', mode: 'hybrid', fields: [
+    field('title', 'string', { storage: 'typed' }), field('visits', 'integer', { storage: 'flex' })
+  ] }] });
+  expect(parsed.collections[0]?.mode).toBe('hybrid');
+  const source = generateTypes(parsed);
+  expect(source).toContain('Storage: typed.');
+  expect(source).toContain('Storage: flex.');
+  expect(source).toContain('visits: number;');
+});

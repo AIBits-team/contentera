@@ -232,9 +232,8 @@ describe.skipIf(!enabled)('error mapping against the real server', () => {
     );
   });
 
-  it('501 not_supported is reserved: related-record selection is not reachable over REST yet', async () => {
-    // Relations are not implemented; the REST adapter treats `ref.name` as a plain (unknown) field name.
-    await expectError(list(admin, { fields: 'ref.name' }), 422, 'unknown_field');
+  it('a dotted selection cannot expand a UUID field without a declared relation', async () => {
+    await expectError(list(admin, { fields: 'ref.name' }), 400, 'invalid_request');
   });
 
   it('error messages of failures never carry stack traces or SQL', async () => {
