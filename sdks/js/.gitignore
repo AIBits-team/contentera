@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+site/
 examples/astro/.astro/
 examples/next/.next/
 examples/next/out/

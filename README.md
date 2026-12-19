@@ -80,9 +80,9 @@ docker compose -f infra/docker-compose.yml --profile app up -d --build --wait
 The first run downloads dependencies and compiles the server. The local stack binds to loopback and keeps PostgreSQL data in a named volume.
 
 1. Open [the admin](http://localhost:8081) and sign in with `admin@example.com` and `change-me-please-123`. These are local development credentials.
-2. Under **Data model → New collection**, name the collection `articles`, name the first string field `title`, and select **Draft / publish workflow**. Click **Preview migration**, then **Apply migration**.
-3. Open **articles** in the sidebar, create an item titled `Hello Contentera`, and click **Publish** in its editor. Confirm publication.
-4. Under **Roles & permissions**, open **Permissions** for **Public**. Enable **read** on **articles** and save. This grants anonymous readers access to published articles.
+2. Switch to **Developer**. Under **Data model → New collection**, name the collection `articles`, name the first string field `title`, and select **Draft / publish workflow**. Click **Preview migration**, then **Apply migration**.
+3. Switch to **User**. Open **articles** in the sidebar, create an item titled `Hello Contentera`, and save it. Click **Publish** in its editor. Confirm publication.
+4. Return to **Developer**. Under **Roles & permissions**, open **Permissions** for **Public**. Enable **read** on **articles** and save. This grants anonymous readers access to published articles.
 5. Open [the articles API](http://localhost:8080/items/articles) or run `curl http://localhost:8080/items/articles`. The returned item should have title `Hello Contentera` and status `published`.
 
 Stop the stack with `docker compose -f infra/docker-compose.yml --profile app down`. Repeat the start command to use the same data. To change occupied host ports, set `CONTENTERA_HTTP_PORT` (API), `CONTENTERA_ADMIN_PORT` (admin), or `CONTENTERA_PG_PORT` (PostgreSQL) before starting.
@@ -127,6 +127,9 @@ The stack: Rust, PostgreSQL 16, Svelte 5 / SvelteKit (admin, pnpm). NATS JetStre
 are part of the design (ADR-004) and the compose file, but the server does not use them yet.
 
 ## Documentation
+
+[Build the public documentation](sdks/js/guides/README.md) for the quickstart, SDK examples,
+OpenAPI reference, [upgrade guide](sdks/js/guides/upgrade.md) and recent changes.
 
 - [Wiki](https://github.com/AIBits-team/contentera/wiki): the developer documentation for the admin, the crates, the plugin SDK and the load harness, and a public roadmap.
 

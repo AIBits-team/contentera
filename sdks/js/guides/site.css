@@ -1,0 +1,14 @@
+body { max-width: 54rem; margin: auto; padding: 2rem 5vw 6rem; color: #182e37; font: 17px/1.65 system-ui, sans-serif; overflow-wrap: anywhere }
+header { font-weight: 750; font-size: 1.4rem }
+small, time { font: 500 .9rem system-ui; color: #506872 }
+nav { display: flex; gap: 1rem; flex-wrap: wrap; padding: 1rem 0 }
+a, b { color: #006254; text-underline-offset: .25rem }
+[aria-current] { font-weight: bold; text-decoration-thickness: 3px }
+nav, article, details, td, th { border-bottom: 1px solid #cedddb }
+h1, h2 { line-height: 1.2; letter-spacing: -.03em }
+pre { overflow: auto; padding: 1rem; background: #112e38; color: #efffff; border-radius: .5rem }
+code { font-size: .91em }
+summary { cursor: pointer; font-family: monospace }
+article, details, li { padding: .65rem 0 }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left }
+td, th { padding: .45rem }
