@@ -1,5 +1,6 @@
 // Only called inside e2e.mjs, against its fresh database and disposable server.
 import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { build, preview } from 'vite';
@@ -30,11 +31,25 @@ export async function verifyExamples(url, credentials) {
 
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' });
   try {
-    for (const framework of ['react', 'vue', 'svelte', 'astro']) {
+    for (const framework of ['html', 'alpine', 'angular', 'angularjs', 'preact', 'solid', 'lit', 'jquery', 'pwa', 'react', 'vue', 'svelte', 'astro']) {
       const title = framework + ' article';
       await articles.update(row.id, { title });
       const root = resolve('examples', framework);
-      if (framework === 'astro') {
+      if (['html', 'alpine', 'jquery', 'pwa'].includes(framework)) {
+        const dist = resolve(root, 'dist');
+        mkdirSync(dist, { recursive: true });
+        copyFileSync('dist/contentera.global.js', resolve(dist, 'contentera.global.js'));
+        copyFileSync(resolve(root, 'index.html'), resolve(dist, 'index.html'));
+        if (framework === 'jquery') {
+          copyFileSync('node_modules/jquery/dist/jquery.min.js', resolve(dist, 'jquery.min.js'));
+        } else if (framework === 'alpine') {
+          copyFileSync('node_modules/alpinejs/dist/cdn.min.js', resolve(dist, 'alpine.min.js'));
+        } else if (framework === 'pwa') {
+          for (const asset of ['manifest.webmanifest', 'icon.svg', 'sw.js']) {
+            copyFileSync(resolve(root, asset), resolve(dist, asset));
+          }
+        }
+      } else if (framework === 'astro') {
         run('astro', 'build', '--root', root);
         run('tsc', '--noEmit', '-p', 'examples/astro/tsconfig.json');
       } else {
@@ -47,7 +62,10 @@ export async function verifyExamples(url, credentials) {
       });
       const page = await browser.newPage();
       const errors = [];
-      page.on('pageerror', err => errors.push(err.message));
+      page.on('pageerror', err => {
+        errors.push(err.message);
+        console.error(framework, err.message);
+      });
       page.setDefaultTimeout(8000);
       try {
         await page.goto(server.resolvedUrls.local[0]);
@@ -56,6 +74,29 @@ export async function verifyExamples(url, credentials) {
           await articles.update(row.id, { title: 'Updated ' + title });
           await page.getByRole('button', { name: 'Refresh' }).click();
           await page.getByText('Updated ' + title, { exact: true }).waitFor();
+        }
+        if (framework === 'html') {
+          const literal = '<b>Untrusted headline</b>';
+          await articles.update(row.id, { title: literal });
+          await page.getByRole('button', { name: 'Refresh' }).click();
+          await page.getByText(literal, { exact: true }).waitFor();
+          assert.equal(await page.locator('contentera-list b').count(), 0);
+          await page.locator('contentera-list').evaluate(list => list.setAttribute('field', '../invalid'));
+          await page.getByText('Specify an API, collection and field.').waitFor();
+          await page.locator('contentera-list').evaluate(list => list.setAttribute('field', 'title'));
+          await page.getByText(literal, { exact: true }).waitFor();
+        }
+        if (framework === 'pwa') {
+          await page.waitForFunction(() => !!globalThis.navigator.serviceWorker.controller);
+          await page.getByRole('button', { name: 'Refresh' }).click();
+          await page.getByText('Updated ' + title, { exact: true }).waitFor();
+          await page.context().setOffline(true);
+          await page.reload();
+          await page.getByText('Offline · saved articles', { exact: true }).waitFor();
+          await page.getByText('Updated ' + title, { exact: true }).waitFor();
+          await articles.update(row.id, { title: 'Back online' });
+          await page.context().setOffline(false);
+          await page.getByText('Back online', { exact: true }).waitFor();
         }
         assert.deepEqual(errors, []);
         console.log('[web] ' + framework + ' passed');

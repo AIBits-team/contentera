@@ -122,7 +122,7 @@ jobs:
           google-chrome --version
       - run: cargo build --locked -p contentera-server --bin contentera-server
         working-directory: ${{ github.workspace }}
-      - name: SDK integration and four browser examples on disposable databases
+      - name: SDK integration and browser examples on disposable databases
         env:
           CONTENTERA_E2E_SERVER_BIN: ${{ github.workspace }}/target/debug/contentera-server
         run: |

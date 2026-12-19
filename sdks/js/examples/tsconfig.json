@@ -3,11 +3,25 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "types": ["node", "svelte"],
+    "types": [
+      "node",
+      "svelte"
+    ],
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "experimentalDecorators": true
   },
-  "include": ["posts.ts", "react/*.tsx", "vue/*.ts", "svelte/*.ts", "svelte/*.svelte"]
+  "include": [
+    "posts.ts",
+    "react/*.tsx",
+    "vue/*.ts",
+    "svelte/*.ts",
+    "svelte/*.svelte",
+    "angular/*.ts",
+    "preact/*.ts",
+    "solid/*.ts",
+    "lit/*.ts"
+  ]
 }

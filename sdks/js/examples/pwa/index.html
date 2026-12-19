@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#31307c">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <title>Contentera Reader</title>
+    <style>
+      body { font: 1rem/1.6 system-ui; margin: auto; max-width: 42rem; padding: 2rem; color: #202044; }
+      button { font: inherit; background: #31307c; color: white; border: 0; padding: .5rem 1rem; border-radius: .5rem; }
+      li { padding: 1rem 0; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Articles</h1>
+      <p role="status"></p>
+      <contentera-list api="/api" collection="web_posts" field="title"></contentera-list>
+      <button>Refresh</button>
+    </main>
+    <script src="./contentera.global.js"></script>
+    <script>
+      const list = document.querySelector('contentera-list');
+      const statusLine = document.querySelector('[role=status]');
+      const refresh = () => list.refresh();
+      list.addEventListener('contentera-load', () => {
+        statusLine.textContent = navigator.onLine ? 'Up to date' : 'Offline · saved articles';
+      });
+      list.addEventListener('contentera-error', () => { statusLine.textContent = 'Refresh failed'; });
+      document.querySelector('button').addEventListener('click', refresh);
+      window.addEventListener('online', refresh);
+      Contentera.defineContenteraElements();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('controllerchange', refresh);
+        navigator.serviceWorker.register('./sw.js');
+      }
+    </script>
+  </body>
+</html>

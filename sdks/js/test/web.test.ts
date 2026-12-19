@@ -5,7 +5,34 @@ import { useContentera } from '../src/web/vue.js';
 import { start, type QueryState } from '../src/web/query.js';
 import { contenteraLoader } from '../src/web/astro.js';
 
+import { bindContentera } from '../src/web/angularjs.js';
+import { defineContenteraElements } from '../src/web/browser.js';
+
 describe('web queries', () => {
+  it('imports the browser module without a DOM during server rendering', () => {
+    expect(defineContenteraElements).toBeTypeOf('function');
+  });
+
+  it('updates AngularJS through the digest and stops on scope destruction', async () => {
+    const signals: AbortSignal[] = [];
+    let destroy: (() => void) | undefined;
+    const digest = vi.fn((fn: () => void) => fn());
+    const view = bindContentera({
+      $evalAsync: digest,
+      $on: (_event, fn) => { destroy = fn; return vi.fn(); }
+    }, ({ signal }) => {
+      signals.push(signal);
+      return Promise.resolve(42);
+    });
+    await Promise.resolve();
+    expect(digest).toHaveBeenCalled();
+    expect(view.state.data).toBe(42);
+    destroy?.();
+    expect(signals[0]?.aborted).toBe(true);
+    view.refresh();
+    expect(signals).toHaveLength(1);
+  });
+
   it('ignores stale results even from transports which ignore cancellation', async () => {
     const requests: { signal: AbortSignal; resolve: (value: string) => void }[] = [];
     const states: QueryState<string>[] = [];

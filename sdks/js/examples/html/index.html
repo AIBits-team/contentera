@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Articles</title></head>
+  <body>
+    <main>
+      <h1>Articles</h1>
+      <contentera-list api="/api" collection="web_posts" field="title"></contentera-list>
+      <button>Refresh</button>
+    </main>
+    <script src="./contentera.global.js"></script>
+    <script>
+      Contentera.defineContenteraElements();
+      const list = document.querySelector('contentera-list');
+      document.querySelector('button').addEventListener('click', () => list.refresh());
+    </script>
+  </body>
+</html>

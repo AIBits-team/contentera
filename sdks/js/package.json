@@ -36,7 +36,28 @@
     "./vue": {
       "types": "./dist/web/vue.d.ts",
       "default": "./dist/web/vue.js"
-    }
+    },
+    "./angular": {
+      "types": "./dist/web/angular.d.ts",
+      "default": "./dist/web/angular.js"
+    },
+    "./angularjs": {
+      "types": "./dist/web/angularjs.d.ts",
+      "default": "./dist/web/angularjs.js"
+    },
+    "./preact": {
+      "types": "./dist/web/preact.d.ts",
+      "default": "./dist/web/preact.js"
+    },
+    "./solid": {
+      "types": "./dist/web/solid.d.ts",
+      "default": "./dist/web/solid.js"
+    },
+    "./browser": {
+      "types": "./dist/web/browser.d.ts",
+      "default": "./dist/web/browser.js"
+    },
+    "./contentera.global.js": "./dist/contentera.global.js"
   },
   "bin": {
     "contentera": "./dist/cli.js"
@@ -56,17 +77,28 @@
     "test:examples": "pnpm build && node scripts/e2e.mjs --examples"
   },
   "devDependencies": {
+    "@angular/common": "^21.2.28",
+    "@angular/compiler": "^21.2.28",
+    "@angular/core": "^21.2.28",
+    "@angular/platform-browser": "^21.2.28",
     "@eslint/js": "^10.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "alpinejs": "^3.17.6",
+    "angular": "1.8.3",
     "astro": "^6.4.8",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
+    "jquery": "^4.1.0",
+    "lit": "^3.3.3",
     "playwright-core": "1.65.2",
+    "preact": "^10.29.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "rxjs": "^7.8.2",
+    "solid-js": "^1.9.21",
     "svelte": "^5.61.1",
     "svelte-check": "^4.8.1",
     "typescript": "^6.0.3",
@@ -76,8 +108,11 @@
     "vue": "^3.5.48"
   },
   "peerDependencies": {
+    "@angular/core": "^21.0.0",
     "astro": "^6.0.0",
+    "preact": "^10.0.0",
     "react": "^18.0.0 || ^19.0.0",
+    "solid-js": "^1.0.0",
     "svelte": "^5.0.0",
     "vue": "^3.3.0"
   },
@@ -92,6 +127,15 @@
       "optional": true
     },
     "vue": {
+      "optional": true
+    },
+    "@angular/core": {
+      "optional": true
+    },
+    "preact": {
+      "optional": true
+    },
+    "solid-js": {
       "optional": true
     }
   }
