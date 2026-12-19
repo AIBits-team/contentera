@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConnectionChoices from '#lib/setup/ConnectionChoices.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { DataTable, Dialog, type Column } from '#lib/components/kit/index.ts';
   import {
@@ -31,12 +32,13 @@
   import PlanView from './PlanView.svelte';
 
   interface Props {
+    guided?: boolean;
     collection: Collection;
     /** Every collection of the schema, to offer the targets. */
     collections: readonly Collection[];
   }
 
-  let { collection, collections }: Props = $props();
+  let { collection, collections, guided = false }: Props = $props();
 
   const columns: Column[] = [
     { key: 'name', label: 'Relation' },
@@ -98,7 +100,7 @@
     notice = '';
   }
 
-  function openEdit(relation: Relation) {
+  export function openEdit(relation: Relation) {
     saved = relation;
     row = relationToRow(relation);
     formOpen = true;
@@ -254,11 +256,14 @@
 {#if formOpen}
   <Dialog
     open
-    title={saved ? 'Edit relation ' + saved.name : 'Add a relation to ' + collection.name}
+    title={guided ? 'Connect content' : saved ? 'Edit relation ' + saved.name : 'Add a relation to ' + collection.name}
     onclose={closeForm}
     testid="relation-dialog"
   >
     <div class="form">
+      {#if guided}
+        <ConnectionChoices bind:row {targets} source={collection.name} disabled={busy} saved={!!saved}/>
+      {:else}
       <strong>Each item in {collection.name} can link to {row.kind === 'many_to_many' ? 'multiple items' : 'one item'} in {row.target || 'another collection'}.</strong>
       <div class="field">
         <label for="rel-name">Relation name</label>
@@ -285,6 +290,9 @@
           {#each targets as target (target)}<option value={target}>{target}</option>{/each}
         </select>
       </div>
+      {/if}
+      <details open={!guided}>
+        <summary>Advanced settings</summary>
       <div class="field">
         <label for="rel-on-delete">On delete</label>
         <select id="rel-on-delete" bind:value={row.on_delete} disabled={busy}>
@@ -309,6 +317,7 @@
         <label for="rel-agent-hint">Agent hint <span class="optional">(optional)</span></label>
         <textarea id="rel-agent-hint" rows="2" maxlength={MAX_ANNOTATION} bind:value={row.agent_hint} disabled={busy}></textarea>
       </div>
+      </details>
       {#if showErrors && rowError}<p class="err" role="alert">{rowError}</p>{/if}
       {#if error}<Alert tone="danger">{error}</Alert>{/if}
     </div>

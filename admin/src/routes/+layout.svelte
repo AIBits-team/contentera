@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ContentSetup from '#lib/setup/ContentSetup.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -128,6 +129,10 @@
   <main id="main" class="bare" tabindex="-1">
     <p class="muted" role="status">Redirecting to sign in…</p>
   </main>
+{:else if auth.hasAppAccess && auth.isAdmin && ((path === '/' && !page.url.searchParams.has('manage')) || (path === '/collections/new' && !page.url.searchParams.has('advanced')))}
+  <main id="main" class="guided" tabindex="-1">
+    {#key path}<ContentSetup />{/key}
+  </main>
 {:else}
   <div class="app" data-portal={portal}>
     <nav id="sidebar" class:open={menuOpen} aria-label="Main">
@@ -227,6 +232,7 @@
 <Toaster />
 
 <style>
+  main.guided { padding:0; margin:0; max-width:none; width:100% }
   .app {
     display: grid;
     grid-template-columns: 16.25rem minmax(0, 1fr);

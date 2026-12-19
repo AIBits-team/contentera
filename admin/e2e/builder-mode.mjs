@@ -24,6 +24,7 @@ export async function builderModeFlow(page, o = {}) {
 
   // A hybrid collection: a table for the typed field, a flex part for the other.
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill(hybrid);
   await page.getByTestId('col-mode').selectOption('hybrid');
   await page.getByLabel('Field 1 name').fill(typedField);
@@ -41,6 +42,7 @@ export async function builderModeFlow(page, o = {}) {
 
   // The data model shows the mode, the flex settings and where the values of each field live.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const card = cardOf(hybrid);
   await card.waitFor();
   assert.match(await card.getByTestId('mode').innerText(), /Hybrid/);
@@ -66,6 +68,7 @@ export async function builderModeFlow(page, o = {}) {
 
   // A flex collection: schema-free, then promoted into a typed table (a rewrite).
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill(flex);
   await page.getByTestId('col-mode').selectOption('flex');
   await page.getByLabel('Field 1 name').fill(flexFieldName);
@@ -76,6 +79,7 @@ export async function builderModeFlow(page, o = {}) {
   await dismiss?.();
 
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const logs = cardOf(flex);
   await logs.waitFor();
   assert.match(await logs.getByTestId('mode').innerText(), /Flex/);

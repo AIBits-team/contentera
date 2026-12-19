@@ -22,7 +22,9 @@ try {
   await page.getByTestId('login-submit').click();
   await portal(page, 'Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill(collection);
   await page.getByLabel('Field 1 name').fill('title');
   await page.getByLabel('Draft / publish workflow').check();
