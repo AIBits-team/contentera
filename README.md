@@ -128,7 +128,7 @@ are part of the design (ADR-004) and the compose file, but the server does not u
 
 ## Documentation
 
-[Monitor a local server with Grafana and Prometheus](infra/monitoring/README.md).
+Use `contentera monitoring start` to [monitor a local server with Grafana and Prometheus](infra/monitoring/README.md).
 
 [Build the public documentation](sdks/js/guides/README.md) for the quickstart, SDK examples,
 OpenAPI reference, [upgrade guide](sdks/js/guides/upgrade.md) and recent changes.

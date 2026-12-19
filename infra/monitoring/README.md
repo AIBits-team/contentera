@@ -4,7 +4,35 @@ This optional Compose overlay adds Prometheus and Grafana to the local app profi
 It uses the existing server's `/metrics` endpoint. No server flags or database changes
 are needed. Grafana listens on loopback. Prometheus stays on the Compose network.
 
-## Start
+## Use the Contentera CLI
+
+Start the [Compose app](../../README.md#quickstart) first. Use the Rust CLI from
+this checkout and the same Compose project settings you used for the app.
+From the repository root, build once and enter the Grafana password you want
+to use. The input command below works in Bash and Zsh.
+
+```sh
+cargo build --locked -p contentera-cli
+printf 'Grafana admin password: '
+read -rs GRAFANA_ADMIN_PASSWORD
+printf '\n'
+export GRAFANA_ADMIN_PASSWORD
+./target/debug/contentera monitoring start
+./target/debug/contentera monitoring status
+./target/debug/contentera monitoring url
+./target/debug/contentera monitoring check
+```
+
+Open the printed dashboard URL and sign in as `admin`. Set `GRAFANA_PORT` before
+starting to choose a different port. The URL and check commands discover the
+running port through Compose. Only start and check require the password, and
+only check needs Node 22. Reuse the original password for existing installations.
+
+Run `./target/debug/contentera monitoring stop` to stop Grafana and Prometheus
+without stopping the application. If you installed the Rust binary on your PATH,
+use `contentera` from any directory inside the checkout.
+
+## Start directly with Compose
 
 From the repository root with Docker Compose, set a separate Grafana password
 in your shell. Save it locally for the login. Keep it out of source control.
