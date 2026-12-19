@@ -1,6 +1,7 @@
 //! Private management plane. No operation returns plaintext.
 mod channels;
 mod crypto;
+pub mod rotation;
 use axum::{
     Json, Router,
     body::Bytes,
@@ -39,6 +40,7 @@ type Result<T> = std::result::Result<T, Fault>;
 pub struct Vault {
     pool: PgPool,
     deployment: Uuid,
+    generation: i64,
     key: Zeroizing<Vec<u8>>,
 }
 fn file(name: &str) -> Result<Zeroizing<Vec<u8>>> {
@@ -82,7 +84,23 @@ async fn audit(
     Ok(())
 }
 
+fn record_context(deployment: Uuid, id: Uuid, path: &str, rev: i64) -> String {
+    format!("vault:v1:{deployment}:{id}:{path}:{rev}")
+}
+
 impl Vault {
+    // Lock the generation first in every writer. Rotation takes the exclusive lock.
+    async fn fence(&self, db: &mut PgConnection) -> Result<()> {
+        let active: (Uuid, i64) =
+            sqlx::query_as("SELECT deployment,key_version FROM vault.settings FOR SHARE")
+                .fetch_one(db)
+                .await?;
+        if active != (self.deployment, self.generation) {
+            return Err(Fault::Conflict);
+        }
+        Ok(())
+    }
+
     pub async fn load() -> Result<Self> {
         let key = file("CONTENTERA_VAULT_KEY_FILE")?;
         if key.len() != 32 {
@@ -98,18 +116,20 @@ impl Vault {
             )
             .await?;
         let mut tx = pool.begin().await?;
-        let (deployment, marker): (Uuid, Option<Vec<u8>>) =
-            sqlx::query_as("SELECT deployment,marker FROM vault.settings FOR UPDATE")
+        let (deployment, marker, generation): (Uuid, Option<Vec<u8>>, i64) =
+            sqlx::query_as("SELECT deployment,marker,key_version FROM vault.settings FOR UPDATE")
                 .fetch_one(&mut *tx)
                 .await?;
-        let context = format!("vault:v1:{deployment}");
+        let context = rotation::marker_context(deployment, generation);
         if let Some(marker) = marker {
-            crypto::open(&key, &context, &marker)?;
+            if crypto::open(&key, &context, &marker)?.as_slice() != b"initialized" {
+                return Err(Fault::Unavailable);
+            }
         } else {
             let empty: bool = sqlx::query_scalar("SELECT NOT EXISTS (SELECT FROM vault.secrets)")
                 .fetch_one(&mut *tx)
                 .await?;
-            if !empty {
+            if !empty || generation != 1 {
                 return Err(Fault::Unavailable);
             }
             sqlx::query("UPDATE vault.settings SET marker=$1")
@@ -121,12 +141,13 @@ impl Vault {
         Ok(Self {
             pool,
             deployment,
+            generation,
             key,
         })
     }
 
     fn context(&self, id: Uuid, path: &str, rev: i64) -> String {
-        format!("vault:v1:{}:{id}:{path}:{rev}", self.deployment)
+        record_context(self.deployment, id, path, rev)
     }
 
     // Exclusive bootstrap import. Existing channel ciphertext and key identifiers stay valid.
@@ -135,6 +156,7 @@ impl Vault {
         sqlx::query("SELECT singleton FROM vault.settings FOR UPDATE")
             .execute(&mut *tx)
             .await?;
+        self.fence(&mut tx).await?;
         let source = env::var("CONTENTERA_OMNI_SECRET_KEY")
             .ok()
             .map(Zeroizing::new);
@@ -195,12 +217,13 @@ impl Vault {
     ) -> Result<()> {
         let (sealed, wrapped) = crypto::encrypt(&self.key, &self.context(id, path, rev), value)?;
         sqlx::query(
-            "INSERT INTO vault.versions(secret_id,revision,sealed,wrapped_key) VALUES($1,$2,$3,$4)",
+            "INSERT INTO vault.versions(secret_id,revision,sealed,wrapped_key,key_version) VALUES($1,$2,$3,$4,$5)",
         )
         .bind(id)
         .bind(rev)
         .bind(sealed)
         .bind(wrapped)
+        .bind(self.generation)
         .execute(db)
         .await?;
         Ok(())
@@ -208,6 +231,7 @@ impl Vault {
 
     async fn command(&self, actor: Uuid, cmd: Command) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
+        self.fence(&mut tx).await?;
         let mut id = None;
         let mut version = None;
         let action = cmd.action;

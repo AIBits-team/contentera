@@ -2,6 +2,8 @@
 
 This feature is opt-in. Use a disposable installation for evaluation. The packaged Admin UI and Rust CLI can manage encrypted values and view metadata. Only trusted application code can use plaintext. Omni is the first application consumer. Arbitrary operator-created secrets have no automatic application bindings. Nothing here injects values into environment variables, templates, AI tools or plugins.
 
+**Existing vaults** require the [one-time generation migration](rotation.md#upgrade-an-existing-sm1-installation) before starting this build.
+
 ## Provision a separate database
 
 Run a full node with a stable JWT signing secret, secure mode and a packaged admin built with `VITE_CONTENTERA_URL=/api`. Use the node's loopback admin listener or a restricted management network with TLS. Do not expose this listener on the public content origin. The default development Compose configuration needs additional setup and will reject vault startup in insecure mode.
@@ -65,4 +67,4 @@ For a disposable running server, grant the test administrator write access to th
 
 ## Limits
 
-The local file provider has no automated root key rotation. Changing the file without rewrapping will make the vault unavailable. Managed key providers, scoped approval for human reveal, automatic orphan cleanup and audit forwarding are outside this preview. A compromised vault process or an operator controlling both the key and database can access secrets.
+Use the [offline rotation workflow](rotation.md) to rewrap data keys before switching root keys. Changing the file without rewrapping will make the vault unavailable. Managed key providers, scoped approval for human reveal, automatic orphan cleanup and audit forwarding are outside this preview. A compromised vault process or an operator controlling both the key and database can access secrets.

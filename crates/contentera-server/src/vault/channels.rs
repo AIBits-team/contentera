@@ -10,6 +10,7 @@ fn unavailable(_: Fault) -> OmniError {
 impl Vault {
     async fn put_channel(&self, channel: Uuid, value: &Value) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
+        self.fence(&mut tx).await?;
         let name = format!("channel-{channel}");
         let (id, rev): (Uuid, i64) = sqlx::query_as(
             "INSERT INTO vault.secrets(namespace,name,revision) VALUES('system',$1,1)

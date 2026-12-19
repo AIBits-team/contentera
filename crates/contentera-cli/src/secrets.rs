@@ -1,4 +1,4 @@
-//! Secret management over the packaged admin listener only.
+//! Operator commands use the packaged admin listener. Root rotation runs offline.
 use super::Result;
 use reqwest::{blocking::Client, redirect::Policy};
 use serde_json::{Value, json};
@@ -13,10 +13,33 @@ contentera secrets history NAMESPACE/NAME
 contentera secrets set NAMESPACE/NAME --if-version N < private-file
 contentera secrets restore NAMESPACE/NAME SOURCE --if-version N
 contentera secrets disable NAMESPACE/NAME --if-version N
-Set CONTENTERA_SESSION_FILE to a private file containing a fresh admin access JWT.
+contentera secrets rotate-root --dry-run|--apply --from-version N (offline maintenance)
+Online commands require CONTENTERA_SESSION_FILE containing a fresh admin access JWT.
 Use revision 0 for creation. CONTENTERA_ADMIN_PORT defaults to 8081.";
 
 pub fn execute(args: &[String]) -> Result<()> {
+    if let [cmd, mode, flag, n] = args
+        && cmd == "rotate-root"
+        && matches!(mode.as_str(), "--dry-run" | "--apply")
+        && flag == "--from-version"
+        && n.parse::<i64>().is_ok_and(|v| v > 0)
+    {
+        // Use the matching local server binary, never a PATH lookup or HTTP.
+        let server = env::current_exe()?
+            .with_file_name(format!("contentera-server{}", env::consts::EXE_SUFFIX));
+        let status = std::process::Command::new(server)
+            // A pre-SM2 server must not accidentally start a regular node.
+            .env_remove("DATABASE_URL")
+            .env_remove("CONTENTERA_SESSION_FILE")
+            .args(["vault-rotate", mode, flag, n])
+            .status()?;
+        if !status.success() {
+            return Err(
+                "rotation did not confirm success, check the audit record before retrying".into(),
+            );
+        }
+        return Ok(());
+    }
     let mut body = match args {
         [action] if action == "list" => json!({"action":"list"}),
         [action, path] if action == "history" => json!({"action":action,"path":path}),
