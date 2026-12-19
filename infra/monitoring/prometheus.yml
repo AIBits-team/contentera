@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+scrape_configs:
+  - job_name: contentera
+    static_configs:
+      - targets: ['contentera:8080']
