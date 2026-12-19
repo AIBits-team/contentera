@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import RelationshipMap from '#lib/components/RelationshipMap.svelte';
   import FlexSettings from '#lib/components/FlexSettings.svelte';
   import PromoteField from '#lib/components/PromoteField.svelte';
   import RelationSettings from '#lib/components/RelationSettings.svelte';
@@ -16,6 +18,18 @@
   } from '#lib/collection-mode.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
+
+
+  let mapping = $state(false);
+  let focus = $state('');
+  let editor = $state<RelationSettings>();
+  const typed = $derived(live.schema?.collections.filter(c => modeOf(c) === 'typed') ?? []);
+  const current = $derived(typed.find(c => c.name === focus) ?? typed.find(c => c.relations?.length) ?? typed[0]);
+  async function connect(source: string, target: string) {
+    focus = source;
+    await tick();
+    editor?.openAdd(target);
+  }
 
   /** The many-to-one whose key field this is, if any (ADR-019: the field is managed). */
   const keyOwner = (col: Collection, field: string) =>
@@ -57,6 +71,28 @@
     {/snippet}
   </EmptyState>
 {:else}
+  <div class="views">
+    <button aria-pressed={!mapping} onclick={() => mapping = false}>Collections ({live.schema.collections.length})</button>
+    <button aria-pressed={mapping} onclick={() => mapping = true}>Relationship map</button>
+  </div>
+  {#if mapping}
+    {#if current}
+      <section class="card">
+        <label>Show connections from
+          <select value={current.name} onchange={e => focus = e.currentTarget.value}>
+            {#each typed as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+          </select>
+        </label>
+        {#key current.name}
+          <RelationshipMap collections={typed} source={current.name} links={current.relations ?? []}
+            focusCollection={name => focus = name} connect={auth.isAdmin ? connect : undefined}/>
+          {#if auth.isAdmin}
+            <RelationSettings bind:this={editor} collection={current} collections={live.schema.collections} />
+          {/if}
+        {/key}
+      </section>
+    {:else}<p>Connections need typed collections.</p>{/if}
+  {:else}
   <div class="list">
     {#each live.schema.collections as col (col.name)}
       <section class="card" data-testid="collection" aria-labelledby="col-{col.name}">
@@ -99,9 +135,13 @@
       </section>
     {/each}
   </div>
+  {/if}
 {/if}
 
 <style>
+  .views { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px }
+  .views [aria-pressed=true] { color:var(--accent); border-color:var(--accent) }
+  .card label { display:block; margin-bottom:16px }
   .col-head {
     display: flex;
     justify-content: space-between;

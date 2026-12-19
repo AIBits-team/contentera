@@ -26,9 +26,18 @@ export async function builderRelationsFlow(page, o = {}) {
 
   // A new collection with a many-to-one: the key field comes with it.
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await checkAccessibility(page);
+  await page.getByRole('button', { name: /^FAQs/ }).click();
+  await page.getByLabel('Entry preview').getByText('How long does shipping take?').waitFor();
+  await page.getByLabel('Remove field 2').click();
   await page.getByLabel('Collection name').fill(collection);
   await page.getByLabel('Field 1 name').fill(field);
-  await page.getByTestId('add-relation').click();
+  await page.getByRole('button', { name: 'Connect using relationship map' }).click();
+  await page.getByLabel('Connect from ' + collection, { exact: true }).press('Enter');
+  await page.getByRole('button', { name: oneTarget, exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  assert.equal(await page.getByLabel('Relation 1 target').inputValue(), oneTarget);
+  await page.getByLabel('Entry preview').getByText('Choose one from ' + oneTarget).waitFor();
   await page.getByLabel('Relation 1 name').fill(one);
   await page.getByLabel('Relation 1 kind').selectOption('many_to_one');
   await page.getByLabel('Relation 1 target').selectOption(oneTarget);
@@ -53,7 +62,12 @@ export async function builderRelationsFlow(page, o = {}) {
   await card.getByText('key of ' + one).waitFor();
 
   // Add a many-to-many: fill the dialog, preview the plan, apply it.
-  await panel.getByTestId('add-relation').click();
+  await page.getByRole('button', { name: 'Relationship map', exact: true }).click();
+  await page.getByLabel('Show connections from').selectOption(collection);
+  await checkAccessibility(page);
+  const source = page.getByLabel('Connect from ' + collection, { exact: true });
+  await source.dragTo(page.locator('[data-node="' + manyTarget + '"]'));
+  assert.equal(await dialog.getByLabel('Target collection').inputValue(), manyTarget);
   await dialog.waitFor();
   await dialog.getByLabel('Relation name').fill(many);
   await dialog.getByLabel('Kind').selectOption('many_to_many');
@@ -63,6 +77,9 @@ export async function builderRelationsFlow(page, o = {}) {
   await dialog.waitFor({ state: 'hidden' });
   await confirm.waitFor();
   await confirm.click();
+  await page.getByTestId('relation-saved').waitFor();
+  await page.getByText(many + ' · multiple', { exact:true }).waitFor();
+  await page.getByRole('button', { name: /^Collections \(/ }).click();
   await rowOf(panel, many).waitFor();
   const manyRow = await rowOf(panel, many).innerText();
   assert.match(manyRow, /many-to-many/);

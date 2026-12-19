@@ -1,4 +1,9 @@
 <script lang="ts">
+  import RelationshipMap from '#lib/components/RelationshipMap.svelte';
+  import { starters } from '#lib/starters.ts';
+  import { Dialog } from '#lib/components/kit/index.ts';
+  import { tick } from 'svelte';
+
   import Alert from '#lib/components/kit/Alert.svelte';
   import {
     api,
@@ -64,6 +69,33 @@
   let appliedName = $state('');
   let showErrors = $state(false);
 
+  const labels = {
+    string: 'Short answer', text: 'Long answer', integer: 'Whole number',
+    bigint: 'Large integer', decimal: 'Decimal', boolean: 'Yes or no',
+    timestamp: 'Date and time', uuid: 'UUID', json: 'JSON'
+  };
+  let choosing = $state(true);
+  let starter = $state<typeof starters[number]>();
+  let pendingLink = $state<RelationRow>();
+  let showMap = $state(false);
+
+  async function choose(template: typeof starters[number]) {
+    choosing = false;
+    starter = template;
+    if (template.fields.length) {
+      name = template.key;
+      enableWorkflow = name === 'articles';
+      rows = template.fields.map((f,i) => newRow({name:f.name,type:f.type,nullable:i>0}));
+    }
+    await tick();
+    document.getElementById('col-name')?.focus();
+  }
+
+  function draftLink(_source: string, target: string) {
+    choosing = false;
+    pendingLink = newRelationRow({ name: target, target });
+  }
+
   const errors = $derived(validateForm(name, rows, notes, enableWorkflow));
   /** Relations need typed collections on both sides (ADR-019). */
   const relationsAllowed = $derived(mode.mode === 'typed');
@@ -106,6 +138,7 @@
   const locked = $derived(step !== 'edit' || busy);
 
   function addRow() {
+    choosing = false;
     rows.push(newRow());
   }
 
@@ -114,6 +147,7 @@
   }
 
   function addRelation() {
+    choosing = false;
     relations.push(newRelationRow());
   }
 
@@ -194,6 +228,9 @@
   }
 
   function reset() {
+    choosing = true;
+    starter = undefined;
+    showMap = false;
     name = '';
     enableWorkflow = false;
     notes = { description: '', agent_hint: '' };
@@ -229,7 +266,23 @@
     </p>
   </div>
 {:else}
-  <form onsubmit={preview} novalidate>
+  {#if choosing && !locked}
+    <h2>What do you want to manage?</h2>
+    <p class="muted">Pick a starting point. You can change every field before saving.</p>
+    <div class="starters">
+      {#each starters as template (template.key)}
+        <button type="button" onclick={() => choose(template)}>
+          <img src="/{template.key}.svg" alt="" style:background={template.bg}/>
+          <strong>{template.title}</strong>
+          <span>{template.subtitle}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  <div class="builder">
+  <form onsubmit={preview} novalidate oninput={() => choosing = false}>
+    <h2>Set up your collection</h2>
+    <small>Use lowercase names with underscores for spaces, like team_members.</small>
     <div class="field">
       <label for="col-name">Collection name</label>
       <input
@@ -246,6 +299,80 @@
       {#if showErrors && errors.name}<p class="err" id="col-name-err">{errors.name}</p>{/if}
     </div>
 
+    <label class="check"><input type="checkbox" bind:checked={enableWorkflow} disabled={locked} /> Draft / publish workflow</label>
+
+    <fieldset disabled={locked}>
+      <legend>Fields</legend>
+      <div class="rows">
+        <div class="row head" class:hybrid={mode.mode === 'hybrid'} aria-hidden="true">
+          <span>Name</span><span>Type</span><span class="options">Options</span>
+          {#if mode.mode === 'hybrid'}<span>Storage</span>{/if}
+          <span></span>
+        </div>
+        {#each rows as row, i (row.key)}
+          <div class="row" class:hybrid={mode.mode === 'hybrid'} data-testid="field-row">
+            <div>
+              <input
+                type="text"
+                aria-label="Field {i + 1} name"
+                bind:value={row.name}
+                autocomplete="off"
+                spellcheck="false"
+                aria-invalid={showErrors && errors.rows[row.key] ? 'true' : undefined}
+              />
+              {#if showErrors && (errors.rows[row.key] || storageErrors.rows[i])}
+                <p class="err">{errors.rows[row.key] ?? storageErrors.rows[i]}</p>
+              {/if}
+            </div>
+            <select aria-label="Field {i + 1} type" bind:value={row.type}>
+              {#each FIELD_TYPES as t (t)}<option value={t}>{labels[t]}</option>{/each}
+            </select>
+            <label class="check"
+              ><input type="checkbox" aria-label="Optional (Nullable)" bind:checked={row.nullable} /> <span>Optional</span></label
+            >
+            <label class="check"
+              ><input type="checkbox" bind:checked={row.unique} /> <span>Unique</span></label
+            >
+            {#if mode.mode === 'hybrid'}
+              <select aria-label="Field {i + 1} storage" bind:value={row.storage} data-testid="field-storage">
+                <option value="typed">{storageLabel('typed')}</option>
+                <option value="flex">{storageLabel('flex')}</option>
+              </select>
+            {/if}
+            <button
+              type="button"
+              onclick={() => removeRow(row.key)}
+              aria-label="Remove field {i + 1}"
+              disabled={rows.length === 1}>Remove</button
+            >
+            <details class="row-notes">
+              <summary>Description and agent hint</summary>
+              <textarea
+                rows="2"
+                maxlength={MAX_ANNOTATION}
+                aria-label="Field {i + 1} description"
+                placeholder="What this field means (optional)"
+                bind:value={row.description}
+              ></textarea>
+              <textarea
+                rows="2"
+                maxlength={MAX_ANNOTATION}
+                aria-label="Field {i + 1} agent hint"
+                placeholder="Guidance for AI agents (optional)"
+                bind:value={row.agent_hint}
+              ></textarea>
+            </details>
+          </div>
+        {/each}
+      </div>
+      {#if showErrors && errors.fields}<p class="err">{errors.fields}</p>{/if}
+      {#if showErrors && storageErrors.flex}<p class="err">{storageErrors.flex}</p>{/if}
+      {#if showErrors && storageErrors.typed}<p class="err">{storageErrors.typed}</p>{/if}
+      <button type="button" onclick={addRow}>Add field</button>
+    </fieldset>
+
+    <details class="advanced" open={!starter || mode.mode !== 'typed' || !!(showErrors && errors.notes)}>
+      <summary>Advanced settings · Storage, description and AI hints</summary>
     <fieldset disabled={locked}>
       <legend>Storage mode</legend>
       <div class="field">
@@ -304,78 +431,17 @@
       {#if showErrors && errors.notes}<p class="err">{errors.notes}</p>{/if}
     </div>
 
-    <label class="check"><input type="checkbox" bind:checked={enableWorkflow} disabled={locked} /> Draft / publish workflow</label>
-
-    <fieldset disabled={locked}>
-      <legend>Fields</legend>
-      <div class="rows">
-        <div class="row head" class:hybrid={mode.mode === 'hybrid'} aria-hidden="true">
-          <span>Name</span><span>Type</span><span class="options">Options</span>
-          {#if mode.mode === 'hybrid'}<span>Storage</span>{/if}
-          <span></span>
-        </div>
-        {#each rows as row, i (row.key)}
-          <div class="row" class:hybrid={mode.mode === 'hybrid'} data-testid="field-row">
-            <div>
-              <input
-                type="text"
-                aria-label="Field {i + 1} name"
-                bind:value={row.name}
-                autocomplete="off"
-                spellcheck="false"
-                aria-invalid={showErrors && errors.rows[row.key] ? 'true' : undefined}
-              />
-              {#if showErrors && (errors.rows[row.key] || storageErrors.rows[i])}
-                <p class="err">{errors.rows[row.key] ?? storageErrors.rows[i]}</p>
-              {/if}
-            </div>
-            <select aria-label="Field {i + 1} type" bind:value={row.type}>
-              {#each FIELD_TYPES as t (t)}<option value={t}>{t}</option>{/each}
-            </select>
-            <label class="check"
-              ><input type="checkbox" bind:checked={row.nullable} /> <span>Nullable</span></label
-            >
-            <label class="check"
-              ><input type="checkbox" bind:checked={row.unique} /> <span>Unique</span></label
-            >
-            {#if mode.mode === 'hybrid'}
-              <select aria-label="Field {i + 1} storage" bind:value={row.storage} data-testid="field-storage">
-                <option value="typed">{storageLabel('typed')}</option>
-                <option value="flex">{storageLabel('flex')}</option>
-              </select>
-            {/if}
-            <button
-              type="button"
-              onclick={() => removeRow(row.key)}
-              aria-label="Remove field {i + 1}"
-              disabled={rows.length === 1}>Remove</button
-            >
-            <details class="row-notes">
-              <summary>Description and agent hint</summary>
-              <textarea
-                rows="2"
-                maxlength={MAX_ANNOTATION}
-                aria-label="Field {i + 1} description"
-                placeholder="What this field means (optional)"
-                bind:value={row.description}
-              ></textarea>
-              <textarea
-                rows="2"
-                maxlength={MAX_ANNOTATION}
-                aria-label="Field {i + 1} agent hint"
-                placeholder="Guidance for AI agents (optional)"
-                bind:value={row.agent_hint}
-              ></textarea>
-            </details>
-          </div>
-        {/each}
-      </div>
-      {#if showErrors && errors.fields}<p class="err">{errors.fields}</p>{/if}
-      {#if showErrors && storageErrors.flex}<p class="err">{storageErrors.flex}</p>{/if}
-      {#if showErrors && storageErrors.typed}<p class="err">{storageErrors.typed}</p>{/if}
-      <button type="button" onclick={addRow}>Add field</button>
-    </fieldset>
-
+    </details>
+    {#if relationsAllowed && !locked && live.schema?.collections.length}
+      <button type="button" aria-expanded={showMap} onclick={() => showMap = !showMap}>
+        {showMap ? 'Hide relationship map' : 'Connect using relationship map'}
+      </button>
+      {#if showMap}
+        {#key name}
+          <RelationshipMap collections={live.schema.collections} source={name.trim() || 'New collection'} links={relations} connect={draftLink}/>
+        {/key}
+      {/if}
+    {/if}
     {#if !relationsAllowed}
       <p class="muted">Relations need a typed collection: choose the Typed mode to link items of another collection.</p>
       {#if relations.length}
@@ -407,7 +473,7 @@
               {#if showErrors && relationErrors[rel.key]}<p class="err">{relationErrors[rel.key]}</p>{/if}
             </div>
             <select aria-label="Relation {i + 1} kind" bind:value={rel.kind} onchange={() => kindChanged(rel)}>
-              {#each RELATION_KINDS as kind (kind)}<option value={kind}>{relationKindLabel(kind)}</option>{/each}
+              {#each RELATION_KINDS as kind (kind)}<option value={kind}>{kind === "many_to_one" ? "Just one" : "Multiple"} · {relationKindLabel(kind)}</option>{/each}
             </select>
             <select aria-label="Relation {i + 1} target" bind:value={rel.target}>
               <option value="">Choose a collection</option>
@@ -445,6 +511,44 @@
       </p>
     {/if}
   </form>
+  <aside class="card entry" aria-label="Entry preview">
+    <small>ENTRY PREVIEW</small>
+    <h2>{name.replaceAll('_',' ') || 'New collection'}</h2>
+    <p class="muted">Example only. Sample answers won’t be saved.</p>
+    {#each rows as row (row.key)}
+      <strong>{row.name.replaceAll('_',' ') || 'New field'}{row.nullable ? '' : ' *'}</strong>
+      <div class="answer" class:long={row.type === 'text'}>
+        {starter?.fields.find(f => f.name === row.name && f.type === row.type)?.sample ?? labels[row.type]}
+      </div>
+    {/each}
+    {#each relations as rel (rel.key)}
+      <strong>{rel.name || 'New connection'}{rel.required ? ' *' : ''}</strong>
+      <div class="answer">{rel.kind === 'many_to_one' ? 'Choose one' : 'Choose multiple'} from {rel.target || '…'} ▾</div>
+    {/each}
+    <small>* Required</small>
+  </aside>
+  </div>
+
+  {#if pendingLink}
+    {@const link = pendingLink}
+    <Dialog open title="Connect content" onclose={() => pendingLink = undefined}>
+      <p>For each item in {name || 'this collection'}, how many items from {link.target} can an editor choose?</p>
+      <label class="field">Choices
+        <select bind:value={link.kind} onchange={() => kindChanged(link)}>
+          <option value="many_to_one">Just one</option>
+          <option value="many_to_many">Multiple</option>
+        </select>
+      </label>
+      <label class="field">Connection name <input bind:value={link.name}/></label>
+      {#snippet footer()}
+        <button onclick={() => pendingLink = undefined}>Cancel</button>
+        <button disabled={!link.name.trim()} onclick={() => {
+          relations.push(link);
+          pendingLink = undefined;
+        }}>Add connection</button>
+      {/snippet}
+    </Dialog>
+  {/if}
 
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
 
@@ -479,6 +583,32 @@
 </AdminOnly>
 
 <style>
+  .advanced summary { cursor:pointer; padding-block:10px }
+  .starters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:14px; margin:20px 0 32px }
+  .starters button { padding:6px 6px 16px; border-radius:16px; background:var(--surface); display:grid; align-content:start; gap:8px; text-align:left; white-space:normal }
+  .starters button:hover { border-color:var(--accent); box-shadow:0 6px 18px #42389518 }
+  .starters img { width:100%; height:110px; border-radius:11px }
+  .starters strong,.starters span { margin:0 8px }
+  .starters span,small { color:var(--text-muted); font-size:var(--text-sm) }
+  .builder { display:grid; gap:24px; align-items:start; container-type:inline-size }
+  .builder form,.entry { min-width:0; overflow-wrap:anywhere }
+  .entry { border-top:3px solid var(--accent) }
+  .entry h2,.entry strong { text-transform:capitalize }
+  .answer { padding:12px; border:1px solid var(--border); border-radius:8px; margin:6px 0 18px; color:var(--text-muted) }
+  .long { min-height:80px }
+  @media (min-width: 78rem) {
+    .builder { grid-template-columns:minmax(0,1fr) minmax(240px,27%) }
+    .entry { position:sticky; top:24px; max-height:85vh; overflow:auto }
+  }
+  @container (max-width: 1140px) {
+    .builder .row,.builder .row.hybrid,.builder .row.rel-row { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .builder .row.head { display:none }
+  }
+  .row > * { min-width:0 }
+  .row select { max-width:100% }
+  .notes { grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)) }
+  .row { border-bottom:1px solid var(--border); padding-bottom:10px }
+  form { grid-template-columns:minmax(0,1fr) }
   form {
     display: grid;
     gap: var(--space-4);
@@ -516,7 +646,7 @@
   }
   .notes {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+
     gap: var(--space-3);
     max-width: 48rem;
   }
