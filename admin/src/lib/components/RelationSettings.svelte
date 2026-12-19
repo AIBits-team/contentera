@@ -88,9 +88,10 @@
         : `Drop relation ${pendingRelation?.name ?? ''} from ${collection.name}?`
   );
 
-  function openAdd() {
+  export function openAdd(target = "") {
+    if (busy) return;
     saved = null;
-    row = newRelationRow();
+    row = newRelationRow({ target, name: target });
     formOpen = true;
     showErrors = false;
     error = '';
@@ -214,7 +215,7 @@
 <section class="relations" aria-label="Relations of {collection.name}" data-testid="relations">
   <div class="head">
     <h3>Relations</h3>
-    <button type="button" onclick={openAdd} disabled={busy || !canRelate} data-testid="add-relation">Add relation</button>
+    <button type="button" onclick={() => openAdd()} disabled={busy || !canRelate} data-testid="add-relation">Add relation</button>
   </div>
 
   {#if !canRelate}
@@ -258,6 +259,7 @@
     testid="relation-dialog"
   >
     <div class="form">
+      <strong>Each item in {collection.name} can link to {row.kind === 'many_to_many' ? 'multiple items' : 'one item'} in {row.target || 'another collection'}.</strong>
       <div class="field">
         <label for="rel-name">Relation name</label>
         <input
@@ -273,7 +275,7 @@
       <div class="field">
         <label for="rel-kind">Kind</label>
         <select id="rel-kind" bind:value={row.kind} onchange={kindChanged} disabled={saved !== null || busy}>
-          {#each RELATION_KINDS as kind (kind)}<option value={kind}>{relationKindLabel(kind)}</option>{/each}
+          {#each RELATION_KINDS as kind (kind)}<option value={kind}>{kind === "many_to_one" ? "Just one" : "Multiple"} · {relationKindLabel(kind)}</option>{/each}
         </select>
       </div>
       <div class="field">
