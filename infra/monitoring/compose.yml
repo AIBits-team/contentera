@@ -1,0 +1,23 @@
+# Overlay for infra/docker-compose.yml. Bind paths resolve from infra/.
+services:
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    depends_on:
+      contentera:
+        condition: service_healthy
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.3.2
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/contentera/contentera.json
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/contentera.yml:ro
+      - ./monitoring/provider.yml:/etc/grafana/provisioning/dashboards/contentera.yml:ro
+      - ./monitoring/contentera.json:/etc/contentera/contentera.json:ro
