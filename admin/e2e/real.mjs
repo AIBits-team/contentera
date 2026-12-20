@@ -383,12 +383,10 @@ await step('sorting by a column updates aria-sort and orders the rows on the ser
   await page.getByRole('button', { name: /^views/ }).click();
   await page.waitForURL(/sort=-views/);
   await page.waitForFunction(() => document.querySelector('th[aria-sort=descending]'));
-  const idx = (await page.locator('thead th').allInnerTexts()).findIndex((t) => t.trim().startsWith('views'));
   await page.waitForFunction(
-    (i) => Number(document.querySelector(`tbody tr:first-child td:nth-child(${i})`)?.textContent) === 300,
-    idx + 1
+    () => Number(document.querySelector('tbody tr:first-child td[data-col=views]')?.textContent) === 300
   );
-  const views = (await page.locator(`tbody tr td:nth-child(${idx + 1})`).allInnerTexts()).map(Number);
+  const views = (await page.locator('tbody tr td[data-col=views]').allInnerTexts()).map(Number);
   expect(views.every((v, i) => i === 0 || views[i - 1] >= v), `not descending: ${views}`);
   await page.goto(`${origin}/content/articles`);
   await waitRange(/of 30/);
@@ -411,8 +409,8 @@ await step('filter builder: condition, group, NOT; shows JSON; applies on the se
   await page.waitForURL(/filter=/);
   // views >= 100 -> items 10..30 (21 items); featured when i%3==0 (item numbers 1,4,7,...,28): 10,13,...,28 -> 7 of them
   await waitRange(/1–14 of 14/);
-  const views = await page.locator('tbody tr td:nth-child(5)').allInnerTexts();
-  expect(views.every((v) => Number(v) >= 100), `views: ${views}`);
+  const views = await page.locator('tbody tr td[data-col=views]').allInnerTexts();
+  expect(views.length === 14 && views.every((v) => Number(v) >= 100), `views: ${views}`);
 });
 
 await step('JSON mode: operators _in, _between, _contains, _null and _empty are accepted by the server', async () => {
@@ -876,7 +874,7 @@ await step('editor signs in (separate browser session) and sees only what the ro
   await waitRange(new RegExp(`1–${Math.min(25, n)} of ${n}`));
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');
   expect((await page.getByRole('link', { name: 'Roles & permissions' }).count()) === 0, 'no Roles link for editors');
-  const head = (await page.locator('thead th').allInnerTexts()).join('|');
+  const head = (await page.locator('thead th').allInnerTexts()).join('|').toLowerCase();
   expect(!/\bbody\b|\bprice\b|\bmeta\b/.test(head), `unreadable columns shown: ${head}`);
   expect(/title/.test(head) && /views/.test(head), `readable columns missing: ${head}`);
   await shot('15-editor-list', page);
