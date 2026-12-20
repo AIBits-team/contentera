@@ -160,6 +160,24 @@ await step('items table: server-side paging with total_count (starting on page 2
   await page.waitForFunction(() => document.querySelector('[data-testid=range]')?.textContent?.includes('1–25 of 57'));
 });
 
+await step('article preview, date filter and table switch preserve list state', async () => {
+  const first = rows().first();
+  const title = await first.locator('[data-col=title] a').innerText();
+  await first.getByRole('button', { name: 'Quick view' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Quick view' });
+  await dialog.getByRole('heading', { name: title, exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Back to list' }).click();
+  await page.getByLabel('Date created').selectOption('7');
+  await page.waitForURL(/days=7/);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.waitForURL(/table=1/);
+  expect(search().includes('days=7'), 'lost date filter');
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.waitForURL(url => !url.search);
+  await rows().first().waitFor();
+});
+
 await step('sorting by a column updates aria-sort and the URL', async () => {
   await page.getByRole('button', { name: /^views/ }).click();
   await page.waitForURL(/sort=views/);
@@ -192,8 +210,8 @@ await step('filter builder: condition, group, NOT; shows JSON; applies', async (
   const range = await page.getByTestId('range').innerText();
   const total = Number(/of (\d+)/.exec(range)?.[1]);
   expect(total > 0 && total < 57, `total after filter: ${range}`);
-  const views = await page.locator('tbody tr td:nth-child(5)').allInnerTexts();
-  expect(views.every((v) => Number(v) >= 900), `views: ${views}`);
+  const views = await page.locator('tbody tr td[data-col=views]').allInnerTexts();
+  expect(views.length > 0 && views.every((v) => Number(v) >= 900), `views: ${views}`);
 });
 
 await step('JSON mode edits the filter and a complex filter survives the round trip', async () => {
@@ -424,11 +442,11 @@ await step('workflow list shows visible drafts and filters by status', async () 
   await page.waitForURL(/\/content\/notes\/[0-9a-f-]{36}$/);
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'notes' }).click();
   await rows().getByText('draft', { exact: true }).waitFor();
-  const status = page.getByLabel('Workflow status');
-  await status.selectOption('scheduled');
+  const status = page.getByRole('group', { name: 'Workflow status' });
+  await status.getByRole('button', { name: 'Scheduled' }).click();
   await page.getByText('No items match.', { exact: false }).waitFor();
   expect(new URL(page.url()).searchParams.get('status') === 'scheduled', 'status should be in the URL');
-  await status.selectOption('draft');
+  await status.getByRole('button', { name: 'Draft' }).click();
   await rows().getByText('Draft note').waitFor();
 });
 
