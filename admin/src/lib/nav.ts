@@ -32,7 +32,7 @@ export type Portal = 'user' | 'developer';
 export const USER_HOME = '/home';
 export const DEVELOPER_HOME = '/developer/overview';
 
-const USER_PREFIXES = ['/home', '/omni', '/content', '/integrations', '/change-sets', '/agent'];
+const USER_PREFIXES = ['/website', '/home', '/omni', '/content', '/integrations', '/change-sets', '/agent'];
 const DEVELOPER_PREFIXES = ['/developer', '/collections', '/roles', '/users', '/tokens', '/agents', '/kit'];
 
 const under = (prefix: string, path: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -65,7 +65,8 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
       title: '',
       links: [
         { href: USER_HOME, label: 'Home', icon: 'home' },
-        { href: '/agent', label: 'Assistant', icon: 'spark' }
+        { href: '/agent', label: 'Assistant', icon: 'spark' },
+        { href: '/website', label: 'Website Studio', icon: 'doc' }
       ]
     }
   ],
