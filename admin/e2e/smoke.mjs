@@ -247,6 +247,12 @@ await step('create form validates, maps server errors onto fields, then creates'
 
 await step('edit saves only changes; delete asks for confirmation', async () => {
   await page.getByLabel(/^title/).fill('Smoke test article (edited)');
+  const form = page.getByTestId('item-form');
+  await form.getByRole('button', { name: 'Preview', exact: true }).click();
+  await form.getByRole('heading', { name: 'Smoke test article (edited)' }).waitFor();
+  await checkAccessibility(page);
+  await form.getByRole('button', { name: 'Edit', exact: true }).click();
+  expect(await page.getByLabel(/^title/).inputValue() === 'Smoke test article (edited)', 'preview preserved changes');
   await page.getByTestId('save-item').click();
   await page.getByTestId('saved').waitFor();
   await page.getByTestId('delete-item').click();

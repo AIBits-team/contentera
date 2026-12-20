@@ -10,6 +10,7 @@
   import ItemForm from './ItemForm.svelte';
 
   interface Props {
+    preview?: boolean;
     relation: Relation;
     /** Schema of the target collection; undefined when it is not in the schema this admin loaded. */
     target: Collection | undefined;
@@ -21,7 +22,7 @@
     id: string;
   }
 
-  let { relation, target, value, onchange, error, disabled = false, id }: Props = $props();
+  let { preview = false, relation, target, value, onchange, error, disabled = false, id }: Props = $props();
 
   /** Items shown per page of the picker. */
   const PAGE = 25;
@@ -153,8 +154,9 @@
 <div class="field" role="group" aria-labelledby={labelId} data-field={relation.name} data-testid="relation-{relation.name}">
   <span class="label" id={labelId}>
     <span class="name">{relation.name}</span>
-    <span class="type">{many ? 'many to many' : 'many to one'} → {relation.target}</span>
-    {#if relation.required}<span class="req" title="Required">required</span>{/if}
+    {#if !preview}<span class="type">{many ? 'Choose multiple' : 'Choose one'} from {relation.target}</span>
+    {/if}
+    {#if !preview && relation.required}<span class="req" title="Required">required</span>{/if}
   </span>
 
   {#if ids.length === 0}
@@ -164,18 +166,19 @@
       {#each ids as linked (linked)}
         <li>
           <span class="linked">{nameOf(linked)}</span>
-          <Button
+          {#if !preview}<Button
             variant="link"
             size="sm"
             {disabled}
             onclick={() => remove(linked)}
             aria-label="Remove {nameOf(linked)} from {relation.name}">Remove</Button
-          >
+          >{/if}
         </li>
       {/each}
     </ul>
   {/if}
 
+  {#if !preview}
   <div class="actions">
     <Button
       {id}
@@ -191,6 +194,7 @@
     {/if}
   </div>
 
+  {/if}
   {#if !target}
     <Alert tone="warn">The collection {relation.target} is not in the schema, so its items cannot be chosen here.</Alert>
   {/if}

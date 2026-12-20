@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { formatTimestamp } from '#lib/datetime.ts';
+  import { pickLabelField } from '#lib/items/labels.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { untrack } from 'svelte';
   import { ApiError, api, describeError, managedKeyFields, type Collection, type Item } from '#lib/api/index.ts';
@@ -60,13 +63,26 @@
   let deleting = $state(false);
   let deleteError = $state<string | null>(null);
 
+  let preview = $state(false);
+  const headline = $derived(pickLabelField(collection));
+
+  function display(value: string | boolean, kind: string) {
+    if (kind === 'tristate' || kind === 'checkbox') return String(value) === 'true' ? 'Yes' : 'No';
+    if (kind === 'datetime') return formatTimestamp(String(value));
+    return String(value);
+  }
+
+  const prose = $derived(fields.filter(f => f.kind==='textarea' && ['summary','story','body','content'].includes(f.name)));
+  const words = $derived(prose.reduce((count,f) => count + (String(values[f.name] ?? '').match(/\S+/g)?.length ?? 0),0));
   const dirty = $derived(isDirty(initial, values) || relationsDirty(initialRelations, relationValues));
   const invalidCount = $derived(Object.keys(errors).length + Object.keys(relationErrors).length);
 
   $effect(() => onediting?.(dirty || busy || deleting));
 
   /** Move focus to the first invalid control; a relation is addressed as `rel-<name>`. */
-  function focusFirst(names: string[]) {
+  async function focusFirst(names: string[]) {
+    preview = false;
+    await tick();
     const first = names[0];
     if (first) document.getElementById(uid + '-' + first)?.focus();
   }
@@ -124,24 +140,46 @@
 </script>
 
 <form onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${collection.name} item` : `Edit ${collection.name} item`}>
-  {#if item}
-    <dl class="system">
-      <div><dt>id</dt><dd><code>{item.id}</code></dd></div>
-      <div><dt>created</dt><dd>{item.created_at}</dd></div>
-      <div><dt>updated</dt><dd>{item.updated_at}</dd></div>
-    </dl>
-  {/if}
-
+  <div class="toolbar">
+    <div class="tabs" role="group" aria-label="Entry view">
+      <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>Edit</button>
+      <button type="button" aria-pressed={preview} onclick={()=>preview=true}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
+    </div>
+    <span class="state" class:dirty role="status">{dirty ? 'Unsaved changes' : item ? 'Saved' : 'New entry'}</span>
+    <button type="submit" class="primary" disabled={busy || (mode === 'update' && !dirty)} data-testid="save-item">
+      {busy ? 'Saving…' : mode === 'create' ? (collection.workflow === 'draft_publish' ? 'Save draft' : 'Create entry') : collection.workflow === 'draft_publish' && item?.status==='draft' ? 'Save draft' : 'Save changes'}
+    </button>
+  </div>
+  <div class="paper">
   {#if fields.length === 0 && relations.length === 0}
     <p class="muted">This collection has no fields yet.</p>
   {/if}
 
   <div class="fields">
+    {#if preview}
+      <article aria-label="Entry preview">
+        <p class="kicker">{collection.name.replaceAll('_',' ')}</p>
+        <h2>{(headline && values[headline]) || 'Untitled entry'}</h2>
+        {#each fields as f (f.name)}
+          {@const value = values[f.name]}
+          {#if f.name !== headline && value !== '' && value !== undefined}
+            <div class="reading" class:lead={f.name==='summary'}>
+              {#if !['summary','story','body'].includes(f.name)}<strong>{f.name.replaceAll('_',' ')}</strong>{/if}
+              <p>{display(value,f.kind)}</p>
+            </div>
+          {/if}
+        {/each}
+        {#if !fields.some(f=>values[f.name] !== '' && values[f.name] !== undefined)}
+          <p class="muted">Start writing in Edit to see your entry here.</p>
+        {/if}
+      </article>
+    {:else}
     {#each fields as f (f.name)}
       <FieldInput field={f} {values} error={errors[f.name]} {uid} disabled={busy} />
     {/each}
+    {/if}
     {#each relations as rf (rf.relation.name)}
-      <RelationInput
+      <RelationInput {preview}
         id={uid + '-rel-' + rf.relation.name}
         relation={rf.relation}
         target={live.schema?.collections.find((c) => c.name === rf.relation.target)}
@@ -162,11 +200,20 @@
     <Alert flush tone="danger" testid="form-error">{g}</Alert>
   {/each}
 
+  {#if prose.length}
+    <div class="metrics">{words} {words===1?'word':'words'}{#if words>0} · {Math.ceil(words/220)} min read{/if}</div>
+  {/if}
+  </div>
+  {#if item}
+    <details><summary>Entry details</summary><dl class="system">
+      <div><dt>Entry ID</dt><dd><code>{item.id}</code></dd></div>
+      <div><dt>Created</dt><dd>{formatTimestamp(item.created_at)}</dd></div>
+      <div><dt>Updated</dt><dd>{formatTimestamp(item.updated_at)}</dd></div>
+    </dl></details>
+  {/if}
+
   <div class="actions">
-    <button type="submit" class="primary" disabled={busy || (mode === 'update' && !dirty)} data-testid="save-item">
-      {busy ? 'Saving…' : mode === 'create' ? 'Create item' : 'Save changes'}
-    </button>
-    <button type="button" onclick={oncancel} disabled={busy}>{dirty ? 'Discard' : 'Back'}</button>
+    <button type="button" onclick={()=>{ if(!dirty || window.confirm('Discard your unsaved changes?')) oncancel(); }} disabled={busy}>{dirty ? 'Discard' : 'Back'}</button>
     {#if item && ondeleted}
       <button type="button" class="danger-outline" onclick={() => (confirmDelete = true)} disabled={busy} data-testid="delete-item">Delete</button>
     {/if}
@@ -190,14 +237,41 @@
 </ConfirmDialog>
 
 <style>
+  form { min-width:0; grid-template-columns:minmax(0,1fr); container-type:inline-size }
+  .paper { border:1px solid var(--border); background:var(--surface); border-radius:18px;  box-shadow:var(--shadow) }
+  .toolbar,.tabs { display:flex; align-items:center; gap:10px }
+  .toolbar { position:sticky; top:0; z-index:2; flex-wrap:wrap; justify-content:space-between; padding:10px 0; background:var(--bg) }
+  .toolbar button { display:inline-flex; align-items:center; gap:7px; border-radius:10px }
+  .toolbar svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round }
+  .state::before { content:'✓'; color:var(--ok-fg); margin-right:5px }
+  .state.dirty::before { content:'●'; color:var(--warn-fg) }
+  .metrics { border-top:1px solid var(--border); padding-top:16px; margin-top:20px; font-size:var(--text-sm); color:var(--text-muted) }
+  .paper { padding:clamp(20px,4vw,52px); padding-bottom:24px }
+  @container (max-width:380px) { .toolbar svg { display:none } .toolbar button { font-size:.85rem } }
+
+  .tabs { padding:4px; gap:2px; border-radius:12px; background:var(--surface-2) }
+  .tabs button { padding:7px 14px; background:transparent; border:0; border-radius:9px; color:var(--text-muted); font-weight:600 }
+  .tabs button[aria-pressed=true] { color:var(--accent); background:var(--surface); box-shadow:var(--shadow) }
+  .state,summary { font-size:var(--text-sm); color:var(--text-muted) }
+  .state { margin-left:auto }
+  summary { cursor:pointer; padding:6px 0 }
+  article { overflow-wrap:anywhere; max-width:65ch; margin:auto; width:100% }
+  .kicker { color:var(--accent); text-transform:uppercase; letter-spacing:.12em; font-weight:700; font-size:12px; margin:0 0 14px }
+  h2 { font-size:clamp(1.65rem,3vw,2.35rem); letter-spacing:-.035em }
+  .reading { margin-top:20px; line-height:1.75; font-size:1.05rem }
+  .reading strong { display:block; font-size:var(--text-sm); color:var(--text-muted) }
+  .reading strong::first-letter { text-transform:uppercase }
+  .reading p { white-space:pre-wrap; margin:0 }
+  .lead { font-size:1.18rem; color:var(--text-muted) }
+  @container (max-width:450px) { .state { order:3; width:100% } .tabs button { padding:6px 9px } }
+
   form {
     display: grid;
     gap: var(--space-4);
   }
   .fields {
     display: grid;
-    gap: var(--space-4);
-    max-width: 44rem;
+    gap: 22px;
   }
   .system {
     display: grid;

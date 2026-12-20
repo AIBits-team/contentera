@@ -469,7 +469,7 @@ await step('create form: client validation, server errors on fields (unique, bad
   await page.getByLabel(/^big/).fill('9007199254740993');
   await page.getByLabel(/^ref/).fill('123e4567-e89b-12d3-a456-426614174000');
   await page.getByLabel(/^meta/).fill('{"a": [1, 2]}');
-  await page.getByLabel(/^published_at/).fill('2026-03-04T05:06');
+  await page.getByLabel(/^published at/).fill('2026-03-04T05:06');
   await page.getByTestId('save-item').click();
   await page.waitForURL(/\/content\/articles\/[0-9a-f-]{36}$/);
   createdId = path().split('/').pop();
@@ -896,11 +896,11 @@ await step('editor: filter and sort work inside the restriction, a filtered-out 
   const m = inRange.body.meta.total_count;
   expect(m > 0, 'rows in range');
   await waitRange(new RegExp(`1–${m} of ${m}`));
-  // item with views 10 exists but is invisible to this role
+  // Bulk delete can remove any two seeds. Pick a surviving row hidden by this role.
   const t = await adminToken();
-  const hidden = await curl('GET', '/items/articles?filter=' + encodeURIComponent('{"views":{"_eq":20}}'), { token: t });
+  const hidden = await curl('GET', '/items/articles?filter=' + encodeURIComponent('{"views":{"_lt":100}}'), { token: t });
   const hiddenId = hidden.body.data[0]?.id;
-  expect(hiddenId, 'seed row with views 20 exists');
+  expect(hiddenId, 'a seed row below the 100-view access threshold survived bulk deletion');
   await page.goto(`${origin}/content/articles/${hiddenId}`);
   await page.getByRole('alert').first().waitFor();
 });
