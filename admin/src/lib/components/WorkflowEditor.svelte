@@ -20,12 +20,15 @@
   let historyRequest = 0;
   let canPublish = $state(false);
   let busy = $state(false);
+  let reviewPanel = $state<HTMLElement>();
   let editing = $state(false);
   let conflict = $state(false);
   let error = $state('');
   let notice = $state('');
   let generation = $state(0);
   let confirm = $state<Action | null>(null);
+  let timing = $state<'now' | 'later'>('now');
+  let reviewSchedule = $state(false);
   let publishAt = $state('');
   let unpublishAt = $state('');
   const typed = $derived(collection.mode !== 'flex');
@@ -54,6 +57,7 @@
         (e) => { if (request === historyRequest) historyError = describeError(e); }
       );
       publishAt = local(current.publish_at);
+      timing = publishAt && pending ? 'later' : 'now';
       unpublishAt = local(current.unpublish_at);
       editing = false;
       conflict = false;
@@ -82,6 +86,7 @@
       conflict = e instanceof ApiError && e.code === 'version_conflict';
       error = describeError(e);
     } finally {
+      reviewSchedule = false;
       confirm = null;
       busy = false;
     }
@@ -107,6 +112,15 @@
   }
 </script>
 
+{#snippet scheduleForm()}
+          <form onsubmit={(e) => { e.preventDefault(); if (draft) reviewSchedule = true; else void schedule(); }}>
+            <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+            <label>Publish at <input type="datetime-local" step="1" bind:value={publishAt} disabled={locked || (liveItem?.status === 'published' && !draft && !publishAt)} /></label>
+            <label>Unpublish at <input type="datetime-local" step="1" bind:value={unpublishAt} disabled={locked} /></label>
+            <button disabled={locked || (publishAt === local(liveItem?.publish_at) && unpublishAt === local(liveItem?.unpublish_at))}>{draft ? 'Review schedule' : 'Save schedule'}</button>
+          </form>
+{/snippet}
+
 {#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if conflict || (!busy && !editable)}
   {#if conflict}<p role="alert">The draft changed in another session. Reload the item to review the current version before continuing.</p>{/if}
@@ -114,7 +128,13 @@
 {/if}
 {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 {#if liveItem && editable}
-  <div class="workspace">
+  {#if draft}
+    <div class="line shortcut">
+      <Badge tone="warn">{t('Pending changes')}</Badge>
+      <button type="button" onclick={() => { reviewPanel?.focus({preventScroll:true}); reviewPanel?.scrollIntoView({block:"start"}) }}>Compare versions ↓</button>
+    </div>
+  {/if}
+  <div class="workspace" class:comparing={!!draft}>
   {#key generation}
     <fieldset disabled={busy || conflict}>
       <ItemForm {collection} locked={busy || conflict} item={editable} expectedVersion={typed ? draft?.version ?? 0 : undefined}
@@ -125,28 +145,35 @@
     </fieldset>
   {/key}
   <aside>
-  <section class="card" aria-label="Publishing">
-    <h2>Publishing</h2>
+  <section class="card" aria-label="Publishing" tabindex="-1" bind:this={reviewPanel}>
+    <h2>{draft ? 'Compare versions' : 'Publishing'}</h2>
     {#if typeof liveItem.status === 'string'}<p class="status">Status <strong class="tag">{liveItem.status}</strong></p>{/if}
     {#if editing}<p class="muted">Save your edits before publishing.</p>
     {:else if liveItem.status === 'draft'}<p class="muted">This draft hasn’t been published yet.</p>{/if}
     {#if draft}
       <div class="review">
         <div class="line" role="status">
-          <Badge tone="warn">{t('Pending changes')}</Badge>
+          <Badge tone="warn">Saved draft</Badge>
           <strong>{t('Version')} {draft.version}</strong>
           {#if draft.updated_at}<span class="muted">{t('Saved')} {formatTimestamp(draft.updated_at)}</span>{/if}
         </div>
-        {#if draft.updated_by}<p class="muted">{t('Last edited by')} {draft.updated_by}</p>{/if}
-        <p>{canPublish ? t('Review the saved changes before publishing.') : t('A publisher can review and publish these changes.')}
+        {#if draft.updated_by}<details><summary>Revision details</summary><p class="muted">{t('Last edited by')} {draft.updated_by}</p></details>{/if}
+        <p>{canPublish ? 'Readers still see the published version.' : t('A publisher can review and publish these changes.')}
           {t('Only fields you can read are shown.')}</p>
-        <details open>
-          <summary>{t('Compare with published')}</summary>
+        <div class="versions">
           <VersionDiff published={liveItem} pending={editable} fields={draft.changed_fields} />
-        </details>
+        </div>
         {#if editing}<p role="status">{t('Save your edits to update the comparison.')}</p>{/if}
+        {#if canPublish && typed}
+          <fieldset class="timing" disabled={locked}>
+            <legend>When should it go live?</legend>
+            <label><input type="radio" bind:group={timing} value="now" /> Publish now</label>
+            <label><input type="radio" bind:group={timing} value="later" /> Schedule for later</label>
+          </fieldset>
+          {#if timing === 'later'}{@render scheduleForm()}{/if}
+        {/if}
         <div class="line">
-          {#if canPublish}
+          {#if canPublish && timing === 'now'}
             <Button variant="primary" disabled={locked} onclick={() => confirm = 'publish'}>{t('Approve and publish')}</Button>
           {/if}
           <Button disabled={locked} onclick={() => confirm = 'discard'}>{t('Discard pending changes')}</Button>
@@ -161,13 +188,9 @@
         <button type="button" disabled={locked} onclick={() => confirm = 'unpublish'}>Unpublish</button>
         <button type="button" disabled={locked} onclick={() => confirm = 'archive'}>Archive</button>
       {/if}
-      {#if typed}
+      {#if typed && !draft}
         <details><summary>Schedule</summary>
-          <form onsubmit={(e) => { e.preventDefault(); void schedule(); }}>
-            <label>Publish at <input type="datetime-local" step="1" bind:value={publishAt} disabled={locked || (liveItem.status === 'published' && !draft && !publishAt)} /></label>
-            <label>Unpublish at <input type="datetime-local" step="1" bind:value={unpublishAt} disabled={locked} /></label>
-            <button disabled={locked || (publishAt === local(liveItem.publish_at) && unpublishAt === local(liveItem.unpublish_at))}>Save schedule</button>
-          </form>
+          {@render scheduleForm()}
         </details>
       {/if}
     {/if}
@@ -184,6 +207,16 @@
   </div>
 {:else if busy}
   <p role="status">Loading item workflow…</p>
+{/if}
+
+{#if reviewSchedule}
+  <ConfirmDialog open title="Review schedule" confirmLabel="Save schedule" {busy}
+    oncancel={() => { if (!busy) reviewSchedule = false; }}
+    onconfirm={() => { if (!locked) void schedule(); }}>
+    <p>{publishAt ? 'Publish on ' + new Date(publishAt).toLocaleString() : 'No publication scheduled'}</p>
+    <p>{unpublishAt ? 'Unpublish on ' + new Date(unpublishAt).toLocaleString() : 'No automatic removal'}</p>
+    <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}. The schedule applies to this item, including later edits.</p>
+  </ConfirmDialog>
 {/if}
 
 {#if confirm}
@@ -232,6 +265,18 @@
   section { grid-template-columns: minmax(0, 1fr); }
   .review { width: 100%; overflow-wrap: anywhere; }
   .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  .review details { margin-block: var(--space-3); }
-  .review summary { margin-bottom: var(--space-2); }
+  .timing { display:flex; gap:12px; flex-wrap:wrap }
+  .timing legend { font-weight:650; margin-bottom:10px }
+  .timing label { padding:10px 16px; border:1px solid var(--border); border-radius:12px; cursor:pointer }
+  .timing label:has(:checked) { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 7%,transparent) }
+  .timing input { width:auto; accent-color:var(--accent) }
+  .comparing { grid-template-columns:minmax(0,1fr) }
+  .comparing section { display:flex; flex-wrap:wrap; align-items:center }
+  .comparing .status { margin-left:auto; gap:8px }
+  .comparing section > :global(button) { width:auto; font-size:var(--text-sm) }
+  .shortcut { margin-bottom:14px; justify-content:flex-end }
+  .shortcut button { color:var(--accent); font-weight:600 }
+  .review { display:grid; gap:12px; min-width:0 }
+  .versions { margin-block:8px; min-width:0 }
+  section:focus { scroll-margin-block:90px; outline:2px solid var(--accent) }
 </style>
