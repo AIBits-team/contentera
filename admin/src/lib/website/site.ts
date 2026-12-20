@@ -1,3 +1,4 @@
+import { staticDocument, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
 import { migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
@@ -11,7 +12,7 @@ export const schema: CreateCollectionInput = {
     { name: 'document', type: 'json' }
   ]
 };
-export const kinds = ['Hero', 'Text', 'Articles', 'Newsletter', 'Heading', 'Button', 'Image'] as const;
+export const kinds = Object.values(groups).flat();
 export type Kind = (typeof kinds)[number];
 export type Block = {
   kind: Kind;
@@ -20,6 +21,7 @@ export type Block = {
   color: string;
   image: string;
   action?: number;
+  settings?: Options;
 };
 export type Link = { label: string; to: string };
 export type WebPage = {
@@ -32,13 +34,24 @@ export type WebPage = {
   blocks: Block[];
   grids: Grid[];
 };
-export type Site = { version: 2 | 3; widgets?: { name: string; block: Block }[]; pages: WebPage[] };
+export type Site = {
+  version: 2 | 3 | 4;
+  theme?: Theme;
+  widgets?: { name: string; block: Block }[];
+  pages: WebPage[];
+};
 export function section(kind: Kind, heading: string = kind): Block {
   return {
     kind,
     heading,
-    text: kind === 'Hero' ? 'A local guide to quiet streets and riverside walks.' : '',
+    text:
+      kind === 'HTML and CSS'
+        ? '<style>.note{padding:24px;background:#183c33;color:white;border-radius:12px}</style><section class="note"><strong>Studio notes</strong><p>Make this your own.</p></section>'
+        : kind === 'Hero'
+          ? 'A local guide to quiet streets and riverside walks.'
+          : '',
     color: kind === 'Hero' ? '#fcf1dd' : kind === 'Newsletter' ? '#194b40' : '#ffffff',
+    ...(initial(kind) ? { settings: initial(kind) } : {}),
     image: ''
   };
 }
@@ -94,20 +107,26 @@ export function parseBlock(raw: unknown): Block {
   check(kinds.includes(kind as Kind), 'Unknown section.');
   str(heading, 240);
   str(text, 12000, true);
+  if (kind === 'HTML and CSS') staticDocument(text);
   str(color, 7);
   str(image, 80, true);
   check(/^#[0-9a-f]{6}$/i.test(color), 'Choose a valid color.');
   check(!image || /^[a-z0-9_-]+$/i.test(image), 'Use a library image.');
   const action = record(raw).action;
+  const extra = record(raw).settings === undefined ? {} : { settings: options(record(raw).settings) };
+
   if (kind === 'Button' && action !== undefined) {
     check(typeof action === 'number' && Number.isInteger(action) && action >= 0, 'Invalid button action.');
-    return { kind, heading, text, color, image, action };
+    return { kind, heading, text, color, image, action, ...extra };
   }
-  return { kind: kind as Kind, heading, text, color, image };
+  return { kind: kind as Kind, heading, text, color, image, ...extra };
 }
 export function parseSite(raw: unknown): Site {
   const site = record(raw);
-  check(site.version === 1 || site.version === 2 || site.version === 3, 'Unsupported website format.');
+  check(
+    site.version === 1 || site.version === 2 || site.version === 3 || site.version === 4,
+    'Unsupported website format.'
+  );
   const ids = new Set<string>(),
     paths = new Set<string>();
   const pages = list(site.pages, 50).map((value) => {
@@ -161,12 +180,24 @@ export function parseSite(raw: unknown): Site {
       names.add(key);
       const template = parseBlock(block);
       delete template.action;
+      if (template.settings) {
+        delete template.settings.shared;
+        delete template.settings.revision;
+      }
       return { name: name.trim(), block: template };
     });
     if (widgets.length) result.widgets = widgets;
   }
+  if (site.theme !== undefined) result.theme = theme(site.theme);
   // Prevent older editors from silently discarding templates on save.
   if (result.widgets || pages.some((p) => p.grids.some((g) => g.children))) result.version = 3;
+  if (
+    result.theme ||
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(
+      (b) => b.settings || !legacy.includes(b.kind)
+    )
+  )
+    result.version = 4;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -185,6 +216,7 @@ export function unreachable(site: Site) {
 }
 export function summary(a: Site, b: Site) {
   const changes: string[] = [];
+  if (JSON.stringify(a.theme) !== JSON.stringify(b.theme)) changes.push('Update site theme');
   if (JSON.stringify(a.widgets) !== JSON.stringify(b.widgets)) changes.push('Update saved widgets');
   for (const p of b.pages) {
     const prev = a.pages.find((v) => v.id === p.id);
@@ -207,4 +239,27 @@ export function summary(a: Site, b: Site) {
   }
   for (const p of a.pages) if (!b.pages.some((v) => v.id === p.id)) changes.push('Remove ' + p.name);
   return changes;
+}
+
+// Only take presentation content from a model. The editor supplies media,
+// link targets and collection bindings after the user reviews the proposal.
+export function generated(input: unknown): Block {
+  const raw = record(input);
+  const kind = kinds.find((k) => k.toLowerCase() === String(raw.kind).trim().toLowerCase());
+  check(kind && kind !== 'HTML and CSS', 'Ask for a built-in widget such as Features or Pricing.');
+  const base = section(kind);
+  const settings = base.settings;
+  const entries = (raw.settings as Options | undefined)?.entries;
+  if (settings?.entries && Array.isArray(entries) && entries.length) {
+    settings.entries = entries.map((e) => ({ label: e.label, detail: e.detail ?? '', url: '', image: '' }));
+  }
+  const color = String(raw.color ?? '')
+    .trim()
+    .replace(/^#/, '');
+  return parseBlock({
+    ...base,
+    heading: raw.heading || base.heading,
+    text: raw.text ?? base.text,
+    color: /^[a-f0-9]{6}$/i.test(color) ? '#' + color : base.color
+  });
 }

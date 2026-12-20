@@ -1,12 +1,15 @@
 <script lang="ts">
   import { beforeNavigate } from '$app/navigation';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { api, describeError, type Item } from '../api';
   import { library } from '../studio/media';
   import { imageSource } from '../studio/content';
   import Dialog from '../components/kit/Dialog.svelte';
   import Board from './Board.svelte';
   import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
+  import Library from './Library.svelte';
+  import ThemePanel from './ThemePanel.svelte';
+  import WidgetSettings from './WidgetSettings.svelte';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
   import {
@@ -38,7 +41,7 @@
     index = $state(0),
     part = $state(0),
     device = $state('Desktop'),
-    drag: number | Kind | Block | number[] | null = null;
+    drag = $state.raw<number | Kind | Block | number[] | null>(null);
   let mode = $state('A'),
     tab = $state('Widgets'),
     selected = $state(false),
@@ -48,15 +51,55 @@
     custom = $state('12'),
     search = $state(''),
     widgetName = $state('');
-  const symbols: Record<Kind, string> = {
-    Hero: '◩',
-    Text: '¶',
-    Articles: '▤',
-    Newsletter: '✉',
-    Heading: 'H',
-    Button: '↗',
-    Image: '▧'
-  };
+  let mediaEntry = -1;
+  function starter(types: Kind[]) {
+    let first = 0;
+    change((s) => {
+      const p = s.pages[index],
+        { siblings, index: i, start, size } = rows(p.grids)[cell.r];
+      first = start + size;
+      siblings.splice(i + 1, 0, ...types.map(() => row([12], 1)));
+      p.blocks.splice(first, 0, ...types.map((k) => section(k)));
+    });
+    if (!error) {
+      choose(first);
+      panel = '';
+    }
+  }
+  function sharedPages(id: string) {
+    return site.pages.filter((p) => p.blocks.some((b) => b.settings?.shared === id));
+  }
+  function share() {
+    const id = current.settings?.shared ?? crypto.randomUUID();
+    const revision =
+      Math.max(
+        0,
+        ...site.pages.flatMap((p) =>
+          p.blocks.filter((b) => b.settings?.shared === id).map((b) => b.settings?.revision ?? 0)
+        )
+      ) + 1;
+    change((s) => {
+      for (const p of s.pages) {
+        const match =
+          p.id === page.id
+            ? part
+            : p.blocks.findIndex((b) =>
+                current.settings?.shared ? b.settings?.shared === id : b.kind === current.kind
+              );
+        const next = { ...current, settings: { ...current.settings, shared: id, revision } };
+        if (match >= 0) p.blocks[match] = next;
+        else if (!current.settings?.shared) {
+          if (current.kind === 'Header') {
+            p.grids.unshift(row([12], 1));
+            p.blocks.unshift(next);
+          } else {
+            p.grids.push(row([12], 1));
+            p.blocks.push(next);
+          }
+        }
+      }
+    });
+  }
   function matches(name: string) {
     return name.toLowerCase().includes(search.trim().toLowerCase());
   }
@@ -103,6 +146,9 @@
     if (!error) {
       choose(i);
       panel = '';
+      void tick().then(() =>
+        document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
+      );
     }
   }
   function drop(x: Cell, at?: number) {
@@ -164,8 +210,9 @@
             : box.left
         : box.left;
       node.style.left = Math.max(bounds.left + 4, Math.min(left, bounds.right - node.offsetWidth - 4)) + 'px';
-      node.style.top =
-        Math.max(bounds.top + 48, Math.min(box.top - 40, bounds.bottom - node.offsetHeight - 6)) + 'px';
+      const top = bounds.top + (anchor.closest('.canvas')?.querySelector('.tools')?.clientHeight ?? 52);
+      const y = box.top - 42 >= top ? box.top - 42 : Math.max(top, box.top + 30);
+      node.style.top = Math.max(top, Math.min(y, bounds.bottom - node.offsetHeight - 6)) + 'px';
       node.style.visibility = box.bottom < bounds.top + 48 || box.top > bounds.bottom ? 'hidden' : 'visible';
     }
     const observer = new ResizeObserver(position);
@@ -357,7 +404,8 @@
     view = 'test';
     panel = '';
   }
-  function media() {
+  function media(i = -1) {
+    mediaEntry = i;
     void task(async () => {
       images = (
         await api.listItems(library, {
@@ -387,7 +435,7 @@
   }}
 />
 {#snippet toolbar()}
-  <div class="floating" use:float>
+  <div class="floating" class:dragging={drag !== null} use:float>
     <div class="quick">
       <button onclick={() => (settings = !settings)} aria-expanded={settings}>⚙ Settings</button>
       {#if mode !== 'C'}
@@ -399,7 +447,21 @@
         >
           ↓
         </button>
-        <button onclick={() => insert({ ...current }, locate(page, part), part + 1)}>Copy</button>
+        <button
+          onclick={() =>
+            insert(
+              {
+                ...current,
+                settings: current.settings
+                  ? { ...current.settings, shared: undefined, revision: undefined }
+                  : undefined
+              },
+              locate(page, part),
+              part + 1
+            )}
+        >
+          Copy
+        </button>
         <button
           onclick={() => {
             panel = 'ai';
@@ -442,19 +504,54 @@
             />
           </label>
           {#if !['Image', 'Heading'].includes(current.kind)}<label>
-              Description<textarea
+              {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea
+                rows={current.kind === 'HTML and CSS' ? 10 : 3}
                 value={current.text}
                 onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
             </label>{/if}
+        {/if}
+        <WidgetSettings block={current} save={(b) => update(part, b)} {media} />
+        {#if current.kind === 'Header' || current.kind === 'Footer'}
+          <button onclick={() => (dialog = 'share')}>
+            {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
+          </button>
+          {#if current.settings?.shared}<button
+              onclick={() =>
+                update(part, {
+                  ...current,
+                  settings: { ...current.settings, shared: undefined, revision: undefined }
+                })}
+            >
+              Detach
+            </button>{/if}
         {/if}
         <label>
           Background<input
             type="color"
             value={current.color}
-            onchange={(e) => update(part, { ...current, color: e.currentTarget.value })}
+            onchange={(e) =>
+              update(part, {
+                ...current,
+                color: e.currentTarget.value,
+                settings: { ...current.settings, override: true }
+              })}
           />
         </label>
-        {#if current.kind === 'Hero' || current.kind === 'Image'}<button onclick={media}>Choose cover</button>
+        {#if site.theme}<button
+            onclick={() =>
+              update(part, {
+                ...current,
+                color: '#ffffff',
+                settings: { ...current.settings, override: false }
+              })}
+          >
+            Use theme background
+          </button>{/if}
+        {#if ['Hero', 'Image', 'Logo', 'Author', 'Card'].includes(current.kind)}<button
+            onclick={() => media()}
+          >
+            Choose cover
+          </button>
           {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
               Default cover
             </button>{/if}{/if}
@@ -586,6 +683,7 @@
             <button class="mobile" onclick={() => (panel = 'style')}>Design</button>
           </div>
           <Page
+            theme={site.theme}
             {page}
             {index}
             active={selected ? part : -1}
@@ -611,12 +709,18 @@
           <button class="mobile" onclick={() => (panel = '')}>Close</button>
 
           <div class="tabs">
-            {#each ['Layout', 'Widgets'] as t (t)}<button aria-pressed={tab === t} onclick={() => (tab = t)}>
+            {#each ['Layout', 'Widgets', 'Theme'] as t (t)}<button
+                aria-pressed={tab === t}
+                onclick={() => (tab = t)}
+              >
                 {t}
               </button>{/each}
           </div>
           <strong>Grid {cell.r + 1} · Cell {cell.c + 1}</strong>
-          {#if tab === 'Layout'}
+          {#if tab === 'Theme'}<ThemePanel
+              value={site.theme}
+              save={(v) => change((s) => (s.theme = v))}
+            />{:else if tab === 'Layout'}
             <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
             <div class="tiles">
               {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
@@ -674,15 +778,7 @@
               Widget library<input type="search" placeholder="Search widgets" bind:value={search} />
             </label>
             <small>Drag to a cell or click to insert here.</small>
-            <div class="tiles">
-              {#each kinds.filter(matches) as kind (kind)}<button
-                  draggable="true"
-                  ondragstart={(e) => beginDrag(e, kind)}
-                  onclick={() => add(kind)}
-                >
-                  <span class="symbol" aria-hidden="true">{symbols[kind]}</span>{kind}
-                </button>{/each}
-            </div>
+            <Library {search} {page} {insert} {beginDrag} {starter} />
             <strong>Saved widgets</strong>
             <small>
               Reusable copies for this site. Page links are set separately. Published definitions are public.
@@ -802,6 +898,7 @@
           </button>
         </div>
         <Page
+          theme={site.theme}
           {page}
           {index}
           follow={(id) => {
@@ -820,6 +917,7 @@
     title={{
       page: source < 0 ? 'Add a connected page' : 'Page settings',
       link: 'Connect from ' + site.pages[source]?.name,
+      share: 'Review shared component',
       section: 'Add a section',
       image: 'Choose a cover',
       review: 'Review website',
@@ -834,7 +932,20 @@
     }}
   >
     {#if error}<p role="alert">{error}</p>{/if}
-    {#if dialog === 'page'}
+    {#if dialog === 'share'}
+      <p>
+        Update the {current.kind} on {(current.settings?.shared
+          ? sharedPages(current.settings.shared)
+          : site.pages
+        )
+          .map((p) => p.name)
+          .join(', ')}. {current.settings?.shared
+          ? 'Detached copies stay unchanged.'
+          : 'The first existing ' + current.kind + ' on each page will be replaced.'} Each page keeps its own links.
+      </p>
+      <Page page={{ ...page, blocks: [current], grids: [row([12], 1)] }} {index} theme={site.theme} />
+      <button class="primary" onclick={share}>Apply shared component</button>
+    {:else if dialog === 'page'}
       <label>Page name<input maxlength="60" bind:value={title} /></label>
       <label>Page path<input placeholder="/about" disabled={source === 0} bind:value={path} /></label>
       {#if source < 0}<p>Add a link from {page.name}.</p>{/if}
@@ -873,7 +984,18 @@
     {:else if dialog === 'image'}
       <p>Recent library images. Visitors need public read access to the selected image.</p>
       {#each images as image, k (k)}{#if imageSource(image.thumbnail)}<button
-            onclick={() => update(part, { ...current, image: image.id })}
+            onclick={() =>
+              mediaEntry < 0
+                ? update(part, { ...current, image: image.id })
+                : update(part, {
+                    ...current,
+                    settings: {
+                      ...current.settings,
+                      entries: current.settings?.entries?.map((v, i) =>
+                        i === mediaEntry ? { ...v, image: image.id } : v
+                      )
+                    }
+                  })}
           >
             <img src={image.thumbnail} width="92" alt={String(image.filename)} />
           </button>{/if}{:else}<p>No images available.</p>{/each}
@@ -898,10 +1020,14 @@
         {#if loaded.published}
           {@const before = loaded.published.pages.findIndex((p) => p.id === site.pages[preview].id)}
           {#if before >= 0}<div>
-              <b>Published</b><Page page={loaded.published.pages[before]} index={before} />
+              <b>Published</b><Page
+                theme={loaded.published.theme}
+                page={loaded.published.pages[before]}
+                index={before}
+              />
             </div>{/if}
         {/if}
-        <div><b>Saved draft</b><Page page={site.pages[preview]} index={preview} /></div>
+        <div><b>Saved draft</b><Page theme={site.theme} page={site.pages[preview]} index={preview} /></div>
       </div>
       {#if loaded.canPublish}<button class="primary" disabled={busy} onclick={publish}>
           Publish website
@@ -923,12 +1049,11 @@
     padding: 9px 3px;
     font-size: 13px;
   }
-  .symbol {
-    display: block;
-    font-size: 19px;
-    font-weight: bold;
-    color: var(--accent);
-    line-height: 1.5;
+  .tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tabs button {
+    font-size: 12px;
   }
   .tiles button[draggable] {
     cursor: grab;
@@ -948,6 +1073,10 @@
   .tools button[aria-pressed='true'] {
     background: var(--accent);
     color: var(--bg);
+  }
+  .floating.dragging {
+    pointer-events: none;
+    visibility: hidden !important;
   }
   .floating {
     position: fixed;
@@ -1137,7 +1266,7 @@
     position: sticky;
     top: 0;
     background: var(--bg);
-    z-index: 2;
+    z-index: 10;
   }
   small {
     display: block;

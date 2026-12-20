@@ -1,0 +1,261 @@
+export const groups = {
+  Navigation: ['Header', 'Logo', 'Menu', 'Breadcrumbs', 'Footer', 'Social links'],
+  Basics: [
+    'Heading',
+    'Text',
+    'Rich text',
+    'Icon',
+    'Badge',
+    'Divider',
+    'Spacer',
+    'Card',
+    'Button',
+    'Button group'
+  ],
+  Media: ['Image', 'Gallery', 'Carousel', 'Video', 'Caption'],
+  Marketing: [
+    'Hero',
+    'Features',
+    'Logo strip',
+    'Testimonials',
+    'Stats',
+    'Pricing',
+    'FAQ',
+    'Call to action',
+    'Newsletter'
+  ],
+  Content: [
+    'Articles',
+    'Collection list',
+    'Article detail',
+    'Author',
+    'Related posts',
+    'Search',
+    'Filters',
+    'Pagination'
+  ],
+  Forms: ['Contact', 'Signup', 'Registration', 'Consent'],
+  Interactive: ['Tabs', 'Accordion', 'Modal', 'Countdown'],
+  Custom: ['HTML and CSS']
+} as const;
+export type WidgetKind = (typeof groups)[keyof typeof groups][number];
+export const legacy = ['Hero', 'Text', 'Articles', 'Newsletter', 'Heading', 'Button', 'Image'];
+export const repeatable = [
+  'Social links',
+  'Gallery',
+  'Carousel',
+  'Features',
+  'Logo strip',
+  'Testimonials',
+  'Stats',
+  'Pricing',
+  'FAQ',
+  'Tabs',
+  'Accordion'
+];
+export const feeds = [
+  'Collection list',
+  'Article detail',
+  'Related posts',
+  'Search',
+  'Filters',
+  'Pagination'
+];
+export const forms = ['Contact', 'Signup', 'Registration', 'Consent'];
+export const nav = ['Header', 'Menu', 'Footer', 'Button group', 'Call to action'];
+export const defaults = {
+  accent: '#194b40',
+  paper: '#ffffff',
+  ink: '#183c33',
+  font: 'Georgia',
+  scale: 100,
+  space: 24,
+  radius: 14,
+  width: 1280,
+  shadow: 0
+};
+export type Theme = typeof defaults;
+export const fonts = ['Georgia', 'system-ui', 'Arial', 'Verdana', 'monospace'];
+export const ranges = {
+  scale: [80, 140],
+  space: [0, 64],
+  radius: [0, 40],
+  width: [480, 1600],
+  shadow: [0, 24]
+};
+export type Entry = { label: string; detail: string; url: string; image: string };
+export type Options = {
+  entries?: Entry[];
+  source?: string;
+  titleField?: string;
+  bodyField?: string;
+  filterField?: string;
+  match?: string;
+  limit?: number;
+  focus?: number;
+  alt?: string;
+  size?: number;
+  layout?: string;
+  deadline?: string;
+  url?: string;
+  success?: string;
+  consent?: string;
+  shared?: string;
+  revision?: number;
+  override?: boolean;
+};
+export function entry(label = 'New item', detail = ''): Entry {
+  return { label, detail, url: '', image: '' };
+}
+const examples: Record<string, string[][]> = {
+  Features: [
+    ['Plan', 'Find your next destination.'],
+    ['Explore', 'Go beyond the guidebook.'],
+    ['Remember', 'Keep your favorite places.']
+  ],
+  Pricing: [
+    ['Starter', '$9 / month'],
+    ['Studio', '$29 / month'],
+    ['Team', '$59 / month']
+  ],
+  Stats: [
+    ['24', 'Destinations'],
+    ['120', 'Local guides'],
+    ['4.9/5', 'Guest rating']
+  ],
+  FAQ: [
+    ['How do I get started?', 'Choose a guide and plan your trip.'],
+    ['Can I change my booking?', 'Contact us before departure.']
+  ],
+  Testimonials: [
+    ['Maya', 'The little details made our trip.'],
+    ['Eli', 'My favorite way to explore.']
+  ],
+  'Social links': [['Website', '']],
+  'Logo strip': [['North'], ['Studio'], ['West']],
+  Gallery: [['Morning'], ['Afternoon'], ['Evening']],
+  Carousel: [['Kyoto'], ['Osaka'], ['Nara']]
+};
+export function initial(kind: string): Options | undefined {
+  if (repeatable.includes(kind))
+    return {
+      entries: (
+        examples[kind] ?? [
+          ['Overview', 'Start here.'],
+          ['Details', 'Learn more.']
+        ]
+      ).map(([a, b]) => entry(a, b))
+    };
+  if (feeds.includes(kind))
+    return {
+      source: 'articles',
+      titleField: 'title',
+      bodyField: 'summary',
+      limit: kind === 'Article detail' ? 1 : 6
+    };
+  if (forms.includes(kind))
+    return {
+      source: '',
+      consent: 'I agree to the use of my information for this request.',
+      success: 'Thank you. Your response was received.'
+    };
+  if (kind === 'Spacer') return { size: 32 };
+  return undefined;
+}
+function object(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw Error('Invalid widget settings.');
+  return v as Record<string, unknown>;
+}
+function string(v: unknown, max: number) {
+  if (typeof v !== 'string' || v.length > max) throw Error('Use up to ' + max + ' characters.');
+  return v;
+}
+function integer(v: unknown, min: number, max: number) {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max)
+    throw Error('Choose a value between ' + min + ' and ' + max + '.');
+  return v;
+}
+export function theme(raw: unknown): Theme {
+  const data = object(raw),
+    result = { ...defaults };
+  for (const k of ['accent', 'ink', 'paper'] as const) {
+    const color = string(data[k], 7);
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error('Choose a valid theme color.');
+    result[k] = color;
+  }
+  if (!fonts.includes(String(data.font))) throw Error('Choose a supported font.');
+  result.font = string(data.font, 20);
+  for (const k of Object.keys(ranges) as (keyof typeof ranges)[])
+    result[k] = integer(data[k], ranges[k][0], ranges[k][1]);
+  return result;
+}
+export function contrast(a: string, b: string) {
+  function lum(hex: string) {
+    const values = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
+  }
+  const x = lum(a),
+    y = lum(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+function https(v: unknown) {
+  const url = string(v ?? '', 2048).trim();
+  if (url && (!/^https:\/\//i.test(url) || !URL.canParse(url))) throw Error('Enter a full HTTPS address.');
+  return url;
+}
+export function options(raw: unknown): Options {
+  const d = object(raw),
+    out: Options = {};
+  if (d.entries !== undefined) {
+    if (!Array.isArray(d.entries) || d.entries.length > 24) throw Error('Use up to 24 entries.');
+    out.entries = d.entries.map((value) => {
+      const e = object(value),
+        image = string(e.image ?? '', 80);
+      if (!/^[a-z0-9_-]*$/i.test(image)) throw Error('Choose a library image.');
+      return { label: string(e.label, 120), detail: string(e.detail ?? '', 2000), url: https(e.url), image };
+    });
+  }
+  for (const key of ['source', 'titleField', 'bodyField', 'filterField'] as const)
+    if (d[key] !== undefined) {
+      const v = string(d[key], 64);
+      if (v && !/^[a-z][a-z0-9_]*$/i.test(v)) throw Error('Choose a collection or field name.');
+      out[key] = v;
+    }
+  for (const key of ['alt', 'success', 'consent', 'shared', 'match'] as const)
+    if (d[key] !== undefined) out[key] = string(d[key], 320);
+  if (d.url !== undefined) out.url = https(d.url);
+  if (d.focus !== undefined) out.focus = integer(d.focus, 0, 100);
+  if (d.limit !== undefined) out.limit = integer(d.limit, 1, 24);
+  if (d.size !== undefined) out.size = integer(d.size, 0, 240);
+  if (d.revision !== undefined) out.revision = integer(d.revision, 1, 100000);
+  if (d.override === true) out.override = true;
+  if (d.deadline !== undefined) {
+    const date = string(d.deadline, 40);
+    if (date && !Number.isFinite(Date.parse(date))) throw Error('Choose an end date.');
+    out.deadline = date;
+  }
+  if (d.layout !== undefined) {
+    if (!['Grid', 'Stack', 'Wide', 'Contain'].includes(String(d.layout)))
+      throw Error('Invalid widget style.');
+    out.layout = string(d.layout, 12);
+  }
+  return out;
+}
+
+// Static code widgets accept a small formatting vocabulary. They never need
+// parent DOM access, script execution, navigation or network capabilities.
+export function staticDocument(source: string) {
+  const unmatched = source.replace(
+    /<\/?(?:div|section|article|span|p|h[1-6]|ul|li|ol|strong|em|small|style|br|hr)(?: class="[a-zA-Z0-9 _-]+")?\s*\/?>/g,
+    ''
+  );
+  if (unmatched.includes('<') || /@import|url\s*\(/i.test(source))
+    throw Error('Use simple text tags, class names and local CSS only.');
+  return (
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><style>body{margin:0;font:16px system-ui;overflow-wrap:anywhere}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head><body>" +
+    source +
+    '</body></html>'
+  );
+}
