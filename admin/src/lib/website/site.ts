@@ -32,7 +32,7 @@ export type WebPage = {
   blocks: Block[];
   grids: Grid[];
 };
-export type Site = { version: 2; pages: WebPage[] };
+export type Site = { version: 2 | 3; widgets?: { name: string; block: Block }[]; pages: WebPage[] };
 export function section(kind: Kind, heading: string = kind): Block {
   return {
     kind,
@@ -107,7 +107,7 @@ export function parseBlock(raw: unknown): Block {
 }
 export function parseSite(raw: unknown): Site {
   const site = record(raw);
-  check(site.version === 1 || site.version === 2, 'Unsupported website format.');
+  check(site.version === 1 || site.version === 2 || site.version === 3, 'Unsupported website format.');
   const ids = new Set<string>(),
     paths = new Set<string>();
   const pages = list(site.pages, 50).map((value) => {
@@ -151,6 +151,22 @@ export function parseSite(raw: unknown): Site {
     for (const link of p.links)
       check(ids.has(link.to) && p.id !== link.to, 'Choose an existing destination on another page.');
   const result: Site = { version: 2, pages };
+  if (site.widgets !== undefined) {
+    const names = new Set<string>();
+    const widgets = list(site.widgets, 60).map((w) => {
+      const { name, block } = record(w);
+      str(name, 48);
+      const key = name.trim().toLowerCase();
+      check(!names.has(key), 'Choose a unique widget name.');
+      names.add(key);
+      const template = parseBlock(block);
+      delete template.action;
+      return { name: name.trim(), block: template };
+    });
+    if (widgets.length) result.widgets = widgets;
+  }
+  // Prevent older editors from silently discarding templates on save.
+  if (result.widgets || pages.some((p) => p.grids.some((g) => g.children))) result.version = 3;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -169,6 +185,7 @@ export function unreachable(site: Site) {
 }
 export function summary(a: Site, b: Site) {
   const changes: string[] = [];
+  if (JSON.stringify(a.widgets) !== JSON.stringify(b.widgets)) changes.push('Update saved widgets');
   for (const p of b.pages) {
     const prev = a.pages.find((v) => v.id === p.id);
     if (!prev) {

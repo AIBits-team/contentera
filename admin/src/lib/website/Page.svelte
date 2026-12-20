@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cells, type Cell } from './grid';
+  import { rows, balance, type Cell } from './grid';
   import type { Snippet } from 'svelte';
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
@@ -18,6 +18,7 @@
     pick,
     drop,
     start,
+    adjust,
     toolbar
   }: {
     page: WebPage;
@@ -33,6 +34,7 @@
     pick?: (cell: Cell) => void;
     drop?: (cell: Cell, at?: number) => void;
     start?: (e: DragEvent, i: number) => void;
+    adjust?: (r: number, widths: number[]) => void;
     toolbar?: Snippet;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
@@ -114,6 +116,28 @@
       }
     };
   }
+  const layout = $derived(rows(page.grids));
+  let resizing = $state<{ r: number; widths: number[] } | null>(null);
+  function handle(e: PointerEvent, r: number, c: number) {
+    const button = e.currentTarget as HTMLButtonElement;
+    const parent = button.closest<HTMLElement>('.grid')!;
+    const { spans, gap } = layout[r].grid;
+    const step = (parent.clientWidth + gap) / 12;
+    const initial = e.clientX;
+    button.setPointerCapture(e.pointerId);
+    button.onpointermove = (move) => {
+      resizing = { r, widths: balance(spans, c, spans[c] + (move.clientX - initial) / step) };
+    };
+    button.onlostpointercapture = () => {
+      resizing = null;
+      button.onpointermove = null;
+      button.onpointerup = null;
+    };
+    button.onpointerup = () => {
+      if (resizing) adjust?.(r, resizing.widths);
+      resizing = null;
+    };
+  }
 </script>
 
 {#snippet link(j: number)}
@@ -136,21 +160,40 @@
   class:editing={!!select}
 >
   <div class="mast"><span></span>{page.name}</div>
-  {#each cells(page.grids) as group, r (r)}
-    <div class="grid" style:--gap={page.grids[r].gap + 'px'}>
+  {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
+      resizing?.r === r ? resizing.widths : layout[r].grid.spans}
+    <div class="grid" style:--gap={layout[r].grid.gap + 'px'}>
       {#each group as cell, c (c)}
         {@const key = r + '-' + c}
         <div
           class="cell"
           class:chosen={key === target}
           class:over={over === key}
-          style:--span={cell.span}
+          style:--span={widths[c]}
           style:--mid={group.length === 1 ? 8 : 4}
           use:zone={{ cell, key }}
         >
           {#if pick}<button class="slot" onclick={() => pick?.(cell)}>
-              Grid {r + 1} · Cell {c + 1} · {cell.span}/12 {cell.count ? '' : '+ Add widget'}
+              Grid {r + 1} · Cell {c + 1} · {widths[c]}/12 {cell.count || cell.children.length
+                ? ''
+                : '+ Add widget'}
             </button>{/if}
+          {#if adjust && device === 'Desktop' && c < group.length - 1}
+            <button
+              class="grip"
+              aria-label={'Resize grid ' + (r + 1) + ' columns ' + (c + 1) + ' and ' + (c + 2)}
+              title="Drag or use the arrow keys"
+              onpointerdown={(e) => handle(e, r, c)}
+              onkeydown={(e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  adjust?.(r, balance(widths, c, widths[c] + (e.key === 'ArrowRight' ? 1 : -1)));
+                }
+              }}
+            >
+              ⋮
+            </button>
+          {/if}
           {#each page.blocks.slice(cell.start, cell.start + cell.count) as b, k (k)}
             {@const i = cell.start + k}
             {#if select}<div
@@ -239,8 +282,10 @@
             </section>
           {/each}
           {#if select}<div class="end" class:over={over === key}>Drop here</div>{/if}
+          {#each cell.children as child (child)}{@render draw(child)}{/each}
         </div>{/each}
-    </div>{/each}
+    </div>{/snippet}
+  {#each layout as entry, i (i)}{#if entry.siblings === page.grids}{@render draw(i)}{/if}{/each}
   {#each page.links as l, j (l.to + j)}{#if !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
         class="extra"
       >
@@ -262,13 +307,45 @@
     flex-direction: column;
     gap: var(--gap);
   }
+  .grip {
+    position: absolute;
+    top: 42px;
+    right: calc(var(--gap) / -2 - 8px);
+    z-index: 3;
+    cursor: col-resize;
+    touch-action: none;
+    width: 16px;
+    padding: 4px 0;
+    background: #5844d9;
+    color: white;
+    border: none;
+    border-radius: 6px;
+  }
+  .grip:hover,
+  .grip:focus-visible {
+    background: #282154;
+    box-shadow: 0 0 0 3px #907afc55;
+  }
+  .slot {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .grid .grid {
+    margin: 0;
+    width: 100%;
+  }
+  .editing .cell > .grid {
+    margin-top: var(--gap);
+  }
   .editing .cell {
+    position: relative;
     outline: 1px dashed #a69ae7;
     outline-offset: -1px;
     padding: 5px;
     gap: 0;
   }
-  .editing .grid {
+  .editing > .grid {
     margin: 10px;
   }
   .slot,

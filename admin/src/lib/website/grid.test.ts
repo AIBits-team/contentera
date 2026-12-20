@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { starter, parseSite, section, summary } from './site';
-import { row, place, cells, resize, shiftRow, remove } from './grid';
+import { rows, nest, balance, row, place, cells, resize, shiftRow, remove } from './grid';
 it('opens legacy documents without changing their content or links', () => {
   const s = starter();
   const legacy = JSON.parse(JSON.stringify(s));
@@ -42,4 +42,33 @@ it('rejects orphan widgets and invalid actions', () => {
   const other = starter();
   other.pages[0].blocks[0] = { ...section('Button'), action: 100 };
   expect(() => parseSite(other)).toThrow();
+});
+
+it('preserves nested reading order across moves and resizing', () => {
+  const s = starter(),
+    p = s.pages[0];
+  const child = nest(p.grids, cells(p.grids)[0][0], [6, 6]);
+  place(p, section('Text', 'Right'), cells(p.grids)[child][1]);
+  place(p, section('Text', 'Left'), cells(p.grids)[child][0]);
+  expect(p.blocks.slice(1, 3).map((b) => b.heading)).toEqual(['Left', 'Right']);
+  expect(rows(p.grids)[0].size).toBe(3);
+  expect(shiftRow(p, 0, 2)).toBe(2);
+  expect(p.blocks.slice(-2).map((b) => b.heading)).toEqual(['Left', 'Right']);
+  const upgraded = parseSite(s);
+  expect(upgraded).toEqual({ ...s, version: 3 });
+  expect(parseSite(upgraded)).toEqual(upgraded);
+  expect(() => resize(p.grids[2], [12])).not.toThrow();
+  expect(balance([3, 6, 3], 1, 10)).toEqual([3, 8, 1]);
+  expect(balance([3, 6, 3], 0, 0)).toEqual([1, 8, 3]);
+});
+it('limits nested grid depth and validates saved templates', () => {
+  const s = starter(),
+    p = s.pages[0];
+  s.widgets = [{ name: 'CTA', block: { ...section('Button'), action: 1 } }];
+  expect(parseSite(s).widgets?.[0].block.action).toBeUndefined();
+  s.widgets.push({ name: 'cta', block: section('Text') });
+  expect(() => parseSite(s)).toThrow(/unique widget/);
+  delete s.widgets;
+  for (let i = 0; i < 4; i++) nest(p.grids, cells(p.grids)[i][0], [12]);
+  expect(() => parseSite(s)).toThrow(/four levels/);
 });

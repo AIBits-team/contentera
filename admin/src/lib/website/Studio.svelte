@@ -6,7 +6,7 @@
   import { imageSource } from '../studio/content';
   import Dialog from '../components/kit/Dialog.svelte';
   import Board from './Board.svelte';
-  import { cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
+  import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
   import {
@@ -38,33 +38,60 @@
     index = $state(0),
     part = $state(0),
     device = $state('Desktop'),
-    drag: number | Kind | null = null;
+    drag: number | Kind | Block | number[] | null = null;
   let mode = $state('A'),
     tab = $state('Widgets'),
     selected = $state(false),
     settings = $state(false),
     r = $state(0),
     c = $state(0),
-    custom = $state('3 6 3');
+    custom = $state('12'),
+    search = $state(''),
+    widgetName = $state('');
+  const symbols: Record<Kind, string> = {
+    Hero: '◩',
+    Text: '¶',
+    Articles: '▤',
+    Newsletter: '✉',
+    Heading: 'H',
+    Button: '↗',
+    Image: '▧'
+  };
+  function matches(name: string) {
+    return name.toLowerCase().includes(search.trim().toLowerCase());
+  }
+  function saveWidget() {
+    change((s) => {
+      s.widgets ??= [];
+      s.widgets.push({ name: widgetName, block: { ...current, action: undefined } });
+    });
+    if (!error) {
+      tab = 'Widgets';
+      widgetName = search = '';
+      settings = false;
+    }
+  }
+
   const spans = $derived(custom.trim().split(/[ ,]+/).map(Number));
   const page = $derived(site.pages[index]);
-  const grid = $derived(page.grids[Math.min(r, page.grids.length - 1)]);
-  const cell = $derived(
-    cells(page.grids)[Math.min(r, page.grids.length - 1)][Math.min(c, grid.counts.length - 1)]
-  );
+  const layoutRows = $derived(rows(page.grids));
+  const entry = $derived(layoutRows[Math.min(r, layoutRows.length - 1)]);
+  const grid = $derived(entry.grid);
+  const cell = $derived(entry.group[Math.min(c, grid.counts.length - 1)]);
   function pick(x: Cell) {
     r = x.r;
     c = x.c;
     selected = settings = false;
-    custom = page.grids[x.r].spans.join(' ');
+    custom = layoutRows[x.r].grid.spans.join(' ');
   }
   function choose(i: number) {
+    widgetName = '';
     part = i;
     pick(locate(page, i));
     selected = true;
     settings = mode === 'B';
   }
-  function beginDrag(e: DragEvent, value: number | Kind) {
+  function beginDrag(e: DragEvent, value: number | Kind | Block | number[]) {
     drag = value;
     e.dataTransfer?.setData('text/plain', String(value));
   }
@@ -79,25 +106,44 @@
     }
   }
   function drop(x: Cell, at?: number) {
-    if (drag !== null) insert(drag, x, at);
+    if (Array.isArray(drag)) inside(drag, x);
+    else if (drag !== null) insert(drag, x, at);
     drag = null;
   }
+  function inside(widths: number[], x = cell) {
+    let pos = 0;
+    change((s) => (pos = nest(s.pages[index].grids, x, widths)));
+    if (!error) {
+      pick(layoutRows[pos].group[0]);
+      tab = 'Widgets';
+    }
+  }
+  function adjust(pos: number, widths: number[]) {
+    change((s) => resize(rows(s.pages[index].grids)[pos].grid, widths));
+    if (!error) pick(layoutRows[pos].group[0]);
+  }
   function layout(widths: number[], replace = false) {
-    const pos = cell.r;
+    if (replace) {
+      adjust(cell.r, widths);
+      return;
+    }
+    let pos = 0;
     change((s) => {
       const grids = s.pages[index].grids;
-      if (replace) resize(grids[pos], widths);
-      else grids.splice(pos + 1, 0, row(widths));
+      const { siblings, index: i } = rows(grids)[cell.r];
+      const next = row(widths);
+      siblings.splice(i + 1, 0, next);
+      pos = rows(grids).findIndex((x) => x.grid === next);
     });
     if (!error) {
-      pick(cells(page.grids)[replace ? pos : pos + 1][0]);
+      pick(layoutRows[pos].group[0]);
       tab = 'Widgets';
     }
   }
   function reorder(to: number) {
-    const pos = cell.r;
-    change((s) => shiftRow(s.pages[index], pos, to));
-    pick(cells(page.grids)[to][0]);
+    let pos = 0;
+    change((s) => (pos = shiftRow(s.pages[index], cell.r, to)));
+    if (!error) pick(layoutRows[pos].group[0]);
   }
   function unlink(p: Site['pages'][number], i: number) {
     p.links.splice(i, 1);
@@ -180,7 +226,12 @@
   }
   function change(edit: (s: Site) => void) {
     const next = parseSite(site);
-    edit(next);
+    try {
+      edit(next);
+    } catch (e) {
+      error = String(e);
+      return;
+    }
     apply(next);
   }
   function undo() {
@@ -194,6 +245,7 @@
       c = restore ? prev.c : 0;
       part = restore ? prev.part : 0;
       normalize();
+      custom = grid.spans.join(' ');
       notice = 'Undone';
       error = '';
     }
@@ -235,6 +287,8 @@
     part = 0;
     r = c = 0;
     selected = settings = false;
+    search = widgetName = '';
+    custom = page.grids[0].spans.join(' ');
     view = 'editor';
     panel = '';
   }
@@ -417,6 +471,8 @@
               </option>{/each}
           </select>
         </label>
+        <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
+        <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
         <button
           disabled={page.blocks.length === 1}
           onclick={() => {
@@ -535,7 +591,14 @@
             active={selected ? part : -1}
             select={choose}
             {toolbar}
-            {pick}
+            {adjust}
+            pick={(x) => {
+              pick(x);
+              if (!x.count && !x.children.length) {
+                tab = 'Widgets';
+                panel = 'style';
+              }
+            }}
             start={beginDrag}
             {drop}
             target={cell.r + '-' + cell.c}
@@ -554,10 +617,14 @@
           </div>
           <strong>Grid {cell.r + 1} · Cell {cell.c + 1}</strong>
           {#if tab === 'Layout'}
-            <small>Add a grid below this one</small>
+            <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
             <div class="tiles">
               {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
-                <button onclick={() => layout(widths)}>
+                <button
+                  draggable="true"
+                  ondragstart={(e) => beginDrag(e, widths)}
+                  onclick={() => layout(widths)}
+                >
                   <span class="diagram">
                     {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
                   </span>{widths.join(' / ')}
@@ -567,7 +634,13 @@
               Use up to six whole numbers totaling 12.
             </small>
             <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
-            <button disabled={!valid(spans)} onclick={() => layout(spans, true)}>Resize current grid</button>
+            <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
+            <button
+              disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
+              onclick={() => layout(spans, true)}
+            >
+              Resize current grid
+            </button>
             <label>
               Spacing · {grid.gap}px<input
                 type="range"
@@ -575,33 +648,77 @@
                 max="64"
                 value={grid.gap}
                 onchange={(e) =>
-                  change((s) => (s.pages[index].grids[cell.r].gap = Number(e.currentTarget.value)))}
+                  change(
+                    (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
+                  )}
               />
             </label>
-            <button disabled={!cell.r} onclick={() => reorder(cell.r - 1)}>Move grid up</button>
-            <button disabled={cell.r === page.grids.length - 1} onclick={() => reorder(cell.r + 1)}>
+            <button disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
+            <button
+              disabled={entry.index === entry.siblings.length - 1}
+              onclick={() => reorder(entry.index + 1)}
+            >
               Move grid down
             </button>
             <button
               onclick={() => {
-                change((s) => s.pages[index].grids.splice(cell.r, 1));
+                change((s) => rows(s.pages[index].grids)[cell.r].siblings.splice(entry.index, 1));
                 pick(cells(page.grids)[0][0]);
               }}
-              disabled={grid.counts.some(Boolean)}
+              disabled={grid.counts.some(Boolean) || !!grid.children}
             >
               Remove empty grid
             </button>
           {:else}
+            <label>
+              Widget library<input type="search" placeholder="Search widgets" bind:value={search} />
+            </label>
             <small>Drag to a cell or click to insert here.</small>
             <div class="tiles">
-              {#each kinds as kind (kind)}<button
+              {#each kinds.filter(matches) as kind (kind)}<button
                   draggable="true"
                   ondragstart={(e) => beginDrag(e, kind)}
                   onclick={() => add(kind)}
                 >
-                  {kind}
+                  <span class="symbol" aria-hidden="true">{symbols[kind]}</span>{kind}
                 </button>{/each}
             </div>
+            <strong>Saved widgets</strong>
+            <small>
+              Reusable copies for this site. Page links are set separately. Published definitions are public.
+            </small>
+            {#each site.widgets ?? [] as w, i (i)}{#if matches(w.name)}
+                <div class="layer">
+                  <button
+                    draggable="true"
+                    ondragstart={(e) => beginDrag(e, w.block)}
+                    onclick={() => insert(w.block)}
+                  >
+                    {w.name}
+                  </button>
+                  <button
+                    aria-label={'Rename ' + w.name}
+                    onclick={() => {
+                      const name = window.prompt('Widget name', w.name);
+                      if (name) change((s) => (s.widgets![i].name = name));
+                    }}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    aria-label={'Remove ' + w.name}
+                    onclick={() => {
+                      if (window.confirm('Remove this template? Existing copies will stay.'))
+                        change((s) => s.widgets!.splice(i, 1));
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              {/if}{:else}<small>Open widget settings to save your first template.</small>{/each}
+            {#if !kinds.some(matches) && !site.widgets?.some((w) => matches(w.name))}<small>
+                No matching widgets
+              </small>{/if}
           {/if}
           <label>
             Editing tools<select
@@ -806,6 +923,13 @@
     padding: 9px 3px;
     font-size: 13px;
   }
+  .symbol {
+    display: block;
+    font-size: 19px;
+    font-weight: bold;
+    color: var(--accent);
+    line-height: 1.5;
+  }
   .tiles button[draggable] {
     cursor: grab;
   }
@@ -977,6 +1101,9 @@
     background: transparent;
   }
   .layer button:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
     margin-right: auto;
     cursor: grab;
   }
