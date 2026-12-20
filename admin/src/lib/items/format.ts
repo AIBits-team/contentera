@@ -1,8 +1,11 @@
+import { isRich, plain, imageSource } from '../studio/content';
 import { formatTimestamp } from '../datetime';
 
 /** Text for a table cell. */
 export function formatCell(value: unknown, type: string, max = 80): string {
   if (value === null || value === undefined) return '–';
+  if (imageSource(value)) return 'Image';
+  if (isRich(value)) value = plain(value);
   let text: string;
   if (type === 'boolean' || typeof value === 'boolean') text = value ? 'Yes' : 'No';
   else if (type === 'timestamp' && typeof value === 'string') text = formatTimestamp(value);

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Reading from '#lib/studio/Reading.svelte';
+  import { isRich } from '#lib/studio/content.ts';
   import { t } from '#lib/overview.ts';
   import type { Item } from '#lib/api/types.ts';
 
@@ -22,8 +24,8 @@
     <div class="field">
       <strong>{field}</strong>
       <dl>
-        <div><dt>{t('Published')}</dt><dd>{value(published, field)}</dd></div>
-        <div class="pending"><dt>{t('Pending')}</dt><dd>{value(pending, field)}</dd></div>
+        <div><dt>{t('Published')}</dt><dd>{#if isRich(published[field])}<Reading value={String(published[field])}/>{:else}{value(published, field)}{/if}</dd></div>
+        <div class="pending"><dt>{t('Pending')}</dt><dd>{#if isRich(pending[field])}<Reading value={String(pending[field])}/>{:else}{value(pending, field)}{/if}</dd></div>
       </dl>
     </div>
   {:else}

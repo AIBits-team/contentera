@@ -1,4 +1,9 @@
 <script lang="ts">
+  import Studio from '#lib/studio/Studio.svelte';
+  import Media from '#lib/studio/Media.svelte';
+  import Reading from '#lib/studio/Reading.svelte';
+  import { isRich, plain, type Picture } from '#lib/studio/content.ts';
+  import '#lib/studio/prose.css';
   import { tick } from 'svelte';
   import { formatTimestamp } from '#lib/datetime.ts';
   import { pickLabelField } from '#lib/items/labels.ts';
@@ -35,6 +40,7 @@
     item?: Item | null;
     /** Called with the saved item (after create or update). */
     onsaved: (item: Item, mode: 'create' | 'update') => void;
+    locked?: boolean;
     expectedVersion?: number;
     onediting?: (editing: boolean) => void;
     onconflict?: () => void;
@@ -42,7 +48,7 @@
     oncancel: () => void;
   }
 
-  let { collection, item = null, expectedVersion, onediting, onconflict, onsaved, ondeleted, oncancel }: Props = $props();
+  let { collection, locked = false, item = null, expectedVersion, onediting, onconflict, onsaved, ondeleted, oncancel }: Props = $props();
 
   const uid = $props.id();
   const mode = $derived(item ? 'update' : 'create');
@@ -63,6 +69,12 @@
   let deleting = $state(false);
   let deleteError = $state<string | null>(null);
 
+  let layout = $state<'Studio'|'Focus'|'Live preview'>('Studio');
+  let media = $state<Media>();
+  let cover=$state<Picture|null>(null);
+  let studio = $state<Studio>();
+  const body = $derived(fields.find(f=>f.kind==='textarea' && ['story','body','content'].includes(f.name)));
+  const studioEnabled = $derived(!!body && fields.some(f=>f.name==='title'));
   let preview = $state(false);
   const headline = $derived(pickLabelField(collection));
 
@@ -73,7 +85,7 @@
   }
 
   const prose = $derived(fields.filter(f => f.kind==='textarea' && ['summary','story','body','content'].includes(f.name)));
-  const words = $derived(prose.reduce((count,f) => count + (String(values[f.name] ?? '').match(/\S+/g)?.length ?? 0),0));
+  const words = $derived(prose.reduce((count,f) => count + (plain(values[f.name]).match(/\S+/g)?.length ?? 0),0));
   const dirty = $derived(isDirty(initial, values) || relationsDirty(initialRelations, relationValues));
   const invalidCount = $derived(Object.keys(errors).length + Object.keys(relationErrors).length);
 
@@ -94,6 +106,10 @@
     general = [];
     errors = validateValues(fields, values);
     relationErrors = validateRelationValues(relations, relationValues);
+    if (studioEnabled && new TextEncoder().encode(JSON.stringify(values)).length > 1800000) {
+      general=['This entry is too large to save. Remove an image or choose a smaller file.'];
+      return;
+    }
     if (invalidCount > 0) {
       focusFirst([...Object.keys(errors), ...Object.keys(relationErrors).map((name) => 'rel-' + name)]);
       return;
@@ -139,24 +155,7 @@
   }
 </script>
 
-<form onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${collection.name} item` : `Edit ${collection.name} item`}>
-  <div class="toolbar">
-    <div class="tabs" role="group" aria-label="Entry view">
-      <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>Edit</button>
-      <button type="button" aria-pressed={preview} onclick={()=>preview=true}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
-    </div>
-    <span class="state" class:dirty role="status">{dirty ? 'Unsaved changes' : item ? 'Saved' : 'New entry'}</span>
-    <button type="submit" class="primary" disabled={busy || (mode === 'update' && !dirty)} data-testid="save-item">
-      {busy ? 'Saving…' : mode === 'create' ? (collection.workflow === 'draft_publish' ? 'Save draft' : 'Create entry') : collection.workflow === 'draft_publish' && item?.status==='draft' ? 'Save draft' : 'Save changes'}
-    </button>
-  </div>
-  <div class="paper">
-  {#if fields.length === 0 && relations.length === 0}
-    <p class="muted">This collection has no fields yet.</p>
-  {/if}
-
-  <div class="fields">
-    {#if preview}
+{#snippet reader()}
       <article aria-label="Entry preview">
         <p class="kicker">{collection.name.replaceAll('_',' ')}</p>
         <h2>{(headline && values[headline]) || 'Untitled entry'}</h2>
@@ -165,7 +164,7 @@
           {#if f.name !== headline && value !== '' && value !== undefined}
             <div class="reading" class:lead={f.name==='summary'}>
               {#if !['summary','story','body'].includes(f.name)}<strong>{f.name.replaceAll('_',' ')}</strong>{/if}
-              <p>{display(value,f.kind)}</p>
+              {#if isRich(value)}<Reading {value}/>{:else}<p>{display(value,f.kind)}</p>{/if}
             </div>
           {/if}
         {/each}
@@ -173,9 +172,56 @@
           <p class="muted">Start writing in Edit to see your entry here.</p>
         {/if}
       </article>
+{/snippet}
+
+<form class:writing={studioEnabled && !preview} class:focus={studioEnabled && layout==='Focus' && !preview}
+  class:live={studioEnabled && layout==='Live preview' && !preview} onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${collection.name} item` : `Edit ${collection.name} item`}>
+  <div class="toolbar">
+    <div class="tabs" role="group" aria-label="Entry view">
+      <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>Edit</button>
+      <button type="button" aria-pressed={preview} onclick={()=>preview=true}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
+    </div>
+    {#if studioEnabled && !preview}
+      <select aria-label="Writing mode" bind:value={layout}>
+        <option>Studio</option><option>Focus</option><option>Live preview</option>
+      </select>
+      <button type="button" disabled={busy || locked} onclick={()=>media?.show()}>Media</button>
+    {/if}
+    <span class="state" class:dirty role="status">{dirty ? 'Unsaved changes' : item ? 'Saved' : 'New entry'}</span>
+    <button type="submit" class="primary" disabled={busy || (mode === 'update' && !dirty)} data-testid="save-item">
+      {busy ? 'Saving…' : mode === 'create' ? (collection.workflow === 'draft_publish' ? 'Save draft' : 'Create entry') : collection.workflow === 'draft_publish' && item?.status==='draft' ? 'Save draft' : 'Save changes'}
+    </button>
+  </div>
+  <div class="page-grid">
+  <div class="paper">
+  {#if fields.length === 0 && relations.length === 0}
+    <p class="muted">This collection has no fields yet.</p>
+  {/if}
+
+  <div class="fields">
+    {#if preview}
+      {@render reader()}
     {:else}
+    {#if studioEnabled}
+<div class="cover">    <button type="button" disabled={busy || locked} onclick={()=>media?.show('cover')}>{cover?'Change cover':'+ Add cover'}</button>
+
+  {#if cover}
+    <figure><img src={cover.src} alt={cover.alt}/>
+
+      <button type="button" disabled={busy || locked} onclick={()=>media?.show('cover',cover??undefined)}>Edit cover</button>
+      <button type="button" disabled={busy || locked} onclick={()=>{studio?.removeCover()}}>Remove cover</button>
+      <figcaption>{cover.caption}</figcaption>
+    </figure>
+  {/if}
+</div>
+{/if}
     {#each fields as f (f.name)}
-      <FieldInput field={f} {values} error={errors[f.name]} {uid} disabled={busy} />
+      {#if studioEnabled && f.name===body?.name}
+        <Studio bind:cover bind:this={studio} {media} value={String(values[f.name]??'')} change={next=>values[f.name]=next}
+          label={f.name} id={uid+'-'+f.name} required={f.required} disabled={busy || locked} error={errors[f.name]}/>
+      {:else}
+        <FieldInput field={f} {values} error={errors[f.name]} {uid} disabled={busy} />
+      {/if}
     {/each}
     {/if}
     {#each relations as rf (rf.relation.name)}
@@ -202,6 +248,14 @@
 
   {#if prose.length}
     <div class="metrics">{words} {words===1?'word':'words'}{#if words>0} · {Math.ceil(words/220)} min read{/if}</div>
+  {/if}
+  </div>
+  {#if studioEnabled && !preview}
+    <Media bind:this={media} compact={layout!=='Studio'} disabled={busy || locked}
+      insert={(picture,where)=>studio?.insert(picture,where)}/>
+    {#if layout==='Live preview'}
+      <div class="paper proof"><strong>Reader preview</strong>{@render reader()}</div>
+    {/if}
   {/if}
   </div>
   {#if item}
@@ -237,6 +291,26 @@
 </ConfirmDialog>
 
 <style>
+  .cover {position:relative}
+  .cover:has(img) > button {position:absolute;right:12px;top:12px;background:var(--surface)}
+  .cover figure { margin:0 }
+  .cover img { display:block;width:100%;max-height:260px;object-fit:cover;border-radius:14px }
+  .cover button { padding:6px 10px;font-size:14px;color:var(--accent);background:transparent;border:none }
+
+  .page-grid { display:grid; gap:18px; grid-template-columns:minmax(0,1fr); align-items:start }
+  .paper { min-width:0 }
+  .writing .paper { padding:26px }
+  .proof { position:sticky; top:86px; max-height:calc(100vh - 110px); overflow:auto }
+  .proof > strong { display:block; margin-bottom:22px; color:var(--text-muted); font-size:var(--text-sm) }
+  .focus { max-width:850px; margin:auto }
+  @container (min-width:750px) {
+    .writing:not(.focus) .page-grid { grid-template-columns:minmax(0,1fr) 310px }
+    .writing.live .page-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  }
+  @container (max-width:749px) {
+    .proof { position:static; max-height:none }
+  }
+
   form { min-width:0; grid-template-columns:minmax(0,1fr); container-type:inline-size }
   .paper { border:1px solid var(--border); background:var(--surface); border-radius:18px;  box-shadow:var(--shadow) }
   .toolbar,.tabs { display:flex; align-items:center; gap:10px }
