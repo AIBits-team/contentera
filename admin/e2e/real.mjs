@@ -22,7 +22,7 @@ import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { relationFlow } from './relations.mjs';
-import { websiteFlow } from './website.mjs';
+import { generatorFlow, websiteFlow } from './website.mjs';
 import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
@@ -642,6 +642,10 @@ await step('Website Studio connects pages, tests navigation and separates saved 
   await portal('User');
   await page.getByRole('link', { name: 'Website Studio' }).click();
   await websiteFlow(page,shot);
+});
+
+await step('Generate, navigate, edit and reopen a multi-page website', async () => {
+  await generatorFlow(page, origin);
 });
 
 await step('collection builder: flex and hybrid mode, promotion to typed', async () => {

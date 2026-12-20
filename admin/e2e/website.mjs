@@ -154,3 +154,56 @@ export async function websiteFlow(page, shot) {
   await page.getByRole('link', { name: /Contentera/ }).click();
   await page.getByRole('group', { name: 'Portal' }).waitFor();
 }
+
+// Exercise the generation wizard with deterministic local-model frames and real site storage.
+export async function generatorFlow(page, origin) {
+  const endpoint = '**/agent/model';
+  const btn = (name) => page.getByRole('button', {name,exact:true}).first();
+  let requests = 0;
+  const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type' };
+  await page.route(endpoint, async route => {
+    const method = route.request().method();
+    if (method === 'OPTIONS') return route.fulfill({status:204,headers});
+    if (method === 'GET') return route.fulfill({headers,json:{model:'website fixture'}});
+    const input = route.request().postDataJSON();
+    const context = JSON.parse(input.messages[0].content[0].text);
+    requests++;
+    const data = context.page ? {
+      headline: 'Welcome to '+context.page.name, intro: context.page.goal, width: 8,
+      rows:[{spans:[6,6],widgets:['City','Forest'].map(heading=>({kind:'Card',heading,text:'A local guide'}))}]
+    } : {name:'Cedar Trails',pages:['Home','Guides','About'].map(name=>({name,goal:'Explore '+name}))};
+    const frames = [{type:'content_block_delta',delta:{type:'text_delta',text:JSON.stringify(data)}},{type:'message_stop'}];
+    await route.fulfill({headers,contentType:'text/event-stream',body:frames.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});
+  });
+  try {
+    await page.getByRole('link',{name:'Website Studio'}).click();
+    await page.locator('#brief').fill('Build a walking guide.');
+    await btn('Create site plan').click();
+    await page.getByLabel('Main button').first().selectOption({label:'About'});
+    await btn('Generate website').click();
+    await btn('Open in Studio').waitFor();
+    await btn('Phone preview').click();
+    await page.locator('.preview .phone').waitFor();
+    await btn('Regenerate this page').click();
+    await btn('Open in Studio').waitFor();
+    assert.equal(requests,5);
+    await btn('Open in Studio').click();
+    await btn('Open Home').click();
+    await page.getByRole('textbox',{name:'Heading 2',exact:true}).fill('A hand-edited headline');
+    await btn('← Map').click();
+    await btn('▷ Test flow').click();
+    await btn('About →').click();
+    await page.getByRole('heading',{name:'Welcome to About'}).waitFor();
+    await btn('Exit preview').click();
+    await btn('Save draft').click();
+    await btn('Back to websites').click();
+    await page.getByRole('button',{name:/Cedar Trails/}).first().click();
+    await btn('Open Home').click();
+    await page.getByText('A hand-edited headline',{exact:true}).waitFor();
+    await btn('Back to websites').click();
+    await page.getByRole('link',{name:/Contentera/}).click();
+    await page.getByRole('group',{name:'Portal'}).waitFor();
+  } finally {
+    await page.unroute(endpoint);
+  }
+}

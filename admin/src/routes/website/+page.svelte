@@ -7,7 +7,10 @@
   import PlanView from '#lib/components/PlanView.svelte';
   import { collection, schema, starter, makePage } from '#lib/website/site.ts';
   import { loadSite, type Loaded } from '#lib/website/storage.ts';
+  import Generator from '#lib/website/Generator.svelte';
+  import type { Site } from '#lib/website/site.ts';
   import Studio from '#lib/website/Studio.svelte';
+  let generated = $state.raw<Site | null>(null);
   let busy = $state(true),
     error = $state(''),
     ready = $state(false),
@@ -77,11 +80,14 @@
 {#if editing}
   <Studio
     initial={loaded}
-    initialSite={loaded?.site ?? (sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] })}
+    initialSite={loaded?.site ??
+      generated ??
+      (sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] })}
     name={loaded?.name ?? name.trim()}
     close={() => {
       editing = false;
       loaded = null;
+      generated = null;
       offset = 0;
       void run(list);
     }}
@@ -95,15 +101,24 @@
       <button onclick={() => run(list)}>Retry</button>{/if}
     {#if busy}<p role="status">Loading websites…</p>
     {:else if ready}
+      <Generator
+        open={(site, title) => {
+          generated = site;
+          name = title;
+          editing = true;
+        }}
+      />
       <div class="card">
-        <h2>New website</h2>
+        <h2>Start manually</h2>
         <label>Site name<input maxlength="64" bind:value={name} /></label>
         <label>
           Start with<select bind:value={sample}>
             <option value={true}>Kyoto travel guide · 5 pages</option><option value={false}>One page</option>
           </select>
         </label>
-        <button class="primary" disabled={!name.trim()} onclick={() => (editing = true)}>Open storyboard</button>
+        <button class="primary" disabled={!name.trim()} onclick={() => (editing = true)}>
+          Open storyboard
+        </button>
       </div>
       <h2>Saved websites</h2>
       {#each sites.slice(0, 20) as site, k (k)}
@@ -130,11 +145,13 @@
         <div class="card">
           <h2>Enable Website Studio</h2>
           <p>
-            This creates a collection named studio_sites. Each website is a single versioned item. Public access
-            stays under your role settings.
+            This creates a collection named studio_sites. Each website is a single versioned item. Public
+            access stays under your role settings.
           </p>
           {#if plan}<PlanView {plan} />{/if}
-          <button class="primary" onclick={setup}>{plan ? 'Create website collection' : 'Preview setup'}</button>
+          <button class="primary" onclick={setup}>
+            {plan ? 'Create website collection' : 'Preview setup'}
+          </button>
         </div>
       {:else}<p>Ask your administrator to enable Website Studio and grant access to studio_sites.</p>{/if}
     {/if}
@@ -142,6 +159,9 @@
 {/if}
 
 <style>
+  .start:has(:global(.wizard.planning)) > :global(.wizard) ~ :global(*) {
+    display: none;
+  }
   .start {
     max-width: 820px;
     margin: 5vh auto;

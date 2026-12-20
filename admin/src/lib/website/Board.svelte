@@ -195,7 +195,7 @@
           <button aria-label={'Settings for ' + p.name} onclick={() => settings(i)}>•••</button>
         </div>
         <button class="thumb" aria-label={'Open ' + p.name} onclick={() => open(i)}>
-          <span>{p.blocks[0].heading}</span><img src={art[i % 4]} alt="" />
+          <span>{p.blocks.find(b=>b.kind!=='Header')?.heading??p.name}</span><img src={art[i % 4]} alt="" />
         </button>
         <div class="row">
           <button onclick={() => connect(i)}>↗ {p.links.length} links</button><button
