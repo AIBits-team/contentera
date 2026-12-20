@@ -114,8 +114,22 @@
 {/if}
 {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 {#if liveItem && editable}
+  <div class="workspace">
+  {#key generation}
+    <fieldset disabled={busy || conflict}>
+      <ItemForm {collection} item={editable} expectedVersion={typed ? draft?.version ?? 0 : undefined}
+        onsaved={() => { notice = 'Changes saved.'; void refresh(); }}
+        onediting={(value) => { editing = value; }}
+        onconflict={() => { conflict = true; }}
+        oncancel={onback} ondeleted={onback} />
+    </fieldset>
+  {/key}
+  <aside>
   <section class="card" aria-label="Publishing">
-    {#if typeof liveItem.status === 'string'}<p>Status <strong class="tag">{liveItem.status}</strong></p>{/if}
+    <h2>Publishing</h2>
+    {#if typeof liveItem.status === 'string'}<p class="status">Status <strong class="tag">{liveItem.status}</strong></p>{/if}
+    {#if editing}<p class="muted">Save your edits before publishing.</p>
+    {:else if liveItem.status === 'draft'}<p class="muted">This draft hasn’t been published yet.</p>{/if}
     {#if draft}
       <div class="review">
         <div class="line" role="status">
@@ -158,15 +172,6 @@
       {/if}
     {/if}
   </section>
-  {#key generation}
-    <fieldset disabled={busy || conflict}>
-      <ItemForm {collection} item={editable} expectedVersion={typed ? draft?.version ?? 0 : undefined}
-        onsaved={() => { notice = 'Changes saved.'; void refresh(); }}
-        onediting={(value) => { editing = value; }}
-        onconflict={() => { conflict = true; }}
-        oncancel={onback} ondeleted={onback} />
-    </fieldset>
-  {/key}
   {#if historyError}<p role="status">Revision history unavailable. {historyError}</p>{/if}
   {#if revisions.length}
     <details><summary>Recent revisions</summary>
@@ -175,6 +180,8 @@
       {/each}</ol>
     </details>
   {/if}
+  </aside>
+  </div>
 {:else if busy}
   <p role="status">Loading item workflow…</p>
 {/if}
@@ -193,8 +200,29 @@
 {/if}
 
 <style>
+  .workspace { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) minmax(270px,30%); align-items:start }
+  aside { min-width:0; display:grid; gap:16px; overflow-wrap:anywhere }
+  .workspace section { gap:16px; border-radius:18px; padding:22px; justify-items:stretch }
+  .workspace section > :global(button) { width:100% }
+  h2 { margin:0; font-size:1.08rem }
+  .status { display:flex; justify-content:space-between; align-items:center }
+  .tag { color:var(--accent); text-transform:capitalize; padding:4px 11px; background:color-mix(in srgb,var(--accent) 10%,transparent); border:0 }
+  .tag::before { content:'●'; font-size:10px; margin-right:6px }
+  .muted { font-size:var(--text-sm) }
+  .workspace aside { padding-top:10px }
+  .workspace section > details { border-top:1px solid var(--border); padding-top:14px }
+  .workspace section > :global(button) { border-radius:10px }
+
+  p { margin:0 }
+  details { min-width:0; font-size:var(--text-sm) }
+  summary { cursor:pointer; font-weight:600 }
+  form { padding-top:12px; min-width:0 }
+  form label,form input { max-width:100%; min-width:0; width:100% }
+  form input { margin-top:4px }
+  @media(max-width:72rem) { .workspace { grid-template-columns:minmax(0,1fr) } }
+
   section, form { display: grid; gap: var(--space-2); justify-items: start; }
-  fieldset { border: 0; margin: var(--space-3) 0; padding: 0; min-width: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
   section { grid-template-columns: minmax(0, 1fr); }
   .review { width: 100%; overflow-wrap: anywhere; }
   .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

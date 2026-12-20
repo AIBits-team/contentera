@@ -55,9 +55,10 @@
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href="/content/{name}">{name}</a> <span aria-hidden="true">/</span> <span aria-current="page">Edit item</span>
+  <a href="/content/{name}">← {name.replaceAll('_',' ')}</a>
+  {#if item && collection}<a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
 </nav>
-<h1>Edit {name} item</h1>
+<h1>Edit entry</h1>
 
 {#if loading && !item}
   <p class="muted" role="status">Loading…</p>
@@ -70,7 +71,7 @@
 {:else if error}
   <Alert tone="danger">{error}</Alert>
 {:else if item && collection}
-  <a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>
+
   {#if collection.workflow === 'draft_publish'}
     {#key JSON.stringify([name, id, collection.mode])}
       <WorkflowEditor {collection} {item} onback={() => goto(`/content/${name}`)} />
@@ -96,7 +97,15 @@
 {/if}
 
 <style>
+  .crumbs a:first-child { font-weight:600; text-transform:capitalize }
+  h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .crumbs {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+
     font-size: var(--text-sm);
     margin-bottom: var(--space-2);
     color: var(--text-muted);
