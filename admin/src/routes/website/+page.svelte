@@ -77,7 +77,7 @@
 {#if editing}
   <Studio
     initial={loaded}
-    initialSite={loaded?.site ?? (sample ? starter() : { version: 1, pages: [makePage('Home', '/', 0)] })}
+    initialSite={loaded?.site ?? (sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] })}
     name={loaded?.name ?? name.trim()}
     close={() => {
       editing = false;

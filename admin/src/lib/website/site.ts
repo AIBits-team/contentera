@@ -1,3 +1,4 @@
+import { migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
 export const schema: CreateCollectionInput = {
@@ -10,9 +11,16 @@ export const schema: CreateCollectionInput = {
     { name: 'document', type: 'json' }
   ]
 };
-export const kinds = ['Hero', 'Text', 'Articles', 'Newsletter'] as const;
+export const kinds = ['Hero', 'Text', 'Articles', 'Newsletter', 'Heading', 'Button', 'Image'] as const;
 export type Kind = (typeof kinds)[number];
-export type Block = { kind: Kind; heading: string; text: string; color: string; image: string };
+export type Block = {
+  kind: Kind;
+  heading: string;
+  text: string;
+  color: string;
+  image: string;
+  action?: number;
+};
 export type Link = { label: string; to: string };
 export type WebPage = {
   id: string;
@@ -22,8 +30,9 @@ export type WebPage = {
   y: number;
   links: Link[];
   blocks: Block[];
+  grids: Grid[];
 };
-export type Site = { version: 1; pages: WebPage[] };
+export type Site = { version: 2; pages: WebPage[] };
 export function section(kind: Kind, heading: string = kind): Block {
   return {
     kind,
@@ -41,6 +50,7 @@ export function makePage(name: string, path: string, i: number, id = crypto.rand
     x: i === 0 ? 0 : 410 + ((i - 1) % 2) * 410,
     y: i === 0 ? 139 : Math.floor((i - 1) / 2) * 280,
     links: [],
+    grids: migrate([section('Hero')]),
     blocks: [section('Hero', name)]
   };
 }
@@ -60,7 +70,7 @@ export function starter(): Site {
   ];
   pages[1].links = [{ label: 'Read article', to: pages[2].id }];
   pages[3].links = [{ label: 'Continue', to: pages[4].id }];
-  return { version: 1, pages };
+  return parseSite({ version: 1, pages });
 }
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
@@ -88,11 +98,16 @@ export function parseBlock(raw: unknown): Block {
   str(image, 80, true);
   check(/^#[0-9a-f]{6}$/i.test(color), 'Choose a valid color.');
   check(!image || /^[a-z0-9_-]+$/i.test(image), 'Use a library image.');
+  const action = record(raw).action;
+  if (kind === 'Button' && action !== undefined) {
+    check(typeof action === 'number' && Number.isInteger(action) && action >= 0, 'Invalid button action.');
+    return { kind, heading, text, color, image, action };
+  }
   return { kind: kind as Kind, heading, text, color, image };
 }
 export function parseSite(raw: unknown): Site {
   const site = record(raw);
-  check(site.version === 1, 'Unsupported website format.');
+  check(site.version === 1 || site.version === 2, 'Unsupported website format.');
   const ids = new Set<string>(),
     paths = new Set<string>();
   const pages = list(site.pages, 50).map((value) => {
@@ -111,7 +126,9 @@ export function parseSite(raw: unknown): Site {
     );
     ids.add(id);
     paths.add(path);
-    const parts = list(blocks, 24).map(parseBlock);
+    const parts = list(blocks, 120).map(parseBlock);
+    for (const b of parts)
+      if (b.action !== undefined) check(b.action < list(links, 16).length, 'Choose an existing action.');
     check(parts.length, 'Keep at least one section.');
     return {
       id,
@@ -120,6 +137,7 @@ export function parseSite(raw: unknown): Site {
       x,
       y,
       blocks: parts,
+      grids: site.version === 1 ? migrate(parts) : parseGrids(record(value).grids, parts.length),
       links: list(links, 16).map((l) => {
         const { label, to } = record(l);
         str(label, 60);
@@ -132,7 +150,7 @@ export function parseSite(raw: unknown): Site {
   for (const p of pages)
     for (const link of p.links)
       check(ids.has(link.to) && p.id !== link.to, 'Choose an existing destination on another page.');
-  const result: Site = { version: 1, pages };
+  const result: Site = { version: 2, pages };
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -166,6 +184,7 @@ export function summary(a: Site, b: Site) {
           (p.links.map((l) => l.label + ' (' + b.pages.find((t) => t.id === l.to)?.name + ')').join(', ') ||
             'none')
       );
+    if (JSON.stringify(prev.grids) !== JSON.stringify(p.grids)) changes.push('Change layout on ' + p.name);
     if (JSON.stringify(prev.blocks) !== JSON.stringify(p.blocks)) changes.push('Edit sections on ' + p.name);
     if (prev.x !== p.x || prev.y !== p.y) changes.push('Reposition ' + p.name);
   }
