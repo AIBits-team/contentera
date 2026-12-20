@@ -35,6 +35,7 @@
   let signingOut = $state(false);
 
   const path = $derived(page.url.pathname);
+  const publicSite = $derived(page.route.id === '/sites/[id]/[...path]');
   const onLogin = $derived(path === LOGIN_PATH);
   const signedIn = $derived(auth.status === 'authenticated');
 
@@ -50,7 +51,7 @@
 
   // Route guard: anonymous visitors go to the login page, signed-in users leave it.
   $effect(() => {
-    if (auth.status === 'loading') return;
+    if (publicSite || auth.status === 'loading') return;
     if (auth.status === 'anonymous' && !onLogin) {
       void goto(loginUrl(page.url.pathname, page.url.search), { replace: true });
     } else if (signedIn && onLogin) {
@@ -117,7 +118,9 @@
   </div>
 {/if}
 
-{#if onLogin}
+{#if publicSite || (path === '/website' && signedIn && auth.hasAppAccess)}
+  <main id="main" class="guided" tabindex="-1">{@render children()}</main>
+{:else if onLogin}
   <main id="main" class="bare" tabindex="-1">
     {@render children()}
   </main>

@@ -1,0 +1,174 @@
+import type { CreateCollectionInput } from '../api/types';
+export const collection = 'studio_sites';
+export const schema: CreateCollectionInput = {
+  name: collection,
+  workflow: 'draft_publish',
+  mode: 'typed',
+  description: 'Website Studio. One site per item. Publish the complete graph together.',
+  fields: [
+    { name: 'name', type: 'string' },
+    { name: 'document', type: 'json' }
+  ]
+};
+export const kinds = ['Hero', 'Text', 'Articles', 'Newsletter'] as const;
+export type Kind = (typeof kinds)[number];
+export type Block = { kind: Kind; heading: string; text: string; color: string; image: string };
+export type Link = { label: string; to: string };
+export type WebPage = {
+  id: string;
+  name: string;
+  path: string;
+  x: number;
+  y: number;
+  links: Link[];
+  blocks: Block[];
+};
+export type Site = { version: 1; pages: WebPage[] };
+export function section(kind: Kind, heading: string = kind): Block {
+  return {
+    kind,
+    heading,
+    text: kind === 'Hero' ? 'A local guide to quiet streets and riverside walks.' : '',
+    color: kind === 'Hero' ? '#fcf1dd' : kind === 'Newsletter' ? '#194b40' : '#ffffff',
+    image: ''
+  };
+}
+export function makePage(name: string, path: string, i: number, id = crypto.randomUUID() as string): WebPage {
+  return {
+    id,
+    name,
+    path,
+    x: i === 0 ? 0 : 410 + ((i - 1) % 2) * 410,
+    y: i === 0 ? 139 : Math.floor((i - 1) / 2) * 280,
+    links: [],
+    blocks: [section('Hero', name)]
+  };
+}
+export function starter(): Site {
+  const pages = ['Home', 'Travel guides', 'Article', 'Newsletter', 'Thank you'].map((n, i) =>
+    makePage(n, ['/', '/guides', '/story', '/newsletter', '/thanks'][i], i)
+  );
+  pages[0].blocks[0].heading = 'Kyoto, slowly.';
+  pages[0].blocks.push(section('Articles', 'Notes from Kyoto'), section('Newsletter', 'Letters from Kyoto'));
+  pages[1].blocks.push(section('Articles', 'Recent stories'));
+  pages[2].blocks.push(section('Text', 'A day by the river'));
+  pages[3].blocks[0].text = 'Follow the link to see a sample confirmation page. No email is collected.';
+  pages[4].blocks[0].text = 'Thanks for visiting.';
+  pages[0].links = [
+    { label: 'Explore guides', to: pages[1].id },
+    { label: 'Subscribe', to: pages[3].id }
+  ];
+  pages[1].links = [{ label: 'Read article', to: pages[2].id }];
+  pages[3].links = [{ label: 'Continue', to: pages[4].id }];
+  return { version: 1, pages };
+}
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new Error(message);
+}
+function str(v: unknown, max = 120, optional = false): asserts v is string {
+  check(
+    typeof v === 'string' && v.length <= max && (optional || v.trim()),
+    'Enter text up to ' + max + ' characters.'
+  );
+}
+function list(v: unknown, max: number): unknown[] {
+  check(Array.isArray(v) && v.length <= max, 'Expected a list with at most ' + max + ' entries.');
+  return v;
+}
+function record(v: unknown): Record<string, unknown> {
+  check(v !== null && typeof v === 'object' && !Array.isArray(v), 'Invalid document.');
+  return v as Record<string, unknown>;
+}
+export function parseBlock(raw: unknown): Block {
+  const { kind, heading, text, color, image } = record(raw);
+  check(kinds.includes(kind as Kind), 'Unknown section.');
+  str(heading, 240);
+  str(text, 12000, true);
+  str(color, 7);
+  str(image, 80, true);
+  check(/^#[0-9a-f]{6}$/i.test(color), 'Choose a valid color.');
+  check(!image || /^[a-z0-9_-]+$/i.test(image), 'Use a library image.');
+  return { kind: kind as Kind, heading, text, color, image };
+}
+export function parseSite(raw: unknown): Site {
+  const site = record(raw);
+  check(site.version === 1, 'Unsupported website format.');
+  const ids = new Set<string>(),
+    paths = new Set<string>();
+  const pages = list(site.pages, 50).map((value) => {
+    const { id, name, path, x, y, links, blocks } = record(value);
+    str(id, 80);
+    str(name, 64);
+    str(path, 180);
+    check(/^[a-z0-9_-]+$/i.test(id) && !ids.has(id), 'Invalid or duplicate page ID.');
+    check(
+      (path === '/' || /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(path)) && !paths.has(path),
+      'Choose a unique lowercase path, such as /about.'
+    );
+    check(
+      typeof x === 'number' && typeof y === 'number' && Math.abs(x) <= 50000 && Math.abs(y) <= 50000,
+      'Invalid page position.'
+    );
+    ids.add(id);
+    paths.add(path);
+    const parts = list(blocks, 24).map(parseBlock);
+    check(parts.length, 'Keep at least one section.');
+    return {
+      id,
+      name,
+      path,
+      x,
+      y,
+      blocks: parts,
+      links: list(links, 16).map((l) => {
+        const { label, to } = record(l);
+        str(label, 60);
+        str(to, 80);
+        return { label, to };
+      })
+    };
+  });
+  check(pages[0]?.path === '/', 'The first page must use the home path /.');
+  for (const p of pages)
+    for (const link of p.links)
+      check(ids.has(link.to) && p.id !== link.to, 'Choose an existing destination on another page.');
+  const result: Site = { version: 1, pages };
+  check(
+    new TextEncoder().encode(JSON.stringify(result)).length < 800000,
+    'Website exceeds 800 KB. Shorten the page content.'
+  );
+  return result;
+}
+export function unreachable(site: Site) {
+  const seen = new Set<string>();
+  function visit(p: WebPage) {
+    if (seen.has(p.id)) return;
+    seen.add(p.id);
+    for (const l of p.links) visit(site.pages.find((v) => v.id === l.to)!);
+  }
+  visit(site.pages[0]);
+  return site.pages.filter((p) => !seen.has(p.id));
+}
+export function summary(a: Site, b: Site) {
+  const changes: string[] = [];
+  for (const p of b.pages) {
+    const prev = a.pages.find((v) => v.id === p.id);
+    if (!prev) {
+      changes.push('Add ' + p.name + ' at ' + p.path);
+      continue;
+    }
+    if (prev.name !== p.name || prev.path !== p.path)
+      changes.push('Rename or move ' + prev.name + ' to ' + p.name + ' (' + p.path + ')');
+    if (JSON.stringify(prev.links) !== JSON.stringify(p.links))
+      changes.push(
+        p.name +
+          ' links → ' +
+          (p.links.map((l) => l.label + ' (' + b.pages.find((t) => t.id === l.to)?.name + ')').join(', ') ||
+            'none')
+      );
+    if (JSON.stringify(prev.blocks) !== JSON.stringify(p.blocks)) changes.push('Edit sections on ' + p.name);
+    if (prev.x !== p.x || prev.y !== p.y) changes.push('Reposition ' + p.name);
+  }
+  for (const p of a.pages) if (!b.pages.some((v) => v.id === p.id)) changes.push('Remove ' + p.name);
+  return changes;
+}
