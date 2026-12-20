@@ -21,9 +21,9 @@ function compare(before: Record<string, unknown>, after: Record<string, unknown>
 
 it('shows only fields reported by the server, in published and pending order', () => {
   expect(compare({ title: 'old', secret: 'hidden' }, { title: 'new', secret: 'private' }, ['title']))
-    .toEqual(['"old"', '"new"']);
+    .toEqual(['old', 'new']);
   expect(document.body.textContent).not.toMatch(/secret|hidden|private/);
-  expect([...document.querySelectorAll('dt')].map(node => node.textContent)).toEqual(['Published', 'Pending']);
+  expect([...document.querySelectorAll('dt')].map(node => node.textContent)).toEqual(['What readers see now', 'Your update']);
 });
 
 it('distinguishes empty, missing, null and falsy values', () => {
@@ -41,4 +41,26 @@ it('explains an empty comparison without exposing hidden values', () => {
   expect(compare({}, { body: 'hidden' }, [])).toEqual([]);
   expect(document.body.textContent).toContain('No changed fields are visible');
   expect(document.body.textContent).not.toContain('hidden');
+});
+
+it('highlights only replaced words across formatted text and strips unsafe content', () => {
+  const marker = '<!--contentera:studio-v1-->';
+  compare({ story: marker + '<p>A <strong>quiet</strong> walk</p>' },
+    { story: marker + '<p>A <em>sunny</em> walk</p><script>bad()</script>' }, ['story']);
+  expect(document.querySelector('strong del')?.textContent).toBe('quiet');
+  expect(document.querySelector('em ins')?.textContent).toBe('sunny');
+  expect(document.body.textContent).not.toContain('bad()');
+});
+
+it('retains the cover and caption when only media changes', () => {
+  const story = '<!--contentera:studio-v1--><figure><img src="data:image/png;base64,AAAA" alt="River"><figcaption>Kyoto</figcaption></figure>';
+  compare({ story }, { story: story.replace('River', 'Bridge') }, ['story']);
+  expect([...document.images].map(img => img.alt)).toEqual(['River', 'Bridge']);
+  expect(document.body.textContent).toContain('wording is unchanged');
+});
+
+it('keeps long revisions readable without an unbounded comparison', () => {
+  const story = 'x'.repeat(100001);
+  expect(compare({ story }, { story: 'new' }, ['story'])).toEqual([story, 'new']);
+  expect(document.body.textContent).toContain('without highlights');
 });
