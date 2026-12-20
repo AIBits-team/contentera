@@ -1,3 +1,4 @@
+import type { Options } from './catalog';
 import { createClient, baseUrl, mockFetch, isMock } from '../api';
 import { imageSource } from '../studio/content';
 import { library } from '../studio/media';
@@ -21,10 +22,46 @@ export async function articles() {
     fields: ['title', 'summary'],
     totalCount: false
   });
-  return data.map((row) => ({ title: String(row.title ?? ''), summary: String(row.summary ?? '').slice(0, 320) }));
+  return data.map((row) => ({
+    title: String(row.title ?? ''),
+    summary: String(row.summary ?? '').slice(0, 320)
+  }));
 }
 export async function picture(id: string) {
   const item = await guest.getItem(library, id);
   if (!imageSource(item.picture)) throw new Error('Image unavailable');
   return { src: item.picture, alt: String(item.alt ?? '') };
+}
+
+export async function records(o: Options, offset: number, query: string, category: string) {
+  const { source = 'articles', titleField = 'title', bodyField = 'summary', filterField, limit = 6 } = o;
+  const fields = [...new Set([titleField, bodyField, filterField].filter((x): x is string => !!x))];
+  if (!source || !titleField) throw Error('Choose a collection and title.');
+  const filter: Record<string, unknown> = {};
+  if (query) filter[titleField] = { _contains: query };
+  if (category && filterField) {
+    if (query && filterField === titleField && !category.includes(query)) return { more: false, items: [] };
+    filter[filterField] = { _eq: category };
+  }
+  const { data } = await guest.listItems(source, {
+    fields,
+    sort: ['-created_at'],
+    limit: limit + 1,
+    offset,
+    filter,
+    totalCount: false
+  });
+  return {
+    more: data.length > limit,
+    items: data.slice(0, limit).map((r) => ({
+      title: String(r[titleField] ?? ''),
+      body: String(r[bodyField] ?? '').slice(0, 12000),
+      category: filterField ? String(r[filterField] ?? '') : ''
+    }))
+  };
+}
+export async function submitResponse(source: string, values: Record<string, unknown>) {
+  if (!/^[a-z][a-z0-9_]*$/i.test(source) || source === 'studio_sites')
+    throw Error('Choose a response collection.');
+  await guest.createItem(source, values);
 }

@@ -26,7 +26,7 @@
 {#await site}<p>Loading site…</p>{:then doc}
   {@const index = doc.pages.findIndex((p) => p.path === '/' + (page.params.path ?? ''))}
   {#if index >= 0}
-    <Page
+    <Page theme={doc.theme}
       page={doc.pages[index]}
       {index}
       href={(target) => '/sites/' + id + doc.pages.find((p) => p.id === target)!.path}

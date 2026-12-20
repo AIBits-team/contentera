@@ -1,10 +1,13 @@
 <script lang="ts">
+  import Widget from './Widget.svelte';
+  import { legacy, nav, defaults, contrast, type Theme } from './catalog';
   import { rows, balance, type Cell } from './grid';
   import type { Snippet } from 'svelte';
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
   import { art } from './art';
   let {
+    theme,
     page,
     index,
     active = -1,
@@ -21,6 +24,7 @@
     adjust,
     toolbar
   }: {
+    theme?: Theme;
     page: WebPage;
     index: number;
     active?: number;
@@ -138,6 +142,11 @@
       resizing = null;
     };
   }
+  const t = $derived(theme ?? defaults);
+  const hasNav = $derived(page.blocks.some((b) => nav.includes(b.kind)));
+  function bg(b: Block) {
+    return theme && !b.settings?.override && b.color === '#ffffff' ? t.paper : b.color;
+  }
 </script>
 
 {#snippet link(j: number)}
@@ -155,11 +164,22 @@
 {/snippet}
 <div
   class="site"
+  class:themed={!!theme}
+  style:--brand={t.accent}
+  style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
+  style:--round={t.radius + 'px'}
+  style:--space={t.space + 'px'}
+  style:--display={t.font}
+  style:--scale={t.scale / 100}
+  style:--elevation={'0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820'}
+  style:--width={t.width + 'px'}
+  style:background={t.paper}
+  style:color={t.ink}
   class:phone={device === 'Phone'}
   class:tablet={device === 'Tablet'}
   class:editing={!!select}
 >
-  <div class="mast"><span></span>{page.name}</div>
+  {#if !page.blocks.some((b) => b.kind === 'Header')}<div class="mast"><span></span>{page.name}</div>{/if}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
       resizing?.r === r ? resizing.widths : layout[r].grid.spans}
     <div class="grid" style:--gap={layout[r].grid.gap + 'px'}>
@@ -206,8 +226,10 @@
               use:zone={{ cell, at: i, key: 'b' + i }}
               class:before={over === 'b' + i}
               class:hero={b.kind === 'Hero'}
-              style:background={b.color}
-              style:color={ink(b.color)}
+              style:background={bg(b)}
+              style:--focus={(b.settings?.focus ?? 50) + '%'}
+              style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
+              style:color={theme && bg(b) === t.paper ? t.ink : ink(bg(b))}
             >
               {#if active === i && toolbar}{@render toolbar()}{/if}
               <div class="inside" class:compact={b.kind === 'Image'}>
@@ -219,7 +241,9 @@
                   >
                     {b.kind} · {i + 1}
                   </button>{/if}
-                {#if b.kind === 'Button'}
+                {#if !legacy.includes(b.kind)}
+                  <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} />
+                {:else if b.kind === 'Button'}
                   {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
                       class="cta"
                       onclick={() => select?.(i)}
@@ -265,8 +289,8 @@
                         : 'Stories are unavailable.'}
                     </p>{/await}
                 {/if}
-                {#if i === 0 && !owned.includes(0)}{@render link(0)}{/if}
-                {#if b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
+                {#if !hasNav && i === 0 && !owned.includes(0)}{@render link(0)}{/if}
+                {#if !hasNav && b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
                     1
                   )}{/if}
               </div>
@@ -275,9 +299,9 @@
                   {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
                       class="cover"
                       src={img.src}
-                      alt={img.alt}
+                      alt={b.settings?.alt || img.alt}
                     />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
-                {:else}<img class="cover" src={art[index % 4]} alt="" />{/if}
+                {:else}<img class="cover" src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
               {/if}
             </section>
           {/each}
@@ -286,7 +310,7 @@
         </div>{/each}
     </div>{/snippet}
   {#each layout as entry, i (i)}{#if entry.siblings === page.grids}{@render draw(i)}{/if}{/each}
-  {#each page.links as l, j (l.to + j)}{#if !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
+  {#each page.links as l, j (l.to + j)}{#if !hasNav && !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
         class="extra"
       >
         {@render link(j)}
@@ -294,6 +318,35 @@
 </div>
 
 <style>
+  .themed .inside:not(.compact) {
+    padding: min(var(--space), 10%);
+  }
+  .themed section {
+    box-shadow: var(--elevation);
+    border-radius: var(--round);
+  }
+  .themed .heading,
+  .themed .mast,
+  .themed .stories strong {
+    font-family: var(--display);
+  }
+  .themed .heading {
+    font-size: calc(clamp(25px, 4cqw, 52px) * var(--scale));
+  }
+  .themed .copy,
+  .themed .inside {
+    font-size: calc(16px * var(--scale));
+  }
+  .themed .cta {
+    background: var(--brand);
+    color: var(--onbrand);
+    border-radius: var(--round);
+  }
+  .site :global(:focus-visible) {
+    outline: 3px solid var(--brand);
+    outline-offset: 3px;
+  }
+
   .grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -415,8 +468,9 @@
   .editing section {
     padding-top: 24px;
   }
+  .editing .cell:has(.active),
   .editing .active {
-    z-index: 1;
+    z-index: 5;
   }
 
   .site {
@@ -424,7 +478,7 @@
     margin: 0 auto;
     background: #fff;
     color: #19372e;
-    max-width: 1280px;
+    max-width: var(--width);
     overflow: hidden;
     border-radius: 14px;
     overflow-wrap: anywhere;
@@ -467,7 +521,8 @@
     width: 100%;
     height: 100%;
     min-height: 35cqw;
-    object-fit: cover;
+    object-fit: var(--fit);
+    object-position: center var(--focus);
   }
   .active {
     outline: 3px solid #8265fa;

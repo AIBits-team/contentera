@@ -1,6 +1,6 @@
 import { migrate } from './grid';
 import { localModel } from '../agent/local';
-import { makePage, parseSite, type Site } from './site';
+import { kinds, makePage, parseSite, type Site } from './site';
 import type { ModelAdapter } from '../agent/runner';
 
 export async function propose(
@@ -20,7 +20,9 @@ export async function propose(
     (scope
       ? 'Return only the edited block with exactly the same keys. Keep its kind.'
       : 'Return one object. To create a page use {"action":"add","name":"About","path":"/about","from":"/","label":"About","blocks":[{"kind":"Hero","heading":"About us","text":"Welcome","color":"#faf0dc","image":""}]}. To link existing pages use {"action":"link","from":"/","to":"/about","label":"About"}. Use existing paths for from and to. To update an existing page use {"action":"edit","path":"/about","heading":"Our team","text":"Meet our team"}. Return ONLY the single action object. Do not reproduce the website or return a pages array.') +
-    ' Blocks have kind (Hero, Articles, Newsletter, Heading, Image, Button or Text), heading, text, color (six digit hex with #), image (keep existing or empty string). Articles displays latest public articles. No HTML. Newsletter is a call to action, not a form.';
+    ' Blocks have kind (' +
+    kinds.join(', ') +
+    '), heading, text, color (six digit hex with #), image (keep existing or empty string). Articles displays latest public articles. No HTML. Newsletter is a call to action, not a form.';
   const response = await model.complete({
     system,
     messages: [{ role: 'user', text: JSON.stringify({ request: prompt, context }) }],
@@ -38,7 +40,11 @@ export async function propose(
     const p = next.pages.find((p) => p.id === scope.page)!;
     if (raw?.kind !== p.blocks[scope.index].kind)
       throw new Error('The assistant changed the section type. Ask for a smaller edit.');
-    p.blocks[scope.index] = { ...raw, action: p.blocks[scope.index].action };
+    p.blocks[scope.index] = {
+      ...raw,
+      settings: p.blocks[scope.index].settings,
+      action: p.blocks[scope.index].action
+    };
     return parseSite(next);
   }
   if (raw?.action === 'add' || raw?.action === 'link') {
@@ -48,7 +54,12 @@ export async function propose(
     let target = next.pages.find((p) => p.path === raw.to);
     if (raw.action === 'add') {
       target = makePage(raw.name, raw.path, next.pages.length);
-      target.blocks = raw.blocks;
+      if (!Array.isArray(raw.blocks)) throw Error('Expected a list of widgets.');
+      target.blocks = raw.blocks.map((b: Record<string, unknown>) => ({
+        ...b,
+        settings: undefined,
+        action: undefined
+      }));
       target.grids = migrate(target.blocks);
       next.pages.push(target);
     }

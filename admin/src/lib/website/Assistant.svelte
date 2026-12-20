@@ -11,8 +11,12 @@
     scope,
     apply,
     add
-  }: { site: Site; scope: { page: string; index: number } | null; apply: (site: Site) => void; add: () => void } =
-    $props();
+  }: {
+    site: Site;
+    scope: { page: string; index: number } | null;
+    apply: (site: Site) => void;
+    add: () => void;
+  } = $props();
   let message = $state(''),
     error = $state(''),
     model = $state<string | null>(null),
@@ -138,7 +142,7 @@
         {#each proposal.pages as p, i (i)}<option value={i}>{p.name}</option>{/each}
       </select>
     </label>
-    <Page page={proposal.pages[preview]} index={preview} />
+    <Page theme={proposal.theme} page={proposal.pages[preview]} index={preview} />
     {#snippet footer()}
       <button
         onclick={() => {
