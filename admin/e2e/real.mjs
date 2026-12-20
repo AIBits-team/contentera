@@ -22,6 +22,7 @@ import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { relationFlow } from './relations.mjs';
+import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
 import { createServer } from 'node:http';
@@ -624,6 +625,10 @@ await step('collection builder: relations on a new and on an existing collection
   );
   expect(reviews?.fields?.some((f) => f.name === 'reviewer_id') === true, 'the key field exists');
   await dismissSchemaChange();
+});
+
+await step('Writing Studio opens by default, embeds shared media and previews saved content', async () => {
+  await studioFlow(page, true);
 });
 
 await step('collection builder: flex and hybrid mode, promotion to typed', async () => {

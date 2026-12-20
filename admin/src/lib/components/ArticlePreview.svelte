@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describeError, type Item } from '#lib/api/index.ts';
+  import Reading from '#lib/studio/Reading.svelte';
+  import { isRich } from '#lib/studio/content.ts';
+  import '#lib/studio/prose.css';
   import Dialog from './kit/Dialog.svelte';
 
   let { collection, id, href, close }: {
@@ -22,7 +25,7 @@
     <article>
       <h3>{item.title || 'Untitled'}</h3>
       {#each paragraphs as text,i (i)}
-        <p class:summary={text === item.summary}>{text}</p>
+        {#if isRich(text)}<Reading value={text}/>{:else}<p class:summary={text === item.summary}>{text}</p>{/if}
       {:else}<p>No article text to display.</p>{/each}
     </article>
   {/if}

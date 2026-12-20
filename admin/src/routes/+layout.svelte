@@ -232,6 +232,10 @@
 <Toaster />
 
 <style>
+  .app:has(:global(.writing.focus)), .app:has(:global(.writing.live)) { grid-template-columns:minmax(0,1fr) }
+  .app:has(:global(.writing.focus)) #sidebar, .app:has(:global(.writing.live)) #sidebar,
+  .app:has(:global(.writing.focus)) header, .app:has(:global(.writing.live)) header { display:none }
+
   main.guided { padding:0; margin:0; max-width:none; width:100% }
   .app {
     display: grid;

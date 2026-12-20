@@ -117,7 +117,7 @@
   <div class="workspace">
   {#key generation}
     <fieldset disabled={busy || conflict}>
-      <ItemForm {collection} item={editable} expectedVersion={typed ? draft?.version ?? 0 : undefined}
+      <ItemForm {collection} locked={busy || conflict} item={editable} expectedVersion={typed ? draft?.version ?? 0 : undefined}
         onsaved={() => { notice = 'Changes saved.'; void refresh(); }}
         onediting={(value) => { editing = value; }}
         onconflict={() => { conflict = true; }}
@@ -200,6 +200,12 @@
 {/if}
 
 <style>
+  .workspace:has(:global(.writing)) { grid-template-columns:minmax(0,1fr) }
+  .workspace:has(:global(.writing)) aside { margin-top:-8px }
+  .workspace:has(:global(.writing)) section { display:flex; align-items:center; flex-wrap:wrap }
+  .workspace:has(:global(.writing)) section > :global(button) { width:auto }
+  .workspace:has(:global(.writing)) .status { gap:8px }
+
   .workspace { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) minmax(270px,30%); align-items:start }
   aside { min-width:0; display:grid; gap:16px; overflow-wrap:anywhere }
   .workspace section { gap:16px; border-radius:18px; padding:22px; justify-items:stretch }

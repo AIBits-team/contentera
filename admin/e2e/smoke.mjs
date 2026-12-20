@@ -12,6 +12,7 @@ import { developerFlow } from './developer.mjs';
 import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { relationFlow } from './relations.mjs';
+import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
 import { homeFlow } from './home.mjs';
@@ -513,6 +514,10 @@ await step('relation editors: picker, many-to-many list, inline create, save and
 await step('collection builder: relations on a new and on an existing collection', async () => {
   await portal('Developer');
   await builderRelationsFlow(page);
+});
+
+await step('Writing Studio opens by default, embeds shared media and previews saved content', async () => {
+  await studioFlow(page);
 });
 
 await step('collection builder: flex and hybrid mode, promotion to typed', async () => {

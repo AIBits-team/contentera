@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { plain } from '#lib/studio/content.ts';
   import ArticlePreview from '#lib/components/ArticlePreview.svelte';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
@@ -261,7 +262,7 @@
     for (const key of ['summary','story','body','content','slug']) {
       const value = row[key];
       if (shownColumns.includes(key) && typeof value === 'string' && value.trim()) {
-        return (key === 'slug' ? '/' : '') + value.trim().slice(0,180);
+        return (key === 'slug' ? '/' : '') + plain(value).trim().slice(0,180);
       }
     }
     return '';
