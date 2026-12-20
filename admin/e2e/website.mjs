@@ -17,6 +17,30 @@ export async function websiteFlow(page, shot) {
   await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   await page.getByText('Loading stories…').waitFor({ state: 'hidden' });
   await shot('pbEditor');
+  const mode = page.getByLabel('Editing tools');
+  assert.equal(await mode.inputValue(), 'A');
+  await click('Layout');
+  await click('Add grid');
+  await btn('Heading').dragTo(page.locator('.grid .cell').nth(2));
+  await click('⚙ Settings');
+  await page.locator('.options input').first().fill('A new day');
+  await click('Done');
+  await mode.selectOption('C');
+  await click('Heading · 2');
+  assert.equal(await btn('Copy').count(), 0);
+  await mode.selectOption('B');
+  await click('Heading · 2');
+  await page.locator('.options').waitFor();
+  await shot('lwSettings');
+  await page.keyboard.press('Escape');
+  await mode.selectOption('A');
+  await btn('Heading · 2').dragTo(page.locator('.grid .cell').nth(3));
+  await page.locator('.grid .cell').nth(3).getByText('A new day').waitFor();
+  await click('Move section 2 up');
+  await click('Undo');
+  await click('Layout');
+  await click('Move grid up');
+  await click('Undo');
   await page.getByRole('textbox', { name: 'Heading 1' }).fill('Spring in Kyoto');
   await click('Move section 2 up');
   await click('Undo');
@@ -35,6 +59,7 @@ export async function websiteFlow(page, shot) {
     .first()
     .click();
   await click('Open Home');
+  await page.locator('.grid .cell').nth(3).getByText('A new day').waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Heading 1' }).innerText(), 'Spring in Kyoto');
   await page.getByRole('textbox', { name: 'Heading 1' }).fill('Changed draft');
   await click('Save draft');

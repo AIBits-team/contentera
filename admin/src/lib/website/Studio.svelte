@@ -6,6 +6,7 @@
   import { imageSource } from '../studio/content';
   import Dialog from '../components/kit/Dialog.svelte';
   import Board from './Board.svelte';
+  import { cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
   import {
@@ -29,15 +30,113 @@
   }: { initial: Loaded | null; initialSite: Site; name: string; close: () => void } = $props();
   let site = $state.raw(untrack(() => initialSite)),
     loaded = $state.raw(untrack(() => initial)),
-    past = $state.raw<Site[]>([]);
+    past = $state.raw<{ site: Site; r: number; c: number; part: number; pageId: string }[]>([]);
   let view = $state<'board' | 'editor' | 'test'>('board'),
     origin = $state<'board' | 'editor'>('board'),
     start = 0;
   let history = $state<number[]>([]),
     index = $state(0),
     part = $state(0),
-    phone = $state(false),
-    drag = -1;
+    device = $state('Desktop'),
+    drag: number | Kind | null = null;
+  let mode = $state('A'),
+    tab = $state('Widgets'),
+    selected = $state(false),
+    settings = $state(false),
+    r = $state(0),
+    c = $state(0),
+    custom = $state('3 6 3');
+  const spans = $derived(custom.trim().split(/[ ,]+/).map(Number));
+  const page = $derived(site.pages[index]);
+  const grid = $derived(page.grids[Math.min(r, page.grids.length - 1)]);
+  const cell = $derived(
+    cells(page.grids)[Math.min(r, page.grids.length - 1)][Math.min(c, grid.counts.length - 1)]
+  );
+  function pick(x: Cell) {
+    r = x.r;
+    c = x.c;
+    selected = settings = false;
+    custom = page.grids[x.r].spans.join(' ');
+  }
+  function choose(i: number) {
+    part = i;
+    pick(locate(page, i));
+    selected = true;
+    settings = mode === 'B';
+  }
+  function beginDrag(e: DragEvent, value: number | Kind) {
+    drag = value;
+    e.dataTransfer?.setData('text/plain', String(value));
+  }
+  function insert(value: Kind | number | Block, x = cell, at?: number) {
+    let i = 0;
+    change((s) => {
+      i = place(s.pages[index], typeof value === 'string' ? section(value) : value, x, at);
+    });
+    if (!error) {
+      choose(i);
+      panel = '';
+    }
+  }
+  function drop(x: Cell, at?: number) {
+    if (drag !== null) insert(drag, x, at);
+    drag = null;
+  }
+  function layout(widths: number[], replace = false) {
+    const pos = cell.r;
+    change((s) => {
+      const grids = s.pages[index].grids;
+      if (replace) resize(grids[pos], widths);
+      else grids.splice(pos + 1, 0, row(widths));
+    });
+    if (!error) {
+      pick(cells(page.grids)[replace ? pos : pos + 1][0]);
+      tab = 'Widgets';
+    }
+  }
+  function reorder(to: number) {
+    const pos = cell.r;
+    change((s) => shiftRow(s.pages[index], pos, to));
+    pick(cells(page.grids)[to][0]);
+  }
+  function unlink(p: Site['pages'][number], i: number) {
+    p.links.splice(i, 1);
+    for (const b of p.blocks)
+      if (b.action === i) delete b.action;
+      else if (b.action !== undefined && b.action > i) b.action--;
+  }
+  function float(node: HTMLElement) {
+    const anchor = node.parentElement!;
+    function position() {
+      const box = anchor.getBoundingClientRect();
+      const bounds = anchor.closest('.canvas')!.getBoundingClientRect();
+      const left = node.querySelector('.options')
+        ? box.right + node.offsetWidth + 12 < bounds.right
+          ? box.right + 8
+          : box.left - node.offsetWidth - 8 > bounds.left
+            ? box.left - node.offsetWidth - 8
+            : box.left
+        : box.left;
+      node.style.left = Math.max(bounds.left + 4, Math.min(left, bounds.right - node.offsetWidth - 4)) + 'px';
+      node.style.top =
+        Math.max(bounds.top + 48, Math.min(box.top - 40, bounds.bottom - node.offsetHeight - 6)) + 'px';
+      node.style.visibility = box.bottom < bounds.top + 48 || box.top > bounds.bottom ? 'hidden' : 'visible';
+    }
+    const observer = new ResizeObserver(position);
+    observer.observe(node);
+    observer.observe(anchor);
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    position();
+    return {
+      destroy() {
+        observer.disconnect();
+        window.removeEventListener('scroll', position, true);
+        window.removeEventListener('resize', position);
+      }
+    };
+  }
+
   let dialog = $state(''),
     panel = $state(''),
     error = $state(''),
@@ -52,8 +151,7 @@
     preview = $state(0);
   let images = $state<Item[]>([]),
     versions = $state.raw<Awaited<ReturnType<typeof snapshots>>>([]);
-  const page = $derived(site.pages[index]),
-    current = $derived(page.blocks[part]);
+  const current = $derived(page.blocks[part]);
   const dirty = $derived(!loaded || JSON.stringify(site) !== JSON.stringify(loaded.site));
   const pending = $derived(loaded && (!loaded.published || loaded.version > 0));
   beforeNavigate((n) => {
@@ -66,7 +164,7 @@
     if (busy) return;
     try {
       const checked = parseSite(next);
-      if (!merge) past = [...past.slice(-29), site];
+      if (!merge) past = [...past.slice(-29), { site, r, c, part, pageId: page.id }];
       site = checked;
       normalize();
       error = '';
@@ -89,7 +187,12 @@
     const prev = past.at(-1);
     if (prev) {
       past = past.slice(0, -1);
-      site = prev;
+      const restore = page.id === prev.pageId;
+      site = prev.site;
+      selected = settings = false;
+      r = restore ? prev.r : 0;
+      c = restore ? prev.c : 0;
+      part = restore ? prev.part : 0;
       normalize();
       notice = 'Undone';
       error = '';
@@ -130,6 +233,8 @@
   function edit(i: number) {
     index = i;
     part = 0;
+    r = c = 0;
+    selected = settings = false;
     view = 'editor';
     panel = '';
   }
@@ -153,7 +258,9 @@
     apply(next);
     if (!error && source < 0) index = next.pages.length - 1;
   }
-  function connect(i: number, j = -1, to?: string) {
+  let bindButton = false;
+  function connect(i: number, j = -1, to?: string, bind = false) {
+    bindButton = bind;
     source = i;
     link = j;
     const p = site.pages[i];
@@ -165,6 +272,7 @@
   function submitLink() {
     change((s) => {
       const links = s.pages[source].links;
+      if (bindButton && link < 0) s.pages[source].blocks[part].action = links.length;
       links[link < 0 ? links.length : link] = { label: label.trim(), to: dest };
     });
   }
@@ -174,7 +282,7 @@
       const blocks = s.pages[index].blocks;
       blocks.splice(j, 0, blocks.splice(i, 1)[0]);
     });
-    part = j;
+    choose(j);
   }
   function update(i: number, b: Block, merge = false) {
     const next = parseSite(site);
@@ -182,8 +290,7 @@
     apply(next, merge);
   }
   function add(kind: Kind) {
-    change((s) => s.pages[index].blocks.push(section(kind)));
-    part = page.blocks.length - 1;
+    insert(kind);
   }
   function test() {
     origin = view === 'board' ? 'board' : 'editor';
@@ -191,13 +298,19 @@
     history = [];
     if (origin === 'board') index = 0;
     part = 0;
+    r = c = 0;
+    selected = settings = false;
     view = 'test';
     panel = '';
   }
   function media() {
     void task(async () => {
       images = (
-        await api.listItems(library, { limit: 24, fields: ['id', 'thumbnail', 'filename'], sort: ['-created_at'] })
+        await api.listItems(library, {
+          limit: 24,
+          fields: ['id', 'thumbnail', 'filename'],
+          sort: ['-created_at']
+        })
       ).data;
       dialog = 'image';
     });
@@ -210,6 +323,114 @@
   }
 </script>
 
+<svelte:window
+  ondragend={() => (drag = null)}
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && !dialog) {
+      if (settings) settings = false;
+      else selected = false;
+    }
+  }}
+/>
+{#snippet toolbar()}
+  <div class="floating" use:float>
+    <div class="quick">
+      <button onclick={() => (settings = !settings)} aria-expanded={settings}>⚙ Settings</button>
+      {#if mode !== 'C'}
+        <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}>↑</button>
+        <button
+          aria-label="Move down"
+          disabled={part === page.blocks.length - 1}
+          onclick={() => move(part, part + 1)}
+        >
+          ↓
+        </button>
+        <button onclick={() => insert({ ...current }, locate(page, part), part + 1)}>Copy</button>
+        <button
+          onclick={() => {
+            panel = 'ai';
+            settings = false;
+            document.querySelector<HTMLElement>('.work aside textarea')?.focus();
+          }}
+        >
+          ✦ AI
+        </button>
+      {/if}
+      <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}>×</button>
+    </div>
+    {#if settings}
+      <div class="options">
+        <strong>{current.kind} settings</strong>
+        {#if current.kind === 'Button'}
+          <label>
+            Page action<select
+              value={current.action ?? ''}
+              onchange={(e) =>
+                update(part, {
+                  ...current,
+                  action: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
+                })}
+            >
+              <option value="">Choose an action</option>{#each page.links as l, i (i)}<option value={i}>
+                  {l.label}
+                </option>{/each}
+            </select>
+          </label>
+          <button onclick={() => connect(index, current.action ?? -1, undefined, true)}>
+            {current.action === undefined ? 'Add link' : 'Edit link'}
+          </button>
+        {:else}
+          <label>
+            {current.kind === 'Image' ? 'Image title' : 'Heading'}<input
+              value={current.heading}
+              maxlength="240"
+              onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
+            />
+          </label>
+          {#if !['Image', 'Heading'].includes(current.kind)}<label>
+              Description<textarea
+                value={current.text}
+                onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
+            </label>{/if}
+        {/if}
+        <label>
+          Background<input
+            type="color"
+            value={current.color}
+            onchange={(e) => update(part, { ...current, color: e.currentTarget.value })}
+          />
+        </label>
+        {#if current.kind === 'Hero' || current.kind === 'Image'}<button onclick={media}>Choose cover</button>
+          {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
+              Default cover
+            </button>{/if}{/if}
+        <label>
+          Move to<select
+            value={locate(page, part).r + '-' + locate(page, part).c}
+            onchange={(e) => {
+              const [a, b] = e.currentTarget.value.split('-').map(Number);
+              insert(part, cells(page.grids)[a][b]);
+            }}
+          >
+            {#each cells(page.grids).flat() as x (x.r + '-' + x.c)}<option value={x.r + '-' + x.c}>
+                Grid {x.r + 1} · Cell {x.c + 1}
+              </option>{/each}
+          </select>
+        </label>
+        <button
+          disabled={page.blocks.length === 1}
+          onclick={() => {
+            change((s) => remove(s.pages[index], part));
+            selected = settings = false;
+          }}
+        >
+          Remove
+        </button>
+        <button class="primary" onclick={() => (settings = false)}>Done</button>
+      </div>{/if}
+  </div>
+{/snippet}
+
 <div class="studio">
   <header>
     <button class="brand" onclick={exit} aria-label="Back to websites">C</button>
@@ -217,6 +438,8 @@
         onclick={() => {
           view = 'board';
           part = 0;
+          r = c = 0;
+          selected = settings = false;
           panel = '';
         }}
       >
@@ -249,7 +472,9 @@
           >
             Review
           </button>
-        {:else if loaded}<a href={'/sites/' + loaded.id} target="_blank" rel="noreferrer">Public site ↗</a>{/if}
+        {:else if loaded}<a href={'/sites/' + loaded.id} target="_blank" rel="noreferrer">
+            Public site ↗
+          </a>{/if}
       {/if}
     </div>
   </header>
@@ -296,42 +521,125 @@
           <div class="tools">
             <button class="mobile" onclick={() => (panel = 'ai')}>✦ AI</button>
             <button onclick={() => (dialog = 'section')}>＋ Section</button>
-            <small class="wide">Click text to edit directly</small>
-            <button aria-pressed={phone} onclick={() => (phone = !phone)}>{phone ? 'Desktop' : 'Phone'}</button>
+            {#each ['Desktop', 'Tablet', 'Phone'] as option (option)}<button
+                aria-pressed={device === option}
+                onclick={() => (device = option)}
+              >
+                {option}
+              </button>{/each}
             <button class="mobile" onclick={() => (panel = 'style')}>Design</button>
           </div>
           <Page
             {page}
             {index}
-            active={part}
-            select={(i) => (part = i)}
+            active={selected ? part : -1}
+            select={choose}
+            {toolbar}
+            {pick}
+            start={beginDrag}
+            {drop}
+            target={cell.r + '-' + cell.c}
             {update}
-            {phone}
+            {device}
             editLink={(i) => connect(index, i)}
           />
         </div>
         <aside class:open={panel === 'style'}>
           <button class="mobile" onclick={() => (panel = '')}>Close</button>
+
+          <div class="tabs">
+            {#each ['Layout', 'Widgets'] as t (t)}<button aria-pressed={tab === t} onclick={() => (tab = t)}>
+                {t}
+              </button>{/each}
+          </div>
+          <strong>Grid {cell.r + 1} · Cell {cell.c + 1}</strong>
+          {#if tab === 'Layout'}
+            <small>Add a grid below this one</small>
+            <div class="tiles">
+              {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
+                <button onclick={() => layout(widths)}>
+                  <span class="diagram">
+                    {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
+                  </span>{widths.join(' / ')}
+                </button>{/each}
+            </div>
+            <label>Column widths<input bind:value={custom} /></label><small>
+              Use up to six whole numbers totaling 12.
+            </small>
+            <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
+            <button disabled={!valid(spans)} onclick={() => layout(spans, true)}>Resize current grid</button>
+            <label>
+              Spacing · {grid.gap}px<input
+                type="range"
+                min="0"
+                max="64"
+                value={grid.gap}
+                onchange={(e) =>
+                  change((s) => (s.pages[index].grids[cell.r].gap = Number(e.currentTarget.value)))}
+              />
+            </label>
+            <button disabled={!cell.r} onclick={() => reorder(cell.r - 1)}>Move grid up</button>
+            <button disabled={cell.r === page.grids.length - 1} onclick={() => reorder(cell.r + 1)}>
+              Move grid down
+            </button>
+            <button
+              onclick={() => {
+                change((s) => s.pages[index].grids.splice(cell.r, 1));
+                pick(cells(page.grids)[0][0]);
+              }}
+              disabled={grid.counts.some(Boolean)}
+            >
+              Remove empty grid
+            </button>
+          {:else}
+            <small>Drag to a cell or click to insert here.</small>
+            <div class="tiles">
+              {#each kinds as kind (kind)}<button
+                  draggable="true"
+                  ondragstart={(e) => beginDrag(e, kind)}
+                  onclick={() => add(kind)}
+                >
+                  {kind}
+                </button>{/each}
+            </div>
+          {/if}
+          <label>
+            Editing tools<select
+              bind:value={mode}
+              onchange={(e) => (settings = e.currentTarget.value === 'B')}
+            >
+              <option value="A">A · Quick toolbar</option><option value="B">B · Open settings</option><option
+                value="C"
+              >
+                C · Compact
+              </option>
+            </select>
+          </label>
+          <hr />
           <strong>Layers</strong>
           {#each page.blocks as b, i (i)}
             <div class="layer" class:chosen={part === i}>
               <button
                 draggable="true"
-                ondragstart={(e) => {
-                  drag = i;
-                  e.dataTransfer?.setData('text/plain', String(i));
-                }}
+                ondragstart={(e) => beginDrag(e, i)}
                 ondragover={(e) => e.preventDefault()}
                 ondrop={(e) => {
                   e.preventDefault();
-                  move(drag, i);
+                  if (typeof drag === 'number') move(drag, i);
+                  drag = null;
                 }}
-                ondragend={() => (drag = -1)}
-                onclick={() => (part = i)}
+                onclick={() => {
+                  choose(i);
+                  panel = '';
+                }}
               >
                 ⠿ {b.kind}
               </button>
-              <button aria-label={'Move section ' + (i + 1) + ' up'} disabled={!i} onclick={() => move(i, i - 1)}>
+              <button
+                aria-label={'Move section ' + (i + 1) + ' up'}
+                disabled={!i}
+                onclick={() => move(i, i - 1)}
+              >
                 ↑
               </button>
               <button
@@ -343,27 +651,6 @@
               </button>
             </div>
           {/each}
-          <hr />
-          <strong>{current.kind} settings</strong>
-          <label>
-            Background<input
-              type="color"
-              value={current.color}
-              onchange={(e) => update(part, { ...current, color: e.currentTarget.value })}
-            />
-          </label>
-          {#if current.kind === 'Hero'}
-            <button disabled={busy} onclick={media}>Choose cover</button>
-            {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
-                Default cover
-              </button>{/if}
-          {/if}
-          <button
-            disabled={page.blocks.length === 1}
-            onclick={() => change((s) => s.pages[index].blocks.splice(part, 1))}
-          >
-            Remove section
-          </button>
           <hr />
           <strong>Page actions</strong>
           {#each page.links as l, i (i)}<button onclick={() => connect(index, i)}>
@@ -440,7 +727,8 @@
             const id = site.pages[source].id;
             change((s) => {
               s.pages.splice(source, 1);
-              for (const p of s.pages) p.links = p.links.filter((l) => l.to !== id);
+              for (const p of s.pages)
+                for (let j = p.links.length - 1; j >= 0; j--) if (p.links[j].to === id) unlink(p, j);
             });
           }}
         >
@@ -460,7 +748,7 @@
       <button class="primary" disabled={!dest} onclick={submitLink}>
         {link < 0 ? 'Add connection' : 'Update link'}
       </button>
-      {#if link >= 0}<button onclick={() => change((s) => s.pages[source].links.splice(link, 1))}>
+      {#if link >= 0}<button onclick={() => change((s) => unlink(s.pages[source], link))}>
           Remove link
         </button>{/if}
     {:else if dialog === 'section'}
@@ -506,6 +794,81 @@
 {/if}
 
 <style>
+  .tabs,
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin: 12px 0;
+  }
+  .tiles button,
+  .tabs button {
+    padding: 9px 3px;
+    font-size: 13px;
+  }
+  .tiles button[draggable] {
+    cursor: grab;
+  }
+  .diagram {
+    display: flex;
+    gap: 3px;
+    margin: 4px;
+  }
+  .diagram i {
+    height: 22px;
+    border-radius: 3px;
+    background: var(--accent);
+    opacity: 0.5;
+  }
+  .tabs button[aria-pressed='true'],
+  .tools button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .floating {
+    position: fixed;
+    z-index: 9;
+    color: var(--text);
+    font: 14px system-ui;
+    max-width: calc(100vw - 32px);
+  }
+  .quick {
+    display: flex;
+    background: #252541;
+    border-radius: 10px;
+    box-shadow: 0 6px 22px #10102c33;
+  }
+  .quick button {
+    background: transparent;
+    color: white;
+    border: 0;
+    padding: 8px;
+  }
+  .quick button:hover {
+    background: #494569;
+  }
+  .options {
+    width: min(270px, 80vw);
+    max-height: 45vh;
+    overflow: auto;
+    background: var(--surface);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    padding: 14px;
+    box-shadow: 0 12px 36px #12173233;
+  }
+  .options label {
+    display: block;
+    margin: 10px 0;
+  }
+  .options :is(input, textarea, select),
+  aside :is(input, select) {
+    width: 100%;
+  }
+  .tools {
+    flex-wrap: wrap;
+  }
+
   .studio {
     height: 100dvh;
     display: flex;
@@ -543,7 +906,10 @@
   }
   .stage,
   .canvas {
-    background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 23%, transparent) 1px, transparent 1px);
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--text-muted) 23%, transparent) 1px,
+      transparent 1px
+    );
     background-size: 17px 17px;
   }
   .stage {

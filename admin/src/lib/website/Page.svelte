@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { cells, type Cell } from './grid';
+  import type { Snippet } from 'svelte';
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
   import { art } from './art';
@@ -11,7 +13,12 @@
     follow,
     editLink,
     href,
-    phone = false
+    device = '',
+    target = '',
+    pick,
+    drop,
+    start,
+    toolbar
   }: {
     page: WebPage;
     index: number;
@@ -21,7 +28,12 @@
     follow?: (id: string) => void;
     editLink?: (i: number) => void;
     href?: (id: string) => string;
-    phone?: boolean;
+    device?: string;
+    target?: string;
+    pick?: (cell: Cell) => void;
+    drop?: (cell: Cell, at?: number) => void;
+    start?: (e: DragEvent, i: number) => void;
+    toolbar?: Snippet;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
     let data = props;
@@ -62,6 +74,46 @@
       ? '#173930'
       : '#ffffff';
   }
+  const owned = $derived(page.blocks.map((b) => b.action));
+  let over = $state('');
+  function zone(node: HTMLElement, data: { cell: Cell; at?: number; key: string }) {
+    function hover(e: DragEvent) {
+      if (!drop) return;
+      e.preventDefault();
+      e.stopPropagation();
+      over = data.key;
+    }
+    function finish(e: DragEvent) {
+      hover(e);
+      over = '';
+      drop?.(data.cell, data.at);
+    }
+    function leave() {
+      over = '';
+    }
+    function activate(e: MouseEvent) {
+      if (
+        data.at !== undefined &&
+        node.tagName === 'SECTION' &&
+        e.target instanceof Element &&
+        !e.target.closest('button,input,select,textarea,[contenteditable],a,.floating')
+      )
+        select?.(data.at);
+    }
+    node.addEventListener('click', activate);
+    node.addEventListener('dragover', hover);
+    node.addEventListener('drop', finish);
+    node.addEventListener('dragleave', leave);
+    return {
+      update: (v: typeof data) => (data = v),
+      destroy() {
+        node.removeEventListener('click', activate);
+        node.removeEventListener('dragover', hover);
+        node.removeEventListener('drop', finish);
+        node.removeEventListener('dragleave', leave);
+      }
+    };
+  }
 </script>
 
 {#snippet link(j: number)}
@@ -77,72 +129,119 @@
       </button>{/if}
   {/if}
 {/snippet}
-<div class="site" class:phone>
+<div
+  class="site"
+  class:phone={device === 'Phone'}
+  class:tablet={device === 'Tablet'}
+  class:editing={!!select}
+>
   <div class="mast"><span></span>{page.name}</div>
-  {#each page.blocks as b, i (i)}
-    <section
-      class:active={active === i}
-      class:hero={b.kind === 'Hero'}
-      style:background={b.color}
-      style:color={ink(b.color)}
-    >
-      <div class="inside">
-        {#if select}<button class="selector" onclick={() => select?.(i)}>{b.kind} · {i + 1}</button>{/if}
-        {#if update}
-          <div
-            role="textbox"
-            aria-label={'Heading ' + (i + 1)}
-            tabindex="0"
-            class="heading"
-            contenteditable="plaintext-only"
-            onfocus={() => select?.(i)}
-            use:edit={{ i, key: 'heading', value: b.heading }}
-          ></div>
-          <div
-            role="textbox"
-            aria-label={'Description ' + (i + 1)}
-            tabindex="0"
-            class="copy"
-            contenteditable="plaintext-only"
-            onfocus={() => select?.(i)}
-            use:edit={{ i, key: 'text', value: b.text }}
-          ></div>
-        {:else}
-          <svelte:element this={i === 0 ? 'h1' : 'h2'} class="heading">{b.heading}</svelte:element>
-          {#if b.text}<p class="copy">{b.text}</p>{/if}
-        {/if}
-        {#if b.kind === 'Articles'}
-          {#await articles()}<small>Loading stories…</small>
-          {:then items}
-            <div class="stories">
-              {#each items as a, k (k)}<article>
-                  <img src={art[(k + 1) % 4]} alt="" /><strong>{a.title}</strong>
-                  <p>{a.summary}</p>
-                </article>{:else}<p>No public articles yet.</p>{/each}
-            </div>
-          {:catch}<p>
-              {select
-                ? 'No public feed. Allow public reads of title and summary on articles to show stories.'
-                : 'Stories are unavailable.'}
-            </p>{/await}
-        {/if}
-        {#if i === 0}{@render link(0)}{/if}
-        {#if b.kind === 'Newsletter' && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
-            1
-          )}{/if}
-      </div>
-      {#if b.kind === 'Hero'}
-        {#if b.image}
-          {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
-              class="cover"
-              src={img.src}
-              alt={img.alt}
-            />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
-        {:else}<img class="cover" src={art[index % 4]} alt="" />{/if}
-      {/if}
-    </section>
-  {/each}
-  {#each page.links as l, j (l.to + j)}{#if j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
+  {#each cells(page.grids) as group, r (r)}
+    <div class="grid" style:--gap={page.grids[r].gap + 'px'}>
+      {#each group as cell, c (c)}
+        {@const key = r + '-' + c}
+        <div
+          class="cell"
+          class:chosen={key === target}
+          class:over={over === key}
+          style:--span={cell.span}
+          style:--mid={group.length === 1 ? 8 : 4}
+          use:zone={{ cell, key }}
+        >
+          {#if pick}<button class="slot" onclick={() => pick?.(cell)}>
+              Grid {r + 1} · Cell {c + 1} · {cell.span}/12 {cell.count ? '' : '+ Add widget'}
+            </button>{/if}
+          {#each page.blocks.slice(cell.start, cell.start + cell.count) as b, k (k)}
+            {@const i = cell.start + k}
+            {#if select}<div
+                class="line"
+                class:over={over === 'b' + i}
+                use:zone={{ cell, at: i, key: 'b' + i }}
+              ></div>{/if}
+            <section
+              class:active={active === i}
+              use:zone={{ cell, at: i, key: 'b' + i }}
+              class:before={over === 'b' + i}
+              class:hero={b.kind === 'Hero'}
+              style:background={b.color}
+              style:color={ink(b.color)}
+            >
+              {#if active === i && toolbar}{@render toolbar()}{/if}
+              <div class="inside" class:compact={b.kind === 'Image'}>
+                {#if select}<button
+                    class="selector"
+                    draggable="true"
+                    ondragstart={(e) => start?.(e, i)}
+                    onclick={() => select?.(i)}
+                  >
+                    {b.kind} · {i + 1}
+                  </button>{/if}
+                {#if b.kind === 'Button'}
+                  {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
+                      class="cta"
+                      onclick={() => select?.(i)}
+                    >
+                      Choose an action
+                    </button>{/if}
+                {:else if b.kind !== 'Image'}
+                  {#if update}
+                    <div
+                      role="textbox"
+                      aria-label={'Heading ' + (i + 1)}
+                      tabindex="0"
+                      class="heading"
+                      contenteditable="plaintext-only"
+                      onfocus={() => select?.(i)}
+                      use:edit={{ i, key: 'heading', value: b.heading }}
+                    ></div>
+                    {#if b.kind !== 'Heading'}<div
+                        role="textbox"
+                        aria-label={'Description ' + (i + 1)}
+                        tabindex="0"
+                        class="copy"
+                        contenteditable="plaintext-only"
+                        onfocus={() => select?.(i)}
+                        use:edit={{ i, key: 'text', value: b.text }}
+                      ></div>{/if}
+                  {:else}
+                    <svelte:element this={i === 0 ? 'h1' : 'h2'} class="heading">{b.heading}</svelte:element>
+                    {#if b.text && b.kind !== 'Heading'}<p class="copy">{b.text}</p>{/if}
+                  {/if}
+                {/if}{#if b.kind === 'Articles'}
+                  {#await articles()}<small>Loading stories…</small>
+                  {:then items}
+                    <div class="stories">
+                      {#each items as a, k (k)}<article>
+                          <img src={art[(k + 1) % 4]} alt="" /><strong>{a.title}</strong>
+                          <p>{a.summary}</p>
+                        </article>{:else}<p>No public articles yet.</p>{/each}
+                    </div>
+                  {:catch}<p>
+                      {select
+                        ? 'No public feed. Allow public reads of title and summary on articles to show stories.'
+                        : 'Stories are unavailable.'}
+                    </p>{/await}
+                {/if}
+                {#if i === 0 && !owned.includes(0)}{@render link(0)}{/if}
+                {#if b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
+                    1
+                  )}{/if}
+              </div>
+              {#if b.kind === 'Hero' || b.kind === 'Image'}
+                {#if b.image}
+                  {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
+                      class="cover"
+                      src={img.src}
+                      alt={img.alt}
+                    />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
+                {:else}<img class="cover" src={art[index % 4]} alt="" />{/if}
+              {/if}
+            </section>
+          {/each}
+          {#if select}<div class="end" class:over={over === key}>Drop here</div>{/if}
+        </div>{/each}
+    </div>{/each}
+  {#each page.links as l, j (l.to + j)}{#if !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
         class="extra"
       >
         {@render link(j)}
@@ -150,6 +249,99 @@
 </div>
 
 <style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: var(--gap);
+  }
+  .cell {
+    grid-column: span var(--span);
+    min-width: 0;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+  .editing .cell {
+    outline: 1px dashed #a69ae7;
+    outline-offset: -1px;
+    padding: 5px;
+    gap: 0;
+  }
+  .editing .grid {
+    margin: 10px;
+  }
+  .slot,
+  .end {
+    background: #f1efff;
+    color: #4832ad;
+    font-size: 11px;
+    padding: 5px;
+    border: none;
+    text-align: center;
+  }
+  .slot {
+    align-self: flex-start;
+  }
+  .chosen > .slot,
+  .over {
+    background: #5b44cb;
+    color: white;
+  }
+  section + .line {
+    height: var(--gap);
+  }
+  .before {
+    box-shadow: inset 0 5px #6244ff;
+  }
+  .line {
+    height: 5px;
+  }
+  .selector {
+    cursor: grab;
+    z-index: 1;
+  }
+  .tablet {
+    max-width: 720px;
+  }
+  .tablet .grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .tablet .cell {
+    grid-column: span var(--mid);
+  }
+  .phone .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .phone .cell {
+    grid-column: span 4;
+  }
+  @container (max-width:900px) {
+    .site:not(.editing) .grid {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+    .site:not(.editing) .cell {
+      grid-column: span var(--mid);
+    }
+  }
+  @container (max-width:560px) {
+    .site:not(.editing) .grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .site:not(.editing) .cell {
+      grid-column: span 4;
+    }
+  }
+  .site.editing {
+    overflow: visible;
+  }
+  .editing section {
+    padding-top: 24px;
+  }
+  .editing .active {
+    z-index: 1;
+  }
+
   .site {
     container-type: inline-size;
     margin: 0 auto;
@@ -187,6 +379,9 @@
   .inside {
     padding: 5%;
     min-width: 0;
+  }
+  .inside.compact {
+    padding: 0;
   }
   .hero .inside {
     padding: 15% 10%;
