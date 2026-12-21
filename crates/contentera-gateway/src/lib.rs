@@ -11,6 +11,7 @@
 
 pub mod balancer;
 pub mod config;
+pub mod engine_pingora;
 pub mod gateway;
 pub mod health;
 pub mod pinning;

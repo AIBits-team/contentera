@@ -54,6 +54,7 @@ async-nats = { version = "0.53", default-features = false, features = ["jetstrea
 async-graphql = { version = "7", default-features = false, features = ["dynamic-schema"] }
 async-graphql-value = "7"
 async-trait = "0.1"
+bytes = "1"
 argon2 = "0.6"
 axum = "0.8"
 base64 = "0.22"
@@ -64,6 +65,11 @@ http = "1"
 http-body-util = "0.1"
 jsonwebtoken = { version = "12", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
+# The gateway's proxy engine (ADR-029); no TLS feature: TLS ends in front of it.
+pingora-core = { version = "0.9", default-features = false }
+pingora-error = "0.9"
+pingora-http = "0.9"
+pingora-proxy = { version = "0.9", default-features = false }
 quick-xml = "0.42"
 # Valkey (Redis protocol) client for budgets shared by several nodes.
 fred = { version = "10", default-features = false, features = ["i-scripts", "i-hashes", "i-keys", "i-pubsub", "subscriber-client", "enable-rustls-ring"] }

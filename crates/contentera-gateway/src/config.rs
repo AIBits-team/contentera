@@ -10,6 +10,7 @@
 //! # routes: optional, replaces the default table
 //! health: { interval_ms: 1000, timeout_ms: 1000 }
 //! upstream: { connect_timeout_ms: 1000, max_attempts: 3 }
+//! shutdown_grace_secs: 10
 //! ```
 
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -39,6 +40,9 @@ pub struct GatewayConfig {
     pub expose_upstream: bool,
     /// Worker threads of the proxy engine.
     pub threads: usize,
+    /// On SIGTERM, how long requests in flight (streams included) may take
+    /// to finish.
+    pub shutdown_grace: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +99,7 @@ impl Default for GatewayConfig {
             pin_newest: true,
             expose_upstream: false,
             threads: 2,
+            shutdown_grace: Duration::from_secs(10),
         }
     }
 }
@@ -125,6 +130,7 @@ struct FileConfig {
     pin_newest: Option<bool>,
     expose_upstream: Option<bool>,
     threads: Option<usize>,
+    shutdown_grace_secs: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -231,6 +237,9 @@ impl GatewayConfig {
         if let Some(t) = file.threads {
             cfg.threads = t;
         }
+        if let Some(g) = file.shutdown_grace_secs {
+            cfg.shutdown_grace = Duration::from_secs(g);
+        }
         Ok(cfg)
     }
 
@@ -238,7 +247,8 @@ impl GatewayConfig {
     /// `LISTEN`, `POOL_<NAME>` (a comma separated list of `host:port` or
     /// `name=host:port`, replacing the pool; `<NAME>` is lower-cased),
     /// `HEALTH_INTERVAL_MS`, `HEALTH_TIMEOUT_MS`, `CONNECT_TIMEOUT_MS`,
-    /// `MAX_ATTEMPTS`, `PIN_NEWEST`, `EXPOSE_UPSTREAM`, `THREADS`.
+    /// `MAX_ATTEMPTS`, `PIN_NEWEST`, `EXPOSE_UPSTREAM`, `THREADS`,
+    /// `SHUTDOWN_GRACE_SECS`.
     pub fn apply_env(
         &mut self,
         vars: impl IntoIterator<Item = (String, String)>,
@@ -271,6 +281,13 @@ impl GatewayConfig {
                 "PIN_NEWEST" => self.pin_newest = flag()?,
                 "EXPOSE_UPSTREAM" => self.expose_upstream = flag()?,
                 "THREADS" => self.threads = v.trim().parse().map_err(|_| bad("not a number"))?,
+                "SHUTDOWN_GRACE_SECS" => {
+                    self.shutdown_grace = Duration::from_secs(
+                        v.trim()
+                            .parse()
+                            .map_err(|_| bad("not a number of seconds"))?,
+                    )
+                }
                 _ => match key.strip_prefix("POOL_") {
                     Some(name) if !name.is_empty() => {
                         let name = name.to_ascii_lowercase();
@@ -423,6 +440,7 @@ expose_upstream: true
             ("CONTENTERA_GATEWAY_MAX_ATTEMPTS", "5"),
             ("CONTENTERA_GATEWAY_EXPOSE_UPSTREAM", "true"),
             ("CONTENTERA_GATEWAY_PIN_NEWEST", "off"),
+            ("CONTENTERA_GATEWAY_SHUTDOWN_GRACE_SECS", "3"),
             ("CONTENTERA_GATEWAY_CONFIG", "/ignored/here"),
             ("UNRELATED", "x"),
         ]))
@@ -438,6 +456,7 @@ expose_upstream: true
         assert_eq!(cfg.max_attempts, 5);
         assert!(cfg.expose_upstream);
         assert!(!cfg.pin_newest);
+        assert_eq!(cfg.shutdown_grace, Duration::from_secs(3));
         cfg.validate().unwrap();
 
         let mut cfg = GatewayConfig::default();
