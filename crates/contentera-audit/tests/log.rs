@@ -81,7 +81,8 @@ async fn migrations_are_idempotent() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(n, 2);
+    assert_eq!(n, contentera_audit::MIGRATION_STEPS.len() as i64);
+    assert_eq!(n, 3);
     db.cleanup().await;
 }
 
@@ -398,5 +399,53 @@ async fn activity_filters_and_paging() {
             .await
             .is_err()
     );
+    db.cleanup().await;
+}
+
+/// The change event outbox (ADR-028): nothing while events are off; once on,
+/// one row per item revision in the write's own transaction, none for a
+/// rolled-back write or an entry without a revision.
+#[tokio::test]
+async fn the_outbox_follows_committed_item_revisions_only_while_enabled() {
+    let db = Db::new().await;
+    let audit = AuditService::new(db.pool.clone());
+    let actor = Actor::user(Uuid::new_v4());
+
+    let mut tx = db.pool.begin().await.unwrap();
+    let (a, r) = update(actor, "k1", "off");
+    audit.record(&mut tx, a, r).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(db.count("ochna_event_outbox").await, 0, "events are off");
+
+    sqlx::query("UPDATE ochna_event_settings SET enabled = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let mut tx = db.pool.begin().await.unwrap();
+    let (a, r) = update(actor, "k1", "rolled back");
+    audit.record(&mut tx, a, r).await.unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(db.count("ochna_event_outbox").await, 0, "rolled back");
+
+    let mut tx = db.pool.begin().await.unwrap();
+    let entries = vec![
+        update(actor, "k1", "one"),
+        update(actor, "k2", "two"),
+        (ActivityRecord::new(actor, "auth.login"), None),
+    ];
+    audit.record_batch(&mut tx, entries).await.unwrap();
+    tx.commit().await.unwrap();
+    let rows: Vec<(String, serde_json::Value)> =
+        sqlx::query_as("SELECT subject, payload FROM ochna_event_outbox ORDER BY id")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0].0, "item.article.update");
+    assert_eq!(rows[0].1["key"], "k1");
+    assert_eq!(rows[0].1["version"], 2);
+    assert_eq!(rows[1].1["key"], "k2");
+    assert_eq!(rows[1].1["version"], 1);
+    assert_ne!(rows[0].1["id"], rows[1].1["id"], "one event id per entry");
     db.cleanup().await;
 }
