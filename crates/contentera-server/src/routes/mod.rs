@@ -57,11 +57,13 @@ fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
             HeaderName::from_static("mcp-method"),
             HeaderName::from_static("mcp-name"),
             HeaderName::from_static(crate::idempotency::HEADER),
+            HeaderName::from_static(SCHEMA_VERSION_HEADER),
         ])
         .expose_headers([
             header::RETRY_AFTER,
             header::WWW_AUTHENTICATE,
             HeaderName::from_static(crate::idempotency::REPLAYED),
+            HeaderName::from_static(SCHEMA_VERSION_HEADER),
         ])
         .max_age(std::time::Duration::from_secs(600));
     match policy {
@@ -193,15 +195,33 @@ async fn health() -> Json<serde_json::Value> {
 /// How long a request may wait for the version check of [`fresh_schema`].
 const FRESHNESS_CHECK_BOUND: Duration = Duration::from_secs(2);
 
+/// The header that carries a schema version: on a request, the lowest version
+/// the caller wants to be served with (a client that just changed the schema
+/// through another node, or the gateway pinning a request); on every response,
+/// the version of this node's live snapshot once the request was served.
+pub const SCHEMA_VERSION_HEADER: &str = "x-contentera-schema-version";
+
 /// Before a request is served, make sure this node's schema is not older than
 /// the database's: if the last comparison is older than the lease (a node that
 /// was frozen, or whose listener lost a notification) compare now and reload
-/// if behind ([`contentera_schema::SchemaService::ensure_fresh`]). If the database
+/// if behind ([`contentera_schema::SchemaService::ensure_fresh`]). A request
+/// whose `X-Contentera-Schema-Version` is newer than this node's snapshot
+/// compares and reloads at once, whatever the lease says. If the database
 /// cannot be asked the request goes on with the snapshot it has (and fails by
-/// itself if the database is really gone).
+/// itself if the database is really gone). Every answer carries the node's
+/// schema version in the same header.
 async fn fresh_schema(State(st): State<AppState>, req: Request, next: Next) -> Response {
     if !matches!(req.uri().path(), "/health" | "/metrics") {
-        match tokio::time::timeout(FRESHNESS_CHECK_BOUND, st.schema.ensure_fresh()).await {
+        let wanted = requested_schema_version(req.headers());
+        let behind = wanted.is_some_and(|v| v > st.schema.handle().version());
+        let check = async {
+            if behind {
+                st.schema.refresh_if_stale().await.map(|_| ())
+            } else {
+                st.schema.ensure_fresh().await
+            }
+        };
+        match tokio::time::timeout(FRESHNESS_CHECK_BOUND, check).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
                 tracing::debug!(error = %e, "schema version check failed; serving the current snapshot")
@@ -211,7 +231,23 @@ async fn fresh_schema(State(st): State<AppState>, req: Request, next: Next) -> R
             }
         }
     }
-    next.run(req).await
+    let mut resp = next.run(req).await;
+    resp.headers_mut().insert(
+        HeaderName::from_static(SCHEMA_VERSION_HEADER),
+        HeaderValue::from(st.schema.handle().version()),
+    );
+    resp
+}
+
+/// The version a request asks for, if it carries a valid one.
+fn requested_schema_version(headers: &axum::http::HeaderMap) -> Option<i64> {
+    headers
+        .get(SCHEMA_VERSION_HEADER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Answer `504 request_timeout` when a request takes longer than the limit

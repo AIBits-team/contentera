@@ -6,7 +6,10 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use axum::http::StatusCode;
+use axum::{
+    body::Body,
+    http::{Method, StatusCode},
+};
 use common::*;
 use contentera_flex::FlexConfig;
 use contentera_schema::sync::SyncConfig;
@@ -63,6 +66,95 @@ async fn a_node_that_missed_the_notification_catches_up_before_it_serves() {
     let (s, ready) = Client::new(&node_b).get("/ready").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(ready["version"], 2, "a ready node is never behind: {ready}");
+
+    drop((node_a, node_b));
+    db.cleanup().await;
+}
+
+/// Every answer says which schema version the node served it with, and a
+/// request that asks for a newer version than the node has (a client that just
+/// changed the schema through another node, or the gateway pinning it) makes
+/// the node catch up first, whatever its lease says.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_asking_for_a_newer_schema_version_is_served_after_a_catch_up() {
+    let db = TestDb::create().await;
+    let node_a = db.node("a").await;
+    // B learns of nothing by itself: no notifications, no poll, an hour of lease
+    let hour = Duration::from_secs(3600);
+    let node_b = db
+        .node_with(
+            "b",
+            SyncConfig {
+                debounce: hour,
+                poll_interval: hour,
+                lease: hour,
+            },
+        )
+        .await;
+    let (a, b) = (Client::admin(&node_a).await, Client::admin(&node_b).await);
+    let version_of = |r: &Reply| {
+        r.headers
+            .get("x-contentera-schema-version")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+
+    let r = Client::new(&node_b)
+        .request(Method::GET, "/health", &[], Body::empty())
+        .await;
+    assert_eq!(version_of(&r).as_deref(), Some("0"), "even /health says it");
+
+    let r = a
+        .request(
+            Method::POST,
+            "/schema/collections",
+            &[("content-type", "application/json")],
+            Body::from(collection("pinned_one").to_string()),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    assert_eq!(
+        version_of(&r).as_deref(),
+        Some("1"),
+        "the writer answers with the new version"
+    );
+
+    // without the header B serves its (stale) snapshot and says so
+    let r = b.request(Method::GET, "/schema", &[], Body::empty()).await;
+    assert_eq!(r.json()["version"], 0);
+    assert_eq!(version_of(&r).as_deref(), Some("0"));
+
+    // a version B does not have yet: B catches up before it serves
+    let r = b
+        .request(
+            Method::GET,
+            "/schema",
+            &[("x-contentera-schema-version", "1")],
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.json()["version"],
+        1,
+        "B served an old schema: {}",
+        r.json()
+    );
+    assert_eq!(version_of(&r).as_deref(), Some("1"));
+
+    // an older or malformed version changes nothing
+    for v in ["0", "not-a-number"] {
+        let r = b
+            .request(
+                Method::GET,
+                "/schema",
+                &[("x-contentera-schema-version", v)],
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{v}");
+        assert_eq!(version_of(&r).as_deref(), Some("1"), "{v}");
+    }
 
     drop((node_a, node_b));
     db.cleanup().await;
