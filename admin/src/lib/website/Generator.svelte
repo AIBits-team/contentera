@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from '../components/kit/Dialog.svelte';
   import Orbit from '../components/Orbit.svelte';
   import { beforeNavigate } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
@@ -119,7 +120,7 @@
     <label for="brief">Describe your business, audience, pages and style.</label>
     <textarea
       id="brief"
-      rows="3"
+      rows="2"
       maxlength="3000"
       bind:value={brief}
       disabled={busy}
@@ -137,57 +138,71 @@
         </small><button onclick={check}>Check again</button>{/if}
     </div>
   {:else if !site}
-    <h2>Review your site plan</h2>
-    <label>Website name<input maxlength="64" bind:value={plan.name} /></label>
-    <p>The first page is home. Choose where each page’s main button goes. The shared menu links all pages.</p>
-    {#each plan.pages as p, i (i)}
-      <div class="node">
-        <span>{i + 1}</span>
-        <label>Page name<input maxlength="60" bind:value={p.name} /></label>
-        <label>Purpose<input maxlength="240" bind:value={p.goal} /></label>
-        <label>
-          Main button<select bind:value={p.destination}>
-            <option value={undefined}>AI chooses</option>
-            {#each plan.pages as target, j (j)}{#if i !== j}<option value={j}>
-                  {target.name}
-                </option>{/if}{/each}
-          </select>
-        </label>
-        <button
-          aria-label={'Remove page ' + (i + 1)}
-          disabled={i === 0 || plan.pages.length <= 2}
-          onclick={() => removePage(i)}
-        >
-          ×
-        </button>
-      </div>
-    {/each}
-    <button disabled={plan.pages.length >= 8} onclick={() => plan?.pages.push({ name: '', goal: '' })}>
-      ＋ Add page
-    </button>
-    <details>
-      <summary>
-        {#each [plan.theme.accent, plan.theme.paper, plan.theme.ink] as color, i (i)}<i
-            style:background={color}
-          ></i>{/each} Edit theme · {plan.theme.font}
-      </summary>
-      <ThemePanel
-        value={plan.theme}
-        save={(t) => {
-          if (plan) plan.theme = t ?? { ...defaults };
-        }}
-      />
-    </details>
-    <div class="actions">
-      <button
-        onclick={() => {
+    <Dialog
+      open
+      size="lg"
+      title="Review your site plan"
+      onclose={() => {
+        if (!busy) {
           plan = null;
           error = '';
-        }}
-      >
-        Edit brief
-      </button><button class="primary" onclick={() => build()}>Generate website</button>
-    </div>
+        }
+      }}
+    >
+      {#if error}<p role="alert">{error}</p>{/if}
+      <label>Website name<input maxlength="64" bind:value={plan.name} /></label>
+      <p>
+        The first page is home. Choose where each page’s main button goes. The shared menu links all pages.
+      </p>
+      {#each plan.pages as p, i (i)}
+        <div class="node">
+          <span>{i + 1}</span>
+          <label>Page name<input maxlength="60" bind:value={p.name} /></label>
+          <label>Purpose<input maxlength="240" bind:value={p.goal} /></label>
+          <label>
+            Main button<select bind:value={p.destination}>
+              <option value={undefined}>AI chooses</option>
+              {#each plan.pages as target, j (j)}{#if i !== j}<option value={j}>
+                    {target.name}
+                  </option>{/if}{/each}
+            </select>
+          </label>
+          <button
+            aria-label={'Remove page ' + (i + 1)}
+            disabled={i === 0 || plan.pages.length <= 2}
+            onclick={() => removePage(i)}
+          >
+            ×
+          </button>
+        </div>
+      {/each}
+      <button disabled={plan.pages.length >= 8} onclick={() => plan?.pages.push({ name: '', goal: '' })}>
+        ＋ Add page
+      </button>
+      <details>
+        <summary>
+          {#each [plan.theme.accent, plan.theme.paper, plan.theme.ink] as color, i (i)}<i
+              style:background={color}
+            ></i>{/each} Edit theme · {plan.theme.font}
+        </summary>
+        <ThemePanel
+          value={plan.theme}
+          save={(t) => {
+            if (plan) plan.theme = t ?? { ...defaults };
+          }}
+        />
+      </details>
+      <div class="actions">
+        <button
+          onclick={() => {
+            plan = null;
+            error = '';
+          }}
+        >
+          Edit brief
+        </button><button class="primary" onclick={() => build()}>Generate website</button>
+      </div>
+    </Dialog>
   {:else}
     <h2>{plan.name}</h2>
     <div role="status">
@@ -257,7 +272,7 @@
         </button>{/if}
     </div>
   {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error && (!plan || site)}<p role="alert">{error}</p>{/if}
   <small>Nothing is saved or published automatically. Keep this tab open until you save your draft.</small>
 </section>
 
@@ -413,5 +428,34 @@
     .orbit {
       display: none;
     }
+  }
+  .wizard:not(.planning) {
+    background: #07132c;
+    color: white;
+    border-radius: 24px;
+    padding-block: 28px;
+  }
+  .wizard:not(.planning) .banner {
+    background: none;
+    color: #d9e7ff;
+    padding: 0;
+  }
+  .wizard:not(.planning) .banner strong {
+    color: #9ccfff;
+  }
+  .wizard:not(.planning) :is(small, label) {
+    color: #d9e7ff;
+  }
+  .wizard:not(.planning) textarea {
+    color: var(--text);
+    border-radius: 16px;
+  }
+  .wizard:not(.planning) h2 {
+    color: white;
+    font-size: 32px;
+  }
+  .wizard:not(.planning) .orbit {
+    transform: scale(1.32);
+    pointer-events: none;
   }
 </style>

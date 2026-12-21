@@ -717,4 +717,9 @@
 .browse table.data tr:hover td {background:var(--selected)}
 .story svg {border-radius:50%;height:40px}
 .browse .row-actions a {background:var(--selected);color:var(--accent);border-radius:24px;padding:7px 14px;text-decoration:none}
+.browse .story svg{background:var(--selected);width:36px;height:36px}
+.browse.table-wrap table.data td {padding-block:14px}
+.browse.table-wrap table.data td .badge {border-radius:20px;padding:4px 10px}
+.browse .story a{font-size:1rem;letter-spacing:-.015em}
+.toolbar[role=search] .search input[type=search]{background:var(--surface-2);border-color:var(--border-soft)}
 </style>

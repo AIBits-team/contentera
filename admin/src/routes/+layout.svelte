@@ -83,6 +83,7 @@
   const routes = $derived(
     [...USER_GROUPS.before, ...USER_GROUPS.after, ...(auth.isAdmin ? DEVELOPER_GROUPS : [])]
       .flatMap((g) => g.links)
+      .concat([{ href: '/website', label: 'Website Studio', icon: 'screen' }])
       .concat(
         (live.schema?.collections ?? []).map((c) => ({
           label: c.name,
@@ -91,7 +92,14 @@
         }))
       )
   );
-  const activeLabel = $derived(routes.find((r) => isActivePath(r.href, path))?.label ?? 'Contentera');
+  function active(href: string) {
+    if (path === '/omni') {
+      const view = page.url.searchParams.get('view');
+      return href === (view ? '/omni?view=' + view : '/omni');
+    }
+    return isActivePath(href, path);
+  }
+  const activeLabel = $derived(routes.find((r) => active(r.href))?.label ?? 'Contentera');
   function search() {
     query = '';
     searching = true;
@@ -124,7 +132,7 @@
   <ul>
     {#each items as item (item.href)}
       <li>
-        <a href={item.href} aria-current={isActivePath(item.href, path) ? 'page' : undefined}>
+        <a href={item.href} aria-current={active(item.href) ? 'page' : undefined}>
           <NavIcon name={item.icon} />{item.label}
         </a>
       </li>
@@ -212,6 +220,10 @@
           <p class="muted small">Loading…</p>
         {/if}
 
+        <ul><li><a href="/website"><NavIcon name="screen" />Website Studio</a></li></ul>
+        {#if auth.isAdmin}<ul>
+            <li><a href="/?manage=1" aria-label="Manage data model"><NavIcon name="db" />Data model</a></li>
+          </ul>{/if}
         {#each USER_GROUPS.after as group (group.title)}
           {@render links(group.title, group.links)}
         {/each}
@@ -220,6 +232,12 @@
           {@render links(group.title, group.links)}
         {/each}
       {/if}
+      <div class="profile">
+        <span class="avatar">
+          {(auth.user?.first_name || auth.user?.email || 'C').slice(0, 1).toUpperCase()}
+        </span>
+        <div>{auth.user?.first_name || auth.user?.email}<small>{auth.user?.role?.name}</small></div>
+      </div>
     </nav>
 
     <div class="content">
@@ -252,6 +270,19 @@
           </span>
           <ConnectionStatus />
           <ThemeToggle />
+          <a class="bell" href="/change-sets" aria-label="Review notifications">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <path d="M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4" />
+            </svg>
+          </a>
           <span class="user" data-testid="current-user">
             <span class="avatar" aria-hidden="true">
               {(auth.user?.first_name || auth.user?.email || 'C').slice(0, 1).toUpperCase()}
@@ -569,6 +600,102 @@
     }
     .content main {
       padding: 14px;
+    }
+  }
+  @media (min-width: 52.01rem) {
+    nav#sidebar {
+      display: flex;
+      flex-direction: column;
+    }
+  }
+  nav#sidebar .brand,
+  nav#sidebar .brand svg {
+    color: var(--text);
+  }
+  nav#sidebar li a {
+    min-height: 40px;
+    font-weight: 500;
+  }
+  nav#sidebar li a :global(svg) {
+    color: var(--accent);
+  }
+  .profile {
+    margin: auto 16px 0;
+    padding: 18px 0 0;
+    border-top: 1px solid var(--border-soft);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .profile small {
+    display: block;
+    color: var(--text-muted);
+  }
+  .content header {
+    background: var(--bg);
+    min-height: 68px;
+  }
+  .meta .find {
+    background: var(--surface);
+    border-radius: 32px;
+    border: 1px solid var(--border-soft);
+  }
+  .meta .user .who,
+  .meta .user .tag {
+    display: none;
+  }
+  .meta .schema-meta {
+    font-size: 11px;
+  }
+  .meta [data-testid='sign-out'] {
+    border: none;
+    background: transparent;
+    font-size: 13px;
+  }
+  .bell {
+    display: grid;
+    place-items: center;
+    color: var(--text);
+    width: 32px;
+    height: 34px;
+  }
+  .meta :global(.status.online) {
+    font-size: 0;
+    border: 0;
+    padding: 0;
+    gap: 0;
+    background: none;
+  }
+  .meta .schema-meta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @media (min-width: 52.01rem) {
+    .content .crumb {
+      display: block;
+    }
+  }
+  @media (max-width: 720px) {
+    .content header {
+      gap: 6px;
+      padding: 8px;
+    }
+    .meta .find {
+      padding: 7px 10px;
+    }
+    .meta [data-testid='sign-out'] {
+      padding: 6px;
+    }
+    .meta .user {
+      display: none;
+    }
+    .meta .bell {
+      width: 22px;
     }
   }
 </style>

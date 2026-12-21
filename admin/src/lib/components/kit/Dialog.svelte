@@ -111,4 +111,40 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-5) var(--space-4);
   }
+  dialog {
+    border-radius: 22px;
+    border: 1px solid var(--border-soft);
+    box-shadow: 0 24px 80px #0003;
+    max-height: 90dvh;
+    overflow: auto;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.36);
+    backdrop-filter: blur(4px);
+  }
+  .head {
+    align-items: center;
+    margin-bottom: 18px;
+  }
+  .head h2 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: -0.035em;
+  }
+  .head .close {
+    border-radius: 50%;
+    background: var(--surface-2);
+    width: 32px;
+    height: 32px;
+    flex: none;
+    color: var(--text);
+  }
+  .body :global(input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'])),
+  .body :global(select),
+  .body :global(textarea) {
+    background: var(--surface-2);
+    border-color: var(--border-soft);
+    border-radius: 10px;
+    max-width: 100%;
+  }
 </style>

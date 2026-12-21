@@ -107,4 +107,8 @@
   .choice:has(:checked){background:var(--selected);color:var(--accent)}
   .split textarea{padding:16px;line-height:1.6;border-radius:14px}
   .split section {background:linear-gradient(145deg,var(--surface),var(--selected))}
+.split form.card :is(input:not([type=checkbox]),textarea){background:var(--surface-2);border-color:var(--border-soft)}
+.split form.card fieldset{border:none;padding:0}
+.split form.card label{font-weight:550}
+.split form.card .choice{font-weight:400}
 </style>

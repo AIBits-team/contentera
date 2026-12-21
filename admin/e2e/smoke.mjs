@@ -412,6 +412,12 @@ await step('data model page and the collection builder still work behind auth', 
   await lookup.fill('ARTICLES');
   await page.getByTestId('collection').filter({ hasText: /articles/i }).first().waitFor();
   await lookup.clear();
+  const articles = page.getByTestId('collection').filter({ has: page.getByRole('heading', { name: /^articles$/i }) });
+  await articles.getByRole('button', { name: /Add field/ }).click();
+  await page.getByLabel('Field name', {exact:true}).fill('reading_time');
+  await page.getByRole('button', {name:'Preview change',exact:true}).click();
+  await page.getByRole('button', {name:'Apply field',exact:true}).click();
+  await articles.getByText('reading time', {exact:true}).waitFor();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('notes');

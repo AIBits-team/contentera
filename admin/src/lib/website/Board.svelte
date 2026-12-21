@@ -509,4 +509,17 @@
       bottom: 8px;
     }
   }
+  .board .node {
+    border-radius: 17px;
+    box-shadow: 0 5px 22px rgb(0 0 0 / 8%);
+  }
+  .board .zoom {
+    border-radius: 36px;
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+  }
+  .board .port {
+    background: var(--primary-blue);
+    color: white;
+  }
 </style>

@@ -7,10 +7,10 @@
   import { omni, safeLink, uncertain, type Access, type Attempt, type Channel, type Detail, type Post } from '#lib/omni.ts';
   import { t } from '#lib/overview.ts';
 
-  let { access, channels, approvals, initial, edit }: {
-    access: Access; channels: Channel[]; approvals: boolean; initial: string; edit: (post: Post) => void;
+  let { access, channels, scheduleView, approvals, initial, edit }: {
+    access: Access; channels: Channel[]; scheduleView:boolean; approvals: boolean; initial: string; edit: (post: Post) => void;
   } = $props();
-  let filter = $state(untrack(() => approvals ? 'pending_approval' : ''));
+  let filter = $state(untrack(() => approvals ? 'pending_approval' : scheduleView?'approved':''));
   let offset = $state(0);
   let posts = $state<Post[]>([]);
   let detail = $state<Detail>();
@@ -88,9 +88,9 @@
 {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 <div class="split">
   <section class="card">
-    <h2>{approvals ? t('Awaiting approval') : t('Posts')}</h2>
+    <h2>{scheduleView?'Approved posts':approvals ? t('Awaiting approval') : t('Posts')}</h2>
     <div class="actions">
-      {#if !approvals}
+      {#if !approvals && !scheduleView}
         <select aria-label={t('Post status')} disabled={busy} value={filter} onchange={e => { filter = e.currentTarget.value; browse(0); }}>
           <option value="">{t('All statuses')}</option>
           {#each ['pending_approval','approved','rejected','cancelled'] as status (status)}
@@ -103,7 +103,7 @@
     {#each posts.slice(0,size) as post (post.id)}
       <button class="post" disabled={busy} aria-pressed={post.id === detail?.id} onclick={() => run(() => select(post.id))}>
         <span>{post.body.slice(0,100)}</span>
-        <small>{post.status.replace('_',' ')} · {formatTimestamp(post.created_at)}</small>
+        <small>{post.status.replace('_',' ')} · {scheduleView ? (post.publish_at?formatTimestamp(post.publish_at):'Immediate delivery') :formatTimestamp(post.created_at)}</small>
       </button>
     {:else}
       {#if !busy}<EmptyState title={t('No matching posts')} />{/if}

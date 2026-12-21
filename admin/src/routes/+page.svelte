@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NewField from '#lib/components/NewField.svelte';
+  let adding=$state('');
   import { tick } from 'svelte';
   import RelationshipMap from '#lib/components/RelationshipMap.svelte';
   import FlexSettings from '#lib/components/FlexSettings.svelte';
@@ -63,6 +65,7 @@
   {/snippet}
 </PageHeader>
 
+{#if adding && auth.isAdmin}<NewField collection={adding} close={()=>adding=''}/>{/if}
 {#if live.schemaError}
   <Alert tone="danger">Could not load schema: {live.schemaError}</Alert>
 {/if}
@@ -112,7 +115,10 @@
             <small>{col.fields.length} {col.fields.length===1?'field':'fields'} · {col.relations?.length??0} connected</small>
             <span class="tag" data-testid="mode">{modeLabel(col.mode)}</span>
           </div>
-          <a href="/content/{col.name}">Browse items</a>
+          <div class="field-actions">
+            <a href="/content/{col.name}">Browse items</a>
+            {#if auth.isAdmin && modeOf(col)==='typed'}<button class="primary" onclick={()=>adding=col.name}>＋ Add field</button>{/if}
+          </div>
         </div>
         {#if hasFlexPart(col.mode)}<p class="muted" data-testid="flex-summary">{flexSummary(col)}</p>{/if}
         {#if auth.isAdmin}
@@ -200,4 +206,6 @@
 .field-list strong::first-letter {text-transform:uppercase}
 .field-list span {color:var(--text-muted)}
 .field-list small {background:var(--surface);color:var(--accent);padding:4px 9px;border-radius:14px}
+.field-actions{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.field-actions button{padding:7px 16px}
 </style>
