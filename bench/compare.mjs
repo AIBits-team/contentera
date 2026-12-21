@@ -4,8 +4,11 @@ import { readFileSync } from 'node:fs';
 const files = process.argv.slice(2);
 assert.equal(files.length, 3, 'Usage: node bench/compare.mjs first.json second.json third.json');
 const reports = files.map(path => JSON.parse(readFileSync(path, 'utf8')));
-for (const { workloads, ...settings } of reports) {
-  const { workloads: reference, ...expected } = reports[0];
+// Timings of the setup (seed, index build) are not settings.
+const setup = ({ workloads, seed_s, index, ...settings }) => ({ workloads, settings });
+for (const report of reports) {
+  const { workloads, settings } = setup(report);
+  const { workloads: reference, settings: expected } = setup(reports[0]);
   assert.deepEqual(settings, expected, 'Commit, workload and environment must match');
   assert.deepEqual(Object.keys(workloads), Object.keys(reference));
 }
