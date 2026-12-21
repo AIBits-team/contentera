@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Orbit from '#lib/components/Orbit.svelte';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
@@ -67,6 +68,7 @@
 </svelte:head>
 
 <section class="hero" aria-labelledby="home-h">
+  <div class="orbit"><Orbit /></div>
   <h1 id="home-h" data-testid="home-greeting">{greeting}, {name}. {t('What should we do today?')}</h1>
   <form
     class="ask"
@@ -84,11 +86,12 @@
       data-testid="home-ask"
       onkeydown={(e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(prompt);
-      }}
-    ></textarea>
+      }}></textarea>
     <div class="ask-row">
       <span class="muted small">{t('Every change comes back as a proposal for you to review.')}</span>
-      <Button variant="primary" type="submit" disabled={!prompt.trim()} data-testid="home-send">{t('Ask')}</Button>
+      <Button variant="primary" type="submit" disabled={!prompt.trim()} data-testid="home-send">
+        {t('Ask')}
+      </Button>
     </div>
   </form>
   <ul class="chips" aria-label={t('Suggestions')} data-testid="home-suggestions">
@@ -104,7 +107,9 @@
       <h2 id="needs-h">{t('Needs you')}</h2>
       {#if needs.length}
         <Button href="/change-sets" variant="link" size="sm" data-testid="needs-all">
-          {t('Review')} {needs.length} {needs.length === 1 ? t('change set') : t('change sets')}
+          {t('Review')}
+          {needs.length}
+          {needs.length === 1 ? t('change set') : t('change sets')}
         </Button>
       {/if}
     </div>
@@ -148,7 +153,9 @@
       <ul class="rows" data-testid="recent-list">
         {#each recent as conversation (conversation.id)}
           <li>
-            <a href="/agent?conversation={conversation.id}" data-testid="recent-item"><strong>{conversation.title}</strong></a>
+            <a href="/agent?conversation={conversation.id}" data-testid="recent-item">
+              <strong>{conversation.title}</strong>
+            </a>
             <span class="muted small">{formatTimestamp(conversation.updatedAt)}</span>
           </li>
         {/each}
@@ -245,5 +252,47 @@
   }
   .small {
     font-size: var(--text-sm);
+  }
+  .orbit {
+    display: none;
+  }
+  .hero {
+    background: linear-gradient(115deg, var(--surface) 50%, var(--selected));
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-card);
+    isolation: isolate;
+    overflow: hidden;
+    position: relative;
+    padding: clamp(16px, 3vw, 40px);
+  }
+  .ask {
+    box-shadow: var(--shadow);
+  }
+  .ask textarea {
+    background: transparent;
+    border: 0;
+  }
+  @media (min-width: 1100px) {
+    .hero {
+      padding-right: 32%;
+      align-items: flex-start;
+    }
+    .hero h1 {
+      text-align: left;
+      font-size: clamp(28px, 2.7vw, 40px);
+      line-height: 1.1;
+    }
+    .chips {
+      justify-content: start;
+    }
+    .orbit {
+      position: absolute;
+      display: block;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: 30%;
+      z-index: -1;
+    }
   }
 </style>

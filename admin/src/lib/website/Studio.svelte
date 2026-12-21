@@ -10,6 +10,35 @@
   import Checks from './Checks.svelte';
   import Templates from './Templates.svelte';
   import { insertSection, templatePage, type pageTemplates, type sections } from './templates';
+  import ThemeToggle from '../components/kit/ThemeToggle.svelte';
+  let boardAI = $state(false);
+  function arrange() {
+    change((s) => {
+      const rows = Math.max(2, Math.ceil(Math.sqrt(s.pages.length - 1)));
+      s.pages.forEach((p, i) => {
+        p.x = i ? 410 * (1 + Math.floor((i - 1) / rows)) : 0;
+        p.y = i
+          ? Math.min(rows, s.pages.length - 1) > 1
+            ? ((i - 1) % rows) * 290
+            : 0
+          : Math.max(0, Math.min(rows, s.pages.length - 1) - 1) * 145;
+      });
+    });
+  }
+  function toggleLink(i: number) {
+    const other = site.pages[i];
+    const existing = page.links.filter((l) => l.to === other.id);
+    if (
+      existing.length &&
+      !window.confirm('Remove all links to ' + other.name + ' and detach their buttons?')
+    )
+      return;
+    change((s) => {
+      const p = s.pages[index];
+      if (!existing.length) p.links.push({ to: other.id, label: other.name });
+      else for (let j = p.links.length - 1; j >= 0; j--) if (p.links[j].to === other.id) unlink(p, j);
+    });
+  }
   import Board from './Board.svelte';
   import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
   import Library from './Library.svelte';
@@ -803,7 +832,7 @@
 
 <div class="studio" class:wideview={wide}>
   <header>
-    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites">C</button>
+    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites">‹</button>
     {#if view === 'editor'}<button
         onclick={() => {
           view = 'board';
@@ -847,6 +876,7 @@
       {:else}
         <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo">↶</button>
         <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo">↷</button>
+        <ThemeToggle />
         {#if loaded}<label class="autosave">
             <input
               type="checkbox"
@@ -906,6 +936,7 @@
         open={edit}
         settings={openPage}
         {connect}
+        {arrange}
         move={(i, x, y) =>
           change((s) => {
             s.pages[i].x = x;
@@ -913,19 +944,67 @@
           })}
       />
       <div class="bar">
-        <div class="wide">
-          <strong>Storyboard</strong><small>
-            {site.pages.length} pages · Drag + to connect · Select an arrow to edit
-          </small>
-        </div>
+        <button aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
+        <button onclick={() => edit(index)}>Editor</button>
         <select aria-label="Current page" bind:value={index}>
-          {#each site.pages as p, i (i)}<option value={i}>{p.name}</option>{/each}
+          {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
-        <button onclick={() => connect(index)}>Connect</button>
-        <button onclick={() => edit(index)}>Edit page</button>
-        <button class="primary" onclick={() => openPage()}>＋ Page</button>
+        <button onclick={() => (boardAI = !boardAI)} aria-expanded={boardAI}>✦ Ask AI</button>
+        <button onclick={() => openPage()}>＋ Page</button>
       </div>
-      <Assistant {site} scope={null} {apply} add={() => openPage()} />
+      <aside class="pageinfo">
+        <small>Page {index + 1} of {site.pages.length}</small>
+        <h2>{page.name}</h2>
+        <label>
+          Page name<input
+            value={page.name}
+            maxlength="64"
+            onchange={(e) => {
+              const v = e.currentTarget.value.trim();
+              if (!v) {
+                e.currentTarget.value = page.name;
+                return;
+              }
+              if (v !== page.name)
+                change((s) => {
+                  const target = s.pages[index];
+                  for (const p of s.pages)
+                    for (const l of p.links) if (l.to === target.id && l.label === target.name) l.label = v;
+                  target.name = v;
+                });
+            }}
+          />
+        </label>
+        <button class="primary" onclick={() => edit(index)}>Edit page</button>
+        <hr />
+        <strong>Navigation links</strong>
+        <p>Choose which pages this page links to.</p>
+        {#each site.pages as q, i (q.id)}
+          <label class="destination">
+            <input
+              type="checkbox"
+              disabled={i === index}
+              checked={page.links.some((l) => l.to === q.id)}
+              onchange={(e) => {
+                toggleLink(i);
+                e.currentTarget.checked = page.links.some((l) => l.to === q.id);
+              }}
+            />{q.name}{i === index ? ' (current)' : ''}
+          </label>
+        {/each}
+        <hr />
+        <strong>Edit connections</strong>
+        {#each page.links as l, j (j)}<button class="route" onclick={() => connect(index, j)}>
+            {l.label} ›
+          </button>{/each}
+        <button onclick={() => connect(index)}>Connect</button>
+        <hr />
+        <button onclick={() => openPage()}>＋ Add page</button>
+        <p>Drag a page to move it. Drag its + handle to another page to connect them.</p>
+      </aside>
+      {#if boardAI}<div class="board-ai">
+          <Assistant {site} scope={null} {apply} add={() => openPage()} />
+        </div>{/if}
     {:else if view === 'editor'}
       <div class="work" class:collapsed={!layers} class:expanded={!inspector}>
         <nav class="rail" aria-label="Studio shortcuts">
@@ -1541,10 +1620,12 @@
       <button class="primary" disabled={!dest || !label.trim()} onclick={submitLink}>
         {link < 0 ? 'Add connection' : 'Update link'}
       </button>
-      {#if link >= 0}<button onclick={() => {
-          if (window.confirm('Remove “' + label + '” and detach any buttons using this connection?'))
-            change((s) => unlink(s.pages[source], link));
-        }}>
+      {#if link >= 0}<button
+          onclick={() => {
+            if (window.confirm('Remove “' + label + '” and detach any buttons using this connection?'))
+              change((s) => unlink(s.pages[source], link));
+          }}
+        >
           Remove link
         </button>{/if}
     {:else if dialog === 'section'}
@@ -1797,12 +1878,6 @@
   }
   .bar > * {
     pointer-events: auto;
-  }
-  .bar .wide {
-    margin-right: auto;
-  }
-  .bar strong {
-    font-size: 20px;
   }
   .bar select {
     width: auto;
@@ -2247,7 +2322,7 @@
       border: 0;
     }
     .rail button[aria-pressed='true'] {
-      background: #6651cc;
+      background: var(--primary-blue);
       color: white;
     }
     .wideview .rail {
@@ -2266,5 +2341,118 @@
     width: min(285px, 80vw);
     box-shadow: var(--shadow);
     border-radius: 12px;
+  }
+
+  header {
+    gap: 12px;
+    padding: 12px 18px;
+    border-color: var(--border-soft);
+  }
+  header .brand {
+    color: var(--text);
+    background: transparent;
+    font-size: 26px;
+    border: none;
+    line-height: 1;
+  }
+  .actions button {
+    font-size: 13px;
+    padding: 9px 11px;
+  }
+  .stage .bar {
+    position: absolute;
+    inset: 0 0 auto;
+    padding: 8px 16px;
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border-soft);
+    pointer-events: auto;
+    overflow-x: auto;
+  }
+  .bar select {
+    margin-left: auto;
+  }
+  .bar button[aria-pressed='true'] {
+    background: var(--primary-blue);
+    border-color: transparent;
+    color: white;
+  }
+  .pageinfo {
+    position: absolute;
+    inset: 56px 0 0 auto;
+    width: 282px;
+    border: 0;
+    border-left: 1px solid var(--border-soft);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    padding: 21px;
+  }
+  .pageinfo small,
+  .pageinfo p {
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .pageinfo h2 {
+    margin: 2px 0 20px;
+    font-size: 21px;
+  }
+  .pageinfo hr {
+    border: 0;
+    border-top: 1px solid var(--border-soft);
+    margin: 18px 0;
+  }
+  .pageinfo input:not([type='checkbox']) {
+    margin-top: 7px;
+    background: var(--surface-2);
+    border-color: var(--border-soft);
+  }
+  .pageinfo .destination input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary-blue);
+  }
+  .pageinfo .destination {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .pageinfo .route {
+    border: 0;
+    text-align: left;
+  }
+  .board-ai {
+    position: absolute;
+    inset: 56px 282px 0 0;
+    pointer-events: none;
+  }
+  .board-ai :global(.agent) {
+    pointer-events: auto;
+    bottom: 76px;
+  }
+  @media (max-width: 950px) {
+    .pageinfo {
+      display: none;
+    }
+    .board-ai {
+      right: 0;
+    }
+    .bar select {
+      min-width: 80px;
+    }
+  }
+  @media (max-width: 600px) {
+    .actions {
+      max-width: 100%;
+      overflow-x: auto;
+      flex-wrap: nowrap;
+      padding-bottom: 5px;
+    }
+    .actions > * {
+      flex-shrink: 0;
+    }
+    .bar {
+      gap: 4px;
+    }
   }
 </style>

@@ -7,6 +7,17 @@
   import PlanView from '#lib/components/PlanView.svelte';
   import { collection, schema, starter, makePage } from '#lib/website/site.ts';
   import { loadSite, type Loaded } from '#lib/website/storage.ts';
+  import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
+  import { parseSite } from '#lib/website/site.ts';
+  import Page from '#lib/website/Page.svelte';
+  let filter = $state('');
+  function cover(item: Item) {
+    try {
+      return parseSite(item.document);
+    } catch {
+      return null;
+    }
+  }
   import Generator from '#lib/website/Generator.svelte';
   import type { Site } from '#lib/website/site.ts';
   import Studio from '#lib/website/Studio.svelte';
@@ -46,7 +57,7 @@
     ready = true;
     sites = (
       await api.listItems(collection, {
-        fields: ['id', 'name', 'status'],
+        fields: ['id', 'name', 'status', 'document'],
         limit: 21,
         offset,
         sort: ['-updated_at']
@@ -93,10 +104,14 @@
     }}
   />
 {:else}
+  <header><a href="/home">‹&nbsp;Contentera</a><strong>Website Studio</strong><ThemeToggle /></header>
   <div class="start">
-    <a href="/home">← Contentera</a>
-    <h1>Website Studio</h1>
-    <p>Plan visitor journeys, design pages and review a site before it goes live.</p>
+    <div class="heading">
+      <h1>Website Studio</h1>
+      {#if ready}<button onclick={() => document.getElementById('manual-name')?.focus()}>
+          ＋ Start manually
+        </button>{/if}
+    </div>
     {#if error}<p role="alert">{error}</p>
       <button onclick={() => run(list)}>Retry</button>{/if}
     {#if busy}<p role="status">Loading websites…</p>
@@ -109,8 +124,7 @@
         }}
       />
       <div class="card">
-        <h2>Start manually</h2>
-        <label>Site name<input maxlength="64" bind:value={name} /></label>
+        <label>Site name<input id="manual-name" maxlength="64" bind:value={name} /></label>
         <label>
           Start with<select bind:value={sample}>
             <option value={true}>Kyoto travel guide · 5 pages</option><option value={false}>One page</option>
@@ -120,10 +134,39 @@
           Open storyboard
         </button>
       </div>
-      <h2>Saved websites</h2>
-      {#each sites.slice(0, 20) as site, k (k)}
-        <button class="entry" onclick={() => open(site.id)}>{site.name}<small>{site.status} →</small></button>
-      {:else}<p>No saved websites here yet.</p>{/each}
+      <div class="heading">
+        <h2>Saved websites</h2>
+        <input
+          type="search"
+          aria-label="Search websites"
+          placeholder="Search this page"
+          bind:value={filter}
+        />
+      </div>
+      <div class="projects">
+        {#each sites
+          .slice(0, 20)
+          .filter((s) => String(s.name)
+              .toLowerCase()
+              .includes(filter.trim().toLowerCase())) as site (site.id)}
+          {@const snapshot = cover(site)}
+          <article class="entry">
+            <div inert class="tile">
+              {#if snapshot}<div class="mini">
+                  <Page page={snapshot.pages[0]} theme={snapshot.theme} index={0} />
+                </div>{:else}<strong>{site.name}</strong>{/if}
+            </div>
+            <button onclick={() => open(site.id)}>
+              <span>
+                {site.name}{#if snapshot}<small>
+                    {snapshot.pages.length}
+                    {snapshot.pages.length === 1 ? 'page' : 'pages'}
+                  </small>{/if}
+              </span><em class:published={site.status === 'published'}>{site.status}</em>
+            </button>
+          </article>
+        {:else}<p>{filter ? 'No matches on this page.' : 'No saved websites here yet.'}</p>{/each}
+      </div>
       {#if offset}<button
           onclick={() => {
             offset -= 20;
@@ -162,23 +205,116 @@
   .start:has(:global(.wizard.planning)) > :global(.wizard) ~ :global(*) {
     display: none;
   }
+  header,
+  .heading {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border-soft);
+    padding: 12px 4%;
+    font-size: 14px;
+  }
+  header a {
+    text-decoration: none;
+    color: var(--text);
+  }
+  header strong {
+    margin-right: auto;
+  }
   .start {
-    max-width: 820px;
-    margin: 5vh auto;
-    padding: 24px;
+    max-width: 1120px;
+    margin: clamp(16px, 4vh, 44px) auto;
+    padding: 0 24px 48px;
+  }
+  h1 {
+    font-size: clamp(30px, 4vw, 40px);
+    margin: 0;
+    letter-spacing: -0.04em;
+  }
+  .heading input {
+    width: min(220px, 100%);
+    border-radius: 12px;
+  }
+  .card {
+    display: flex;
+    gap: 16px;
+    align-items: end;
+    flex-wrap: wrap;
+    padding: 18px;
+    margin-bottom: 28px;
+  }
+  .card label {
+    flex: 1 1 190px;
+  }
+  .projects {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+    gap: 20px;
+    margin: 18px 0;
   }
   .entry {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+  }
+  .tile {
+    container-type: inline-size;
+    aspect-ratio: 2;
+    overflow: hidden;
+    background: white;
+    color: #191919;
+  }
+  .mini {
+    width: 1000px;
+    transform-origin: top left;
+    zoom: calc(100cqw / 1000px);
+  }
+  .entry button {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
+    text-align: left;
     width: 100%;
-    margin-block: 9px;
+    border: 0;
+    border-radius: 0;
+    padding: 16px;
+    font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .card {
-    margin-block: 24px;
-    gap: 16px;
-    padding: 28px;
-    border-radius: 18px;
+  .entry button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .entry:focus-within,
+  .entry:hover {
+    outline: 2px solid var(--accent);
+  }
+  .entry small {
+    display: block;
+    color: var(--text-muted);
+    font-weight: 400;
+    margin-top: 4px;
+  }
+  em {
+    font: 500 12px var(--font-sans);
+    background: var(--surface-2);
+    border-radius: 30px;
+    padding: 5px 10px;
+    text-transform: capitalize;
+  }
+  .published {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
   }
 </style>
