@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Dialog from '#lib/components/kit/Dialog.svelte';
+  let preview=$state<ChangeSet|null>(null);
   import { followReviews } from '#lib/api/events.ts';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
@@ -97,7 +99,13 @@
   <title>Change sets · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title="Change sets" description="Review proposed changes before they take effect.">
+{#if preview}<Dialog open title={preview.title} onclose={()=>preview=null}>
+ <ClassBadge cls={preview.risk}/> <StatusTag set={preview}/>
+ <p>{headlineOf(preview)}</p>
+ <p class="muted">{authorLabel(preview)} · {formatTimestamp(preview.created_at)}</p>
+ <a class="button primary" href="/change-sets/{preview.id}">Review all changes</a>
+</Dialog>{/if}
+<PageHeader title="Reviews" description="Review proposed changes before they take effect.">
   {#snippet actions()}
     <button type="button" onclick={() => load()} data-testid="refresh">Refresh</button>
   {/snippet}
@@ -167,7 +175,7 @@
               <div class="muted headline">{headlineOf(s)}</div>
             </td>
             <td><ClassBadge cls={s.risk} /></td>
-            <td><StatusTag set={s} /></td>
+            <td><StatusTag set={s} /> <button class="link" onclick={()=>preview=s}>Quick review</button></td>
             <td>{authorLabel(s)}</td>
             <td>{formatTimestamp(s.created_at)}</td>
           </tr>

@@ -4,6 +4,7 @@ export async function websiteFlow(page, shot) {
   const click = (name) => btn(name).first().click();
   await click('Preview setup');
   await click('Create website collection');
+  await click('＋ Start manually');
   await click('Open storyboard');
   await btn('Open Home').waitFor();
   const dismiss = btn('Dismiss');

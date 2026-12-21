@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WeeklyPosts from '#lib/components/WeeklyPosts.svelte';
   import { onMount } from 'svelte';
   import { omni, type Post, type Channel } from '#lib/omni.ts';
   import { describeError } from '#lib/api/index.ts';
@@ -41,6 +42,7 @@
   <h2>Publishing activity</h2>
   <button disabled={busy} onclick={refresh}>Refresh activity</button>
 </header>
+{#if !busy && !error}<WeeklyPosts {posts}/>{/if}
 {#if busy}<p role="status">Loading activity…</p>
 {:else if error}<p role="alert">{error}</p>
 {:else if !posts.length}<p class="card">No posts yet. Create a post to see publishing activity here.</p>

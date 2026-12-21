@@ -1038,6 +1038,16 @@
             {#each site.pages as item, i (item.id)}
               <button class="pagepick" aria-pressed={i === index} onclick={() => edit(i)}>{item.name}</button>
             {/each}
+            <button
+              class="primary browse"
+              onclick={() => {
+                showDesign();
+                tab = 'Widgets';
+                if (matchMedia('(max-width:920px)').matches) panel = 'style';
+              }}
+            >
+              ＋ Browse widgets
+            </button>
             <hr />
             <strong>Layers</strong>
             {#snippet branches(pos: number)}
@@ -1266,7 +1276,7 @@
               </div>
             {/if}
             <div class="tabs">
-              {#each ['Layout', 'Widgets', 'Design', 'Theme'] as t (t)}<button
+              {#each ['Design', 'Layout', 'Widgets', 'Theme'] as t (t)}<button
                   aria-pressed={tab === t}
                   onclick={() => (tab = t)}
                 >
@@ -2454,5 +2464,55 @@
     .bar {
       gap: 4px;
     }
+  }
+  .studio header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .studio .actions button {
+    border-radius: 24px;
+  }
+  .work .pages,
+  .work .inspector {
+    background: var(--surface);
+    padding: 16px;
+    border-color: var(--border-soft);
+  }
+  .pages .browse {
+    width: 100%;
+    margin-block: 16px;
+    padding: 10px;
+  }
+  .work .pagepick[aria-pressed='true'] {
+    color: var(--accent);
+    background: var(--selected);
+  }
+  .work .inspector .tabs {
+    padding: 5px;
+    gap: 4px;
+    background: var(--surface-2);
+    border-radius: 14px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .work .tabs button {
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    font-size: 13px;
+    padding: 8px;
+  }
+  .work .tabs button[aria-pressed='true'] {
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: var(--shadow);
+  }
+  .work .tools button {
+    border-radius: 10px;
+  }
+  .work .inspector :is(input:not([type='checkbox'], [type='range'], [type='color']), textarea, select) {
+    background: var(--surface-2);
+    border-color: var(--border-soft);
+    border-radius: 9px;
   }
 </style>

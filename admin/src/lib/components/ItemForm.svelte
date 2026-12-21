@@ -387,4 +387,8 @@ form .toolbar {background:var(--surface);padding:10px 14px;border-radius:18px;bo
 form .toolbar button.primary {border-radius:99px}
 form .paper {border-color:var(--border-soft);border-radius:22px}
 form .state {margin-left:auto}
+.paper .fields :global(input:not([type=checkbox],[type=radio],[type=color],[type=range])),.paper .fields :global(textarea){border-radius:12px;border-color:var(--border-soft);background:var(--surface-2)}
+.paper .fields :global(input:focus),.paper .fields :global(textarea:focus){background:var(--surface)}
+.paper-head span{font-weight:600}
+form .toolbar{gap:8px}
 </style>

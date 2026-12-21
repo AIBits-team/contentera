@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgentDialog from '#lib/components/kit/Dialog.svelte';
   import { PageHeader, Button, Badge } from '#lib/components/kit/index.ts';
   import McpServers from '../developer/McpServers.svelte';
   import EvalRun from '../developer/EvalRun.svelte';
@@ -294,8 +295,9 @@
   {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 
   {#if editing !== null}
+    <AgentDialog open title={editing?'Edit agent':'New agent'} onclose={()=>{if(!saving)editing=null}}>
     <form class="card form" onsubmit={save} novalidate data-testid="agent-form">
-      <h2>{editing ? t('Edit agent') : t('New agent')}</h2>
+
       <p class="muted lead">
         {t("An agent can only use permissions shared by its owner and its cap role. Both must be administrators to grant administrator access. Agent tokens expire after 24 hours by default.")}
       </p>
@@ -355,6 +357,7 @@
         <button type="button" onclick={() => (editing = null)}>Cancel</button>
       </div>
     </form>
+    </AgentDialog>
   {/if}
 
   {#if error}
@@ -535,9 +538,6 @@
     gap: var(--space-3);
     margin-bottom: var(--space-4);
     max-width: 52rem;
-  }
-  .form h2 {
-    margin: 0;
   }
   .grid {
     display: grid;

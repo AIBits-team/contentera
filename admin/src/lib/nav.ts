@@ -44,7 +44,7 @@ export function portalForPath(path: string): Portal {
   return 'user';
 }
 
-export type NavIconName = 'home' | 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book';
+export type NavIconName = 'home' | 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book' | 'calendar' | 'chart' | 'screen';
 
 export interface NavLink {
   href: string;
@@ -66,13 +66,18 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
       links: [
         { href: USER_HOME, label: 'Home', icon: 'home' },
         { href: '/agent', label: 'Assistant', icon: 'spark' },
-        { href: '/website', label: 'Website Studio', icon: 'doc' }
+        { href: '/change-sets', label: 'Reviews', icon: 'check' }
       ]
     }
   ],
   after: [
-    { title: 'Publishing', links: [{ href: '/omni', label: 'Omni', icon: 'send' }, { href: '/integrations', label: 'Integrations', icon: 'send' }] },
-    { title: 'Review', links: [{ href: '/change-sets', label: 'Change sets', icon: 'check' }] }
+    { title: 'Publishing', links: [
+      {href:'/omni?view=compose',label:'Compose',icon:'send'},
+      {href:'/omni?view=schedule',label:'Schedule',icon:'calendar'},
+      {href:'/omni?view=analytics',label:'Analytics',icon:'chart'}
+    ] },
+    { title: 'Channels', links: [{ href: '/omni', label: 'Omni', icon: 'send' }, { href: '/integrations', label: 'Integrations', icon: 'send' }] },
+
   ]
 };
 

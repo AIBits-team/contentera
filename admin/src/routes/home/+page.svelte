@@ -1,4 +1,30 @@
 <script lang="ts">
+  import WeeklyPosts from '#lib/components/WeeklyPosts.svelte';
+  import { omni, listChannels, type Status, type Post, type Channel } from '#lib/omni.ts';
+  let posts = $state<Post[] | null>(null),
+    destinations = $state<Channel[]>([]);
+  onMount(() => {
+    void (async () => {
+      try {
+        const { access } = await omni<Status>('status');
+        if (!access.posts) return;
+        posts = await omni<Post[]>('posts', 'GET', undefined, { limit: '20', offset: '0' });
+        if (access.channels) destinations = await listChannels();
+      } catch {
+        /* Publishing is optional. */
+      }
+    })();
+  });
+  const ranked = $derived(
+    destinations
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        total: posts?.filter((p) => p.channel_ids.includes(c.id)).length ?? 0
+      }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 5)
+  );
   import Orbit from '#lib/components/Orbit.svelte';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
@@ -69,7 +95,9 @@
 
 <section class="hero" aria-labelledby="home-h">
   <div class="orbit"><Orbit /></div>
-  <h1 id="home-h" data-testid="home-greeting">{greeting}, {name}. {t('What should we do today?')}</h1>
+  <h1 id="home-h" data-testid="home-greeting">
+    {greeting}, {name}. <span>{t('What should we do today?')}</span>
+  </h1>
   <form
     class="ask"
     onsubmit={(e) => {
@@ -80,9 +108,9 @@
     <label for="home-ask">{t('Ask the assistant')}</label>
     <textarea
       id="home-ask"
-      rows="2"
+      rows="1"
       bind:value={prompt}
-      placeholder={t('Ask anything about your content: add a field, find items, change the model…')}
+      placeholder={t('Ask the assistant…')}
       data-testid="home-ask"
       onkeydown={(e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(prompt);
@@ -104,7 +132,7 @@
 <div class="columns">
   <section class="card" aria-labelledby="needs-h">
     <div class="head">
-      <h2 id="needs-h">{t('Needs you')}</h2>
+      <h2 id="needs-h">{t('Needs your review')}</h2>
       {#if needs.length}
         <Button href="/change-sets" variant="link" size="sm" data-testid="needs-all">
           {t('Review')}
@@ -139,6 +167,7 @@
     {/if}
   </section>
 
+  {#if posts}<WeeklyPosts {posts} />{/if}
   <section class="card" aria-labelledby="recent-h">
     <div class="head">
       <h2 id="recent-h">{t('Recent conversations')}</h2>
@@ -163,6 +192,13 @@
     {/if}
     <Button href="/agent" data-testid="open-assistant">{t('Open the assistant')}</Button>
   </section>
+  {#if posts}<section class="card rank">
+      <h2>Top destinations by post count</h2>
+      {#each ranked as c (c.id)}<p>{c.name}<b>{c.total}</b></p>{:else}<p class="muted">
+          No visible destinations yet.
+        </p>{/each}
+      <a href="/omni?view=analytics">Open analytics</a>
+    </section>{/if}
 </div>
 
 <style>
@@ -293,6 +329,93 @@
       right: 0;
       width: 30%;
       z-index: -1;
+    }
+  }
+  .hero {
+    background: #030405;
+    color: white;
+    border-radius: 28px;
+    align-items: flex-start;
+    gap: 20px;
+  }
+  .hero h1 {
+    letter-spacing: -0.05em;
+    text-align: left;
+    color: white;
+  }
+  .hero h1 span {
+    display: block;
+    font-weight: 400;
+    font-size: 18px;
+    letter-spacing: 0;
+    margin-top: 12px;
+    color: #ddd;
+  }
+  .hero .orbit {
+    width: 46%;
+    transform: scale(1.35);
+    right: 0;
+    pointer-events: none;
+  }
+  .hero .ask {
+    display: flex;
+    align-items: center;
+    padding: 6px 8px 6px 22px;
+    border-radius: 36px;
+    color: var(--text);
+    background: var(--surface);
+    gap: 8px;
+  }
+  .hero .ask label,
+  .ask-row span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .hero .ask textarea {
+    resize: none;
+    min-height: 0;
+    padding: 9px 2px;
+  }
+  .ask-row {
+    flex: none;
+  }
+  .chips .chip {
+    color: #fff;
+    background: #14171d;
+    border-color: #42444b;
+    font-size: 12px;
+  }
+  .rank p {
+    display: flex;
+    justify-content: space-between;
+  }
+  .columns .card {
+    padding: 22px;
+    min-width: 0;
+    border-color: var(--border-soft);
+  }
+  .rows li {
+    border-bottom: 1px solid var(--border-soft);
+    padding: 12px 0;
+  }
+  .rows li a {
+    color: var(--text);
+    text-decoration: none;
+  }
+  @media (min-width: 1100px) {
+    .hero {
+      padding-right: 43%;
+    }
+    .hero h1 {
+      font-size: clamp(32px, 3.2vw, 48px);
+    }
+  }
+  @media (min-width: 961px) {
+    .columns {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     }
   }
 </style>

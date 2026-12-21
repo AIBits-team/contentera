@@ -248,7 +248,7 @@
   <title>Agent panel · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title="Agent panel" />
+<PageHeader title="Assistant" />
 <p class="muted lead">
   {t('Ask an agent about your content or propose a change. Its permissions and autonomy determine whether a proposal needs review or takes effect immediately.')}
 </p>
@@ -545,4 +545,9 @@
     align-items: center;
     flex-wrap: wrap;
   }
+.chat .send {background:#06080d;padding:22px;border-radius:22px;color:white}
+.chat .send label {color:white}
+.chat .send .muted {color:#ccc}
+.chat .send textarea {border-radius:20px;padding:14px;color:var(--text);background:var(--surface)}
+.layout section.card{border-color:var(--border-soft);border-radius:20px}
 </style>

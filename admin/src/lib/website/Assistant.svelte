@@ -263,4 +263,7 @@
     color: var(--text-muted);
     font-size: 12px;
   }
+.agent form{border-radius:24px;padding:6px;background:var(--surface-2);border:1px solid var(--border-soft)}
+.agent input{background:transparent;border:none;min-width:0}
+.agent .primary{border-radius:24px}
 </style>

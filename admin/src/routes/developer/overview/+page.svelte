@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Orbit from '#lib/components/Orbit.svelte';
   import { untrack } from 'svelte';
   import { api, baseUrl, mockFetch } from '#lib/api/index.ts';
   import { Alert, Badge, Button, EmptyState, PageHeader } from '#lib/components/kit/index.ts';
@@ -108,6 +109,7 @@
   {#if audit && (!calls || !days)}
     <Alert tone="warn">{t('Some activity could not be loaded. Refresh to retry.')}</Alert>
   {/if}
+  <section class="pulse"><div><Orbit/></div>Requests · last 24 hours<strong>{calls?calls.total.toLocaleString():none}</strong><span>Agent runs today · {days?days[6].count:none}</span></section>
   <div class="overview">
     <div class="tiles">
       {#each tiles as [label,value,hint] (label)}
@@ -219,4 +221,8 @@ nav a {background:var(--surface);color:var(--accent);border-radius:24px;padding:
 .overview section {border:1px solid var(--border-soft);border-radius:20px;box-shadow:var(--shadow);padding:22px}
 .tiles section:first-child {background:linear-gradient(125deg,var(--surface),var(--selected))}
 .tiles section strong:not(.empty) {color:var(--accent);letter-spacing:-.04em}
+.pulse {color:#fff;background:#020307;position:relative;overflow:hidden;isolation:isolate;border-radius:24px;padding:32px;margin-bottom:18px}
+.pulse strong{display:block;font-size:42px;margin:12px 0;letter-spacing:-.04em}
+.pulse div{position:absolute;right:0;top:-35%;width:45%;height:170%;z-index:-1}
+@media(max-width:700px){.pulse div{opacity:.4}}
 </style>

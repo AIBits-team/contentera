@@ -10,6 +10,8 @@
   import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
   import { parseSite } from '#lib/website/site.ts';
   import Page from '#lib/website/Page.svelte';
+  let manual = $state(false);
+  import Dialog from '#lib/components/kit/Dialog.svelte';
   let filter = $state('');
   function cover(item: Item) {
     try {
@@ -108,9 +110,7 @@
   <div class="start">
     <div class="heading">
       <h1>Website Studio</h1>
-      {#if ready}<button onclick={() => document.getElementById('manual-name')?.focus()}>
-          ＋ Start manually
-        </button>{/if}
+      {#if ready}<button onclick={() => (manual = true)}> ＋ Start manually </button>{/if}
     </div>
     {#if error}<p role="alert">{error}</p>
       <button onclick={() => run(list)}>Retry</button>{/if}
@@ -123,17 +123,28 @@
           editing = true;
         }}
       />
-      <div class="card">
-        <label>Site name<input id="manual-name" maxlength="64" bind:value={name} /></label>
-        <label>
-          Start with<select bind:value={sample}>
-            <option value={true}>Kyoto travel guide · 5 pages</option><option value={false}>One page</option>
-          </select>
-        </label>
-        <button class="primary" disabled={!name.trim()} onclick={() => (editing = true)}>
-          Open storyboard
-        </button>
-      </div>
+      {#if manual}<Dialog open title="Start manually" onclose={() => (manual = false)}>
+          <div class="manual">
+            <label>Site name<input id="manual-name" maxlength="64" bind:value={name} /></label>
+            <label>
+              Start with<select bind:value={sample}>
+                <option value={true}>Kyoto travel guide · 5 pages</option><option value={false}>
+                  One page
+                </option>
+              </select>
+            </label>
+            <button
+              class="primary"
+              disabled={!name.trim()}
+              onclick={() => {
+                manual = false;
+                editing = true;
+              }}
+            >
+              Open storyboard
+            </button>
+          </div>
+        </Dialog>{/if}
       <div class="heading">
         <h2>Saved websites</h2>
         <input
@@ -248,9 +259,6 @@
     padding: 18px;
     margin-bottom: 28px;
   }
-  .card label {
-    flex: 1 1 190px;
-  }
   .projects {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
@@ -316,5 +324,27 @@
   .published {
     background: var(--ok-bg);
     color: var(--ok-fg);
+  }
+  .manual {
+    display: grid;
+    gap: 18px;
+  }
+  .manual label {
+    display: grid;
+    gap: 6px;
+  }
+  .manual input,
+  .manual select {
+    width: 100%;
+  }
+  .manual button {
+    justify-self: start;
+  }
+  .start .heading h1 {
+    font-size: clamp(30px, 3.5vw, 48px);
+    letter-spacing: -0.05em;
+  }
+  .heading button {
+    border-radius: 30px;
   }
 </style>
