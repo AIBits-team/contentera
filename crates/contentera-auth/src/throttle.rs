@@ -6,8 +6,9 @@
 //! (capped at `max_delay`), doubling with every further failure. A success
 //! clears the key; keys that have been quiet for `reset_after` are forgotten.
 //!
-//! In-memory means a limit per node, not per cluster. Replace it with a shared
-//! implementation of the trait if a strict global limit is required.
+//! In-memory means a limit per node, not per cluster. The server replaces it
+//! with a Valkey-backed limiter when Valkey is configured (ADR-028), so the
+//! limit holds across nodes.
 
 use std::{
     collections::HashMap,
@@ -16,12 +17,13 @@ use std::{
 };
 
 /// Hook used by the service around login attempts.
+#[async_trait::async_trait]
 pub trait LoginLimiter: Send + Sync {
     /// `Err(retry_after)` when the attempt must be refused without even
     /// looking at the credentials.
-    fn check(&self, email: &str, ip: Option<&str>) -> Result<(), Duration>;
-    fn record_failure(&self, email: &str, ip: Option<&str>);
-    fn record_success(&self, email: &str, ip: Option<&str>);
+    async fn check(&self, email: &str, ip: Option<&str>) -> Result<(), Duration>;
+    async fn record_failure(&self, email: &str, ip: Option<&str>);
+    async fn record_success(&self, email: &str, ip: Option<&str>);
 }
 
 #[derive(Debug, Clone)]
@@ -151,14 +153,15 @@ impl MemoryLoginThrottle {
     }
 }
 
+#[async_trait::async_trait]
 impl LoginLimiter for MemoryLoginThrottle {
-    fn check(&self, email: &str, ip: Option<&str>) -> Result<(), Duration> {
+    async fn check(&self, email: &str, ip: Option<&str>) -> Result<(), Duration> {
         self.check_at(email, ip, Instant::now())
     }
-    fn record_failure(&self, email: &str, ip: Option<&str>) {
+    async fn record_failure(&self, email: &str, ip: Option<&str>) {
         self.record_failure_at(email, ip, Instant::now())
     }
-    fn record_success(&self, email: &str, ip: Option<&str>) {
+    async fn record_success(&self, email: &str, ip: Option<&str>) {
         self.record_success_at(email, ip)
     }
 }
@@ -167,12 +170,13 @@ impl LoginLimiter for MemoryLoginThrottle {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoLimit;
 
+#[async_trait::async_trait]
 impl LoginLimiter for NoLimit {
-    fn check(&self, _: &str, _: Option<&str>) -> Result<(), Duration> {
+    async fn check(&self, _: &str, _: Option<&str>) -> Result<(), Duration> {
         Ok(())
     }
-    fn record_failure(&self, _: &str, _: Option<&str>) {}
-    fn record_success(&self, _: &str, _: Option<&str>) {}
+    async fn record_failure(&self, _: &str, _: Option<&str>) {}
+    async fn record_success(&self, _: &str, _: Option<&str>) {}
 }
 
 #[cfg(test)]
@@ -283,14 +287,14 @@ mod tests {
         assert!(t.len() <= 50, "len = {}", t.len());
     }
 
-    #[test]
-    fn trait_object_works_with_real_clock() {
+    #[tokio::test]
+    async fn trait_object_works_with_real_clock() {
         let t: Box<dyn LoginLimiter> = Box::new(MemoryLoginThrottle::new(cfg()));
         for _ in 0..6 {
-            t.record_failure("x@y.zz", None);
+            t.record_failure("x@y.zz", None).await;
         }
-        assert!(t.check("x@y.zz", None).is_err());
-        t.record_success("x@y.zz", None);
-        assert!(t.check("x@y.zz", None).is_ok());
+        assert!(t.check("x@y.zz", None).await.is_err());
+        t.record_success("x@y.zz", None).await;
+        assert!(t.check("x@y.zz", None).await.is_ok());
     }
 }

@@ -11,8 +11,8 @@ use contentera_auth::{Action, PermissionInput};
 use contentera_core::Value;
 use contentera_query::Record;
 use contentera_schema::{
-    Change, CollectionDef, CollectionPatch, FieldDef, FieldPatch, FieldType, OnDelete, RelationDef,
-    RelationPatch, WorkflowMode,
+    Change, CollectionDef, CollectionPatch, FieldDef, FieldPatch, FieldType, IndexDef, OnDelete,
+    RelationDef, RelationPatch, WorkflowMode,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -106,6 +106,9 @@ pub enum SchemaOp {
         /// Typed relations (ADR-019).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         relations: Vec<RelationDef>,
+        /// Declared indexes (ADR-027).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        indexes: Vec<IndexDef>,
     },
     /// The annotations of `PATCH /schema/collections/{collection}` (metadata
     /// only, never DDL). Flex settings cannot be changed by a change set.
@@ -143,6 +146,12 @@ pub enum SchemaOp {
         collection: String,
         relation: String,
     },
+    /// `POST /schema/collections/{collection}/indexes` with the index as
+    /// `index` (ADR-027). Built inside the change set's transaction, which
+    /// blocks writes to the table while it builds.
+    AddIndex { collection: String, index: IndexDef },
+    /// `DELETE /schema/collections/{collection}/indexes/{index}`.
+    DropIndex { collection: String, index: String },
 }
 
 /// The body of `PATCH .../relations/{relation}`. `null` removes the inverse
@@ -219,6 +228,9 @@ pub struct FieldPatchJson {
         skip_serializing_if = "Option::is_none"
     )]
     pub agent_hint: Option<Option<String>>,
+    /// Keep (`true`) or drop (`false`) the field's index (ADR-027).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexed: Option<bool>,
 }
 
 /// The annotation part of `PATCH /schema/collections/{collection}`. `null`
@@ -272,6 +284,7 @@ impl From<&FieldPatchJson> for FieldPatch {
             description: p.description.clone(),
             agent_hint: p.agent_hint.clone(),
             storage: None,
+            indexed: p.indexed,
         }
     }
 }
@@ -325,12 +338,14 @@ impl SchemaOp {
                 agent_hint,
                 workflow,
                 relations,
+                indexes,
             } => {
                 let mut def = CollectionDef::new(name.clone(), fields.clone());
                 def.description = description.clone();
                 def.agent_hint = agent_hint.clone();
                 def.workflow = *workflow;
                 def.relations = relations.clone();
+                def.indexes = indexes.clone();
                 Change::CreateCollection(def)
             }
             SchemaOp::UpdateCollection { collection, patch } => Change::UpdateCollection {
@@ -380,6 +395,14 @@ impl SchemaOp {
                 collection: collection.clone(),
                 relation: relation.clone(),
             },
+            SchemaOp::AddIndex { collection, index } => Change::AddIndex {
+                collection: collection.clone(),
+                index: index.clone(),
+            },
+            SchemaOp::DropIndex { collection, index } => Change::DropIndex {
+                collection: collection.clone(),
+                index: index.clone(),
+            },
         }
     }
 
@@ -393,7 +416,9 @@ impl SchemaOp {
             | SchemaOp::DropField { collection, .. }
             | SchemaOp::AddRelation { collection, .. }
             | SchemaOp::UpdateRelation { collection, .. }
-            | SchemaOp::DropRelation { collection, .. } => collection,
+            | SchemaOp::DropRelation { collection, .. }
+            | SchemaOp::AddIndex { collection, .. }
+            | SchemaOp::DropIndex { collection, .. } => collection,
         }
     }
 
@@ -408,6 +433,8 @@ impl SchemaOp {
             SchemaOp::AddRelation { .. } => "add_relation",
             SchemaOp::UpdateRelation { .. } => "update_relation",
             SchemaOp::DropRelation { .. } => "drop_relation",
+            SchemaOp::AddIndex { .. } => "add_index",
+            SchemaOp::DropIndex { .. } => "drop_index",
         }
     }
 }
@@ -492,6 +519,20 @@ impl ChangeOp {
                     collection,
                     relation,
                 } => format!("drop relation '{relation}' of '{collection}'"),
+                SchemaOp::AddIndex { collection, index } => format!(
+                    "add {}index '{}' ({}) to '{collection}'",
+                    if index.unique { "unique " } else { "" },
+                    index.name,
+                    index
+                        .fields
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                SchemaOp::DropIndex { collection, index } => {
+                    format!("drop index '{index}' of '{collection}'")
+                }
             },
             ChangeOp::ItemCreate {
                 collection, data, ..
@@ -566,6 +607,14 @@ mod tests {
                    "relation": "author", "patch": {"on_delete": "cascade", "inverse": null}}),
             json!({"kind": "schema", "action": "drop_relation", "collection": "article",
                    "relation": "author"}),
+            json!({"kind": "schema", "action": "add_index", "collection": "article",
+                   "index": {"name": "top", "fields": ["-score", "title"], "unique": true}}),
+            json!({"kind": "schema", "action": "drop_index", "collection": "article", "index": "top"}),
+            json!({"kind": "schema", "action": "update_field", "collection": "article",
+                   "field": "score", "patch": {"indexed": true}}),
+            json!({"kind": "schema", "action": "create_collection", "name": "article",
+                   "fields": [{"name": "score", "type": "integer", "indexed": true}],
+                   "indexes": [{"name": "top", "fields": ["-score"]}]}),
         ] {
             let op = parse(v.clone());
             assert_eq!(op.kind(), OpKind::Schema);

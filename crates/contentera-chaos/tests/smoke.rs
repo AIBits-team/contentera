@@ -27,3 +27,25 @@ async fn every_fault_of_the_gate_once_with_no_violation() {
     println!("{text}");
     assert!(report.passed(), "chaos run failed (seed {seed}):\n{text}");
 }
+
+/// The same smoke run in split mode (ADR-028): three `api` nodes under load
+/// and faults, a `worker` and two `scheduler` nodes beside them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "starts PostgreSQL and six server processes; run on demand: see docs/resilience.md"]
+async fn split_roles_survive_the_gate_faults() {
+    let seed = std::env::var("CONTENTERA_CHAOS_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let mut cfg = Config::smoke(seed);
+    cfg.split = true;
+    let report = run(cfg).await.expect("the harness ran");
+    let text = report.render(&format!(
+        "CONTENTERA_CHAOS_SEED={seed} cargo test -p contentera-chaos --test smoke split -- --ignored --nocapture"
+    ));
+    println!("{text}");
+    assert!(
+        report.passed(),
+        "split chaos run failed (seed {seed}):\n{text}"
+    );
+}

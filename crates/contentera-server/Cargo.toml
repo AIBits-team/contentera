@@ -30,6 +30,7 @@ contentera-auth.workspace = true
 contentera-changeset.workspace = true
 contentera-graphql.workspace = true
 async-trait.workspace = true
+async-nats.workspace = true
 contentera-soap.workspace = true
 contentera-mcp.workspace = true
 contentera-audit.workspace = true
@@ -40,6 +41,7 @@ mimalloc.workspace = true
 fred.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tower = { workspace = true, features = ["util"] }

@@ -26,7 +26,7 @@ struct CollectionArgs {
 }
 
 /// The schema writes: (capability, change set action, title, risk, REST route).
-const WRITES: [(&str, &str, &str, RiskHint, &str); 9] = [
+const WRITES: [(&str, &str, &str, RiskHint, &str); 11] = [
     (
         "schema.collection.create",
         "create_collection",
@@ -90,6 +90,20 @@ const WRITES: [(&str, &str, &str, RiskHint, &str); 9] = [
         RiskHint::Destructive,
         "DELETE /schema/collections/{name}/relations/{relation}",
     ),
+    (
+        "schema.index.add",
+        "add_index",
+        "Add an index",
+        RiskHint::Rewrite,
+        "POST /schema/collections/{name}/indexes",
+    ),
+    (
+        "schema.index.drop",
+        "drop_index",
+        "Drop an index",
+        RiskHint::Instant,
+        "DELETE /schema/collections/{name}/indexes/{index}",
+    ),
 ];
 
 fn field_def_schema() -> Value {
@@ -103,9 +117,28 @@ fn field_def_schema() -> Value {
             "unique": {"type": "boolean", "default": false},
             "default": {"description": "Default value for new items."},
             "description": {"type": "string"},
-            "agent_hint": {"type": "string", "description": "Guidance for AI agents about this field."}
+            "agent_hint": {"type": "string", "description": "Guidance for AI agents about this field."},
+            "indexed": {"type": "boolean", "default": false,
+                        "description": "Keep an index on the field (filters and an ascending sort on it)."}
         },
         "required": ["name", "type"],
+        "additionalProperties": false
+    })
+}
+
+/// A declared index as `POST .../indexes` takes it (ADR-027).
+fn index_def_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Lower case, letters, digits and _."},
+            "fields": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"},
+                       "description": "The fields in order, like a list sort: \"-score\" is descending. Use the \
+                       order of the sort the index should serve: lists sort by these fields, then by id."},
+            "unique": {"type": "boolean", "default": false,
+                       "description": "No two items may have the same values in these fields."}
+        },
+        "required": ["name", "fields"],
         "additionalProperties": false
     })
 }
@@ -143,7 +176,9 @@ fn write_schema(action: &str) -> Value {
             "workflow": {"type": "string", "enum": ["none", "draft_publish"], "default": "none",
                          "description": "draft_publish gives the collection a content workflow."},
             "relations": {"type": "array", "items": relation_def_schema(), "maxItems": 64,
-                          "description": "Typed relations to other typed collections (ADR-019)."}
+                          "description": "Typed relations to other typed collections (ADR-019)."},
+            "indexes": {"type": "array", "items": index_def_schema(), "maxItems": 32,
+                        "description": "Indexes that keep filtered and sorted lists fast on large collections."}
         }),
         "update_collection" => json!({
             "collection": collection,
@@ -164,7 +199,8 @@ fn write_schema(action: &str) -> Value {
                 "unique": {"type": "boolean"},
                 "default": {},
                 "description": {"type": ["string", "null"]},
-                "agent_hint": {"type": ["string", "null"]}
+                "agent_hint": {"type": ["string", "null"]},
+                "indexed": {"type": "boolean"}
             }}
         }),
         "drop_field" => json!({"collection": collection, "field": {"type": "string"}}),
@@ -181,6 +217,10 @@ fn write_schema(action: &str) -> Value {
             }}
         }),
         "drop_relation" => json!({"collection": collection, "relation": {"type": "string"}}),
+        "add_index" => json!({"collection": collection, "index": index_def_schema()}),
+        "drop_index" => {
+            json!({"collection": collection, "index": {"type": "string", "description": "The index name."}})
+        }
         _ => json!({"collection": collection}),
     };
     let required: Vec<&str> = match action {
@@ -189,6 +229,7 @@ fn write_schema(action: &str) -> Value {
         "add_field" | "drop_field" => vec!["collection", "field"],
         "update_relation" => vec!["collection", "relation", "patch"],
         "add_relation" | "drop_relation" => vec!["collection", "relation"],
+        "add_index" | "drop_index" => vec!["collection", "index"],
         _ => vec!["collection"],
     };
     props["title"] = json!({"type": "string", "maxLength": 200, "description": "Title of the change set (optional)."});

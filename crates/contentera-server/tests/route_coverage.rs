@@ -32,6 +32,18 @@ const EXCLUDED: &[(&str, &str)] = &[
     ),
     ("GET /soap", "the WSDL of the SOAP adapter"),
     (
+        "GET /change-sets/events",
+        "a server-sent event stream that refreshes the review screens, not an action",
+    ),
+    (
+        "GET /agent/model",
+        "the admin assistant's opt-in local model, not an action on content",
+    ),
+    (
+        "POST /agent/model",
+        "the admin assistant's opt-in local model, not an action on content",
+    ),
+    (
         "POST /soap",
         "another protocol over the same enforcement point",
     ),

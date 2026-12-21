@@ -52,6 +52,11 @@ pub struct Config {
     /// How the load's retrying client repeats a write whose outcome it does
     /// not know.
     pub retries: load::Retries,
+    /// Split deployment (ADR-028): the three load nodes run as `api`, next to
+    /// a `worker` and two `scheduler` nodes that must stay ready through the
+    /// faults; at the end the scheduler leader is killed and the standby
+    /// must take over.
+    pub split: bool,
 }
 
 impl Config {
@@ -70,6 +75,7 @@ impl Config {
             pg_bin: None,
             pg_ports: None,
             retries: load::Retries::Keyed,
+            split: false,
         }
     }
 
@@ -92,6 +98,7 @@ impl Config {
             pg_bin: None,
             pg_ports: None,
             retries: load::Retries::Keyed,
+            split: false,
         }
     }
 }
@@ -249,6 +256,14 @@ pub async fn run(cfg: Config) -> Result<Report, String> {
         &pg.url(),
         &flex.url(),
     );
+    if cfg.split {
+        for n in &mut cluster.nodes {
+            n.role = "api";
+        }
+        for role in SPLIT_ROLES {
+            cluster.add_node(&workdir.join("logs"), role, pg::free_port());
+        }
+    }
     let result = run_inner(&cfg, &workdir, &mut cluster, &pg, &flex).await;
     cluster.stop_all().await;
     let keep = cfg.keep || result.as_ref().map(|r| !r.passed()).unwrap_or(true);
@@ -280,9 +295,19 @@ async fn run_inner(
     for i in 1..NODES {
         cluster.wait_ready(i, Duration::from_secs(60)).await?;
     }
+    for i in NODES..cluster.nodes.len() {
+        cluster.spawn(i).await?;
+    }
+    for i in NODES..cluster.nodes.len() {
+        cluster.wait_ready(i, Duration::from_secs(60)).await?;
+    }
     let api = cluster::login(&cluster.addrs(), 0).await?;
     let shared = Arc::new(Shared::new(api.clone()));
-    shared.log("three nodes up, administrator logged in");
+    shared.log(if cfg.split {
+        "three api nodes, a worker and two schedulers up, administrator logged in"
+    } else {
+        "three nodes up, administrator logged in"
+    });
     setup_collections(&shared, &api, &pg.url()).await?;
 
     let mut plan = make_plan(
@@ -366,6 +391,9 @@ async fn run_inner(
                 d.as_millis()
             ),
         ),
+    }
+    if cfg.split {
+        split_checks(&mut env).await;
     }
     verify::check_ledger(&shared, &env.main_url).await;
     verify::check_applied_once(&shared, &env.main_url).await;
@@ -1188,6 +1216,103 @@ fn budget(env: &Env, label: &str, pool: &[&crate::state::Sample], _cfg: &Config)
         );
     } else if errors * 100 > total * ERROR_BUDGET_PERCENT {
         env.shared.violation("availability_budget", line);
+    }
+}
+
+/// The extra nodes of split mode, after the three `api` nodes.
+const SPLIT_ROLES: [&str; 3] = ["worker", "scheduler", "scheduler"];
+
+/// The `/ready` body of every extra node (`None`: not ready).
+async fn split_ready(env: &Env) -> Vec<(usize, Option<serde_json::Value>)> {
+    let mut out = Vec::new();
+    for n in env.cluster.nodes.iter().skip(NODES) {
+        let r = cluster::ready(n.addr, Duration::from_secs(2)).await;
+        out.push((n.idx, r.filter(|(s, _)| *s == 200).map(|(_, b)| b)));
+    }
+    out
+}
+
+/// The scheduler nodes that report being the leader.
+async fn scheduler_leaders(env: &Env) -> Vec<usize> {
+    split_ready(env)
+        .await
+        .into_iter()
+        .filter(|(_, b)| b.as_ref().is_some_and(|b| b["scheduler"] == "leader"))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Split mode: every extra node came through the faults ready, exactly one
+/// scheduler leads, and when it is killed the standby takes over.
+async fn split_checks(env: &mut Env) {
+    for (idx, body) in split_ready(env).await {
+        match body {
+            Some(b) => env.shared.log(format!(
+                "{} ready after the faults: {b}",
+                env.cluster.nodes[idx].id
+            )),
+            None => env.shared.violation(
+                "split_node_unready",
+                format!(
+                    "{} is not ready after the faults",
+                    env.cluster.nodes[idx].id
+                ),
+            ),
+        }
+    }
+    let leaders = scheduler_leaders(env).await;
+    let [leader] = leaders[..] else {
+        env.shared.violation(
+            "scheduler_leaders",
+            format!("{} scheduler leaders instead of one", leaders.len()),
+        );
+        return;
+    };
+    env.shared.log(format!(
+        "killing the scheduler leader {}",
+        env.cluster.nodes[leader].id
+    ));
+    env.cluster.kill9(leader).await;
+    let t = Instant::now();
+    let took_over = loop {
+        let now = scheduler_leaders(env).await;
+        if now.len() == 1 && now[0] != leader {
+            break Some(t.elapsed());
+        }
+        if t.elapsed() > Duration::from_secs(15) {
+            break None;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    match took_over {
+        Some(d) => env.shared.log(format!(
+            "the standby scheduler took over after {} ms",
+            d.as_millis()
+        )),
+        None => env.shared.violation(
+            "scheduler_failover",
+            "no standby scheduler took over within 15 s of killing the leader",
+        ),
+    }
+    if env.cluster.spawn(leader).await.is_ok()
+        && env
+            .cluster
+            .wait_ready(leader, Duration::from_secs(30))
+            .await
+            .is_ok()
+    {
+        let leaders = scheduler_leaders(env).await;
+        if leaders.len() != 1 || leaders[0] == leader {
+            env.shared.violation(
+                "scheduler_leaders",
+                format!("after the restart the leaders are {leaders:?}"),
+            );
+        }
+    } else {
+        env.shared.violation(
+            "split_node_unready",
+            format!("{} did not come back", env.cluster.nodes[leader].id),
+        );
     }
 }
 

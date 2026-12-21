@@ -48,6 +48,8 @@ contentera-plugin = { path = "crates/contentera-plugin" }
 
 # external
 arc-swap = "1"
+# NATS JetStream client for the change events (ADR-027).
+async-nats = { version = "0.53", default-features = false, features = ["jetstream", "ring", "nuid", "server_2_10"] }
 async-graphql = { version = "7", default-features = false, features = ["dynamic-schema"] }
 async-graphql-value = "7"
 async-trait = "0.1"
@@ -55,6 +57,7 @@ argon2 = "0.6"
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 http = "1"
 http-body-util = "0.1"
@@ -62,7 +65,7 @@ jsonwebtoken = { version = "12", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 quick-xml = "0.42"
 # Valkey (Redis protocol) client for budgets shared by several nodes.
-fred = { version = "10", default-features = false, features = ["i-scripts", "i-hashes", "enable-rustls-ring"] }
+fred = { version = "10", default-features = false, features = ["i-scripts", "i-hashes", "i-keys", "i-pubsub", "subscriber-client", "enable-rustls-ring"] }
 rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 sea-query = "1"
 serde = { version = "1", features = ["derive"] }

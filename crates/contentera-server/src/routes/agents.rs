@@ -46,6 +46,14 @@ pub fn routes() -> Router<AppState> {
         .route("/agents/{id}/resume", post(resume_agent))
 }
 
+/// The routes an agent's runtime calls about itself, served by the `agent`
+/// role next to `/mcp`: who am I (with today's usage) and the token report.
+pub fn runtime_routes() -> Router<AppState> {
+    Router::new()
+        .route("/agents/me", get(agent_me))
+        .route("/agents/me/usage", post(report_usage))
+}
+
 /// `Option<Option<T>>` for PATCH bodies: absent = leave alone, `null` = clear.
 fn nullable<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
 where

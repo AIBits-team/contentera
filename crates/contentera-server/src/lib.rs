@@ -8,13 +8,16 @@
 pub mod audit;
 pub mod budget;
 pub mod changesets;
+pub mod cluster;
 pub mod config;
 pub mod enforce;
 pub mod error;
+pub mod events;
 pub mod extract;
 pub mod flex;
 pub mod graphql;
 pub mod idempotency;
+pub mod leader;
 pub mod mcp;
 pub mod metrics;
 pub mod openapi;
@@ -72,9 +75,9 @@ pub async fn with_shutdown_deadline<T>(
     }
 }
 
-/// The pool settings of a node: the `mcp` role has its own size and
-/// statement timeout (`CONTENTERA_MCP_DB_*`), every other role the general
-/// ones (`CONTENTERA_DB_*`).
+/// The pool settings of a node: the `mcp` and `agent` roles have their own
+/// size and statement timeout (`CONTENTERA_MCP_DB_*`), every other role the
+/// general ones (`CONTENTERA_DB_*`).
 pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolSettings {
     let mut s = contentera_db::PoolSettings {
         max_connections: cfg.db_max_connections,
@@ -82,7 +85,7 @@ pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolS
         connect_wait: cfg.db_connect_wait,
         statement_timeout: Duration::ZERO,
     };
-    if opts.role == ServiceRole::Mcp {
+    if opts.role.agent_pool() {
         s.max_connections = opts.mcp_db.max_connections;
         s.statement_timeout = opts.mcp_db.statement_timeout;
     }
@@ -189,6 +192,9 @@ pub struct Node {
     _purge: Task,
     _idempotency_purge: Task,
     _hybrid_repair: Task,
+    _relay: Task,
+    _schema_events: Task,
+    _policy_announcements: Option<cluster::PolicyListener>,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
 }
 
@@ -239,19 +245,40 @@ impl Node {
         opts: ServerOptions,
     ) -> Result<Node> {
         let role = opts.role;
-        let jobs = role == ServiceRole::All;
+        let maintenance = role.runs_maintenance();
         migrate(&pool).await?;
-        let auth = AuthService::init(pool.clone(), opts.auth.clone())
+        let valkey = match &opts.valkey {
+            Some(settings) => Some(std::sync::Arc::new(valkey::Valkey::connect(settings)?)),
+            None => None,
+        };
+        let mut auth = AuthService::init(pool.clone(), opts.auth.clone())
             .await
             .map_err(auth_err)?;
+        // Valkey shares the login throttle, the revoked sessions and the
+        // permission change announcements between the nodes (ADR-028).
+        let policy_announcements = match &valkey {
+            Some(v) => {
+                auth = auth
+                    .with_limiter(std::sync::Arc::new(cluster::ValkeyLoginThrottle::new(
+                        v.clone(),
+                        opts.auth.throttle.clone(),
+                    )))
+                    .with_revocations(std::sync::Arc::new(cluster::ValkeyRevocations(v.clone())))
+                    .with_policy_broadcast(std::sync::Arc::new(cluster::ValkeyPolicyBroadcast(
+                        v.clone(),
+                    )));
+                Some(cluster::spawn_policy_listener(v.clone(), auth.clone())?)
+            }
+            None => None,
+        };
         let policy = auth
             .policy()
             .start_listener(&pool, POLICY_FALLBACK_POLL)
             .await
             .map_err(auth_err)?;
         // The first administrator is created by a node that serves the
-        // login and the admin API, not by an `mcp` node.
-        if let Some(admin) = opts.admin.as_ref().filter(|_| jobs) {
+        // login and the admin API.
+        if let Some(admin) = opts.admin.as_ref().filter(|_| role.serves_api()) {
             let outcome = auth
                 .bootstrap_admin(&admin.email, &admin.password)
                 .await
@@ -261,9 +288,13 @@ impl Node {
                 None => tracing::debug!("users exist, administrator bootstrap skipped"),
             }
         }
-        // Scheduled jobs run on `all` nodes only: an `mcp` node serves calls
-        // and nothing else (ADR-025).
-        let purge = Task(jobs.then(|| {
+        // Each background job runs on the roles that own it (ADR-028): an
+        // `api`, `agent` or `mcp` node serves calls and nothing else.
+        let outbox_retention = opts
+            .nats
+            .as_ref()
+            .map_or(events::DEFAULT_OUTBOX_RETENTION, |n| n.outbox_retention);
+        let purge = Task(maintenance.then(|| {
             let auth = auth.clone();
             tokio::spawn(async move {
                 let mut tick = tokio::time::interval(TOKEN_PURGE_INTERVAL);
@@ -271,6 +302,14 @@ impl Node {
                     tick.tick().await;
                     if let Err(e) = auth.purge_expired_tokens().await {
                         tracing::warn!(error = %e, "purging expired tokens failed");
+                    }
+                    match events::purge_outbox(auth.pool(), outbox_retention).await {
+                        Ok(0) => {}
+                        Ok(n) => tracing::warn!(
+                            dropped = n,
+                            "change events older than the outbox retention were dropped unpublished"
+                        ),
+                        Err(e) => tracing::warn!(error = %e, "purging the event outbox failed"),
                     }
                 }
             })
@@ -289,7 +328,28 @@ impl Node {
             service = service.with_flex_hook(flex.clone());
         }
         let sync = sync::spawn(service.clone(), sync_cfg);
-        let (omni, omni_worker) = match opts.omni.as_ref().filter(|_| jobs) {
+        // Change events (ADR-028): every node with NATS turns the outbox
+        // trigger on and listens to schema events; the `all` and `worker`
+        // nodes compete for the relay.
+        let events = match &opts.nats {
+            Some(settings) => {
+                events::enable(service.pool()).await?;
+                let e = events::Events::connect(settings, service.node_id()).await?;
+                tracing::info!(settings = ?settings, "change events are published to NATS");
+                Some(e)
+            }
+            None => None,
+        };
+        let schema_events = Task(
+            events
+                .as_ref()
+                .map(|e| e.spawn_schema_listener(service.clone())),
+        );
+        let (omni, omni_worker) = match opts
+            .omni
+            .as_ref()
+            .filter(|_| role.serves_omni() || role.runs_omni_worker())
+        {
             Some(settings) => {
                 let engine = contentera_omni::Omni::start(
                     service.pool().clone(),
@@ -298,8 +358,7 @@ impl Node {
                 )
                 .await
                 .map_err(|e| Error::Config(format!("omnichannel publishing: {e}")))?;
-                let worker = settings
-                    .worker
+                let worker = (settings.worker && role.runs_omni_worker())
                     .then(|| engine.spawn_worker(service.node_id().to_string()));
                 (Some(engine), worker)
             }
@@ -317,38 +376,58 @@ impl Node {
                 opts.body_limit,
             )
             .with_role(role)
-            .with_budgets(match &opts.valkey {
-                Some(settings) => {
-                    let valkey = valkey::Valkey::connect(settings)?;
-                    tracing::info!(settings = ?settings, "agent budgets are counted in Valkey");
-                    budget::Budgets::valkey(std::sync::Arc::new(valkey))
+            .with_events(events.clone())
+            .with_budgets(match (&valkey, &opts.valkey) {
+                (Some(v), Some(settings)) => {
+                    tracing::info!(
+                        settings = ?settings,
+                        "agent budgets, the login throttle and revoked sessions are kept in Valkey"
+                    );
+                    budget::Budgets::valkey(v.clone())
                 }
-                None => budget::Budgets::postgres(),
+                _ => budget::Budgets::postgres(),
             });
         let changesets = state.changesets.clone();
         let enforcer = state.enforcer();
-        let scheduler = Task(opts.scheduler.interval.filter(|_| jobs).map(|every| {
-            let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(every);
-                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                loop {
-                    tick.tick().await;
-                    match enforcer.run_scheduled(chrono::Utc::now(), batch).await {
-                        Ok(run) if run.total() > 0 => tracing::info!(
-                            published = run.published,
-                            unpublished = run.unpublished,
-                            "scheduled publishing"
-                        ),
-                        Ok(_) => {}
-                        Err(e) => tracing::warn!(error = ?e, "scheduled publishing failed"),
-                    }
-                }
-            })
-        }));
-        // Expired idempotency records (ADR-021). Every node purges; the
-        // statement skips rows another node is deleting.
-        let idempotency_purge = Task(opts.idempotency.purge_interval.filter(|_| jobs).map(
+        // Scheduled publishing: one leader among the `all` and `scheduler`
+        // nodes (a PostgreSQL advisory lock, [`leader`]).
+        let scheduler = Task(
+            opts.scheduler
+                .interval
+                .filter(|_| role.runs_scheduler())
+                .map(|every| {
+                    let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
+                    let metrics = state.metrics.clone();
+                    leader::spawn(
+                        service.pool().clone(),
+                        leader::SCHEDULER_LOCK_KEY,
+                        "scheduler",
+                        every,
+                        opts.scheduler.leader_retry,
+                        state.metrics.scheduler_leader.clone(),
+                        move || {
+                            let (enforcer, metrics) = (enforcer.clone(), metrics.clone());
+                            async move {
+                                metrics.scheduler_pass();
+                                match enforcer.run_scheduled(chrono::Utc::now(), batch).await {
+                                    Ok(run) if run.total() > 0 => tracing::info!(
+                                        published = run.published,
+                                        unpublished = run.unpublished,
+                                        "scheduled publishing"
+                                    ),
+                                    Ok(_) => {}
+                                    Err(e) => {
+                                        tracing::warn!(error = ?e, "scheduled publishing failed")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }),
+        );
+        // Expired idempotency records (ADR-021). Every `all` and `worker` node
+        // purges; the statement skips rows another node is deleting.
+        let idempotency_purge = Task(opts.idempotency.purge_interval.filter(|_| maintenance).map(
             |every| {
                 let pool = service.pool().clone();
                 tokio::spawn(async move {
@@ -370,11 +449,11 @@ impl Node {
             },
         ));
         // Replays the flex part of committed hybrid writes whose flex commit
-        // was lost (ADR-023). Every node runs it; replays are serialised by
-        // row locks.
+        // was lost (ADR-023). Every `all` and `worker` node runs it; replays
+        // are serialised by row locks.
         let repair_every = opts
             .hybrid_repair_interval
-            .filter(|_| flex.is_some() && jobs);
+            .filter(|_| flex.is_some() && maintenance);
         let hybrid_repair = Task(repair_every.map(|every| {
             let enforcer = enforcer.clone();
             tokio::spawn(async move {
@@ -389,6 +468,29 @@ impl Node {
                     }
                 }
             })
+        }));
+        let relay = Task(events.clone().filter(|_| maintenance).map(|e| {
+            let pool = service.pool().clone();
+            leader::spawn(
+                service.pool().clone(),
+                events::RELAY_LOCK_KEY,
+                "event relay",
+                e.settings().relay_interval,
+                opts.scheduler.leader_retry,
+                state.metrics.relay_leader.clone(),
+                move || {
+                    let (e, pool) = (e.clone(), pool.clone());
+                    async move {
+                        match e.relay(&pool).await {
+                            Ok(0) => {}
+                            Ok(n) => tracing::debug!(published = n, "change events relayed"),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "relaying change events failed")
+                            }
+                        }
+                    }
+                },
+            )
         }));
         let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
         tracing::info!(role = role.as_str(), "node role");
@@ -407,6 +509,9 @@ impl Node {
             _purge: purge,
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
+            _relay: relay,
+            _schema_events: schema_events,
+            _policy_announcements: policy_announcements,
             _omni_worker: omni_worker,
         })
     }
@@ -421,6 +526,11 @@ impl Node {
     /// This node's `/metrics` counters.
     pub fn metrics(&self) -> &std::sync::Arc<metrics::Metrics> {
         &self.state.metrics
+    }
+
+    /// This node's NATS connection for the change events, when configured.
+    pub fn events(&self) -> Option<&std::sync::Arc<events::Events>> {
+        self.state.events.as_ref()
     }
 
     /// Where this node counts agent budgets.
@@ -464,6 +574,9 @@ impl Node {
             _purge: purge,
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
+            _relay: relay,
+            _schema_events: schema_events,
+            _policy_announcements: policy_announcements,
             _omni_worker: mut omni_worker,
             state,
             ..
@@ -471,6 +584,14 @@ impl Node {
         state.start_draining();
         if let Some(v) = state.budgets.valkey_connection() {
             let _ = tokio::time::timeout(left() / 4, v.quit()).await;
+        }
+        relay.stop().await;
+        schema_events.stop().await;
+        if let Some(l) = policy_announcements {
+            let _ = tokio::time::timeout(left() / 4, l.stop()).await;
+        }
+        if let Some(e) = &state.events {
+            let _ = tokio::time::timeout(left() / 4, e.close()).await;
         }
         drop(state);
         let mut tasks_stopped = match omni_worker.as_mut() {

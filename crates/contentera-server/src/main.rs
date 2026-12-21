@@ -163,13 +163,16 @@ fn role_argument() -> Result<Option<ServiceRole>, Box<dyn std::error::Error>> {
     let mut role = None;
     while let Some(a) = args.next() {
         let raw = if a == "--role" {
-            args.next().ok_or("--role needs a value: all or mcp")?
+            args.next()
+                .ok_or_else(|| format!("--role needs a value: {}", ServiceRole::names()))?
         } else if let Some(v) = a.strip_prefix("--role=") {
             v.to_string()
         } else {
-            return Err(
-                format!("unknown argument '{a}' (expected --role <all|mcp> or --version)").into(),
-            );
+            return Err(format!(
+                "unknown argument '{a}' (expected --role <{}> or --version)",
+                ServiceRole::names().replace(", ", "|")
+            )
+            .into());
         };
         role = Some(ServiceRole::parse(&raw)?);
     }
