@@ -566,14 +566,25 @@ impl SchemaService {
     ) -> Result<ChangeReport> {
         let mut conn = self.pool.acquire().await?;
         lock_session(&mut conn).await?;
-        let result = self.build_and_apply(&mut conn, &change, opts, hook).await;
+        // A build on a large table takes as long as it takes: no
+        // `statement_timeout` (an `mcp` node's pool sets one) for this session.
+        let result = match sqlx::query("SET statement_timeout = 0")
+            .execute(&mut *conn)
+            .await
+        {
+            Ok(_) => self.build_and_apply(&mut conn, &change, opts, hook).await,
+            Err(e) => Err(e.into()),
+        };
         let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
             .bind(DDL_LOCK_KEY)
             .execute(&mut *conn)
             .await;
-        if let Err(e) = unlocked {
-            // Never give a connection that may still hold the lock back to
-            // the pool: closing it releases the lock.
+        let reset = sqlx::query("RESET statement_timeout")
+            .execute(&mut *conn)
+            .await;
+        if let Some(e) = unlocked.err().or(reset.err()) {
+            // Never give a connection that may still hold the lock, or that
+            // lost its timeout, back to the pool: closing it releases both.
             warn!(error = %e, "could not release the DDL session lock; closing the connection");
             let _ = conn.close().await;
         }
@@ -1496,14 +1507,17 @@ async fn drop_index_concurrently(conn: &mut PgConnection, name: &str) -> Result<
 }
 
 /// Drop every `INVALID` index on a collection table (`c_*`) of the current
-/// schema. The caller holds the DDL lock, so none of them is being built.
+/// schema whose name is one the schema gives (`*_ix`, `*_idx`); others, such
+/// as the `*_ccnew` of an operator's `REINDEX CONCURRENTLY`, are left alone.
+/// The caller holds the DDL lock, so none of them is being built.
 async fn drop_invalid_indexes(conn: &mut PgConnection) -> Result<usize> {
     let names: Vec<String> = sqlx::query_scalar(
         "SELECT ic.relname::text FROM pg_index i \
          JOIN pg_class ic ON ic.oid = i.indexrelid \
          JOIN pg_class t ON t.oid = i.indrelid \
          JOIN pg_namespace n ON n.oid = t.relnamespace \
-         WHERE NOT i.indisvalid AND n.nspname = current_schema() AND t.relname LIKE 'c\\_%'",
+         WHERE NOT i.indisvalid AND n.nspname = current_schema() AND t.relname LIKE 'c\\_%' \
+           AND (ic.relname LIKE '%\\_ix' OR ic.relname LIKE '%\\_idx')",
     )
     .fetch_all(&mut *conn)
     .await?;
