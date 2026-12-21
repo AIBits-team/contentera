@@ -37,6 +37,7 @@
   let view = $state<'board' | 'editor' | 'test'>('board'),
     origin = $state<'board' | 'editor'>('board'),
     start = 0;
+  let visitor = $state<HTMLDivElement>();
   let history = $state<number[]>([]),
     index = $state(0),
     part = $state(0),
@@ -876,13 +877,14 @@
         </aside>
       </div>
     {:else}
-      <div class="visit">
+      <div class="visit" bind:this={visitor}>
         <div class="tools">
           <button
             disabled={!history.length}
             onclick={() => {
               index = history.at(-1)!;
               history = history.slice(0, -1);
+              visitor?.scrollTo(0, 0);
             }}
           >
             ← Back
@@ -892,6 +894,7 @@
             onclick={() => {
               index = 0;
               history = [];
+              visitor?.scrollTo(0, 0);
             }}
           >
             Start over
@@ -904,7 +907,7 @@
           follow={(id) => {
             history = [...history, index];
             index = site.pages.findIndex((p) => p.id === id);
-            document.querySelector('.visit')?.scrollTo(0, 0);
+            visitor?.scrollTo(0, 0);
           }}
         />
       </div>
