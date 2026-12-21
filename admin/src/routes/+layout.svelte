@@ -121,7 +121,7 @@
 {#if publicSite || (path === '/website' && signedIn && auth.hasAppAccess)}
   <main id="main" class="guided" tabindex="-1">{@render children()}</main>
 {:else if onLogin}
-  <main id="main" class="bare" tabindex="-1">
+  <main id="main" class="guided" tabindex="-1">
     {@render children()}
   </main>
 {:else if auth.status === 'loading'}
