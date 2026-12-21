@@ -914,8 +914,8 @@
       />
       <div class="bar">
         <div class="wide">
-          <strong>Website flow</strong><small>
-            {site.pages.length} pages · Drag cards to arrange, drag + to connect
+          <strong>Storyboard</strong><small>
+            {site.pages.length} pages · Drag + to connect · Select an arrow to edit
           </small>
         </div>
         <select aria-label="Current page" bind:value={index}>
@@ -1453,7 +1453,7 @@
     open
     title={{
       page: source < 0 ? 'Add a connected page' : 'Page settings',
-      link: 'Connect from ' + site.pages[source]?.name,
+      link: (link < 0 ? 'Connect from ' : 'Edit connection from ') + site.pages[source]?.name,
       share: 'Review shared component',
       section: 'Add a section',
       image: 'Choose a cover',
@@ -1531,17 +1531,20 @@
       {#if link < 0}{#each site.pages[source].links as l, i (i)}<button onclick={() => connect(source, i)}>
             {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
           </button>{/each}{/if}
-      <label>Button or action<input maxlength="60" bind:value={label} /></label>
+      <label>Navigation label<input required maxlength="60" bind:value={label} /></label>
       <label>
         Destination<select bind:value={dest}>
           {#each site.pages as p, i (i)}{#if source !== i}<option value={p.id}>{p.name}</option>{/if}{/each}
         </select>
       </label>
       {#if !dest}<p>Create another page first.</p>{/if}
-      <button class="primary" disabled={!dest} onclick={submitLink}>
+      <button class="primary" disabled={!dest || !label.trim()} onclick={submitLink}>
         {link < 0 ? 'Add connection' : 'Update link'}
       </button>
-      {#if link >= 0}<button onclick={() => change((s) => unlink(s.pages[source], link))}>
+      {#if link >= 0}<button onclick={() => {
+          if (window.confirm('Remove “' + label + '” and detach any buttons using this connection?'))
+            change((s) => unlink(s.pages[source], link));
+        }}>
           Remove link
         </button>{/if}
     {:else if dialog === 'section'}

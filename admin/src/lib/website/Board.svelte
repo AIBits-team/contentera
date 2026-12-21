@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { art } from './art';
+  import Page from './Page.svelte';
   import type { Site, WebPage } from './site';
   let {
     site,
@@ -93,22 +93,24 @@
       drag?.type === 'card' && drag.i === i ? { ...p, x: p.x + drag.dx / zoom, y: p.y + drag.dy / zoom } : p
     )
   );
-  function edge(p: WebPage, q: WebPage) {
-    const a = p.x + 258,
-      b = p.y + 110,
-      c = q.x - 7,
-      d = q.y + 110;
-    if (c > a + 10)
-      return { path: `M${a} ${b} C${a + 90} ${b} ${c - 90} ${d} ${c} ${d}`, x: (a + c) / 2, y: (b + d) / 2 };
-    if (Math.abs(q.x - p.x) < 140 && q.y > p.y + 228)
-      return {
-        path: `M${p.x + 129} ${p.y + 222} L${q.x + 129} ${q.y - 7}`,
-        x: p.x + 129,
-        y: (p.y + 222 + q.y) / 2
-      };
-    const y = Math.max(p.y, q.y) + 254;
-    return { path: `M${a} ${b} h32 V${y} H${c - 22} V${d} H${c}`, x: (a + c) / 2, y };
+  function edge(p: WebPage, q: WebPage, index: number) {
+    const rank = p.links.slice(0,index).filter(l => l.to === q.id).length;
+    const vertical = Math.abs(q.x-p.x) < 258;
+    const sign = Math.sign(vertical ? q.y-p.y : q.x-p.x) || 1;
+    const lane = sign * ((q.links.some(l => l.to === p.id) ? 24 : 0) + rank * 44);
+    const x = p.x+129+(vertical ? 0 : 129*sign);
+    const y = p.y+111+(vertical ? 111*sign : 0);
+    const u = q.x+129-(vertical ? 0 : 136*sign);
+    const v = q.y+111-(vertical ? 118*sign : 0);
+    const dx = vertical ? lane*4/3 : (u-x)/2;
+    const dy = vertical ? (v-y)/2 : lane*4/3;
+    const path = `M${x} ${y} C${x+dx} ${y+dy} ${vertical?u+dx:u-dx} ${vertical?v-dy:v+dy} ${u} ${v}`;
+    return {path, x:(x+u)/2+(vertical?lane:0), y:(y+v)/2+(vertical?0:lane)};
   }
+  const wires = $derived(pages.flatMap((p,i) => p.links.flatMap((l,j) => {
+    const q = pages.find(t => t.id === l.to);
+    return q ? [{...edge(p,q,j),i,j,label:l.label,title:`Edit ${p.name} → ${q.name}: ${l.label}`}] : [];
+  })));
 </script>
 
 <svelte:window
@@ -136,22 +138,12 @@
     <svg width="1" height="1" aria-hidden="true">
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-          <path d="M0 0L8 4L0 8" fill="#8873df" />
+          <path d="M0 0L8 4L0 8" fill="var(--accent)" />
         </marker>
       </defs>
-      {#each pages as p, k (k)}
-        {#each p.links as l, k (k)}
-          <path
-            d={edge(
-              p,
-              pages.find((t) => t.id === l.to)!
-            ).path}
-            fill="none"
-            stroke="#8873df"
-            stroke-width="2"
-            marker-end="url(#arrow)"
-          />
-        {/each}
+      {#each wires as w, k (k)}
+        <path class="strand" class:lit={w.i === current} d={w.path} marker-end="url(#arrow)" />
+        <path class="hit" d={w.path} role="presentation" onclick={() => connect(w.i,w.j)} />
       {/each}
       {#if drag?.type === 'wire' && pages[drag.i]}<path
           d={'M' +
@@ -166,16 +158,13 @@
           stroke-dasharray="5"
         />{/if}
     </svg>
+    {#each wires as w, k (k)}
+      <button class="edge" title={w.title} aria-label={w.title}
+        style:left={w.x+'px'} style:top={w.y+'px'} onclick={() => connect(w.i,w.j)}>
+        <span aria-hidden="true">✎</span> {w.label}
+      </button>
+    {/each}
     {#each pages as p, i (p.id)}
-      {#each p.links as l, j (j)}
-        {@const pos = edge(
-          p,
-          pages.find((t) => t.id === l.to)!
-        )}
-        <button class="edge" style:left={pos.x + 'px'} style:top={pos.y + 'px'} onclick={() => connect(i, j)}>
-          {l.label}
-        </button>
-      {/each}
       <div
         data-node={p.id}
         class="node"
@@ -194,9 +183,11 @@
           </button>
           <button aria-label={'Settings for ' + p.name} onclick={() => settings(i)}>•••</button>
         </div>
-        <button class="thumb" aria-label={'Open ' + p.name} onclick={() => open(i)}>
-          <span>{p.blocks.find(b=>b.kind!=='Header')?.heading??p.name}</span><img src={art[i % 4]} alt="" />
-        </button>
+        <div class="thumb">
+          <!-- shortcut: each card renders live widgets (fetches and timers); use static previews if large boards get slow -->
+          <div inert class="miniature"><Page page={site.pages[i]} index={i} theme={site.theme} /></div>
+          <button aria-label={'Open '+p.name} onclick={() => open(i)}></button>
+        </div>
         <div class="row">
           <button onclick={() => connect(i)}>↗ {p.links.length} links</button><button
             class="accent"
@@ -218,6 +209,13 @@
       </div>
     {/each}
   </div>
+  <details class="connections">
+    <summary>{pages[current].name} · {pages[current].links.length} links</summary>
+    {#each pages[current].links as l,j (j)}
+      <button onclick={() => connect(current,j)}>{l.label} → {pages.find(q => q.id===l.to)?.name}</button>
+    {/each}
+    <button class="accent" onclick={() => connect(current)}>＋ Add connection</button>
+  </details>
   <div class="zoom">
     <button aria-label="Zoom out" onclick={() => scale(0.8)}>−</button><button onclick={fit}>
       Fit · {Math.round(zoom * 100)}%
@@ -311,36 +309,25 @@
     color: var(--text-muted);
     font-size: 11px;
   }
-  .node .thumb {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 120px;
-    padding: 0;
-    overflow: hidden;
-    margin: 3px 0 6px;
-    background: #faf0dc;
-    color: #183a30;
-    white-space: normal;
-  }
-  .thumb span {
-    padding: 12px;
-    font: 20px Georgia;
-    text-align: left;
-    overflow-wrap: anywhere;
-    max-height: 114px;
-  }
-  .thumb img {
-    width: 49%;
-    height: 100%;
-    object-fit: cover;
-  }
+  .board { background: radial-gradient(var(--border) 1px, transparent 1px) 0 0/20px 20px; }
+  .thumb { position: relative; height:120px; overflow:hidden; margin:3px 0 6px; border-radius:8px; background:white }
+  .miniature { width:1000px; transform:scale(.24); transform-origin:0 0; pointer-events:none }
+  .thumb button { position:absolute; inset:0; width:100%; height:100%; background:transparent; border:none }
+  .thumb button:focus-visible { outline: 2px solid var(--accent); outline-offset:-3px }
+  .strand, .hit { fill:none; stroke:var(--accent); stroke-width:2; opacity:.45 }
+  .lit { opacity:1 }
+  .hit { pointer-events:stroke; stroke:transparent; stroke-width:20; vector-effect:non-scaling-stroke; cursor:pointer }
+  .hit:hover { stroke:var(--accent); opacity:.15 }
+  .world .edge { background:var(--surface); border:1px solid var(--border); border-radius:20px; min-height:32px; max-width:100px; z-index:1 }
+  .world .edge:is(:hover,:focus-visible) { outline:2px solid var(--accent) }
+  .connections { position:absolute; left:16px; bottom:19px; background:var(--surface); border:1px solid var(--border); padding:12px; border-radius:16px; max-width:min(260px,85%); max-height:45%; overflow:auto }
+  .connections summary { cursor:pointer; font-size:14px; font-weight:600; overflow-wrap:anywhere }
+  .connections button { display:block; width:100%; text-align:left; white-space:normal; overflow-wrap:anywhere; margin-top:6px }
   .node .port {
     position: absolute;
     top: 100px;
     right: -11px;
-    background: #5c48db;
+    background: var(--accent);
     color: #fff;
     padding: 0;
     width: 22px;
@@ -370,7 +357,8 @@
     padding: 5px;
   }
   @media (max-width: 950px) {
-    .zoom {
+    .zoom,
+    .connections {
       bottom: 144px;
     }
   }
