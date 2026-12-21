@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Orbit from '../components/Orbit.svelte';
   import { beforeNavigate } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
   import { isMock } from '../api';
@@ -107,17 +108,18 @@
 </script>
 
 <section class="wizard" class:planning={!!plan || busy} aria-label="AI website generator">
+  {#if !plan && !busy}<div class="orbit"><Orbit /></div>{/if}
   <div class="banner">
-    <strong>✦ Create with AI</strong><small>
+    <strong>✦ Website assistant</strong><small>
       {checking ? 'Checking local AI…' : model ? 'Local · ' + model : 'Local AI unavailable'}
     </small>
   </div>
   {#if !plan}
-    <h2>What would you like to build?</h2>
+    <h2>Create with AI</h2>
     <label for="brief">Describe your business, audience, pages and style.</label>
     <textarea
       id="brief"
-      rows="5"
+      rows="3"
       maxlength="3000"
       bind:value={brief}
       disabled={busy}
@@ -128,7 +130,9 @@
       {:else if model}<button class="primary" disabled={!brief.trim()} onclick={start}>
           Create site plan
         </button>
-      {:else if isMock}<small>Local generation is available in the connected app.</small>{:else if !checking}<small>
+      {:else if isMock}<small>
+          Local generation is available in the connected app.
+        </small>{:else if !checking}<small>
           Check your model connection and access, or start manually below.
         </small><button onclick={check}>Check again</button>{/if}
     </div>
@@ -372,6 +376,42 @@
     }
     .actions .primary {
       margin-left: 0;
+    }
+  }
+  .orbit {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 36%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .wizard:not(.planning) {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(110deg, var(--surface) 40%, var(--selected));
+    border: 1px solid var(--border-soft);
+    box-shadow: var(--shadow);
+  }
+  .wizard:not(.planning) h2 {
+    font-size: 28px;
+    margin: 12px 0 6px;
+  }
+  .wizard:not(.planning) textarea {
+    margin-top: 10px;
+    background: var(--surface);
+    padding: 15px;
+    border-radius: 14px;
+    resize: vertical;
+  }
+  @media (min-width: 760px) {
+    .wizard:not(.planning) {
+      padding-right: 38%;
+    }
+  }
+  @media (max-width: 759px) {
+    .orbit {
+      display: none;
     }
   }
 </style>

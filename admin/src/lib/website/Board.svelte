@@ -9,6 +9,7 @@
     open,
     settings,
     connect,
+    arrange,
     move
   }: {
     site: Site;
@@ -17,6 +18,7 @@
     open: (i: number) => void;
     settings: (i: number) => void;
     connect: (i: number, j?: number, to?: string) => void;
+    arrange: () => void;
     move: (i: number, x: number, y: number) => void;
   } = $props();
   let host: HTMLDivElement;
@@ -44,9 +46,9 @@
       top = 80 - pages[current].y * zoom;
       return;
     }
-    zoom = Math.min(1.18, (host.clientWidth - 90) / width, Math.max(180, host.clientHeight - 215) / height);
+    zoom = Math.min(1.18, (host.clientWidth - 90) / width, Math.max(180, host.clientHeight - 140) / height);
     left = (host.clientWidth - width * zoom) / 2 - x * zoom;
-    top = 64 + (host.clientHeight - 200 - height * zoom) / 2 - y * zoom;
+    top = 42 + (host.clientHeight - 118 - height * zoom) / 2 - y * zoom;
   }
   onMount(() => {
     const observer = new ResizeObserver(fit);
@@ -86,7 +88,8 @@
       const to = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-node]')
         ?.dataset.node;
       connect(i, -1, to === p.id ? undefined : to);
-    } else if (Math.abs(dx) + Math.abs(dy) > 4) move(i, Math.round(p.x + dx / zoom), Math.round(p.y + dy / zoom));
+    } else if (Math.abs(dx) + Math.abs(dy) > 4)
+      move(i, Math.round(p.x + dx / zoom), Math.round(p.y + dy / zoom));
   }
   const pages = $derived(
     site.pages.map((p, i) =>
@@ -94,23 +97,29 @@
     )
   );
   function edge(p: WebPage, q: WebPage, index: number) {
-    const rank = p.links.slice(0,index).filter(l => l.to === q.id).length;
-    const vertical = Math.abs(q.x-p.x) < 258;
-    const sign = Math.sign(vertical ? q.y-p.y : q.x-p.x) || 1;
-    const lane = sign * ((q.links.some(l => l.to === p.id) ? 24 : 0) + rank * 44);
-    const x = p.x+129+(vertical ? 0 : 129*sign);
-    const y = p.y+111+(vertical ? 111*sign : 0);
-    const u = q.x+129-(vertical ? 0 : 136*sign);
-    const v = q.y+111-(vertical ? 118*sign : 0);
-    const dx = vertical ? lane*4/3 : (u-x)/2;
-    const dy = vertical ? (v-y)/2 : lane*4/3;
-    const path = `M${x} ${y} C${x+dx} ${y+dy} ${vertical?u+dx:u-dx} ${vertical?v-dy:v+dy} ${u} ${v}`;
-    return {path, x:(x+u)/2+(vertical?lane:0), y:(y+v)/2+(vertical?0:lane)};
+    const rank = p.links.slice(0, index).filter((l) => l.to === q.id).length;
+    const vertical = Math.abs(q.x - p.x) < 258;
+    const sign = Math.sign(vertical ? q.y - p.y : q.x - p.x) || 1;
+    const lane = sign * ((q.links.some((l) => l.to === p.id) ? 24 : 0) + rank * 44);
+    const x = p.x + 129 + (vertical ? 0 : 129 * sign);
+    const y = p.y + 111 + (vertical ? 111 * sign : 0);
+    const u = q.x + 129 - (vertical ? 0 : 136 * sign);
+    const v = q.y + 111 - (vertical ? 118 * sign : 0);
+    const dx = vertical ? (lane * 4) / 3 : (u - x) / 2;
+    const dy = vertical ? (v - y) / 2 : (lane * 4) / 3;
+    const path = `M${x} ${y} C${x + dx} ${y + dy} ${vertical ? u + dx : u - dx} ${vertical ? v - dy : v + dy} ${u} ${v}`;
+    return { path, x: (x + u) / 2 + (vertical ? lane : 0), y: (y + v) / 2 + (vertical ? 0 : lane) };
   }
-  const wires = $derived(pages.flatMap((p,i) => p.links.flatMap((l,j) => {
-    const q = pages.find(t => t.id === l.to);
-    return q ? [{...edge(p,q,j),i,j,label:l.label,title:`Edit ${p.name} → ${q.name}: ${l.label}`}] : [];
-  })));
+  const wires = $derived(
+    pages.flatMap((p, i) =>
+      p.links.flatMap((l, j) => {
+        const q = pages.find((t) => t.id === l.to);
+        return q
+          ? [{ ...edge(p, q, j), i, j, label: l.label, title: `Edit ${p.name} → ${q.name}: ${l.label}` }]
+          : [];
+      })
+    )
+  );
 </script>
 
 <svelte:window
@@ -143,7 +152,7 @@
       </defs>
       {#each wires as w, k (k)}
         <path class="strand" class:lit={w.i === current} d={w.path} marker-end="url(#arrow)" />
-        <path class="hit" d={w.path} role="presentation" onclick={() => connect(w.i,w.j)} />
+        <path class="hit" d={w.path} role="presentation" onclick={() => connect(w.i, w.j)} />
       {/each}
       {#if drag?.type === 'wire' && pages[drag.i]}<path
           d={'M' +
@@ -159,9 +168,16 @@
         />{/if}
     </svg>
     {#each wires as w, k (k)}
-      <button class="edge" title={w.title} aria-label={w.title}
-        style:left={w.x+'px'} style:top={w.y+'px'} onclick={() => connect(w.i,w.j)}>
-        <span aria-hidden="true">✎</span> {w.label}
+      <button
+        class="edge"
+        title={w.title}
+        aria-label={w.title}
+        style:left={w.x + 'px'}
+        style:top={w.y + 'px'}
+        onclick={() => connect(w.i, w.j)}
+      >
+        <span aria-hidden="true">✎</span>
+        {w.label}
       </button>
     {/each}
     {#each pages as p, i (p.id)}
@@ -186,7 +202,7 @@
         <div class="thumb">
           <!-- shortcut: each card renders live widgets (fetches and timers); use static previews if large boards get slow -->
           <div inert class="miniature"><Page page={site.pages[i]} index={i} theme={site.theme} /></div>
-          <button aria-label={'Open '+p.name} onclick={() => open(i)}></button>
+          <button aria-label={'Open ' + p.name} onclick={() => open(i)}></button>
         </div>
         <div class="row">
           <button onclick={() => connect(i)}>↗ {p.links.length} links</button><button
@@ -211,15 +227,25 @@
   </div>
   <details class="connections">
     <summary>{pages[current].name} · {pages[current].links.length} links</summary>
-    {#each pages[current].links as l,j (j)}
-      <button onclick={() => connect(current,j)}>{l.label} → {pages.find(q => q.id===l.to)?.name}</button>
+    {#each pages[current].links as l, j (j)}
+      <button onclick={() => connect(current, j)}>
+        {l.label} → {pages.find((q) => q.id === l.to)?.name}
+      </button>
     {/each}
     <button class="accent" onclick={() => connect(current)}>＋ Add connection</button>
   </details>
+  <div class="hint">{pages.length} pages · Drag background to pan</div>
   <div class="zoom">
     <button aria-label="Zoom out" onclick={() => scale(0.8)}>−</button><button onclick={fit}>
       Fit · {Math.round(zoom * 100)}%
-    </button><button aria-label="Zoom in" onclick={() => scale(1.25)}>+</button>
+    </button><button aria-label="Zoom in" onclick={() => scale(1.25)}>+</button><button
+      onclick={() => {
+        arrange();
+        requestAnimationFrame(fit);
+      }}
+    >
+      Arrange
+    </button>
   </div>
 </div>
 
@@ -309,20 +335,93 @@
     color: var(--text-muted);
     font-size: 11px;
   }
-  .board { background: radial-gradient(var(--border) 1px, transparent 1px) 0 0/20px 20px; }
-  .thumb { position: relative; height:120px; overflow:hidden; margin:3px 0 6px; border-radius:8px; background:white }
-  .miniature { width:1000px; transform:scale(.24); transform-origin:0 0; pointer-events:none }
-  .thumb button { position:absolute; inset:0; width:100%; height:100%; background:transparent; border:none }
-  .thumb button:focus-visible { outline: 2px solid var(--accent); outline-offset:-3px }
-  .strand, .hit { fill:none; stroke:var(--accent); stroke-width:2; opacity:.45 }
-  .lit { opacity:1 }
-  .hit { pointer-events:stroke; stroke:transparent; stroke-width:20; vector-effect:non-scaling-stroke; cursor:pointer }
-  .hit:hover { stroke:var(--accent); opacity:.15 }
-  .world .edge { background:var(--surface); border:1px solid var(--border); border-radius:20px; min-height:32px; max-width:100px; z-index:1 }
-  .world .edge:is(:hover,:focus-visible) { outline:2px solid var(--accent) }
-  .connections { position:absolute; left:16px; bottom:19px; background:var(--surface); border:1px solid var(--border); padding:12px; border-radius:16px; max-width:min(260px,85%); max-height:45%; overflow:auto }
-  .connections summary { cursor:pointer; font-size:14px; font-weight:600; overflow-wrap:anywhere }
-  .connections button { display:block; width:100%; text-align:left; white-space:normal; overflow-wrap:anywhere; margin-top:6px }
+  .board {
+    background: radial-gradient(var(--border) 1px, transparent 1px) 0 0/20px 20px;
+  }
+  .thumb {
+    position: relative;
+    height: 120px;
+    overflow: hidden;
+    margin: 3px 0 6px;
+    border-radius: 8px;
+    background: white;
+  }
+  .miniature {
+    width: 1000px;
+    transform: scale(0.24);
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+  .thumb button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border: none;
+  }
+  .thumb button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -3px;
+  }
+  .strand,
+  .hit {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    opacity: 0.45;
+  }
+  .lit {
+    opacity: 1;
+  }
+  .hit {
+    pointer-events: stroke;
+    stroke: transparent;
+    stroke-width: 20;
+    vector-effect: non-scaling-stroke;
+    cursor: pointer;
+  }
+  .hit:hover {
+    stroke: var(--accent);
+    opacity: 0.15;
+  }
+  .world .edge {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    min-height: 32px;
+    max-width: 100px;
+    z-index: 1;
+  }
+  .world .edge:is(:hover, :focus-visible) {
+    outline: 2px solid var(--accent);
+  }
+  .connections {
+    position: absolute;
+    left: 16px;
+    bottom: 19px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px;
+    border-radius: 16px;
+    max-width: min(260px, 85%);
+    max-height: 45%;
+    overflow: auto;
+  }
+  .connections summary {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .connections button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    margin-top: 6px;
+  }
   .node .port {
     position: absolute;
     top: 100px;
@@ -360,6 +459,54 @@
     .zoom,
     .connections {
       bottom: 144px;
+    }
+  }
+  .hint {
+    position: absolute;
+    top: 18px;
+    left: 21px;
+    font-size: 13px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .zoom {
+    bottom: 16px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    box-shadow: var(--shadow);
+  }
+  .node {
+    box-shadow: 0 5px 16px #12141a12;
+    border-radius: 18px;
+  }
+  .active {
+    outline-offset: -1px;
+  }
+  .active .grip {
+    color: var(--accent);
+  }
+  @media (min-width: 951px) {
+    .board {
+      inset: 56px 282px 0 0;
+    }
+    .connections {
+      display: none;
+    }
+  }
+  @media (max-width: 950px) {
+    .board {
+      top: 54px;
+    }
+    .hint {
+      display: none;
+    }
+    .connections {
+      bottom: 66px;
+    }
+    .zoom {
+      bottom: 8px;
     }
   }
 </style>

@@ -299,3 +299,19 @@ table.data tbody tr:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Admin controls only. The visitor canvas retains its authored typography. */
+:where(.app, .studio, .start, dialog) :is(h1, h2, h3):not(.site *) {
+  font-family: var(--display-font);
+  letter-spacing: -0.025em;
+}
+button.primary,
+a.button.primary {
+  background: var(--primary-blue);
+  border-color: var(--primary-blue);
+  color: white;
+  border-radius: var(--radius-pill);
+}
+button.primary:hover:not(:disabled) {
+  background: #0066cc;
+}
