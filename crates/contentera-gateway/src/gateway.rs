@@ -7,7 +7,7 @@ use std::{
     net::SocketAddr,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -76,6 +76,7 @@ pub struct Gateway {
     balancer: Arc<dyn Balancer>,
     retry: RetryPolicy,
     counters: BTreeMap<String, PoolCounters>,
+    draining: AtomicBool,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -116,7 +117,23 @@ impl Gateway {
             balancer,
             counters,
             config,
+            draining: AtomicBool::new(false),
         }
+    }
+
+    /// SIGTERM: `/ready` answers `503 draining` from now on; requests are
+    /// still served.
+    pub fn start_draining(&self) {
+        self.draining.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_draining(&self) -> bool {
+        self.draining.load(Ordering::Relaxed)
+    }
+
+    /// Attempts in flight on every node, open streams included.
+    pub fn in_flight(&self) -> u64 {
+        self.pools.values().flatten().map(|u| u.in_flight()).sum()
     }
 
     pub fn config(&self) -> &GatewayConfig {
@@ -160,6 +177,9 @@ impl Gateway {
     }
 
     fn ready(&self) -> LocalResponse {
+        if self.is_draining() {
+            return LocalResponse::json(503, json!({"status": "draining"}));
+        }
         let mut pools = serde_json::Map::new();
         let mut any = false;
         for (name, ups) in &self.pools {
@@ -679,6 +699,12 @@ pools:
         let m = g.local(&Method::GET, "/metrics").unwrap();
         assert!(m.content_type.starts_with("text/plain"));
         assert_eq!(g.local(&Method::POST, "/health").unwrap().status, 405);
+        g.start_draining();
+        let r = g.local(&Method::GET, "/ready").unwrap();
+        assert_eq!(
+            (r.status, r.body.as_slice()),
+            (503, &br#"{"status":"draining"}"#[..])
+        );
     }
 
     #[test]

@@ -15,7 +15,10 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use pingora_core::{
     prelude::HttpPeer,
-    server::{Server, ShutdownWatch, configuration::ServerConf},
+    server::{
+        RunArgs, Server, ShutdownSignal, ShutdownSignalWatch, ShutdownWatch,
+        configuration::ServerConf,
+    },
     services::background::{BackgroundService, background_service},
 };
 use pingora_error::{Error, ErrorSource, ErrorType, Result};
@@ -296,15 +299,58 @@ impl BackgroundService for Poller {
     }
 }
 
-/// Build the Pingora server for `gw` and run it until SIGTERM (graceful: stop
-/// accepting, finish what is in flight for up to `grace`) or SIGINT. Never
-/// returns.
+/// SIGTERM drains: the gateway's `/ready` answers `503 draining` at once (so
+/// the load balancer in front stops sending), requests in flight and open
+/// streams get up to the grace to finish, then the listeners close and the
+/// process exits. SIGINT stops at once. (Pingora's own SIGTERM handling
+/// sleeps for a fixed grace period whatever is in flight.)
+struct DrainOnTerm {
+    gw: Arc<Gateway>,
+    grace: Duration,
+}
+
+#[async_trait]
+impl ShutdownSignalWatch for DrainOnTerm {
+    async fn recv(&self) -> ShutdownSignal {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (Ok(mut term), Ok(mut int)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::interrupt()),
+        ) else {
+            tracing::error!("cannot install the signal handlers");
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => return ShutdownSignal::FastShutdown,
+        }
+        self.gw.start_draining();
+        let deadline = tokio::time::Instant::now() + self.grace;
+        tracing::info!(
+            in_flight = self.gw.in_flight(),
+            grace_secs = self.grace.as_secs(),
+            "SIGTERM: draining"
+        );
+        while self.gw.in_flight() > 0 && tokio::time::Instant::now() < deadline {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                _ = int.recv() => return ShutdownSignal::FastShutdown,
+            }
+        }
+        tracing::info!(in_flight = self.gw.in_flight(), "drained; exiting");
+        ShutdownSignal::GracefulTerminate
+    }
+}
+
+/// Build the Pingora server for `gw` and run it until SIGTERM (see
+/// [`DrainOnTerm`]) or SIGINT. Never returns.
 pub fn run(gw: Arc<Gateway>, grace: Duration) -> ! {
     let cfg = gw.config().clone();
     let mut conf = ServerConf::new().expect("the built-in Pingora configuration parses");
     conf.threads = cfg.threads;
+    // the draining happens before Pingora is told to stop
     conf.grace_period_seconds = Some(0);
-    conf.graceful_shutdown_timeout_seconds = Some(grace.as_secs());
+    conf.graceful_shutdown_timeout_seconds = Some(1);
     // attempts are bounded by the retry policy; this is only a backstop
     conf.max_retries = cfg.max_attempts as usize;
     let mut server = Server::new_with_opt_and_conf(None, conf);
@@ -313,7 +359,13 @@ pub fn run(gw: Arc<Gateway>, grace: Duration) -> ! {
     let mut proxy = http_proxy_service(&server.configuration, PingoraGateway::new(gw.clone()));
     proxy.add_tcp(&cfg.listen);
     server.add_service(proxy);
-    server.add_service(background_service("health poller", Poller { gw }));
+    server.add_service(background_service(
+        "health poller",
+        Poller { gw: gw.clone() },
+    ));
     tracing::info!(listen = %cfg.listen, "gateway listening");
-    server.run_forever()
+    server.run(RunArgs {
+        shutdown_signal: Box::new(DrainOnTerm { gw, grace }),
+    });
+    std::process::exit(0)
 }

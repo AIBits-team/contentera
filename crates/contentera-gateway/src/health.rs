@@ -70,13 +70,33 @@ async fn get_ready(mut s: TcpStream, addr: SocketAddr) -> Result<(u16, Vec<u8>),
         .await
         .map_err(|e| format!("write: {e}"))?;
     let mut raw = Vec::with_capacity(512);
-    // a /ready body is small; refuse to read a novel
-    (&mut s)
-        .take(64 * 1024)
-        .read_to_end(&mut raw)
-        .await
-        .map_err(|e| format!("read: {e}"))?;
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = s.read(&mut buf).await.map_err(|e| format!("read: {e}"))?;
+        raw.extend_from_slice(&buf[..n]);
+        // a /ready body is small; refuse to read a novel
+        if n == 0 || raw.len() > 64 * 1024 {
+            break;
+        }
+        if complete(&raw) {
+            break;
+        }
+    }
     parse_response(&raw).ok_or_else(|| "malformed /ready answer".to_string())
+}
+
+/// The head and a `Content-Length` body have arrived (a node may keep the
+/// connection open despite `Connection: close`).
+fn complete(raw: &[u8]) -> bool {
+    let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&raw[..split]);
+    head.split("\r\n")
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+        .is_some_and(|len| raw.len() >= split + 4 + len)
 }
 
 /// Status and body of a complete HTTP/1.1 response read to its end.
@@ -253,6 +273,35 @@ mod tests {
             probe(silent, Duration::from_millis(200)).await,
             Health::Unready(m) if m.contains("timed out")
         ));
+
+        // a node that ignores `Connection: close` and keeps the socket open
+        let open = {
+            let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let a = l.local_addr().unwrap();
+            tokio::spawn(async move {
+                let mut keep = Vec::new();
+                while let Ok((mut s, _)) = l.accept().await {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf).await;
+                    let body = r#"{"status":"ready","version":9}"#;
+                    let _ = s
+                        .write_all(
+                            format!(
+                                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+                                body.len()
+                            )
+                            .as_bytes(),
+                        )
+                        .await;
+                    keep.push(s);
+                }
+            });
+            a
+        };
+        assert_eq!(
+            probe(open, Duration::from_millis(500)).await,
+            Health::Ready { version: 9 }
+        );
 
         let up = Upstream::new("a", "api", &ready.to_string());
         check(&up, t).await;
