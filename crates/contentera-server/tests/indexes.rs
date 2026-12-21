@@ -212,7 +212,7 @@ async fn indexes_through_the_schema_api() {
             json!({"name": "one_title", "fields": ["title"], "unique": true, "confirm": true}),
         )
         .await;
-    assert!(s.is_client_error(), "{s} {b}");
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
     assert_eq!(b["error"]["code"], "migration_failed", "{b}");
     assert_eq!(index_valid(&pool, "c_post_one_title_ix").await, None);
     assert_eq!(invalid_indexes(&pool).await, 0);
