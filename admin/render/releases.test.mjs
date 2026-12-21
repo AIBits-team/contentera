@@ -86,6 +86,7 @@ test('private render, publication checks, activation, stale builds, recovery and
     return data;
   };
   assert.match(await (await fetch(url + '/robots.txt')).text(), /User-agent: \*/);
+  assert.match((await fetch(url)).headers.get("content-security-policy"), /connect-src .self.;/);
   const plain = await fetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } });
   assert.equal(plain.headers.get('content-encoding'), null);
   const zipped = await fetch(url, { headers: { 'accept-encoding': 'gzip' } });

@@ -91,7 +91,7 @@ const hosting = new Hosting(
   process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
 );
 const policy =
-  "default-src 'none'; img-src data:; media-src https:; style-src 'unsafe-inline'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; connect-src 'self'; img-src data:; media-src https:; style-src 'unsafe-inline'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // Keys are immutable release objects. Old variants become collectible on activation.
 const variants = new WeakMap();
 const compress = promisify(gzip);
