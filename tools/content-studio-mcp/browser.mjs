@@ -70,25 +70,9 @@ export function note(s, type, detail = {}) {
   if (s.events.length > 200) s.events.shift();
 }
 export async function launch(mode) {
-  const { STUDIO_EMAIL: email, STUDIO_PASSWORD: password, CHROME_PATH } = process.env;
+  const { STUDIO_EMAIL: email, STUDIO_PASSWORD: password } = process.env;
   ensure(email && password, 'Set STUDIO_EMAIL and STUDIO_PASSWORD in the server environment.');
-  const executablePath = [
-    CHROME_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    process.env.PROGRAMFILES + '\\Google\\Chrome\\Application\\chrome.exe'
-  ].find((p) => p && existsSync(p));
-  ensure(executablePath, 'Set CHROME_PATH to an installed Chrome or Chromium executable.');
-  const browser = await chromium.launch({
-    executablePath,
-    headless: true,
-    env: Object.fromEntries(
-      Object.entries(process.env).filter(([k]) =>
-        ['HOME', 'PATH', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'LANG', 'USERPROFILE'].includes(k)
-      )
-    )
-  });
+  const browser = await openChrome();
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 940 },
@@ -253,4 +237,63 @@ export async function inspect(s, viewport) {
     };
   });
   return { scope, info };
+}
+
+async function openChrome() {
+  const { CHROME_PATH } = process.env;
+  const executablePath = [
+    CHROME_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    process.env.PROGRAMFILES + '\\Google\\Chrome\\Application\\chrome.exe'
+  ].find((p) => p && existsSync(p));
+  ensure(executablePath, 'Set CHROME_PATH to an installed Chrome or Chromium executable.');
+  return chromium.launch({
+    executablePath,
+    headless: true,
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([k]) =>
+        ['HOME', 'PATH', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'LANG', 'USERPROFILE'].includes(k)
+      )
+    )
+  });
+}
+
+export async function inspectLive({ path, viewport, screenshot }) {
+  const url = 'http://localhost:8082' + path;
+  const browser = await openChrome();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: widths[viewport], height: 940 },
+      javaScriptEnabled: false,
+      serviceWorkers: 'block',
+      acceptDownloads: false
+    });
+    await page.route('**/*', (route) => {
+      const req = route.request();
+      return req.method() === 'GET' &&
+        req.url() === url &&
+        req.isNavigationRequest() &&
+        req.frame() === page.mainFrame()
+        ? route.continue()
+        : route.abort();
+    });
+    const response = await page.goto(url, { timeout: 8000, waitUntil: 'domcontentloaded' });
+    ensure(response?.ok() && response.headers()['x-contentera-release'], 'No local release at this path.');
+    return {
+      path,
+      viewport,
+      release: response.headers()['x-contentera-release'],
+      title: await page.title(),
+      headings: (await page.locator('main h1,main h2').allTextContents())
+        .slice(0, 30)
+        .map((x) => x.trim().slice(0, 240)),
+      image: screenshot
+        ? (await page.screenshot({ type: 'jpeg', quality: 75 })).toString('base64')
+        : undefined
+    };
+  } finally {
+    await browser.close();
+  }
 }

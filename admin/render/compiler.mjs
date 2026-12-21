@@ -5,6 +5,7 @@ import { feeds, forms, groups } from '../src/lib/website/catalog';
 import { diagnose } from '../src/lib/website/checks';
 import { useSnapshot } from './snapshot.mjs';
 export { starter, parseSite };
+export { zipSync } from 'fflate';
 const registry = new Map(
   Object.entries(groups).flatMap(([group, kinds]) =>
     kinds.map((kind) => [

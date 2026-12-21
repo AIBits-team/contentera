@@ -54,3 +54,7 @@ node test/smoke.mjs live
 ```
 
 The smoke tests expect three pages. Live model output can vary. Browser traffic is restricted to selected local routes including login and model calls. No save, publish, arbitrary navigation or script execution tools are exposed. Use a disposable instance with synthetic data. Login and live inference can create logs and consume resources. Screenshots and visible text are returned to the calling client and may reach its AI provider. Treat generated content as untrusted.
+
+## Check a deployment
+
+Call `studio_deployment_status` with a public path such as `/guides`, a viewport and optional `screenshot: true`. Compare its release ID, headings and screenshot with `studio_inspect` in the generated preview. This separate browser reads server HTML from localhost port 8082 with scripts disabled and no admin credentials. Publish, DNS changes and rollback require an administrator in Studio.

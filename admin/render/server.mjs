@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { plan, compile, starter } from '../build-render/compiler.js';
 import { LocalTarget } from './target.mjs';
+import { bundle, Hosting } from './hosting.mjs';
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
 const hash = (s) => createHash('sha256').update(s).digest('hex');
@@ -56,6 +57,10 @@ demo.pages[0].blocks[0].text =
   'Contentera sample site · Deploy a published website from Studio to replace this example.';
 const sample = compile(plan(demo), { images: {}, stories: [] }, asset);
 await target.init();
+const hosting = new Hosting(
+  target.dir,
+  process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
+);
 const policy =
   "default-src 'none'; img-src data:; media-src https:; style-src 'unsafe-inline'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 export const live = createServer(async (req, res) => {
@@ -101,7 +106,9 @@ async function manage(req) {
     if (bytes > 900000) fail(413, 'Snapshot too large.');
     chunks.push(chunk);
   }
-  const { id, document, digest, active, release, path } = JSON.parse(Buffer.concat(chunks).toString());
+  const { id, document, digest, active, release, path, options } = JSON.parse(
+    Buffer.concat(chunks).toString()
+  );
   if (!/^[a-zA-Z0-9_-]{1,90}$/.test(id) || typeof id !== 'string') fail(400, 'Save the site first.');
   const endpoint = '/items/studio_sites/' + id;
   const item = await get(endpoint, auth);
@@ -116,12 +123,20 @@ async function manage(req) {
   }
   if (!user.admin) fail(403, 'Only an administrator can manage the local live slot.');
   await get(endpoint + '/publish', auth);
-  const history = () => ({
+  const history = async () => ({
+    targets: await hosting.list(id),
     active: target.current?.id ?? 'sample',
     history: target.history.filter((r) => r.site === id)
   });
   if (req.url === '/history') return history();
   if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');
+  if (req.url === '/external' || (req.url === '/export' && release)) {
+    if (!target.history.some((r) => r.site === id && r.id === release)) fail(404, 'Unknown release.');
+    const saved = await target.read(release);
+    if (req.url === '/export') return bundle(saved, options);
+    await hosting.deliver(id, saved, options, user.id);
+    return history();
+  }
   if (req.url === '/rollback') {
     await target.rollback(id, release, active);
     return history();
@@ -130,7 +145,7 @@ async function manage(req) {
   const stamp = hash(JSON.stringify([item.updated_at, item.document]));
   if (req.url === '/review') {
     const result = await build(item.document);
-    const active = history().active;
+    const active = (await history()).active;
     reviews.delete(key);
     if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
     reviews.set(key, { result, active, stamp, expires: Date.now() + 600000 });
@@ -138,7 +153,7 @@ async function manage(req) {
   }
   const review = reviews.get(key);
   if (
-    req.url !== '/deploy' ||
+    !['/deploy', '/stage', '/export'].includes(req.url) ||
     !review ||
     review.expires < Date.now() ||
     review.stamp !== stamp ||
@@ -146,7 +161,12 @@ async function manage(req) {
     review.result.digest !== digest
   )
     fail(409, 'Review expired or content changed. Review the build again.');
-  await target.activate({ site: id, files: review.result.files, asset, runtime, digest }, active);
+  if (req.url === '/export') return bundle({ files: review.result.files, asset, runtime, digest }, options);
+  await target.activate(
+    { site: id, files: review.result.files, asset, runtime, digest },
+    active,
+    req.url === '/stage'
+  );
   reviews.delete(key);
   return history();
 }
@@ -172,7 +192,11 @@ export const control = createServer(async (req, res) => {
   }
   jobs++;
   try {
-    res.end(JSON.stringify(await manage(req)));
+    const result = await manage(req);
+    if (Buffer.isBuffer(result)) {
+      res.setHeader('Content-Type', 'application/zip');
+      res.end(result);
+    } else res.end(JSON.stringify(result));
   } catch (e) {
     res.writeHead(e.status || 422);
     res.end(
