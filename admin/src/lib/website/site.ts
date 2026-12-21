@@ -1,4 +1,5 @@
 import { staticDocument, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
+import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
@@ -24,6 +25,7 @@ export type Block = {
   action?: number;
   settings?: Options;
   responsive?: Responsive;
+  typography?: Typography;
 };
 export type Link = { label: string; to: string };
 export type WebPage = {
@@ -37,7 +39,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5;
+  version: 2 | 3 | 4 | 5 | 6;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -116,7 +118,9 @@ export function parseBlock(raw: unknown): Block {
   check(!image || /^[a-z0-9_-]+$/i.test(image), 'Use a library image.');
   const action = record(raw).action;
   const responsive = parseResponsive(record(raw).responsive);
+  const typography = parseType(record(raw).typography);
   const extra = {
+    ...(typography ? { typography } : {}),
     ...(responsive ? { responsive } : {}),
     ...(record(raw).settings === undefined ? {} : { settings: options(record(raw).settings) })
   };
@@ -134,7 +138,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 2 ||
       site.version === 3 ||
       site.version === 4 ||
-      site.version === 5,
+      site.version === 5 ||
+      site.version === 6,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -215,6 +220,12 @@ export function parseSite(raw: unknown): Site {
     result.widgets?.some((w) => w.block.responsive)
   )
     result.version = 5;
+  if (
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(
+      (b) => b.typography || Object.values(b.responsive ?? {}).some((a) => a.width !== undefined || a.padding)
+    )
+  )
+    result.version = 6;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'

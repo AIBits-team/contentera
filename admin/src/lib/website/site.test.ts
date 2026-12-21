@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { starter, parseSite, section, unreachable, summary } from './site';
+import { design } from './visual';
 import { propose } from './assistant';
 import type { ModelAdapter } from '../agent/runner';
 
@@ -130,4 +131,36 @@ describe('responsive website documents', () => {
     p.pages[0].grids[0].Phone = [6, 6];
     expect(() => parseSite(p)).toThrow();
   });
+});
+
+it('preserves validated device styles and safely rejects invalid links and padding', () => {
+  const s = starter(),
+    b = s.pages[0].blocks[0];
+  b.typography = { heading: { italic: true, href: 'https://example.org' } };
+  b.responsive = { Phone: { padding: [0, 8, 16, 24], width: 75 } };
+  expect(parseSite(s)).toEqual({ ...s, version: 6 });
+  b.typography.heading!.href = 'javascript:alert(1)';
+  expect(() => parseSite(s)).toThrow();
+  delete b.typography;
+  b.responsive.Phone!.padding = [-1, 2, 3, 4];
+  expect(() => parseSite(s)).toThrow();
+});
+it.each(['Widget', 'Section', 'Page', 'Website'])('limits AI design edits to %s', async (target) => {
+  const s = starter(),
+    p = s.pages[0];
+  const next = await design(
+    s,
+    'center',
+    { page: p.id, index: 0 },
+    target,
+    'Phone',
+    signal,
+    reply({ align: 'center', palette: 'Indigo', heading: 'ignore' })
+  );
+  expect(next.pages[0].blocks[0].heading).toBe(p.blocks[0].heading);
+  expect(next.pages[0].blocks[0].responsive?.Phone?.align).toBe('center');
+  expect(next.pages[0].blocks[0].responsive?.Desktop).toBeUndefined();
+  if (target === 'Widget') expect(next.pages[0].blocks.slice(1)).toEqual(p.blocks.slice(1));
+  if (target !== 'Website') expect(next.pages.slice(1)).toEqual(s.pages.slice(1));
+  else expect(next.theme?.accent).toBe('#5046ce');
 });

@@ -11,6 +11,8 @@
   import Board from './Board.svelte';
   import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
   import Library from './Library.svelte';
+  import Handles from './Handles.svelte';
+  import DesignControls from './DesignControls.svelte';
   import ThemePanel from './ThemePanel.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
   import { devices, type Device, type Appearance } from './responsive';
@@ -72,6 +74,7 @@
     custom = $state('12'),
     search = $state(''),
     widgetName = $state('');
+  let typePopup = $state(false);
   let layers = $state(true);
   let inspector = $state(true);
 
@@ -722,10 +725,21 @@
   </button>
 {/snippet}
 {#snippet toolbar()}
+  <Handles value={appearance} save={styleWidget} />
   <div class="floating" class:dragging={drag !== null} use:float>
     <div class="quick">
       <button onclick={() => (settings = !settings)} aria-expanded={settings}>⚙ Settings</button>
       <button aria-label="Design selected widget" onclick={showDesign}>Design</button>
+      {#if ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<button
+          aria-label="Format text"
+          aria-expanded={typePopup}
+          onclick={() => {
+            typePopup = !typePopup;
+            settings = false;
+          }}
+        >
+          Aa
+        </button>{/if}
       {#if mode !== 'C'}
         <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}>↑</button>
         <button
@@ -754,6 +768,17 @@
       <button onclick={ask}>✦ AI</button>
       <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}>×</button>
     </div>
+    {#if typePopup && !settings && ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<div
+        class="types"
+      >
+        {#key part}<DesignControls
+            inline
+            block={current}
+            value={appearance}
+            save={styleWidget}
+            change={(b) => update(part, b)}
+          />{/key}
+      </div>{/if}
     {#if settings}
       <div class="options">
         {@render properties()}
@@ -776,7 +801,14 @@
       >
         ← Map
       </button>{/if}
-    <b class="name">{view === 'board' ? name : page.name}</b>
+    {#if view === 'editor'}<b class="name">{name}</b><select
+        class="switcher"
+        aria-label="Current page"
+        value={index}
+        onchange={(e) => edit(+e.currentTarget.value)}
+      >
+        {#each site.pages as item, i (item.id)}<option value={i}>{item.name}</option>{/each}
+      </select>{:else}<b class="name">{view === 'board' ? name : page.name}</b>{/if}
     <small class="wide" role="status">
       {saving
         ? 'Saving…'
@@ -870,6 +902,28 @@
       <Assistant {site} scope={null} {apply} add={() => openPage()} />
     {:else if view === 'editor'}
       <div class="work" class:collapsed={!layers} class:expanded={!inspector}>
+        <nav class="rail" aria-label="Studio shortcuts">
+          <button
+            title="Layers"
+            aria-label="Toggle layers"
+            aria-pressed={layers}
+            onclick={() => (layers = !layers)}
+          >
+            ▱
+          </button>
+          {#each ['Widgets', 'Layout', 'Design', 'Theme'] as tool, i (tool)}<button
+              title={tool}
+              aria-label={'Open ' + tool}
+              aria-pressed={inspector && tab === tool}
+              onclick={() => {
+                showDesign();
+                tab = tool;
+              }}
+            >
+              {['＋', '▦', '◩', '◉'][i]}
+            </button>{/each}
+          <button title="Assistant" aria-label="Open assistant" onclick={ask}>✦</button>
+        </nav>
         {#if layers || panel === 'layers'}
           <aside class="pages" class:open={panel === 'layers'}>
             <button class="mobile" onclick={() => (panel = '')}>Close</button>
@@ -1036,6 +1090,16 @@
           </div>
           <div class="dock" class:obscured={settings || drag !== null}>
             <div class="zoomtools">
+              <button
+                aria-pressed={!layers && !inspector}
+                onclick={() => {
+                  layers = inspector = !layers && !inspector;
+                  panel = '';
+                  settings = false;
+                }}
+              >
+                Focus
+              </button>
               <button aria-label="Zoom out" disabled={scale <= 0.25} onclick={() => resizeView(-10)}>
                 −
               </button>
@@ -1065,7 +1129,8 @@
         {#if panel === 'ai'}
           <div class="designer">
             <button aria-label="Close assistant" onclick={() => (panel = '')}>×</button>
-            {#key page.id + ':' + part}<Assistant
+            {#key page.id + ':' + part + device}<Assistant
+                {device}
                 {site}
                 scope={{ page: page.id, index: part }}
                 {apply}
@@ -1110,6 +1175,12 @@
               {#if selected}
                 <strong>{current.kind} · {device}</strong>
                 <small>Only this device changes. Text and images are shared.</small>
+                {#key page.id + part + device + current.kind}<DesignControls
+                    block={current}
+                    value={appearance}
+                    save={styleWidget}
+                    change={(b) => update(part, b)}
+                  />{/key}
                 {#if ['Heading', 'Text', 'Hero', 'Articles', 'Newsletter', 'Button'].includes(current.kind)}
                   <label>
                     {current.kind === 'Button' ? 'Button' : 'Heading'} size (px)<input
@@ -2105,5 +2176,59 @@
     .zoomtools button {
       padding: 5px;
     }
+  }
+  .switcher {
+    width: auto;
+    max-width: 145px;
+  }
+  .rail {
+    display: none;
+  }
+  @media (min-width: 921px) {
+    .work {
+      position: relative;
+      padding-left: 46px;
+      box-sizing: border-box;
+    }
+    .work .rail {
+      display: flex;
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 46px;
+      align-items: center;
+      flex-direction: column;
+      background: var(--surface);
+      gap: 8px;
+      padding-top: 12px;
+    }
+    .rail button {
+      font-size: 19px;
+      padding: 4px;
+      width: 36px;
+      height: 36px;
+      border: 0;
+    }
+    .rail button[aria-pressed='true'] {
+      background: #6651cc;
+      color: white;
+    }
+    .wideview .rail {
+      display: none;
+    }
+    .wideview .work {
+      padding: 0;
+    }
+  }
+  .types {
+    background: var(--surface);
+    color: var(--text);
+    max-height: 38vh;
+    overflow: auto;
+    padding: 12px;
+    width: min(285px, 80vw);
+    box-shadow: var(--shadow);
+    border-radius: 12px;
   }
 </style>

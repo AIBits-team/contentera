@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faceStyle } from './typography';
   import Widget from './Widget.svelte';
   import { legacy, nav, defaults, contrast, type Theme } from './catalog';
   import { rows, balance, type Cell } from './grid';
@@ -198,6 +199,7 @@
   style:color={t.ink}
   class:phone={device === 'Phone'}
   class:tablet={device === 'Tablet'}
+  class:simulated={!!device}
   class:editing={!!select}
   class:clean={!!select && !advanced}
   class:dragging
@@ -257,6 +259,14 @@
               use:zone={{ cell, at: i, key: 'b' + i }}
               class:before={over === 'b' + i}
               class:after={over === 'afterb' + i}
+              style:--desktop-width={b.responsive?.Desktop?.width
+                ? b.responsive.Desktop.width + '%'
+                : undefined}
+              style:--desktop-padding={b.responsive?.Desktop?.padding?.map((n) => n + 'px').join(' ')}
+              style:--phone-width={b.responsive?.Phone?.width ? b.responsive.Phone.width + '%' : undefined}
+              style:--phone-padding={b.responsive?.Phone?.padding?.map((n) => n + 'px').join(' ')}
+              style:--tablet-width={b.responsive?.Tablet?.width ? b.responsive.Tablet.width + '%' : undefined}
+              style:--tablet-padding={b.responsive?.Tablet?.padding?.map((n) => n + 'px').join(' ')}
               class:styled={!!b.responsive}
               style:--desktop-space={b.responsive?.Desktop?.space !== undefined
                 ? b.responsive.Desktop.space + 'px'
@@ -314,6 +324,7 @@
                       aria-label={'Heading ' + (i + 1)}
                       tabindex="0"
                       class="heading"
+                      style={faceStyle(b.typography?.heading)}
                       contenteditable="plaintext-only"
                       onfocus={() => select?.(i)}
                       use:edit={{ i, key: 'heading', value: b.heading }}
@@ -323,15 +334,29 @@
                         aria-label={'Description ' + (i + 1)}
                         tabindex="0"
                         class="copy"
+                        style={faceStyle(b.typography?.text)}
                         contenteditable="plaintext-only"
                         onfocus={() => select?.(i)}
                         use:edit={{ i, key: 'text', value: b.text }}
                       ></div>{/if}
                   {:else}
-                    <svelte:element this={i === titleIndex ? 'h1' : 'h2'} class="heading">
-                      {b.heading}
+                    <svelte:element
+                      this={i === titleIndex ? 'h1' : 'h2'}
+                      class="heading"
+                      style={faceStyle(b.typography?.heading)}
+                    >
+                      {#if b.typography?.heading?.href}<a
+                          style="color:inherit"
+                          href={b.typography.heading.href}
+                        >
+                          {b.heading}
+                        </a>{:else}{b.heading}{/if}
                     </svelte:element>
-                    {#if b.text && b.kind !== 'Heading'}<p class="copy">{b.text}</p>{/if}
+                    {#if b.text && b.kind !== 'Heading'}<p class="copy" style={faceStyle(b.typography?.text)}>
+                        {#if b.typography?.text?.href}<a style="color:inherit" href={b.typography.text.href}>
+                            {b.text}
+                          </a>{:else}{b.text}{/if}
+                      </p>{/if}
                   {/if}
                 {/if}{#if b.kind === 'Articles'}
                   {#await articles()}<small>Loading stories…</small>
@@ -378,7 +403,7 @@
 
 <style>
   .themed .inside:not(.compact) {
-    padding: min(var(--space), 10%);
+    padding: var(--inner, min(var(--space), 10%));
   }
   .themed section {
     box-shadow: var(--elevation);
@@ -567,14 +592,14 @@
     grid-template-columns: 48% 52%;
   }
   .inside {
-    padding: 5%;
+    padding: var(--inner, 5%);
     min-width: 0;
   }
   .inside.compact {
-    padding: 0;
+    padding: var(--inner, 0);
   }
   .hero .inside {
-    padding: 15% 10%;
+    padding: var(--inner, 15% 10%);
   }
   .cover {
     width: 100%;
@@ -660,7 +685,7 @@
     }
     .inside,
     .hero .inside {
-      padding: 30px 22px;
+      padding: var(--inner, 30px 22px);
     }
     .stories {
       grid-template-columns: 1fr;
@@ -772,25 +797,33 @@
     container-name: website;
   }
   .styled {
+    --inner: var(--desktop-padding);
+    --measure: var(--desktop-width);
     --sz: var(--desktop-size);
     --pad: var(--desktop-space);
     --alignment: var(--desktop-align);
     --ink: var(--desktop-ink);
   }
   .tablet .styled {
+    --inner: var(--tablet-padding);
+    --measure: var(--tablet-width);
     --sz: var(--tablet-size);
     --pad: var(--tablet-space);
     --alignment: var(--tablet-align);
     --ink: var(--tablet-ink);
   }
   .phone .styled {
+    --inner: var(--phone-padding);
+    --measure: var(--phone-width);
     --sz: var(--phone-size);
     --pad: var(--phone-space);
     --alignment: var(--phone-align);
     --ink: var(--phone-ink);
   }
   @container website (max-width:900px) {
-    .site:not(.editing) .styled {
+    .site:not(.editing):not(.simulated) .styled {
+      --inner: var(--tablet-padding);
+      --measure: var(--tablet-width);
       --sz: var(--tablet-size);
       --pad: var(--tablet-space);
       --alignment: var(--tablet-align);
@@ -798,7 +831,9 @@
     }
   }
   @container website (max-width:560px) {
-    .site:not(.editing) .styled {
+    .site:not(.editing):not(.simulated) .styled {
+      --inner: var(--phone-padding);
+      --measure: var(--phone-width);
       --sz: var(--phone-size);
       --pad: var(--phone-space);
       --alignment: var(--phone-align);
@@ -806,6 +841,8 @@
     }
   }
   .styled {
+    width: var(--measure, 100%);
+    box-sizing: border-box;
     margin-top: var(--pad, 0);
   }
   .styled .inside {
@@ -820,5 +857,8 @@
   }
   .site .styled .cta {
     font-size: var(--sz, 14px);
+  }
+  .copy {
+    white-space: pre-line;
   }
 </style>

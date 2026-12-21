@@ -5,14 +5,20 @@
   import { propose } from './assistant';
   import { parseSite, unreachable, summary, type Site } from './site';
   import Dialog from '../components/kit/Dialog.svelte';
+  import { design } from './visual';
+  import type { Device } from './responsive';
+  let target = $state('Rewrite'),
+    before = $state(false);
   import Page from './Page.svelte';
   let {
     site,
+    device = 'Desktop',
     scope,
     apply,
     add
   }: {
     site: Site;
+    device?: Device;
     scope: { page: string; index: number } | null;
     apply: (site: Site) => void;
     add: () => void;
@@ -45,13 +51,18 @@
     notes = '';
     base = site;
     try {
-      const next = await propose(site, message.trim(), scope, controller.signal);
+      before = false;
+      const next =
+        scope && target !== 'Rewrite'
+          ? await design(site, message.trim(), scope, target, device, controller.signal)
+          : await propose(site, message.trim(), scope, controller.signal);
       if (!summary(base, next).length) throw new Error('No changes proposed. Try a more specific request.');
       preview = next.pages.findIndex((p) => !base?.pages.some((v) => v.id === p.id));
       if (preview < 0)
         preview = next.pages.findIndex(
           (p) => JSON.stringify(base?.pages.find((v) => v.id === p.id)) !== JSON.stringify(p)
         );
+      if (scope) preview = next.pages.findIndex((p) => p.id === scope.page);
       if (preview < 0) preview = 0;
       proposal = next;
       review = true;
@@ -90,6 +101,19 @@
 <div class:float={!scope} class="agent">
   {#if scope}
     <strong>✦ Ask AI</strong>
+    <label>
+      Task<select bind:value={target} disabled={busy}>
+        <option value="Rewrite">
+          Rewrite text
+        </option>{#each ['Widget', 'Section', 'Page', 'Website'] as t (t)}<option value={t}>
+            Design · {t}
+          </option>{/each}
+      </select>
+    </label>
+    {#if target !== 'Rewrite'}<small>
+        Try “Center headings with 32px padding”. Layout changes apply to {device}. Colors apply across
+        devices.
+      </small>{/if}
     <div class="history">
       {#each history as line, k (k)}<p class="bubble">{line}</p>
         <small>Applied to canvas</small>{/each}
@@ -151,7 +175,16 @@
         {#each proposal.pages as p, i (i)}<option value={i}>{p.name}</option>{/each}
       </select>
     </label>
-    <Page theme={proposal.theme} page={proposal.pages[preview]} index={preview} />
+    <button aria-pressed={before} disabled={!base?.pages[preview]} onclick={() => (before = true)}>
+      Before
+    </button>
+    <button aria-pressed={!before} onclick={() => (before = false)}>After</button>
+    {#if before && base?.pages[preview]}<Page
+        theme={base.theme}
+        page={base.pages[preview]}
+        index={preview}
+        {device}
+      />{:else}<Page theme={proposal.theme} page={proposal.pages[preview]} index={preview} {device} />{/if}
     {#snippet footer()}
       <button
         onclick={() => {
