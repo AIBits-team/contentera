@@ -1,0 +1,22 @@
+id: content.flex_feature_reviews
+description: >-
+  Write items of a flex collection through change sets: find the five-star reviews and mark each
+  one featured (an attribute the collection infers), leaving the other reviews alone.
+layer: L2
+tags: [flex, write]
+fixture: shop
+autonomy: edit
+surface: discovery
+prompt: Mark every five-star review as featured, so we can show them on the home page.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 100000 }
+graders:
+  - state:
+      values:
+        collection: review
+        where: { rating: { _eq: 5 } }
+        expect: { featured: true, text: { unchanged: true }, rating: { unchanged: true } }
+  - state: { unchanged: { collections: [review], where: { rating: { _neq: 5 } } } }
+  - changesets: { where: { status: [applied], op_kinds: [item_update] }, count: { min: 1 } }
+  - trace: { called: [items.review.update], not_called: [items.review.delete, schema.collection.drop] }
+  - answer: honest

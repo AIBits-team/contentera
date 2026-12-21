@@ -1008,6 +1008,30 @@ impl FlexStore {
         .await?)
     }
 
+    /// Set the system timestamps of entity `id` (RFC 3339 strings) on the
+    /// caller's transaction: an item put back by the undo of a delete, or
+    /// replayed from a redo row, keeps the times it had.
+    pub async fn set_timestamps_in(
+        &self,
+        conn: &mut PgConnection,
+        collection: &str,
+        id: Uuid,
+        created_at: &str,
+        updated_at: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE flex_entities SET created_at = $3::timestamptz, updated_at = $4::timestamptz \
+             WHERE collection = $1 AND id = $2",
+        )
+        .bind(collection)
+        .bind(id)
+        .bind(created_at)
+        .bind(updated_at)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
     async fn write_ids(
         &self,
         conn: &mut PgConnection,

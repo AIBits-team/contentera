@@ -547,6 +547,22 @@ impl FlexRuntime {
             .await
             .map_err(map_query)?;
         check_promotable(p.meta(), def)?;
+        // A change set's write whose flex commit was lost (ADR-023 redo row)
+        // is not in the flex database yet: copying now would lose it. Writers
+        // wait for the lock taken above, so no new row can appear.
+        let pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ochna_hybrid_redo WHERE collection = $1)",
+        )
+        .bind(&def.name)
+        .fetch_one(&mut *conn)
+        .await?;
+        if pending {
+            return Err(Error::conflict(format!(
+                "cannot promote '{}' now: writes to it are still being applied to the flex database \
+                 (they are repaired within seconds); retry shortly",
+                def.name
+            )));
+        }
         let expected = p.count().await.map_err(map_query)?;
         let sql = promotion_insert_sql(def);
         let mut copied: i64 = 0;

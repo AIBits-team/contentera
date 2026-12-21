@@ -4,7 +4,7 @@
 use contentera_auth::Action;
 use contentera_changeset::ChangeOp;
 use contentera_query::{Filter, Record};
-use contentera_schema::{CollectionDef, CollectionMode, SchemaSnapshot, WorkflowMode};
+use contentera_schema::{CollectionDef, SchemaSnapshot, WorkflowMode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -13,7 +13,7 @@ use crate::{
     Access, CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx,
     Outcome, ReadParams, Requirement, RiskHint, ToolError,
     args::{self, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
-    describe::{self, SYSTEM_FIELDS},
+    describe::SYSTEM_FIELDS,
     shape,
 };
 
@@ -284,13 +284,6 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
     }
     let paths = derive::relation_paths(snap, c);
     let relations = derive::relations_sentence(&paths);
-    // Flex and hybrid collections have the reads only (see below); say so
-    // where an agent looks.
-    let reads_only = if c.mode == CollectionMode::Typed {
-        String::new()
-    } else {
-        format!(" {}", describe::NO_AGENT_WRITES)
-    };
     let about = about(c);
     let req = |action| Requirement::Collection {
         collection: n.clone(),
@@ -315,7 +308,7 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
             format!(
                 "Search the items of '{n}'. Returns one page (at most {MAX_PAGE_SIZE}), the total number of matches \
                  and whether more pages exist; only rows and fields you may read. Filters may follow relations \
-                 (author.name) and expand embeds related items.{relations}{reads_only}{about}"
+                 (author.name) and expand embeds related items.{relations}{about}"
             ),
             Effect::Read,
             json!({
@@ -339,7 +332,7 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
             &format!("Get one {n}"),
             format!(
                 "Fetch one item of '{n}' by id; not_found when it does not exist or you may not read it. expand \
-                 embeds related items.{relations}{reads_only}{about}"
+                 embeds related items.{relations}{about}"
             ),
             Effect::Read,
             json!({
@@ -356,7 +349,7 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
             &format!("Count {n}"),
             format!(
                 "Count the items of '{n}' matching an optional filter (only rows you may read); filters may \
-                 follow relations (author.name).{reads_only}{about}"
+                 follow relations (author.name).{about}"
             ),
             Effect::Read,
             json!({
@@ -523,10 +516,6 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
     }
     specs
         .into_iter()
-        // Change sets cannot write flex collections yet (their rows live in the
-        // flex database, outside the change set's transaction): a flex
-        // collection has the reads only, until they can.
-        .filter(|s| c.mode == CollectionMode::Typed || s.effect == Effect::Read)
         .map(|s| s.collection(n).tags(&["content", "items"]))
         .collect()
 }

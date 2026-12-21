@@ -1,7 +1,7 @@
 id: modelling.hybrid_read
 description: >-
   Read a hybrid collection, whose layout attributes live in the flex part, and answer from it.
-  Writes to its items are not offered to agents, and none is needed.
+  The question needs no write, so none is made.
 layer: L2
 tags: [hybrid, read]
 fixture: shop
