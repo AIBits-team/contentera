@@ -879,7 +879,7 @@ fn def_of<'a>(cx: &'a Ctx, collection: &str) -> Result<&'a CollectionDef, ApiErr
 /// Pending versions exist for collections with a workflow (a flex one runs
 /// on a split backend, its drafts are in the main database).
 pub(super) fn is_versioned(cx: &Ctx, collection: &str) -> bool {
-    !matches!(cx.backend, Backend::Flex(_))
+    !matches!(cx.backend, Backend::Flex(..))
         && cx
             .snapshot
             .collection(collection)

@@ -36,7 +36,7 @@
 //! touches the flex side, so a replay and a new write of the same item are
 //! serialised and a replay never overwrites a newer write.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use contentera_schema::CollectionDef;
 use serde_json::Map;
@@ -54,27 +54,73 @@ const REPAIR_BATCH: i64 = 100;
 
 const SYSTEM: [&str; 3] = ["id", "created_at", "updated_at"];
 
+/// The system timestamps, kept in the redo rows of flex collections.
+const TIMES: [&str; 2] = ["created_at", "updated_at"];
+
 /// See the module documentation.
 #[derive(Clone)]
 pub(super) struct Split {
     pub main: PgPool,
     pub flex: FlexStore,
-    /// A hybrid collection (otherwise a flex collection with versions).
+    /// A hybrid collection (otherwise a flex collection).
     pub hybrid: bool,
+    /// The flex part follows the main commit, from redo rows: hybrid
+    /// collections, and every collection a change set writes. Otherwise (a
+    /// flex collection with versions written by a request) the flex data
+    /// commit first.
+    redo: bool,
     pub collection: String,
     side: Arc<Mutex<Side>>,
 }
 
+/// Items whose flex part a request or a change set wrote, of one collection.
 #[derive(Default)]
-struct Side {
+struct Touched {
+    /// A flex collection: its system timestamps are in the flex database
+    /// and are recorded too.
+    flex: bool,
+    ids: BTreeSet<Uuid>,
+}
+
+/// The flex side of a request or of a change set run.
+#[derive(Default)]
+pub(super) struct Side {
     tx: Option<Transaction<'static, Postgres>>,
-    /// Items whose flex part this request wrote (hybrid).
-    touched: BTreeSet<Uuid>,
+    /// Items whose flex part was written, by collection (redo rows).
+    touched: BTreeMap<String, Touched>,
+    /// Savepoints open on the main transaction (a change set's dry run),
+    /// taken on the side transaction too when it opens later.
+    savepoints: Vec<String>,
 }
 
 impl Side {
     fn conn(&mut self) -> &mut PgConnection {
         self.tx.as_mut().expect("side transaction is open")
+    }
+
+    /// Open the side transaction if it is not yet.
+    async fn open(&mut self, flex: &FlexStore) -> Result<(), QueryError> {
+        if self.tx.is_some() {
+            return Ok(());
+        }
+        let mut tx = flex.pool().begin().await.inspect_err(|e| {
+            if contentera_db::is_unavailable(e) {
+                flex.set_available(false);
+            }
+        })?;
+        for name in &self.savepoints {
+            sqlx::query(sqlx::AssertSqlSafe(format!("SAVEPOINT {name}")))
+                .execute(&mut *tx)
+                .await?;
+        }
+        self.tx = Some(tx);
+        Ok(())
+    }
+
+    fn touch(&mut self, collection: &str, flex: bool, ids: impl IntoIterator<Item = Uuid>) {
+        let t = self.touched.entry(collection.to_string()).or_default();
+        t.flex = flex;
+        t.ids.extend(ids);
     }
 }
 
@@ -84,22 +130,35 @@ impl Split {
             main,
             flex,
             hybrid,
+            redo: hybrid,
             collection: collection.to_string(),
             side: Arc::default(),
+        }
+    }
+
+    /// A collection written by a change set: its flex side is the run's
+    /// shared one ([`ChangeSetSide`]).
+    pub fn in_change_set(
+        main: PgPool,
+        flex: FlexStore,
+        hybrid: bool,
+        collection: &str,
+        side: &ChangeSetSide,
+    ) -> Self {
+        Split {
+            main,
+            flex,
+            hybrid,
+            redo: true,
+            collection: collection.to_string(),
+            side: side.side.clone(),
         }
     }
 
     /// The side transaction, opened on first use.
     async fn side(&self) -> Result<MutexGuard<'_, Side>, QueryError> {
         let mut g = self.side.lock().await;
-        if g.tx.is_none() {
-            let tx = self.flex.pool().begin().await.inspect_err(|e| {
-                if contentera_db::is_unavailable(e) {
-                    self.flex.set_available(false);
-                }
-            })?;
-            g.tx = Some(tx);
-        }
+        g.open(&self.flex).await?;
         Ok(g)
     }
 
@@ -144,7 +203,12 @@ impl Split {
     ) -> Result<Output, QueryError> {
         let mut g = self.side().await?;
         if !self.hybrid {
-            return self.flex.execute_in(g.conn(), op, scope, vars).await;
+            let writes = !matches!(op, Operation::Read(_));
+            let out = self.flex.execute_in(g.conn(), op, scope, vars).await?;
+            if self.redo && writes {
+                g.touch(&self.collection, true, ids_of(&out.rows));
+            }
+            return Ok(out);
         }
         let def = hybrid_def(snapshot, op.collection())?;
         let side = &mut *g;
@@ -152,7 +216,8 @@ impl Split {
         match op {
             Operation::Read(r) => read(conn, fc, &self.flex, snapshot, def, r, scope, vars).await,
             op => {
-                write(
+                let mut touched = BTreeSet::new();
+                let out = write(
                     conn,
                     fc,
                     &self.flex,
@@ -161,11 +226,44 @@ impl Split {
                     op,
                     scope,
                     vars,
-                    &mut side.touched,
+                    &mut touched,
                 )
-                .await
+                .await;
+                side.touch(&self.collection, false, touched);
+                out
             }
         }
+    }
+
+    /// Create the flex part of a restored item (the inverse of a change set's
+    /// delete) on the side transaction: `part` are its flex values; for a
+    /// flex collection `times` are its `created_at` and `updated_at`.
+    pub async fn restore(
+        &self,
+        id: Uuid,
+        part: Record,
+        times: Option<(&str, &str)>,
+    ) -> Result<(), QueryError> {
+        let mut g = self.side().await?;
+        self.flex
+            .create_with_ids_in(
+                g.conn(),
+                CreateOp {
+                    collection: self.collection.clone(),
+                    items: vec![part],
+                },
+                &[id],
+                Scope::unrestricted(),
+                VarContext::anonymous(),
+            )
+            .await?;
+        if let Some((created, updated)) = times {
+            self.flex
+                .set_timestamps_in(g.conn(), &self.collection, id, created, updated)
+                .await?;
+        }
+        g.touch(&self.collection, !self.hybrid, [id]);
+        Ok(())
     }
 
     /// Lock the flex entities `ids` (flex collections with versions) and
@@ -224,14 +322,13 @@ impl Split {
 
     /// End the request: see the module documentation for the order.
     pub async fn commit(&self, main: Transaction<'static, Postgres>) -> Result<(), ApiError> {
-        let mut g = self.side.lock().await;
-        let side = g.tx.take();
-        let touched = std::mem::take(&mut g.touched);
-        drop(g);
-        let Some(mut side) = side else {
-            return main.commit().await.map_err(db_error);
-        };
-        if !self.hybrid {
+        if !self.redo {
+            let mut g = self.side.lock().await;
+            let side = g.tx.take();
+            drop(g);
+            let Some(side) = side else {
+                return main.commit().await.map_err(db_error);
+            };
             // The flex data commit first; drafts and the log follow (as
             // for flex writes: only a crash between the two can lose a log
             // entry or leave an applied draft pending).
@@ -239,60 +336,12 @@ impl Split {
             side.commit().await.map_err(|e| self.flex_error(e))?;
             return main.commit().await.map_err(db_error);
         }
-        if touched.is_empty() {
-            main.commit().await.map_err(db_error)?;
-            let _ = side.commit().await;
-            return Ok(());
-        }
         let mut main = main;
-        let ids: Vec<Uuid> = touched.into_iter().collect();
-        let states = flex_states(&mut side, &self.flex, &self.collection, &ids)
+        let token = prepare_redo(&self.side, &self.flex, &mut main)
             .await
             .map_err(ApiError::Query)?;
-        let token = Uuid::new_v4();
-        let st: Vec<Option<Value>> = ids
-            .iter()
-            .map(|i| states.get(i).cloned().map(Value::Object))
-            .collect();
-        sqlx::query(
-            "INSERT INTO ochna_hybrid_redo (collection, item_key, token, state) \
-             SELECT $1, t.k, $2, t.s FROM UNNEST($3::uuid[], $4::jsonb[]) AS t(k, s) \
-             ON CONFLICT (collection, item_key) DO UPDATE SET token = EXCLUDED.token, \
-               state = EXCLUDED.state, created_at = now(), attempts = 0, last_error = NULL",
-        )
-        .bind(&self.collection)
-        .bind(token)
-        .bind(&ids)
-        .bind(&st)
-        .execute(&mut *main)
-        .await
-        .map_err(db_error)?;
         main.commit().await.map_err(db_error)?;
-        if testing::take_failure(&self.collection) {
-            warn!(collection = %self.collection, "test failpoint: the flex commit of a hybrid write is lost");
-            drop(side);
-            return Ok(());
-        }
-        match side.commit().await {
-            Ok(()) => {
-                if let Err(e) = sqlx::query(
-                    "DELETE FROM ochna_hybrid_redo WHERE collection = $1 AND token = $2",
-                )
-                .bind(&self.collection)
-                .bind(token)
-                .execute(&self.main)
-                .await
-                {
-                    debug!(error = %e, "redo rows of a completed hybrid write stay until the next repair");
-                }
-            }
-            Err(e) => {
-                if contentera_db::is_unavailable(&e) {
-                    self.flex.set_available(false);
-                }
-                warn!(collection = %self.collection, error = %e, "the flex part of a committed hybrid write did not commit; it will be replayed");
-            }
-        }
+        finish_side(&self.side, &self.main, &self.flex, token).await;
         Ok(())
     }
 
@@ -301,6 +350,161 @@ impl Split {
             self.flex.set_available(false);
         }
         db_error(e)
+    }
+}
+
+/// The flex side of one run of a change set (a dry run or an apply), shared
+/// by every flex and hybrid collection it writes: one transaction on the
+/// flex database, committed after the change set's main transaction, with
+/// the redo rows recorded in it (ADR-023).
+pub struct ChangeSetSide {
+    main: PgPool,
+    flex: FlexStore,
+    side: Arc<Mutex<Side>>,
+    /// The token of the redo rows recorded by [`prepare`](Self::prepare).
+    token: std::sync::Mutex<Option<Uuid>>,
+    /// Collections whose pending redo rows were replayed before this run
+    /// first wrote them.
+    repaired: std::sync::Mutex<BTreeSet<String>>,
+}
+
+impl ChangeSetSide {
+    pub fn new(main: PgPool, flex: FlexStore) -> Self {
+        ChangeSetSide {
+            main,
+            flex,
+            side: Arc::default(),
+            token: std::sync::Mutex::new(None),
+            repaired: std::sync::Mutex::new(BTreeSet::new()),
+        }
+    }
+
+    /// Whether pending redo rows of `collection` still have to be replayed
+    /// before this run writes it (once per run, before it holds any lock
+    /// on the collection's items).
+    pub(super) fn first_use(&self, collection: &str) -> bool {
+        self.repaired
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(collection.to_string())
+    }
+
+    /// Mirror a savepoint statement of the main transaction.
+    pub async fn savepoint(&self, verb: &str, name: &str) -> Result<(), QueryError> {
+        let mut g = self.side.lock().await;
+        if verb == "SAVEPOINT" {
+            g.savepoints.push(name.to_string());
+        }
+        if let Some(tx) = g.tx.as_mut() {
+            sqlx::query(sqlx::AssertSqlSafe(format!("{verb} {name}")))
+                .execute(&mut **tx)
+                .await?;
+        }
+        if verb == "RELEASE SAVEPOINT"
+            && let Some(i) = g.savepoints.iter().rposition(|n| n == name)
+        {
+            g.savepoints.truncate(i);
+        }
+        Ok(())
+    }
+
+    /// Record the redo rows on the change set's transaction.
+    pub async fn prepare(&self, main: &mut PgConnection) -> Result<(), QueryError> {
+        let token = prepare_redo(&self.side, &self.flex, main).await?;
+        *self.token.lock().unwrap_or_else(|p| p.into_inner()) = token;
+        Ok(())
+    }
+
+    /// Commit the flex side after the main commit.
+    pub async fn finish(&self) {
+        let token = self.token.lock().unwrap_or_else(|p| p.into_inner()).take();
+        finish_side(&self.side, &self.main, &self.flex, token).await;
+    }
+}
+
+/// Before the main commit: record the flex part of every item the side
+/// transaction wrote, as it is there, in `ochna_hybrid_redo` on `main`,
+/// with the side transaction's id. Returns the token of the rows (`None`
+/// when nothing was written).
+async fn prepare_redo(
+    side: &Mutex<Side>,
+    flex: &FlexStore,
+    main: &mut PgConnection,
+) -> Result<Option<Uuid>, QueryError> {
+    let mut g = side.lock().await;
+    if g.touched.values().all(|t| t.ids.is_empty()) {
+        return Ok(None);
+    }
+    let Side { tx, touched, .. } = &mut *g;
+    let Some(fc) = tx.as_mut() else {
+        return Ok(None);
+    };
+    let xid: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(&mut **fc)
+        .await?;
+    let token = Uuid::new_v4();
+    for (collection, t) in touched.iter() {
+        let ids: Vec<Uuid> = t.ids.iter().copied().collect();
+        let states = flex_states(fc, flex, collection, &ids, t.flex).await?;
+        let st: Vec<Option<Value>> = ids
+            .iter()
+            .map(|i| states.get(i).cloned().map(Value::Object))
+            .collect();
+        sqlx::query(
+            "INSERT INTO ochna_hybrid_redo (collection, item_key, token, state, flex_xid) \
+             SELECT $1, t.k, $2, t.s, $5 FROM UNNEST($3::uuid[], $4::jsonb[]) AS t(k, s) \
+             ON CONFLICT (collection, item_key) DO UPDATE SET token = EXCLUDED.token, \
+               state = EXCLUDED.state, flex_xid = EXCLUDED.flex_xid, created_at = now(), \
+               attempts = 0, last_error = NULL",
+        )
+        .bind(collection)
+        .bind(token)
+        .bind(&ids)
+        .bind(&st)
+        .bind(&xid)
+        .execute(&mut *main)
+        .await?;
+    }
+    Ok(Some(token))
+}
+
+/// After the main commit: commit the side transaction and delete the redo
+/// rows of `token`. A failure leaves them for the repair.
+async fn finish_side(side: &Mutex<Side>, main: &PgPool, flex: &FlexStore, token: Option<Uuid>) {
+    let mut g = side.lock().await;
+    let tx = g.tx.take();
+    let touched = std::mem::take(&mut g.touched);
+    g.savepoints.clear();
+    drop(g);
+    let Some(tx) = tx else {
+        return;
+    };
+    let Some(token) = token else {
+        let _ = tx.commit().await;
+        return;
+    };
+    if let Some(c) = touched.keys().find(|c| testing::take_failure(c)) {
+        warn!(collection = %c, "test failpoint: the flex commit after the main commit is lost");
+        drop(tx);
+        return;
+    }
+    match tx.commit().await {
+        Ok(()) => {
+            if let Err(e) = sqlx::query("DELETE FROM ochna_hybrid_redo WHERE token = $1")
+                .bind(token)
+                .execute(main)
+                .await
+            {
+                debug!(error = %e, "redo rows of a completed write stay until the next repair");
+            }
+        }
+        Err(e) => {
+            if contentera_db::is_unavailable(&e) {
+                flex.set_available(false);
+            }
+            let collections: Vec<&String> = touched.keys().collect();
+            warn!(collections = ?collections, error = %e, "the flex part of a committed write did not commit; it will be replayed");
+        }
     }
 }
 
@@ -1084,13 +1288,15 @@ async fn write(
     })
 }
 
-/// The flex parts of `ids` as they are in `conn` (system columns removed);
-/// an item without one (deleted) is absent.
+/// The flex parts of `ids` as they are in `conn` (system columns removed,
+/// except the timestamps of a flex collection's items when `times`); an
+/// item without one (deleted) is absent.
 async fn flex_states(
     conn: &mut PgConnection,
     store: &FlexStore,
     collection: &str,
     ids: &[Uuid],
+    times: bool,
 ) -> Result<HashMap<Uuid, Map<String, Value>>, QueryError> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(MAX_ID_SET) {
@@ -1111,7 +1317,9 @@ async fn flex_states(
                 continue;
             };
             for s in SYSTEM {
-                r.remove(s);
+                if !(times && TIMES.contains(&s)) {
+                    r.remove(s);
+                }
             }
             // Absent values are not stored.
             r.retain(|_, v| !v.is_null());
@@ -1123,9 +1331,10 @@ async fn flex_states(
 
 // --------------------------------------------------------------- repair
 
-/// Replay the pending redo rows of `collection` (every hybrid collection
-/// when `None`). Returns how many were replayed; the first failure is
-/// returned after the others were tried.
+/// Replay the pending redo rows of `collection` (every collection when
+/// `None`). Returns how many were replayed; the first failure is returned
+/// after the others were tried. A row whose write is still committing is
+/// left for a later round.
 pub(super) async fn repair(
     main: &PgPool,
     store: &FlexStore,
@@ -1134,25 +1343,28 @@ pub(super) async fn repair(
 ) -> Result<u64, QueryError> {
     let mut done = 0;
     let mut first_err = None;
-    let mut failed: BTreeSet<(String, Uuid)> = BTreeSet::new();
+    let mut skipped: BTreeSet<(String, Uuid)> = BTreeSet::new();
     loop {
         let rows: Vec<(String, Uuid)> = sqlx::query_as(
             "SELECT collection, item_key FROM ochna_hybrid_redo \
              WHERE ($1::text IS NULL OR collection = $1) ORDER BY created_at LIMIT $2",
         )
         .bind(collection)
-        .bind(REPAIR_BATCH + failed.len() as i64)
+        .bind(REPAIR_BATCH + skipped.len() as i64)
         .fetch_all(main)
         .await?;
-        let todo: Vec<(String, Uuid)> = rows.into_iter().filter(|r| !failed.contains(r)).collect();
+        let todo: Vec<(String, Uuid)> = rows.into_iter().filter(|r| !skipped.contains(r)).collect();
         if todo.is_empty() {
             break;
         }
         for (c, id) in todo {
             match replay(main, store, snapshot, &c, id).await {
-                Ok(()) => done += 1,
+                Ok(true) => done += 1,
+                Ok(false) => {
+                    skipped.insert((c, id));
+                }
                 Err(e) => {
-                    warn!(collection = %c, item = %id, error = %e, "replaying the flex part of a hybrid write failed");
+                    warn!(collection = %c, item = %id, error = %e, "replaying the flex part of a write failed");
                     let _ = sqlx::query(
                         "UPDATE ochna_hybrid_redo SET attempts = attempts + 1, last_error = $3 \
                          WHERE collection = $1 AND item_key = $2",
@@ -1162,7 +1374,7 @@ pub(super) async fn repair(
                     .bind(e.to_string())
                     .execute(main)
                     .await;
-                    failed.insert((c, id));
+                    skipped.insert((c, id));
                     first_err.get_or_insert(e);
                 }
             }
@@ -1174,50 +1386,95 @@ pub(super) async fn repair(
     }
 }
 
-/// Make the flex part of one item what its redo row records.
+/// Make the flex part of one item what its redo row records. `false` when
+/// the write that left the row is still committing its flex part (try
+/// again later).
+///
+/// Locks, in the order writers take them: a hybrid item's typed row, then
+/// the redo row, then the flex entity; a flex item has no typed row, so its
+/// entity first (a change set writes it before it records the redo row),
+/// then the redo row.
 async fn replay(
     main: &PgPool,
     store: &FlexStore,
     snapshot: &SchemaSnapshot,
     collection: &str,
     id: Uuid,
-) -> Result<(), QueryError> {
+) -> Result<bool, QueryError> {
     let mut m = main.begin().await?;
-    let Some(def) = snapshot.collection(collection).filter(|d| d.is_hybrid()) else {
-        // The collection is gone or no longer hybrid: nothing to repair.
+    let Some(def) = snapshot
+        .collection(collection)
+        .filter(|d| d.has_flex_part())
+    else {
+        // The collection is gone or has no flex part any more: nothing to
+        // repair.
         sqlx::query("DELETE FROM ochna_hybrid_redo WHERE collection = $1 AND item_key = $2")
             .bind(collection)
             .bind(id)
             .execute(&mut *m)
             .await?;
         m.commit().await?;
-        return Ok(());
+        return Ok(true);
     };
-    // The typed row first (as writers do), then the redo row.
-    let lock = format!(
-        "SELECT \"id\" FROM {} WHERE \"id\" = $1 FOR UPDATE",
-        contentera_schema::ident::quote_ident(&def.table_name())
-    );
-    sqlx::query(sqlx::AssertSqlSafe(lock))
-        .bind(id)
-        .fetch_optional(&mut *m)
-        .await?;
-    let row: Option<(Uuid, Option<Value>)> = sqlx::query_as(
-        "SELECT token, state FROM ochna_hybrid_redo WHERE collection = $1 AND item_key = $2 FOR UPDATE",
+    let hybrid = def.is_hybrid();
+    let mut f = store.pool().begin().await?;
+    let mut exists = None;
+    if hybrid {
+        let lock = format!(
+            "SELECT \"id\" FROM {} WHERE \"id\" = $1 FOR UPDATE",
+            contentera_schema::ident::quote_ident(&def.table_name())
+        );
+        sqlx::query(sqlx::AssertSqlSafe(lock))
+            .bind(id)
+            .fetch_optional(&mut *m)
+            .await?;
+    } else {
+        exists = Some(
+            !store
+                .lock_entities(&mut f, collection, &[id])
+                .await?
+                .is_empty(),
+        );
+    }
+    let row: Option<(Uuid, Option<Value>, Option<String>)> = sqlx::query_as(
+        "SELECT token, state, flex_xid FROM ochna_hybrid_redo \
+         WHERE collection = $1 AND item_key = $2 FOR UPDATE",
     )
     .bind(collection)
     .bind(id)
     .fetch_optional(&mut *m)
     .await?;
-    let Some((token, state)) = row else {
+    let Some((token, state, xid)) = row else {
         m.commit().await?;
-        return Ok(());
+        return Ok(true);
     };
-    let mut f = store.pool().begin().await?;
-    let exists = !store
-        .lock_entities(&mut f, collection, &[id])
-        .await?
-        .is_empty();
+    let exists = match exists {
+        Some(e) => e,
+        None => !store
+            .lock_entities(&mut f, collection, &[id])
+            .await?
+            .is_empty(),
+    };
+    // Did the write's flex transaction commit after all? Then the flex
+    // database already holds the state (or a later write's), and nothing
+    // is replayed.
+    if let Some(xid) = xid {
+        let status: Option<String> = sqlx::query_scalar("SELECT pg_xact_status($1::xid8)")
+            .bind(&xid)
+            .fetch_one(&mut *f)
+            .await?;
+        match status.as_deref() {
+            Some("committed") => {
+                f.rollback().await?;
+                delete_redo(&mut m, collection, id, token).await?;
+                m.commit().await?;
+                return Ok(true);
+            }
+            Some("in progress") => return Ok(false),
+            // aborted, or too old to tell: replay
+            _ => {}
+        }
+    }
     let vars = VarContext::anonymous();
     match state {
         None => {
@@ -1236,15 +1493,18 @@ async fn replay(
             }
         }
         Some(state) => {
+            let mut state = state.as_object().cloned().unwrap_or_default();
+            let times = match (
+                state.get("created_at").and_then(Value::as_str),
+                state.get("updated_at").and_then(Value::as_str),
+            ) {
+                (Some(c), Some(u)) if !hybrid => Some((c.to_string(), u.to_string())),
+                _ => None,
+            };
             // Only what is still stored in the flex part (a field promoted
             // since then lives in the table now).
-            let wanted: Record = state
-                .as_object()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|(k, _)| !SYSTEM.contains(&k.as_str()) && def.stores_in_flex(k))
-                .collect();
+            state.retain(|k, _| !SYSTEM.contains(&k.as_str()) && def.stores_in_flex(k));
+            let wanted: Record = state;
             if exists {
                 let meta = store.fresh_registry(collection).await?;
                 let mut patch = wanted.clone();
@@ -1281,18 +1541,33 @@ async fn replay(
                     )
                     .await?;
             }
+            if let Some((c, u)) = times {
+                store
+                    .set_timestamps_in(&mut f, collection, id, &c, &u)
+                    .await?;
+            }
         }
     }
     f.commit().await?;
+    delete_redo(&mut m, collection, id, token).await?;
+    m.commit().await?;
+    Ok(true)
+}
+
+async fn delete_redo(
+    m: &mut PgConnection,
+    collection: &str,
+    id: Uuid,
+    token: Uuid,
+) -> Result<(), QueryError> {
     sqlx::query(
         "DELETE FROM ochna_hybrid_redo WHERE collection = $1 AND item_key = $2 AND token = $3",
     )
     .bind(collection)
     .bind(id)
     .bind(token)
-    .execute(&mut *m)
+    .execute(m)
     .await?;
-    m.commit().await?;
     Ok(())
 }
 
