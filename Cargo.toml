@@ -19,6 +19,7 @@ members = [
     "crates/contentera-omni",
     "crates/contentera-plugin",
     "crates/contentera-cli",
+    "crates/contentera-gateway",
     "conformance",
     "evals",
 ]

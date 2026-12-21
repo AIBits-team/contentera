@@ -1,0 +1,22 @@
+[package]
+name = "contentera-gateway"
+description = "The gateway in front of the service roles: role routing, health, schema pinning, balancing and retries (ADR-029)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "contentera_gateway"
+path = "src/lib.rs"
+
+[dependencies]
+http.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+tracing.workspace = true
+
+[lints]
+workspace = true

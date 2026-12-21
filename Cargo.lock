@@ -733,6 +733,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "contentera-gateway"
+version = "0.0.1"
+dependencies = [
+ "http",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "contentera-graphql"
 version = "0.0.1"
 dependencies = [
