@@ -10,6 +10,7 @@
   import Library from './Library.svelte';
   import ThemePanel from './ThemePanel.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
+  import { devices, type Device, type Appearance } from './responsive';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
   import {
@@ -41,7 +42,7 @@
   let history = $state<number[]>([]),
     index = $state(0),
     part = $state(0),
-    device = $state('Desktop'),
+    device = $state<Device>('Desktop'),
     drag = $state.raw<number | Kind | Block | number[] | null>(null);
   let mode = $state('A'),
     tab = $state('Widgets'),
@@ -52,6 +53,38 @@
     custom = $state('12'),
     search = $state(''),
     widgetName = $state('');
+  let layers = $state(true);
+  let inspector = $state(true);
+
+  function styleWidget(patch: Appearance | null) {
+    const responsive = { ...current.responsive };
+    if (patch) responsive[device] = { ...appearance, ...patch };
+    else delete responsive[device];
+    update(part, { ...current, responsive });
+  }
+  function showDesign() {
+    inspector = true;
+    tab = 'Design';
+    panel = matchMedia('(max-width:920px)').matches ? 'style' : '';
+    settings = false;
+  }
+  function ask() {
+    settings = false;
+    if (!selected) {
+      const first = page.blocks.findIndex((b) => ['Text', 'Heading', 'Hero'].includes(b.kind));
+      choose(first < 0 ? part : first);
+      settings = false;
+    }
+    panel = 'ai';
+    void tick().then(() => document.querySelector<HTMLInputElement>('.designer input')?.focus());
+  }
+  function focusPart(i: number) {
+    choose(i);
+    panel = '';
+    void tick().then(() =>
+      document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
+    );
+  }
   let mediaEntry = -1;
   function starter(types: Kind[]) {
     let first = 0;
@@ -126,14 +159,19 @@
     r = x.r;
     c = x.c;
     selected = settings = false;
-    custom = layoutRows[x.r].grid.spans.join(' ');
+    const target = layoutRows[x.r].grid;
+    custom = deviceWidths(target);
+  }
+  function deviceWidths(target: typeof grid) {
+    const widths = device === 'Desktop' ? target.spans : (target[device] ?? target.spans);
+    return valid(widths) ? widths.join(' ') : target.spans.join(' ');
   }
   function choose(i: number) {
     widgetName = '';
     part = i;
     pick(locate(page, i));
     selected = true;
-    settings = mode === 'B';
+    settings = mode === 'B' && tab !== 'Design';
   }
   function beginDrag(e: DragEvent, value: number | Kind | Block | number[]) {
     drag = value;
@@ -166,7 +204,12 @@
     }
   }
   function adjust(pos: number, widths: number[]) {
-    change((s) => resize(rows(s.pages[index].grids)[pos].grid, widths));
+    change((s) => {
+      const target = rows(s.pages[index].grids)[pos].grid;
+      if (device === 'Desktop') resize(target, widths);
+      else if (widths.length === target.spans.length) target[device] = widths;
+      else throw Error('Change the number of columns on Desktop.');
+    });
     if (!error) pick(layoutRows[pos].group[0]);
   }
   function layout(widths: number[], replace = false) {
@@ -246,6 +289,7 @@
   let images = $state<Item[]>([]),
     versions = $state.raw<Awaited<ReturnType<typeof snapshots>>>([]);
   const current = $derived(page.blocks[part]);
+  const appearance = $derived(current.responsive?.[device] ?? {});
   const dirty = $derived(!loaded || JSON.stringify(site) !== JSON.stringify(loaded.site));
   const pending = $derived(loaded && (!loaded.published || loaded.version > 0));
   beforeNavigate((n) => {
@@ -293,7 +337,7 @@
       c = restore ? prev.c : 0;
       part = restore ? prev.part : 0;
       normalize();
-      custom = grid.spans.join(' ');
+      custom = deviceWidths(grid);
       notice = 'Undone';
       error = '';
     }
@@ -336,8 +380,10 @@
     r = c = 0;
     selected = settings = false;
     search = widgetName = '';
-    custom = page.grids[0].spans.join(' ');
+    custom = deviceWidths(page.grids[0]);
+    tab = 'Widgets';
     view = 'editor';
+    void tick().then(() => document.querySelector('.canvas')?.scrollTo(0, 0));
     panel = '';
   }
   function openPage(i = -1) {
@@ -358,7 +404,10 @@
       next.pages[source].path = path.trim();
     }
     apply(next);
-    if (!error && source < 0) index = next.pages.length - 1;
+    if (!error && source < 0) {
+      if (view === 'editor') edit(next.pages.length - 1);
+      else index = next.pages.length - 1;
+    }
   }
   let bindButton = false;
   function connect(i: number, j = -1, to?: string, bind = false) {
@@ -430,15 +479,120 @@
   ondragend={() => (drag = null)}
   onkeydown={(e) => {
     if (e.key === 'Escape' && !dialog) {
-      if (settings) settings = false;
+      if (panel) panel = '';
+      else if (settings) settings = false;
       else selected = false;
     }
   }}
 />
+{#snippet properties()}
+  <strong>{current.kind} settings</strong>
+  {#if current.kind === 'Button'}
+    <label>
+      Page action<select
+        value={current.action ?? ''}
+        onchange={(e) =>
+          update(part, {
+            ...current,
+            action: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
+          })}
+      >
+        <option value="">Choose an action</option>{#each page.links as l, i (i)}<option value={i}>
+            {l.label}
+          </option>{/each}
+      </select>
+    </label>
+    <button onclick={() => connect(index, current.action ?? -1, undefined, true)}>
+      {current.action === undefined ? 'Add link' : 'Edit link'}
+    </button>
+  {:else}
+    <label>
+      {current.kind === 'Image' ? 'Image title' : 'Heading'}<input
+        value={current.heading}
+        maxlength="240"
+        onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
+      />
+    </label>
+    {#if !['Image', 'Heading'].includes(current.kind)}<label>
+        {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea
+          rows={current.kind === 'HTML and CSS' ? 10 : 3}
+          value={current.text}
+          onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
+      </label>{/if}
+  {/if}
+  <WidgetSettings block={current} save={(b) => update(part, b)} {media} />
+  {#if current.kind === 'Header' || current.kind === 'Footer'}
+    <button onclick={() => (dialog = 'share')}>
+      {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
+    </button>
+    {#if current.settings?.shared}<button
+        onclick={() =>
+          update(part, {
+            ...current,
+            settings: { ...current.settings, shared: undefined, revision: undefined }
+          })}
+      >
+        Detach
+      </button>{/if}
+  {/if}
+  <label>
+    Background<input
+      type="color"
+      value={current.color}
+      onchange={(e) =>
+        update(part, {
+          ...current,
+          color: e.currentTarget.value,
+          settings: { ...current.settings, override: true }
+        })}
+    />
+  </label>
+  {#if site.theme}<button
+      onclick={() =>
+        update(part, {
+          ...current,
+          color: '#ffffff',
+          settings: { ...current.settings, override: false }
+        })}
+    >
+      Use theme background
+    </button>{/if}
+  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card'].includes(current.kind)}<button onclick={() => media()}>
+      Choose cover
+    </button>
+    {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
+        Default cover
+      </button>{/if}{/if}
+  <label>
+    Move to<select
+      value={locate(page, part).r + '-' + locate(page, part).c}
+      onchange={(e) => {
+        const [a, b] = e.currentTarget.value.split('-').map(Number);
+        insert(part, cells(page.grids)[a][b]);
+      }}
+    >
+      {#each cells(page.grids).flat() as x (x.r + '-' + x.c)}<option value={x.r + '-' + x.c}>
+          Grid {x.r + 1} · Cell {x.c + 1}
+        </option>{/each}
+    </select>
+  </label>
+  <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
+  <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
+  <button
+    disabled={page.blocks.length === 1}
+    onclick={() => {
+      change((s) => remove(s.pages[index], part));
+      selected = settings = false;
+    }}
+  >
+    Remove
+  </button>
+{/snippet}
 {#snippet toolbar()}
   <div class="floating" class:dragging={drag !== null} use:float>
     <div class="quick">
       <button onclick={() => (settings = !settings)} aria-expanded={settings}>⚙ Settings</button>
+      <button aria-label="Design selected widget" onclick={showDesign}>Design</button>
       {#if mode !== 'C'}
         <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}>↑</button>
         <button
@@ -463,123 +617,13 @@
         >
           Copy
         </button>
-        <button
-          onclick={() => {
-            panel = 'ai';
-            settings = false;
-            document.querySelector<HTMLElement>('.work aside textarea')?.focus();
-          }}
-        >
-          ✦ AI
-        </button>
       {/if}
+      <button onclick={ask}>✦ AI</button>
       <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}>×</button>
     </div>
     {#if settings}
       <div class="options">
-        <strong>{current.kind} settings</strong>
-        {#if current.kind === 'Button'}
-          <label>
-            Page action<select
-              value={current.action ?? ''}
-              onchange={(e) =>
-                update(part, {
-                  ...current,
-                  action: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
-                })}
-            >
-              <option value="">Choose an action</option>{#each page.links as l, i (i)}<option value={i}>
-                  {l.label}
-                </option>{/each}
-            </select>
-          </label>
-          <button onclick={() => connect(index, current.action ?? -1, undefined, true)}>
-            {current.action === undefined ? 'Add link' : 'Edit link'}
-          </button>
-        {:else}
-          <label>
-            {current.kind === 'Image' ? 'Image title' : 'Heading'}<input
-              value={current.heading}
-              maxlength="240"
-              onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
-            />
-          </label>
-          {#if !['Image', 'Heading'].includes(current.kind)}<label>
-              {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea
-                rows={current.kind === 'HTML and CSS' ? 10 : 3}
-                value={current.text}
-                onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
-            </label>{/if}
-        {/if}
-        <WidgetSettings block={current} save={(b) => update(part, b)} {media} />
-        {#if current.kind === 'Header' || current.kind === 'Footer'}
-          <button onclick={() => (dialog = 'share')}>
-            {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
-          </button>
-          {#if current.settings?.shared}<button
-              onclick={() =>
-                update(part, {
-                  ...current,
-                  settings: { ...current.settings, shared: undefined, revision: undefined }
-                })}
-            >
-              Detach
-            </button>{/if}
-        {/if}
-        <label>
-          Background<input
-            type="color"
-            value={current.color}
-            onchange={(e) =>
-              update(part, {
-                ...current,
-                color: e.currentTarget.value,
-                settings: { ...current.settings, override: true }
-              })}
-          />
-        </label>
-        {#if site.theme}<button
-            onclick={() =>
-              update(part, {
-                ...current,
-                color: '#ffffff',
-                settings: { ...current.settings, override: false }
-              })}
-          >
-            Use theme background
-          </button>{/if}
-        {#if ['Hero', 'Image', 'Logo', 'Author', 'Card'].includes(current.kind)}<button
-            onclick={() => media()}
-          >
-            Choose cover
-          </button>
-          {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
-              Default cover
-            </button>{/if}{/if}
-        <label>
-          Move to<select
-            value={locate(page, part).r + '-' + locate(page, part).c}
-            onchange={(e) => {
-              const [a, b] = e.currentTarget.value.split('-').map(Number);
-              insert(part, cells(page.grids)[a][b]);
-            }}
-          >
-            {#each cells(page.grids).flat() as x (x.r + '-' + x.c)}<option value={x.r + '-' + x.c}>
-                Grid {x.r + 1} · Cell {x.c + 1}
-              </option>{/each}
-          </select>
-        </label>
-        <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
-        <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
-        <button
-          disabled={page.blocks.length === 1}
-          onclick={() => {
-            change((s) => remove(s.pages[index], part));
-            selected = settings = false;
-          }}
-        >
-          Remove
-        </button>
+        {@render properties()}
         <button class="primary" onclick={() => (settings = false)}>Done</button>
       </div>{/if}
   </div>
@@ -666,27 +710,140 @@
       </div>
       <Assistant {site} scope={null} {apply} add={() => openPage()} />
     {:else if view === 'editor'}
-      <div class="work">
-        <aside class:open={panel === 'ai'}>
-          <button class="mobile" onclick={() => (panel = '')}>Close</button>
-          <Assistant {site} scope={{ page: page.id, index: part }} {apply} add={() => openPage()} />
-        </aside>
+      <div class="work" class:collapsed={!layers} class:expanded={!inspector}>
+        {#if layers || panel === 'layers'}
+          <aside class="pages" class:open={panel === 'layers'}>
+            <button class="mobile" onclick={() => (panel = '')}>Close</button>
+            <div class="sideheading">
+              <strong>Pages</strong><button aria-label="Add page" onclick={() => openPage()}>＋</button>
+            </div>
+            {#each site.pages as item, i (item.id)}
+              <button class="pagepick" aria-pressed={i === index} onclick={() => edit(i)}>{item.name}</button>
+            {/each}
+            <hr />
+            <strong>Layers</strong>
+            {#snippet branches(pos: number)}
+              {@const node = layoutRows[pos]}
+              <details open class="branch">
+                <summary>
+                  {mode === 'C'
+                    ? 'Grid ' + (pos + 1) + ' · ' + node.grid.spans.join(' / ')
+                    : node.group.length > 1
+                      ? node.group.length + ' columns'
+                      : (page.blocks[node.start]?.kind ?? 'Empty section')}
+                </summary>
+                {#each node.group as slot (slot.c)}
+                  {#if node.group.length > 1 || !slot.count}<button
+                      class="cellpick"
+                      onclick={() => {
+                        pick(slot);
+                        panel = 'style';
+                        inspector = true;
+                        tab = 'Widgets';
+                      }}
+                    >
+                      Column {slot.c + 1}
+                      {slot.count ? '' : '· Add widget'}
+                    </button>{/if}
+                  {#each page.blocks.slice(slot.start, slot.start + slot.count) as b, k (k)}
+                    {@const i = slot.start + k}
+                    <div class="layer" class:chosen={selected && part === i}>
+                      <button
+                        draggable="true"
+                        ondragstart={(e) => beginDrag(e, i)}
+                        ondragover={(e) => e.preventDefault()}
+                        ondrop={(e) => {
+                          e.preventDefault();
+                          if (typeof drag === 'number') move(drag, i);
+                          drag = null;
+                        }}
+                        onclick={() => {
+                          focusPart(i);
+                          panel = '';
+                        }}
+                      >
+                        <span title={b.heading}>⠿ {b.kind} · {b.heading.slice(0, 18)}</span>
+                      </button>
+                      <button
+                        aria-label={'Move section ' + (i + 1) + ' up'}
+                        disabled={!i}
+                        onclick={() => move(i, i - 1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        aria-label={'Move section ' + (i + 1) + ' down'}
+                        disabled={i === page.blocks.length - 1}
+                        onclick={() => move(i, i + 1)}
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  {/each}
+                  {#each slot.children as child (child)}{@render branches(child)}{/each}
+                {/each}
+              </details>
+            {/snippet}
+            {#each layoutRows as node, pos (pos)}
+              {#if node.siblings === page.grids}{@render branches(pos)}{/if}
+            {/each}
+          </aside>
+        {/if}
         <div class="canvas">
           <div class="tools">
-            <button class="mobile" onclick={() => (panel = 'ai')}>✦ AI</button>
+            <button
+              aria-label="Pages and layers"
+              aria-pressed={layers}
+              onclick={() => {
+                if (matchMedia('(max-width:920px)').matches) panel = 'layers';
+                else layers = !layers;
+              }}
+            >
+              ☰
+            </button>
+            <label>
+              Editing tools<select
+                bind:value={mode}
+                onchange={(e) => {
+                  settings = false;
+                  layers = e.currentTarget.value !== 'B';
+                  inspector = true;
+                  panel = '';
+                }}
+              >
+                <option value="A">A · Visual Studio</option><option value="B">
+                  B · Guided Builder
+                </option><option value="C"> C · Advanced Designer </option>
+              </select>
+            </label>
+
             <button onclick={() => (dialog = 'section')}>＋ Section</button>
-            {#each ['Desktop', 'Tablet', 'Phone'] as option (option)}<button
+            {#each devices as option (option)}<button
                 aria-pressed={device === option}
-                onclick={() => (device = option)}
+                onclick={() => {
+                  device = option;
+                  custom = deviceWidths(grid);
+                }}
               >
                 {option}
               </button>{/each}
-            <button class="mobile" onclick={() => (panel = 'style')}>Design</button>
+            <button
+              aria-label="Toggle inspector"
+              aria-pressed={inspector}
+              onclick={() => {
+                if (matchMedia('(max-width:920px)').matches) panel = 'style';
+                else inspector = !inspector;
+              }}
+            >
+              ☷
+            </button>
           </div>
           <Page
             theme={site.theme}
             {page}
             {index}
+            advanced={mode === 'C'}
+            dragging={drag !== null}
             active={selected ? part : -1}
             select={choose}
             {toolbar}
@@ -695,6 +852,7 @@
               pick(x);
               if (!x.count && !x.children.length) {
                 tab = 'Widgets';
+                inspector = true;
                 panel = 'style';
               }
             }}
@@ -705,176 +863,251 @@
             {device}
             editLink={(i) => connect(index, i)}
           />
+          <button class="ask" onclick={ask}>✦ Ask AI</button>
         </div>
-        <aside class:open={panel === 'style'}>
-          <button class="mobile" onclick={() => (panel = '')}>Close</button>
-
-          <div class="tabs">
-            {#each ['Layout', 'Widgets', 'Theme'] as t (t)}<button
-                aria-pressed={tab === t}
-                onclick={() => (tab = t)}
-              >
-                {t}
-              </button>{/each}
+        {#if panel === 'ai'}
+          <div class="designer">
+            <button aria-label="Close assistant" onclick={() => (panel = '')}>×</button>
+            {#key page.id + ':' + part}<Assistant
+                {site}
+                scope={{ page: page.id, index: part }}
+                {apply}
+                add={() => openPage()}
+              />{/key}
           </div>
-          <strong>Grid {cell.r + 1} · Cell {cell.c + 1}</strong>
-          {#if tab === 'Theme'}<ThemePanel
-              value={site.theme}
-              save={(v) => change((s) => (s.theme = v))}
-            />{:else if tab === 'Layout'}
-            <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
-            <div class="tiles">
-              {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
+        {/if}
+        {#if inspector || panel === 'style'}
+          <aside class="inspector" class:open={panel === 'style'}>
+            <button class="mobile" onclick={() => (panel = '')}>Close</button>
+
+            {#if mode === 'B'}
+              <div class="guide">
+                <strong>Build your page</strong>
                 <button
-                  draggable="true"
-                  ondragstart={(e) => beginDrag(e, widths)}
-                  onclick={() => layout(widths)}
+                  onclick={() => {
+                    layers = true;
+                    panel = 'layers';
+                  }}
                 >
-                  <span class="diagram">
-                    {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
-                  </span>{widths.join(' / ')}
+                  1 · Choose a page
+                </button>
+                <button onclick={() => (tab = 'Layout')}>2 · Add a layout</button>
+                <button onclick={() => (tab = 'Widgets')}>3 · Insert a widget</button>
+                <button onclick={showDesign}>4 · Style the selection</button>
+                <button onclick={ask}>5 · Refine with AI</button>
+                <button onclick={test}>6 · Preview website</button>
+              </div>
+            {/if}
+            <div class="tabs">
+              {#each ['Layout', 'Widgets', 'Design', 'Theme'] as t (t)}<button
+                  aria-pressed={tab === t}
+                  onclick={() => (tab = t)}
+                >
+                  {t}
                 </button>{/each}
             </div>
-            <label>Column widths<input bind:value={custom} /></label><small>
-              Use up to six whole numbers totaling 12.
-            </small>
-            <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
-            <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
-            <button
-              disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
-              onclick={() => layout(spans, true)}
-            >
-              Resize current grid
-            </button>
-            <label>
-              Spacing · {grid.gap}px<input
-                type="range"
-                min="0"
-                max="64"
-                value={grid.gap}
-                onchange={(e) =>
-                  change(
-                    (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
-                  )}
-              />
-            </label>
-            <button disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
-            <button
-              disabled={entry.index === entry.siblings.length - 1}
-              onclick={() => reorder(entry.index + 1)}
-            >
-              Move grid down
-            </button>
-            <button
-              onclick={() => {
-                change((s) => rows(s.pages[index].grids)[cell.r].siblings.splice(entry.index, 1));
-                pick(cells(page.grids)[0][0]);
-              }}
-              disabled={grid.counts.some(Boolean) || !!grid.children}
-            >
-              Remove empty grid
-            </button>
-          {:else}
-            <label>
-              Widget library<input type="search" placeholder="Search widgets" bind:value={search} />
-            </label>
-            <small>Drag to a cell or click to insert here.</small>
-            <Library {search} {page} {insert} {beginDrag} {starter} />
-            <strong>Saved widgets</strong>
-            <small>
-              Reusable copies for this site. Page links are set separately. Published definitions are public.
-            </small>
-            {#each site.widgets ?? [] as w, i (i)}{#if matches(w.name)}
-                <div class="layer">
+            {#if mode === 'C'}<strong>
+                Grid {cell.r + 1} · Cell {cell.c + 1} · {grid.spans.join(' / ')}
+              </strong>{/if}
+            {#if tab === 'Design'}
+              {#if selected}
+                <strong>{current.kind} · {device}</strong>
+                <small>Only this device changes. Text and images are shared.</small>
+                {#if ['Heading', 'Text', 'Hero', 'Articles', 'Newsletter', 'Button'].includes(current.kind)}
+                  <label>
+                    {current.kind === 'Button' ? 'Button' : 'Heading'} size (px)<input
+                      type="number"
+                      min="10"
+                      max="112"
+                      placeholder="Auto"
+                      value={appearance.size ?? ''}
+                      onchange={(e) =>
+                        styleWidget({
+                          size: e.currentTarget.value ? Number(e.currentTarget.value) : undefined
+                        })}
+                    />
+                  </label>
+                {/if}
+                <label>
+                  Space above (px)<input
+                    type="number"
+                    min="0"
+                    max="160"
+                    value={appearance.space ?? 0}
+                    onchange={(e) => styleWidget({ space: Number(e.currentTarget.value) })}
+                  />
+                </label>
+                {#if current.kind !== 'Image'}
+                  <label>
+                    Alignment<select
+                      value={appearance.align ?? 'left'}
+                      onchange={(e) => styleWidget({ align: e.currentTarget.value as Appearance['align'] })}
+                    >
+                      {#each ['left', 'center', 'right'] as a (a)}<option value={a}>{a}</option>{/each}
+                    </select>
+                  </label>
+                  {#if current.kind !== 'Button'}<label>
+                      Text color<input
+                        type="color"
+                        value={appearance.ink ?? site.theme?.ink ?? '#19372e'}
+                        onchange={(e) => styleWidget({ ink: e.currentTarget.value })}
+                      />
+                    </label>{/if}
+                {/if}
+                <button onclick={() => styleWidget(null)}>Reset {device} styles</button>
+                {#if !settings}
+                  <details class="shared" open>
+                    <summary>Content · all devices</summary>
+                    {@render properties()}
+                  </details>
+                {/if}
+              {:else}<small>Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
+            {:else if tab === 'Theme'}<ThemePanel
+                value={site.theme}
+                save={(v) => change((s) => (s.theme = v))}
+              />{:else if tab === 'Layout'}
+              <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
+              <div class="tiles">
+                {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
                   <button
                     draggable="true"
-                    ondragstart={(e) => beginDrag(e, w.block)}
-                    onclick={() => insert(w.block)}
+                    ondragstart={(e) => beginDrag(e, widths)}
+                    onclick={() => layout(widths)}
                   >
-                    {w.name}
-                  </button>
-                  <button
-                    aria-label={'Rename ' + w.name}
-                    onclick={() => {
-                      const name = window.prompt('Widget name', w.name);
-                      if (name) change((s) => (s.widgets![i].name = name));
-                    }}
-                  >
-                    ✎
-                  </button>
-                  <button
-                    aria-label={'Remove ' + w.name}
-                    onclick={() => {
-                      if (window.confirm('Remove this template? Existing copies will stay.'))
-                        change((s) => s.widgets!.splice(i, 1));
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
-              {/if}{:else}<small>Open widget settings to save your first template.</small>{/each}
-            {#if !kinds.some(matches) && !site.widgets?.some((w) => matches(w.name))}<small>
-                No matching widgets
-              </small>{/if}
-          {/if}
-          <label>
-            Editing tools<select
-              bind:value={mode}
-              onchange={(e) => (settings = e.currentTarget.value === 'B')}
-            >
-              <option value="A">A · Quick toolbar</option><option value="B">B · Open settings</option><option
-                value="C"
-              >
-                C · Compact
-              </option>
-            </select>
-          </label>
-          <hr />
-          <strong>Layers</strong>
-          {#each page.blocks as b, i (i)}
-            <div class="layer" class:chosen={part === i}>
+                    <span class="diagram">
+                      {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
+                    </span>{widths.join(' / ')}
+                  </button>{/each}
+              </div>
+              {#if device !== 'Desktop'}
+                <strong>{device} layout</strong>
+                <small>
+                  Choose custom columns to enable resize handles. Adding and moving widgets affects all
+                  devices.
+                </small>
+                <button onclick={() => adjust(cell.r, grid.spans.slice())}>Use desktop proportions</button>
+                <button
+                  onclick={() =>
+                    adjust(
+                      cell.r,
+                      grid.spans.map(() => 12)
+                    )}
+                >
+                  Stack vertically
+                </button>
+                <button
+                  onclick={() => {
+                    const d = device;
+                    if (d !== 'Desktop') {
+                      change((s) => {
+                        delete rows(s.pages[index].grids)[cell.r].grid[d];
+                      });
+                      custom = deviceWidths(grid);
+                    }
+                  }}
+                >
+                  Reset {device} columns
+                </button>
+              {/if}
+              <small>
+                {device === 'Desktop'
+                  ? 'Changing the number of columns resets tablet and phone proportions.'
+                  : 'Resize the current grid to change only this device.'}
+              </small>
+              <label>Column widths<input bind:value={custom} /></label><small>
+                Use up to six whole numbers totaling 12.
+              </small>
+              <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
+              <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
               <button
-                draggable="true"
-                ondragstart={(e) => beginDrag(e, i)}
-                ondragover={(e) => e.preventDefault()}
-                ondrop={(e) => {
-                  e.preventDefault();
-                  if (typeof drag === 'number') move(drag, i);
-                  drag = null;
-                }}
+                disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
+                onclick={() => layout(spans, true)}
+              >
+                Resize current grid
+              </button>
+              <label>
+                Spacing (all devices) · {grid.gap}px<input
+                  type="range"
+                  min="0"
+                  max="64"
+                  value={grid.gap}
+                  onchange={(e) =>
+                    change(
+                      (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
+                    )}
+                />
+              </label>
+              <button disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
+              <button
+                disabled={entry.index === entry.siblings.length - 1}
+                onclick={() => reorder(entry.index + 1)}
+              >
+                Move grid down
+              </button>
+              <button
                 onclick={() => {
-                  choose(i);
-                  panel = '';
+                  change((s) => rows(s.pages[index].grids)[cell.r].siblings.splice(entry.index, 1));
+                  pick(cells(page.grids)[0][0]);
                 }}
+                disabled={grid.counts.some(Boolean) || !!grid.children}
               >
-                ⠿ {b.kind}
+                Remove empty grid
               </button>
-              <button
-                aria-label={'Move section ' + (i + 1) + ' up'}
-                disabled={!i}
-                onclick={() => move(i, i - 1)}
-              >
-                ↑
-              </button>
-              <button
-                aria-label={'Move section ' + (i + 1) + ' down'}
-                disabled={i === page.blocks.length - 1}
-                onclick={() => move(i, i + 1)}
-              >
-                ↓
-              </button>
-            </div>
-          {/each}
-          <hr />
-          <strong>Page actions</strong>
-          {#each page.links as l, i (i)}<button onclick={() => connect(index, i)}>
-              {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
-            </button>{/each}
-          <button onclick={() => connect(index)}>＋ Link</button>
-          <small>
-            The first action appears on the first section. A newsletter section can show the second action.
-          </small>
-        </aside>
+            {:else}
+              <label>
+                Widget library<input type="search" placeholder="Search widgets" bind:value={search} />
+              </label>
+              <small>Drag to a cell or click to insert here.</small>
+              <Library {search} {page} {insert} {beginDrag} {starter} />
+              <strong>Saved widgets</strong>
+              <small>
+                Reusable copies for this site. Page links are set separately. Published definitions are
+                public.
+              </small>
+              {#each site.widgets ?? [] as w, i (i)}{#if matches(w.name)}
+                  <div class="layer">
+                    <button
+                      draggable="true"
+                      ondragstart={(e) => beginDrag(e, w.block)}
+                      onclick={() => insert(w.block)}
+                    >
+                      {w.name}
+                    </button>
+                    <button
+                      aria-label={'Rename ' + w.name}
+                      onclick={() => {
+                        const name = window.prompt('Widget name', w.name);
+                        if (name) change((s) => (s.widgets![i].name = name));
+                      }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      aria-label={'Remove ' + w.name}
+                      onclick={() => {
+                        if (window.confirm('Remove this template? Existing copies will stay.'))
+                          change((s) => s.widgets!.splice(i, 1));
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                {/if}{:else}<small>Open widget settings to save your first template.</small>{/each}
+              {#if !kinds.some(matches) && !site.widgets?.some((w) => matches(w.name))}<small>
+                  No matching widgets
+                </small>{/if}
+            {/if}
+            <hr />
+            <strong>Page actions</strong>
+            {#each page.links as l, i (i)}<button onclick={() => connect(index, i)}>
+                {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
+              </button>{/each}
+            <button onclick={() => connect(index)}>＋ Link</button>
+            <small>
+              The first action appears on the first section. A newsletter section can show the second action.
+            </small>
+          </aside>
+        {/if}
       </div>
     {:else}
       <div class="visit" bind:this={visitor}>
@@ -1053,7 +1286,7 @@
     font-size: 13px;
   }
   .tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .tabs button {
     font-size: 12px;
@@ -1200,7 +1433,7 @@
   }
   .work {
     display: grid;
-    grid-template-columns: minmax(260px, 23%) minmax(0, 1fr) 238px;
+    grid-template-columns: 228px minmax(0, 1fr) 278px;
     height: 100%;
   }
   aside {
@@ -1296,7 +1529,173 @@
   .mobile {
     display: none;
   }
+
+  .work.collapsed {
+    grid-template-columns: minmax(0, 1fr) 278px;
+  }
+  .work.expanded {
+    grid-template-columns: 228px minmax(0, 1fr);
+  }
+  .work.expanded.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .work aside {
+    padding: 14px;
+  }
+  .sideheading,
+  .guide {
+    display: flex;
+    gap: 5px;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .guide {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 12px;
+  }
+  .guide button,
+  .pagepick,
+  .cellpick,
+  .branch summary {
+    text-align: left;
+    font-size: 13px;
+  }
+  .branch {
+    margin: 10px 0 0 4px;
+    border-left: 1px solid var(--border);
+    padding-left: 6px;
+  }
+  .branch summary {
+    cursor: pointer;
+    padding: 6px;
+    color: var(--text-muted);
+  }
+  .pagepick {
+    border-color: transparent;
+  }
+  .pagepick[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+  .layer button:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+  }
+  .cellpick {
+    padding: 4px 6px;
+    border: none;
+    color: var(--text-muted);
+  }
+  .work .tools {
+    justify-content: center;
+    gap: 4px;
+  }
+  .tools button,
+  .tools label,
+  .tools label select {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .tools label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0;
+    padding: 0;
+  }
+  .ask {
+    position: sticky;
+    bottom: 12px;
+    display: block;
+    margin: 20px 0 0 auto;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    z-index: 8;
+    border-radius: 24px;
+    padding: 12px 22px;
+  }
+  .designer {
+    position: absolute;
+    bottom: 24px;
+    right: 294px;
+    z-index: 15;
+    width: min(365px, 94vw);
+    max-height: 80%;
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 18px;
+    box-shadow: 0 12px 48px #10122844;
+  }
+  .expanded .designer {
+    right: 14px;
+  }
+  .designer > button {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    padding: 3px 9px;
+  }
+  .designer :global(.agent) {
+    height: auto;
+  }
+  .quick {
+    flex-wrap: wrap;
+  }
+  .canvas .ask {
+    border: none;
+    box-shadow: var(--shadow);
+  }
+  .canvas .ask:hover {
+    background: var(--accent);
+    filter: brightness(1.08);
+  }
+  .designer button {
+    font-size: 13px;
+  }
+  .tools label select {
+    max-width: 158px;
+  }
+  .work .guide button:hover,
+  .work .pagepick:hover {
+    background: var(--surface-2);
+  }
+  .work .inspector .shared :is(input, select, textarea) {
+    max-width: 100%;
+  }
+  .shared {
+    font-size: 13px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+  }
+  .shared summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .shared button {
+    font-size: 12px;
+    white-space: normal;
+    padding: 6px;
+  }
+  .shared textarea {
+    width: 100%;
+  }
+  .inspector input[type='color'] {
+    height: 40px;
+  }
   @media (max-width: 920px) {
+    .designer {
+      right: 3vw;
+    }
+    .work aside.open {
+      z-index: 16;
+      display: block;
+    }
+
     .wide,
     .name {
       display: none;

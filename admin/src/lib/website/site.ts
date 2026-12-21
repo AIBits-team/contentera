@@ -1,5 +1,6 @@
 import { staticDocument, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
-import { migrate, parseGrids, type Grid } from './grid';
+import { parseResponsive, type Responsive } from './responsive';
+import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
 export const schema: CreateCollectionInput = {
@@ -22,6 +23,7 @@ export type Block = {
   image: string;
   action?: number;
   settings?: Options;
+  responsive?: Responsive;
 };
 export type Link = { label: string; to: string };
 export type WebPage = {
@@ -35,7 +37,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4;
+  version: 2 | 3 | 4 | 5;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -113,7 +115,11 @@ export function parseBlock(raw: unknown): Block {
   check(/^#[0-9a-f]{6}$/i.test(color), 'Choose a valid color.');
   check(!image || /^[a-z0-9_-]+$/i.test(image), 'Use a library image.');
   const action = record(raw).action;
-  const extra = record(raw).settings === undefined ? {} : { settings: options(record(raw).settings) };
+  const responsive = parseResponsive(record(raw).responsive);
+  const extra = {
+    ...(responsive ? { responsive } : {}),
+    ...(record(raw).settings === undefined ? {} : { settings: options(record(raw).settings) })
+  };
 
   if (kind === 'Button' && action !== undefined) {
     check(typeof action === 'number' && Number.isInteger(action) && action >= 0, 'Invalid button action.');
@@ -124,7 +130,11 @@ export function parseBlock(raw: unknown): Block {
 export function parseSite(raw: unknown): Site {
   const site = record(raw);
   check(
-    site.version === 1 || site.version === 2 || site.version === 3 || site.version === 4,
+    site.version === 1 ||
+      site.version === 2 ||
+      site.version === 3 ||
+      site.version === 4 ||
+      site.version === 5,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -198,6 +208,13 @@ export function parseSite(raw: unknown): Site {
     )
   )
     result.version = 4;
+  if (
+    pages.some(
+      (p) => p.blocks.some((b) => b.responsive) || rows(p.grids).some(({ grid }) => grid.Tablet || grid.Phone)
+    ) ||
+    result.widgets?.some((w) => w.block.responsive)
+  )
+    result.version = 5;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'

@@ -84,3 +84,50 @@ describe('Website Studio', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('responsive website documents', () => {
+  it('round trips styles and grid overrides without changing other breakpoints', async () => {
+    const site = starter();
+    const page = site.pages[0];
+    const block = page.blocks[0];
+    block.responsive = { Phone: { size: 33, align: 'center', space: 12, ink: '#114522' } };
+    page.grids[0].Tablet = [12];
+    const saved = parseSite(JSON.parse(JSON.stringify(site)));
+    expect(saved.version).toBe(5);
+    expect(saved.pages[0]).toEqual(page);
+    const next = await propose(
+      saved,
+      'shorten',
+      { page: page.id, index: 0 },
+      signal,
+      reply({ ...block, heading: 'Kyoto', responsive: {} })
+    );
+    expect(next.pages[0].blocks[0].responsive).toEqual(block.responsive);
+    expect(next.pages[0].grids).toEqual(page.grids);
+  });
+  it('accepts a partial AI rewrite without replacing media or layout', async () => {
+    const site = starter();
+    const page = site.pages[0];
+    const block = page.blocks[0];
+    block.image = 'local-image';
+    const result = await propose(
+      site,
+      'change title',
+      { page: page.id, index: 0 },
+      signal,
+      reply({ heading: 'Kyoto', image: 'other', action: 1 })
+    );
+    expect(result.pages[0].blocks[0]).toEqual({ ...block, heading: 'Kyoto' });
+  });
+  it('rejects invalid styles and mismatched grid overrides', () => {
+    const p = starter();
+    const b = p.pages[0].blocks[0];
+    b.responsive = { Desktop: { ink: 'red;display:none' } };
+    expect(() => parseSite(p)).toThrow();
+    b.responsive = { Phone: { size: 1 } };
+    expect(() => parseSite(p)).toThrow();
+    delete b.responsive;
+    p.pages[0].grids[0].Phone = [6, 6];
+    expect(() => parseSite(p)).toThrow();
+  });
+});

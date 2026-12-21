@@ -19,6 +19,7 @@
   } = $props();
   let message = $state(''),
     error = $state(''),
+    checking = $state(!isMock),
     model = $state<string | null>(null),
     busy = $state(false);
   let proposal = $state.raw<Site | null>(null),
@@ -33,7 +34,8 @@
     if (isMock) return;
     availableModel(controller.signal)
       .then((name) => (model = name))
-      .catch(() => (model = null));
+      .catch(() => (model = null))
+      .finally(() => (checking = false));
   });
   onDestroy(() => controller.abort());
   async function send() {
@@ -87,16 +89,18 @@
 
 <div class:float={!scope} class="agent">
   {#if scope}
-    <strong>✦ Page designer</strong>
+    <strong>✦ Ask AI</strong>
     <div class="history">
       {#each history as line, k (k)}<p class="bubble">{line}</p>
         <small>Applied to canvas</small>{/each}
-      <p>Click any text to edit it, or ask me to rewrite the selected section.</p>
+      <p>Describe the changes you want. Review them before applying.</p>
     </div>
   {/if}
   {#if notes}<div role="status">{notes} <button onclick={() => (notes = '')}>Dismiss</button></div>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if scope && current}<small>{current.name} / {current.blocks[scope.index]?.kind}</small>{/if}
+  {#if scope && current}<small>
+      {current.name} / {current.blocks[scope.index]?.kind} · {current.blocks[scope.index]?.heading}
+    </small>{/if}
   <form
     onsubmit={(e) => {
       e.preventDefault();
@@ -115,7 +119,9 @@
       {busy ? '…' : '↑'}
     </button>
   </form>
-  {#if !model}<small>AI offline · Ask an administrator to enable the local model.</small>{:else}<small>
+  {#if checking}<small>Checking local AI…</small>{:else if !model}<small>
+      AI offline · Ask an administrator to enable the local model.
+    </small>{:else}<small>
       Local AI · {model} · {scope ? 'Selected section' : 'Site content'} included
     </small>{/if}
   <div class="actions">
@@ -127,6 +133,9 @@
         </button>{/if}
     {:else if model}
       <button onclick={() => (message = 'Write a shorter headline.')}>Shorten headline</button>
+      <button onclick={() => (message = 'Rewrite in a warm, inviting tone. Keep the meaning.')}>
+        Make warmer
+      </button>
     {/if}
     {#if proposal}<button onclick={() => (review = true)}>Review proposal</button>{/if}
   </div>
