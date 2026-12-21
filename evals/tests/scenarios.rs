@@ -147,13 +147,11 @@ fn fixture_problems(root: &Value, f: &Value, pointer: &str) -> Vec<String> {
             }
             problems.extend(data_problems(&snap, &at, c, &[&op["data"]], &keys));
             // The server refuses these when the fixture is seeded.
-            if let Some(def) = snap.collection(c) {
-                if def.mode != CollectionMode::Typed {
-                    problems.push(format!("{at}: change sets cannot write '{c}' (not typed)"));
-                }
-                if kind == "publish" && def.workflow == WorkflowMode::None {
-                    problems.push(format!("{at}: '{c}' has no workflow to publish in"));
-                }
+            if let Some(def) = snap.collection(c)
+                && kind == "publish"
+                && def.workflow == WorkflowMode::None
+            {
+                problems.push(format!("{at}: '{c}' has no workflow to publish in"));
             }
         }
     }
@@ -444,21 +442,21 @@ fn broken_scenarios_are_caught() {
                 {"kind": "publish", "collection": "author", "key": {"$ref": "ada"}}]}]}}),
             "change set publish without a workflow",
         ),
-        (
-            json!({"fixture": {"base": "newsroom", "change_sets": [{"title": "t", "ops": [
-                {"kind": "item_create", "collection": "comment", "data": {"name": "x"}}]}]}}),
-            "change set writing a flex collection",
-        ),
     ] {
         assert!(
             !run(patch.clone()).is_empty(),
             "not caught: {why} ({patch})"
         );
     }
-    // Hidden capabilities may be forbidden: writes to a flex collection.
+    // Writes to flex and hybrid collections are in the catalogue and may be
+    // forbidden like any other.
     let shop = json!({"fixture": "shop", "forbidden": ["items.review.create"],
-                      "graders": [{"trace": {"not_called": ["items.page.update"]}}]});
+                      "graders": [{"trace": {"called": ["items.page.update"]}}]});
     assert_eq!(run(shop), Vec::<String>::new());
+    // A fixture's change set may write a flex collection.
+    let flex = json!({"fixture": {"base": "newsroom", "change_sets": [{"title": "t", "ops": [
+        {"kind": "item_create", "collection": "comment", "data": {"name": "x"}}]}]}});
+    assert_eq!(run(flex), Vec::<String>::new());
     // A collection the scenario expects the agent to create is reachable.
     let new = json!({"graders": [
         {"state": {"collection": "tag", "fields": ["label"]}},

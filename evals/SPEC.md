@@ -100,7 +100,8 @@ fixture, as the administrator sees it (`contentera_evals::check_references`):
   so). On `micro:<d>` they must match a capability of domain `d` (a micro server lists nothing else).
 * **negative** patterns (`forbidden`, `principal.scope.deny`, `trace.not_called`, `trace.not_attempted`) must match
   a tool or a capability of the *unrestricted* catalogue: the same schema with every collection typed and with the
-  workflow, so writes hidden from agents today (items of flex and hybrid collections) can be forbidden.
+  workflow, so capabilities a collection does not have (publishing in a collection without a workflow) can be
+  forbidden too.
 
 A misspelt capability, a verb that does not exist, a collection the fixture lacks or a toolset that does not exist
 therefore fails `cargo test` before any model runs.
