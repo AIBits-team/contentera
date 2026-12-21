@@ -20,9 +20,14 @@
   import { live } from '#lib/stores/live.svelte.ts';
 
 
+  let technical = $state(false);
+  const names:Record<string,string> = {string:'Short text',text:'Long text',uuid:'Identifier',timestamp:'Date and time',boolean:'Yes or no',integer:'Whole number',json:'Structured data'};
+  let term = $state('');
   let mapping = $state(false);
   let focus = $state('');
   let editor = $state<RelationSettings>();
+  const matches = $derived((live.schema?.collections ?? []).filter(c =>
+    [c.name, ...c.fields.map(f=>f.name)].some(n=>n.toLowerCase().includes(term.trim().toLowerCase()))));
   const typed = $derived(live.schema?.collections.filter(c => modeOf(c) === 'typed') ?? []);
   const current = $derived(typed.find(c => c.name === focus) ?? typed.find(c => c.relations?.length) ?? typed[0]);
   async function connect(source: string, target: string) {
@@ -52,7 +57,7 @@
   <title>Data model · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title="Data model">
+<PageHeader title="Data model" description="Choose a collection to explore its fields, or map how your content connects.">
   {#snippet actions()}
     {#if auth.isAdmin}<Button href="/collections/new" variant="primary">New collection</Button>{/if}
   {/snippet}
@@ -93,12 +98,18 @@
       </section>
     {:else}<p>Connections need typed collections.</p>{/if}
   {:else}
+  <div class="model-tools">
+  <input class="lookup" type="search" placeholder="Find a collection or field…" aria-label="Find a collection or field" bind:value={term} />
+  <label><input type="checkbox" bind:checked={technical}/> Show technical details</label>
+  </div>
+  {#if !matches.length}<p role="status">No matching collections. <button onclick={()=>term=""}>Clear search</button></p>{/if}
   <div class="list">
-    {#each live.schema.collections as col (col.name)}
+    {#each matches as col (col.name)}
       <section class="card" data-testid="collection" aria-labelledby="col-{col.name}">
         <div class="col-head">
           <div class="col-title">
-            <h2 id="col-{col.name}"><code>{col.name}</code></h2>
+            <h2 id="col-{col.name}">{col.name}</h2>
+            <small>{col.fields.length} {col.fields.length===1?'field':'fields'} · {col.relations?.length??0} connected</small>
             <span class="tag" data-testid="mode">{modeLabel(col.mode)}</span>
           </div>
           <a href="/content/{col.name}">Browse items</a>
@@ -114,6 +125,20 @@
             {/key}
           {/if}
         {/if}
+        {#if !technical && modeOf(col)==='typed'}
+          <ul aria-label="Fields of {col.name}" class="field-list">
+            {#each col.fields as f (f.name)}
+              {@const owner=keyOwner(col,f.name)}
+              <li>
+                <strong>{f.name.replaceAll('_',' ')}</strong>
+                <span>{names[f.type] ?? f.type}</span>
+                {#if owner}<small>key of {owner.name}</small>{/if}
+                {#if f.unique}<small>Unique</small>{/if}
+                {#if !f.nullable && f.default==null}<small>Required</small>{/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
         <DataTable caption="Fields of {col.name}" columns={columnsOf(col)} rows={col.fields} rowKey={(f) => f.name}>
           {#snippet cell(f, c)}
             {#if c.key === 'name'}
@@ -129,6 +154,7 @@
             {:else}{f.default === null || f.default === undefined ? '–' : JSON.stringify(f.default)}{/if}
           {/snippet}
         </DataTable>
+        {/if}
         {#if auth.isAdmin && modeOf(col) === 'typed'}
           <RelationSettings collection={col} collections={live.schema.collections} />
         {/if}
@@ -157,4 +183,21 @@
     display: grid;
     gap: var(--space-4);
   }
+.lookup {width:min(100%,32rem);padding:12px 16px;margin-bottom:18px;border-radius:14px}
+  .views {background:var(--surface-2); width:fit-content; padding:4px;border-radius:14px;border:1px solid var(--border-soft)}
+  .views button {border:none;background:transparent}
+  .views button[aria-pressed=true] {background:var(--surface);box-shadow:var(--shadow)}
+  .list .card {padding:clamp(14px,2vw,26px);border-color:var(--border-soft);min-width:0}
+  .col-head,.col-title {flex-wrap:wrap;overflow-wrap:anywhere}
+  .col-title h2::first-letter {text-transform:uppercase}
+  .col-title small {color:var(--text-muted)}
+  .col-head a {text-decoration:none;font-weight:600}
+.model-tools {display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:8px}
+.model-tools label {font-size:var(--text-sm)}
+.field-list {list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:10px}
+.field-list li {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px;background:var(--surface-2);border-radius:14px;overflow-wrap:anywhere;font-size:var(--text-sm)}
+.field-list strong {width:100%;font-size:1rem}
+.field-list strong::first-letter {text-transform:uppercase}
+.field-list span {color:var(--text-muted)}
+.field-list small {background:var(--surface);color:var(--accent);padding:4px 9px;border-radius:14px}
 </style>

@@ -59,7 +59,7 @@
   <a href={listUrl}>← {name.replaceAll('_',' ')}</a>
   {#if item && collection}<a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
 </nav>
-<h1>Edit entry</h1>
+<h1>{name==='articles'?'Edit article':'Edit entry'}</h1>
 
 {#if loading && !item}
   <p class="muted" role="status">Loading…</p>

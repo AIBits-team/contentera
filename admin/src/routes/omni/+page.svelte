@@ -7,6 +7,7 @@
   import { t } from '#lib/overview.ts';
   import Channels from './Channels.svelte';
   import Compose from './Compose.svelte';
+  import Analytics from './Analytics.svelte';
   import Posts from './Posts.svelte';
 
   let status = $state<Status>();
@@ -68,6 +69,7 @@
     {#each [
       ['compose', t('Compose'), (access.create_posts || !!editing) && access.channels],
       ['posts', t('Posts and results'), access.posts],
+      ['analytics', t('Analytics'), access.posts],
       ['approval', t('Approvals'), access.posts && access.publish],
       ['channels', t('Channels'), access.channels || access.create_channels]
     ] as [key,label,visible] (key)}
@@ -91,6 +93,8 @@
     {#key editing?.id}
       <Compose {channels} {editing} {submitted} {source} />
     {/key}
+  {:else if tab==='analytics' && access.posts}
+    <Analytics {channels} showChannels={access.channels}/>
   {:else if access.posts}
     {#key tab}
       <Posts {access} {channels} approvals={tab === 'approval'} initial={selected} edit={p => open('compose',p)} />
@@ -100,4 +104,6 @@
 
 <style>
   .actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1rem; }
+.actions[role=group]{background:var(--surface);padding:8px;border:1px solid var(--border-soft);border-radius:18px;margin-bottom:18px}
+.actions :global(button[aria-pressed]) {border:0;border-radius:24px}
 </style>

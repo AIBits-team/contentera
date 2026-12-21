@@ -97,7 +97,7 @@
   <title>Change sets · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title="Change sets">
+<PageHeader title="Change sets" description="Review proposed changes before they take effect.">
   {#snippet actions()}
     <button type="button" onclick={() => load()} data-testid="refresh">Refresh</button>
   {/snippet}
@@ -108,6 +108,11 @@
   {#if seesAll}You see all of them.{:else}You see the ones you or your agents proposed.{/if}
 </p>
 
+<div class="queue" role="group" aria-label="Review queue">
+    {#each [{value:'',label:'All'},...STATUSES.slice(0,3)] as choice (choice.value)}
+      <button aria-pressed={status===choice.value} onclick={()=>status=choice.value as ChangeSetStatus|''}>{choice.label}</button>
+    {/each}
+  </div>
 <form class="filters" onsubmit={(e) => e.preventDefault()} aria-label="Filter change sets" data-testid="filters">
   <div class="field">
     <label for="f-status">Status</label>
@@ -197,4 +202,13 @@
   .headline {
     font-size: var(--text-sm);
   }
+.queue {display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
+.queue button {border:0;border-radius:24px;background:var(--surface)}
+.queue button[aria-pressed=true] {background:var(--primary-blue);color:white}
+.filters {background:var(--surface);padding:18px;border-radius:18px;border:1px solid var(--border-soft)}
+.table-wrap {border-radius:18px;box-shadow:var(--shadow)}
+table.data td {padding-block:18px}
+td a {color:var(--text);text-decoration:none}
+td a:hover {color:var(--accent)}
+tr[data-status=proposed] td:first-child {border-left:4px solid var(--accent)}
 </style>

@@ -103,6 +103,10 @@ export async function omniFlow(page, shot, mastodon = 'http://127.0.0.1:9999') {
         await page.unroute('**/omni/**', intercept);
       }
     }
+    await button('Analytics').click();
+    await page.getByRole('heading', { name: 'Posts by status' }).waitFor();
+    await page.getByRole('heading', { name: 'Posts by destination' }).waitFor();
+    await checkAccessibility(page);
   } finally {
     await page.setViewportSize(viewport);
     await theme.selectOption(original);
