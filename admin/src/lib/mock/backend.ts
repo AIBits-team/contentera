@@ -13,9 +13,13 @@
  *  - `simulateRemoteChange()` bumps the schema version; `expireAccessTokens()` makes every
  *    access token expire so the refresh path can be tried
  */
+import type { Detail, Delivery } from '../omni';
 import {
   APPROVAL_LEVELS,
   AUTONOMY_LEVELS,
+  DEFAULT_MAX_ATTRIBUTES,
+  MAX_ATTRIBUTES_LIMIT,
+  MAX_TYPED_FIELDS,
   PERMISSION_ACTIONS,
   isWorkflowField,
   type Agent,
@@ -26,7 +30,8 @@ import {
   type Field,
   type Item,
   type Permission,
-  type PermissionAction
+  type PermissionAction,
+  type Relation
 } from '../api/types';
 import {
   QueryError,
@@ -43,16 +48,35 @@ import {
 import {
   COLLECTION_IDENT,
   annotation,
+  hasFlexPart,
+  inverseOn,
+  isFlexField,
+  junctionName,
+  keyField,
+  keyFieldDef,
+  managedField,
   normaliseField,
-  planAddField,
+  normaliseRelation,
+  planAddFieldIn,
+  planAddRelation,
+  planAnnotations,
   planCreate,
+  planCreateFlex,
+  planCreateHybrid,
   planDropCollection,
-  planDropField,
-  planPatchField,
+  planDropFieldIn,
+  planDropRelation,
+  planFlexOptions,
+  planPatchFieldIn,
+  planPromoteCollection,
+  planPromoteField,
+  planUpdateRelation,
   planWorkflow,
   statusIndex,
+  storageError,
   workflowFields,
   validateField,
+  validateRelation,
   worstClass,
   type MockOperation
 } from './schema';
@@ -86,6 +110,8 @@ interface StoredAgentToken extends AgentToken {
 interface MockState {
   version: number;
   nodeId: string;
+  requests: number;
+  calls: { at: string; summary: { capability: string; outcome: string; duration_ms: number } }[];
   collections: Collection[];
   items: Record<string, Item[]>;
   drafts: Map<string, { version: number; patch: Record<string, unknown> }>;
@@ -95,6 +121,7 @@ interface MockState {
   permissions: Record<string, Permission[]>;
   users: MockAccount[];
   channels: Record<string, unknown>[];
+  posts: Detail[];
   tokens: StoredToken[];
   agents: Agent[];
   agentTokens: StoredAgentToken[];
@@ -148,14 +175,14 @@ function freshState(opts: MockOptions = {}): MockState {
   const created = '2026-01-01T09:00:00.000Z';
   const next: MockState = {
     version: 1,
-    nodeId: 'mock-node-1',
+    nodeId: 'mock-node-1', requests: 0, calls: [],
     collections: seed.collections,
     items: seed.items,
     drafts: new Map(), revisions: new Map(), revisionId: 0,
     roles: seed.roles,
     permissions: seed.permissions,
     users: seed.users,
-    channels: [],
+    channels: [], posts: [],
     tokens: [],
     agents: seed.agents,
     agentTokens: seed.agentTokens.map((t, i) => ({
@@ -426,11 +453,18 @@ function me(p: Principal): Response {
 
 /* ---------------------------------------------------------------------- schema */
 
+/** Typed relations of a collection (ADR-019). */
+const relationsOf = (c: Collection) => c.relations ?? [];
+
+/** A many-to-many value lives under the relation name; a many-to-one uses its ordinary key field. */
+const listRelations = (c: Collection) => relationsOf(c).filter((r) => r.kind === 'many_to_many');
+
 const typesOf = (c: Collection): TypeMap => ({
   id: 'uuid',
   created_at: 'timestamp',
   updated_at: 'timestamp',
-  ...Object.fromEntries(c.fields.map((f) => [f.name, f.type]))
+  ...Object.fromEntries(c.fields.map((f) => [f.name, f.type])),
+  ...Object.fromEntries(listRelations(c).map((r) => [r.name, 'json' as const]))
 });
 
 function collectionOf(name: string): Collection {
@@ -497,14 +531,47 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     if (!COLLECTION_IDENT.test(name) || name.startsWith('ochna_')) {
       return validation(`invalid collection name '${name}': must match [a-z][a-z0-9_]{0,60}`);
     }
+    // The mode and the flex settings (ADR-008, ADR-023).
+    const rawMode = b.mode === undefined ? 'typed' : b.mode;
+    if (rawMode !== 'typed' && rawMode !== 'flex' && rawMode !== 'hybrid') {
+      return validation(`unknown collection mode '${String(rawMode)}' (expected 'typed', 'flex' or 'hybrid')`);
+    }
+    const mode = rawMode;
+    const wantsFlex = b.infer_attributes !== undefined || b.max_attributes !== undefined;
+    if (wantsFlex && !hasFlexPart(mode)) {
+      return validation('infer_attributes and max_attributes only exist on flex and hybrid collections');
+    }
+    if (b.infer_attributes !== undefined && typeof b.infer_attributes !== 'boolean') {
+      return validation('infer_attributes must be a boolean');
+    }
+    if (
+      b.max_attributes !== undefined &&
+      (!Number.isInteger(b.max_attributes) ||
+        (b.max_attributes as number) < 1 ||
+        (b.max_attributes as number) > MAX_ATTRIBUTES_LIMIT)
+    ) {
+      return validation(`max_attributes must be between 1 and ${MAX_ATTRIBUTES_LIMIT}`);
+    }
+    const infer = b.infer_attributes === true;
+    const max = b.max_attributes === undefined ? DEFAULT_MAX_ATTRIBUTES : (b.max_attributes as number);
     const raw = b.fields === undefined ? [] : b.fields;
     if (!Array.isArray(raw)) return validation('fields must be an array');
-    const fields = (raw as Record<string, unknown>[]).map(normaliseField);
+    const rawFields = raw as Record<string, unknown>[];
+    const fields = rawFields.map(normaliseField);
     const seen = new Set<string>();
-    for (const f of fields) {
-      const err = validateField(f) ?? (seen.has(f.name) ? `duplicate field name '${f.name}'` : null);
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      const err =
+        validateField(f) ??
+        storageError(rawFields[i].storage) ??
+        (seen.has(f.name) ? `duplicate field name '${f.name}'` : null);
       if (err) return validation(err);
       seen.add(f.name);
+      if (isFlexField(f) && mode !== 'hybrid') {
+        return validation(
+          `field '${f.name}': storage "flex" is for hybrid collections (mode: "hybrid"); in a ${mode} collection every field is stored ${mode === 'flex' ? 'in the flex database' : 'in the table'}`
+        );
+      }
     }
     if (state.collections.some((c) => c.name === name)) return fail(409, 'conflict', `collection '${name}' already exists`);
     const workflow = b.workflow ?? 'none';
@@ -513,7 +580,56 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       if (fields.some((f) => isWorkflowField(f.name))) return validation('A field already uses a workflow field name');
       fields.push(...workflowFields());
     }
-    const ops = planCreate(name, fields);
+    // Typed relations (ADR-019): declared next to the fields, typed collections only.
+    const rawRelations = b.relations === undefined ? [] : b.relations;
+    if (!Array.isArray(rawRelations)) return validation('relations must be an array');
+    if (mode !== 'typed' && (rawRelations as unknown[]).length) {
+      return validation(
+        `collection '${name}' is a ${mode} collection: typed relations (ADR-019) need typed collections on both sides`
+      );
+    }
+    const relations: Relation[] = [];
+    const allFields = [...fields];
+    for (const rawRelation of rawRelations as Record<string, unknown>[]) {
+      const relation = normaliseRelation(rawRelation);
+      const problem = validateRelation(relation, {
+        source: null,
+        sourceName: name,
+        fields: allFields,
+        collections: state.collections,
+        existing: relations
+      });
+      if (problem) return validation(problem);
+      const key = keyField(relation);
+      if (key) {
+        const declared = allFields.find((f) => f.name === key);
+        if (declared && (declared.type !== 'uuid' || (declared.default !== null && declared.default !== undefined))) {
+          return validation(`field '${key}' cannot be the key of relation '${relation.name}': it must be a uuid without a default`);
+        }
+        if (!declared) allFields.push(keyFieldDef(relation));
+      }
+      relations.push(relation);
+    }
+    // The declared fields must fit: the flex part in max_attributes, the table in the typed limit.
+    const flexFields = allFields.filter(isFlexField).length;
+    if (mode === 'flex' && allFields.length > max) {
+      return validation(`a flex collection with max_attributes ${max} cannot declare ${allFields.length} fields`);
+    }
+    if (mode === 'hybrid') {
+      if (flexFields > max) {
+        return validation(`a hybrid collection with max_attributes ${max} cannot declare ${flexFields} flex fields`);
+      }
+      if (allFields.length - flexFields > MAX_TYPED_FIELDS) {
+        return validation(`a collection can have at most ${MAX_TYPED_FIELDS} typed fields`);
+      }
+    }
+    const ops =
+      mode === 'flex'
+        ? planCreateFlex(name, allFields)
+        : mode === 'hybrid'
+          ? planCreateHybrid(name, allFields, infer, max)
+          : planCreate(name, allFields);
+    for (const relation of relations) ops.push(...planAddRelation(name, relation, { created: true }));
     if (workflow === 'draft_publish') ops.push(statusIndex(name, 'instant'));
     return change({
       ops,
@@ -521,11 +637,23 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       confirm,
       status: 201,
       apply: () => {
-        const col: Collection = { id: uuid(), name, workflow, fields: fields.map((f) => ({ ...f, id: uuid() })) };
+        const col: Collection = { id: uuid(), name, workflow, fields: allFields.map((f) => ({ ...f, id: uuid() })) };
+        if (mode !== 'typed') {
+          col.mode = mode;
+          col.infer_attributes = infer;
+          col.max_attributes = max;
+        }
         const description = annotation(b.description);
         const hint = annotation(b.agent_hint);
         if (description) col.description = description;
         if (hint) col.agent_hint = hint;
+        if (relations.length) {
+          col.relations = relations.map((r) => {
+            const saved: Relation = { ...r, id: uuid() };
+            if (saved.kind === 'many_to_many') saved.junction = junctionName(name, saved.name);
+            return saved;
+          });
+        }
         state.collections.push(col);
         state.collections.sort((a, c) => a.name.localeCompare(c.name));
         state.items[name] = [];
@@ -539,12 +667,33 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     const col = collectionOf(decodeURIComponent(fieldsPath[1]));
     bodyObject(body);
     const field = normaliseField(b);
-    const err = validateField(field);
+    const err = validateField(field) ?? storageError(b.storage);
     if (err) return validation(err);
+    if (isFlexField(field) && col.mode !== 'hybrid') {
+      return validation(
+        `field '${field.name}': storage "flex" is for hybrid collections (mode: "hybrid"); in a ${col.mode ?? 'typed'} collection every field is stored ${col.mode === 'flex' ? 'in the flex database' : 'in the table'}`
+      );
+    }
+    const limit = col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES;
+    const flexCount = col.fields.filter(isFlexField).length + (isFlexField(field) ? 1 : 0);
+    if (col.mode === 'flex' && col.fields.length + 1 > limit) {
+      return validation(
+        `a flex collection with max_attributes ${limit} cannot declare ${col.fields.length + 1} fields`
+      );
+    }
+    if (col.mode === 'hybrid' && flexCount > limit) {
+      return validation(`a hybrid collection with max_attributes ${limit} cannot declare ${flexCount} flex fields`);
+    }
     if (col.fields.some((f) => f.name === field.name)) return fail(409, 'conflict', `field '${field.name}' already exists`);
+    if (inverseOn(col, field.name, state.collections)) {
+      return fail(409, 'conflict', `'${field.name}' is the inverse side of a relation pointing at '${col.name}'`);
+    }
+    if ((col.relations ?? []).some((r) => r.name === field.name)) {
+      return validation(`'${field.name}' is already a relation of '${col.name}'`);
+    }
     const rows = state.items[col.name]?.length ?? 0;
     return change({
-      ops: planAddField(col.name, field),
+      ops: planAddFieldIn(col.name, col.mode, field),
       dryRun,
       confirm,
       status: 201,
@@ -568,9 +717,13 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     if (col.workflow === 'draft_publish' && isWorkflowField(fname)) return validation('The workflow manages this field');
     const old = col.fields.find((f) => f.name === fname);
     if (!old) return fail(404, 'not_found', `unknown field '${fname}'`);
+    const owner = managedField(col, fname);
+    if (owner && method === 'DELETE') {
+      return validation(`'${fname}' is the key of relation '${owner.name}': drop the relation instead`);
+    }
     if (method === 'DELETE') {
       return change({
-        ops: planDropField(col.name, fname),
+        ops: planDropFieldIn(col.name, col.mode, old),
         dryRun,
         confirm,
         status: 200,
@@ -582,6 +735,36 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       });
     }
     bodyObject(body);
+    // Moving a flex field of a hybrid collection into the table (ADR-023): a rewrite on its own.
+    const storageProblem = storageError(b.storage);
+    if (storageProblem) return validation(storageProblem);
+    if (b.storage !== undefined && b.storage !== (old.storage ?? 'typed')) {
+      if (col.mode !== 'hybrid') {
+        return validation(
+          `'${col.name}' is a ${col.mode ?? 'typed'} collection: storage applies to the fields of hybrid collections`
+        );
+      }
+      if (b.storage === 'flex') {
+        return validation(`field '${fname}' is stored in the table: moving a typed field to the flex part is not supported`);
+      }
+      if (owner) {
+        return validation(`'${fname}' is the key of relation '${owner.name}': change the relation instead`);
+      }
+      const others = ['name', 'type', 'nullable', 'unique', 'default', 'description', 'agent_hint'];
+      if (others.some((k) => k in b)) {
+        return validation('promoting a field to the table cannot be combined with other changes');
+      }
+      return change({
+        ops: planPromoteField(col.name, old),
+        dryRun,
+        confirm,
+        status: 200,
+        apply: () => {
+          delete old.storage;
+          return col;
+        }
+      });
+    }
     const next: Field = {
       ...old,
       name: typeof b.name === 'string' ? b.name : old.name,
@@ -592,9 +775,23 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     };
     const err = validateField(next);
     if (err) return validation(err);
+    if (owner) {
+      const structural =
+        next.name !== old.name ||
+        next.type !== old.type ||
+        next.nullable !== old.nullable ||
+        next.unique !== old.unique ||
+        JSON.stringify(next.default) !== JSON.stringify(old.default);
+      if (structural) {
+        return validation(`'${fname}' is the key of relation '${owner.name}': change the relation instead`);
+      }
+    }
     if (next.name !== old.name && col.fields.some((f) => f.name === next.name)) return validation(`duplicate field name '${next.name}'`);
+    if (next.name !== old.name && (col.relations ?? []).some((r) => r.name === next.name)) {
+      return validation(`'${next.name}' is already a relation of '${col.name}'`);
+    }
     return change({
-      ops: planPatchField(col.name, old, next),
+      ops: planPatchFieldIn(col.name, col.mode, old, next),
       dryRun,
       confirm,
       status: 200,
@@ -611,10 +808,213 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     });
   }
 
+  /* ------------------------------------------------------ relations (ADR-019) */
+
+  const relationsPath = /^\/schema\/collections\/([^/]+)\/relations$/.exec(path);
+  if (method === 'POST' && relationsPath) {
+    const col = collectionOf(decodeURIComponent(relationsPath[1]));
+    bodyObject(body);
+    const relation = normaliseRelation(b);
+    if ((col.relations ?? []).some((r) => r.name === relation.name)) {
+      return fail(409, 'conflict', `relation '${relation.name}' already exists on '${col.name}'`);
+    }
+    const problem = validateRelation(relation, {
+      source: col,
+      sourceName: col.name,
+      fields: col.fields,
+      collections: state.collections
+    });
+    if (problem) return validation(problem);
+    const key = keyField(relation);
+    const declared = key ? col.fields.find((f) => f.name === key) : undefined;
+    if (key && declared && (declared.type !== 'uuid' || (declared.default !== null && declared.default !== undefined))) {
+      return validation(`field '${key}' cannot be the key of relation '${relation.name}': it must be a uuid without a default`);
+    }
+    const adopt = declared !== undefined;
+    const rows = state.items[col.name]?.length ?? 0;
+    return change({
+      ops: planAddRelation(col.name, relation, { adopt }),
+      dryRun,
+      confirm,
+      status: 201,
+      precheck: () => {
+        if (relation.kind !== 'many_to_one') return;
+        if (relation.required && rows > 0) {
+          throw new HttpError(409, 'migration_failed', `cannot add a required relation to '${col.name}': the table has ${rows} rows`);
+        }
+        if (adopt && key) {
+          const known = new Set((state.items[relation.target] ?? []).map((i) => String(i.id)));
+          const dangling = (state.items[col.name] ?? []).some((i) => i[key] != null && !known.has(String(i[key])));
+          if (dangling) {
+            throw new HttpError(
+              409,
+              'migration_failed',
+              `cannot adopt '${key}': a row names an item of '${relation.target}' that does not exist`
+            );
+          }
+        }
+      },
+      apply: () => {
+        const saved: Relation = { ...relation, id: uuid() };
+        if (saved.kind === 'many_to_many') saved.junction = junctionName(col.name, saved.name);
+        col.relations = [...(col.relations ?? []), saved];
+        if (key && !adopt) {
+          col.fields.push({ ...keyFieldDef(relation), id: uuid() });
+          for (const item of state.items[col.name] ?? []) item[key] = null;
+        } else if (key && declared) {
+          declared.nullable = !relation.required;
+        }
+        if (saved.kind === 'many_to_many') {
+          for (const item of state.items[col.name] ?? []) item[saved.name] = [];
+        }
+        return col;
+      }
+    });
+  }
+
+  const relationPath = /^\/schema\/collections\/([^/]+)\/relations\/([^/]+)$/.exec(path);
+  if (relationPath && (method === 'PATCH' || method === 'DELETE')) {
+    const col = collectionOf(decodeURIComponent(relationPath[1]));
+    const rname = decodeURIComponent(relationPath[2]);
+    const before = (col.relations ?? []).find((r) => r.name === rname);
+    if (!before) return fail(404, 'not_found', `unknown relation '${rname}' on '${col.name}'`);
+    if (method === 'DELETE') {
+      return change({
+        ops: planDropRelation(col.name, before),
+        dryRun,
+        confirm,
+        status: 200,
+        apply: () => {
+          col.relations = (col.relations ?? []).filter((r) => r !== before);
+          const key = keyField(before);
+          if (key) {
+            const field = col.fields.find((f) => f.name === key);
+            if (field) field.nullable = true; // the column stays, as an ordinary uuid field
+          } else {
+            for (const item of state.items[col.name] ?? []) delete item[before.name];
+          }
+          return col;
+        }
+      });
+    }
+    bodyObject(body);
+    const patchKeys = ['on_delete', 'required', 'inverse', 'description', 'agent_hint'] as const;
+    if (!patchKeys.some((k) => k in b)) return validation('nothing to change');
+    const after: Relation = { ...before };
+    if ('on_delete' in b) after.on_delete = b.on_delete as Relation['on_delete'];
+    if ('required' in b) after.required = b.required === true;
+    for (const k of ['inverse', 'description', 'agent_hint'] as const) {
+      if (!(k in b)) continue;
+      const value = annotation(b[k]);
+      if (value) after[k] = value;
+      else delete after[k];
+    }
+    const problem = validateRelation(after, {
+      source: col,
+      sourceName: col.name,
+      fields: col.fields,
+      collections: state.collections,
+      existing: (col.relations ?? []).filter((r) => r !== before)
+    });
+    if (problem) return validation(problem);
+    const key = keyField(after);
+    return change({
+      ops: planUpdateRelation(col.name, before, after),
+      dryRun,
+      confirm,
+      status: 200,
+      precheck: () => {
+        if (!after.required || before.required || !key) return;
+        if ((state.items[col.name] ?? []).some((i) => i[key] == null)) {
+          throw new HttpError(
+            409,
+            'migration_failed',
+            `cannot make '${col.name}.${after.name}' required: a row has no ${key}`
+          );
+        }
+      },
+      apply: () => {
+        const next: Relation = { ...after, id: before.id, junction: before.junction };
+        col.relations = (col.relations ?? []).map((r) => (r === before ? next : r));
+        if (key) {
+          const field = col.fields.find((f) => f.name === key);
+          if (field) field.nullable = !next.required;
+        }
+        return col;
+      }
+    });
+  }
+
   const colPath = /^\/schema\/collections\/([^/]+)$/.exec(path);
   if (method === 'PATCH' && colPath) {
     const col = collectionOf(decodeURIComponent(colPath[1]));
-    const workflow = b.workflow;
+    const patchKeys = ['description', 'agent_hint', 'workflow', 'mode', 'infer_attributes', 'max_attributes'];
+    if (!patchKeys.some((k) => k in b)) {
+      return validation(
+        'nothing to change: give description, agent_hint, workflow, mode, infer_attributes and/or max_attributes'
+      );
+    }
+    const wantsFlex = b.infer_attributes !== undefined || b.max_attributes !== undefined;
+    if (wantsFlex && !hasFlexPart(col.mode)) {
+      return validation(
+        `'${col.name}' is a typed collection: infer_attributes and max_attributes only exist on flex and hybrid collections`
+      );
+    }
+    // The mode: only a flex collection can be promoted to typed, and only on its own (ADR-018).
+    if (b.mode !== undefined) {
+      if (b.mode !== 'typed' && b.mode !== 'flex' && b.mode !== 'hybrid') {
+        return validation(`unknown collection mode '${String(b.mode)}' (expected 'typed', 'flex' or 'hybrid')`);
+      }
+      if (b.mode !== (col.mode ?? 'typed')) {
+        if (col.mode !== 'flex' || b.mode !== 'typed') {
+          return validation(
+            `cannot change the mode of '${col.name}' from ${col.mode ?? 'typed'} to ${b.mode}: only a flex collection can be promoted to typed`
+          );
+        }
+        if (wantsFlex || 'description' in b || 'agent_hint' in b || 'workflow' in b) {
+          return validation('promoting a collection to typed cannot be combined with other changes');
+        }
+        return change({
+          ops: planPromoteCollection(col.name, col.fields),
+          dryRun,
+          confirm,
+          status: 200,
+          apply: () => {
+            col.mode = 'typed';
+            delete col.infer_attributes;
+            delete col.max_attributes;
+            return col;
+          }
+        });
+      }
+    }
+    if (b.infer_attributes !== undefined && typeof b.infer_attributes !== 'boolean') {
+      return validation('infer_attributes must be a boolean');
+    }
+    if (
+      b.max_attributes !== undefined &&
+      (!Number.isInteger(b.max_attributes) ||
+        (b.max_attributes as number) < 1 ||
+        (b.max_attributes as number) > MAX_ATTRIBUTES_LIMIT)
+    ) {
+      return validation(`max_attributes must be between 1 and ${MAX_ATTRIBUTES_LIMIT}`);
+    }
+    const infer = b.infer_attributes === undefined ? col.infer_attributes === true : b.infer_attributes === true;
+    const max =
+      b.max_attributes === undefined ? (col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES) : (b.max_attributes as number);
+    if (wantsFlex) {
+      const flexFields = col.fields.filter(isFlexField).length;
+      if (col.mode === 'flex' && col.fields.length > max) {
+        return validation(`a flex collection with max_attributes ${max} cannot declare ${col.fields.length} fields`);
+      }
+      if (col.mode === 'hybrid' && flexFields > max) {
+        return validation(`a hybrid collection with max_attributes ${max} cannot declare ${flexFields} flex fields`);
+      }
+    }
+    const flexChanged =
+      wantsFlex && (infer !== (col.infer_attributes === true) || max !== (col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES));
+    const annotationsChanged = 'description' in b || 'agent_hint' in b;
+    const workflow = b.workflow === undefined ? (col.workflow ?? 'none') : b.workflow;
     if (workflow !== 'none' && workflow !== 'draft_publish') return validation('Unknown workflow');
     const enable = workflow === 'draft_publish';
     const changed = workflow !== (col.workflow ?? 'none');
@@ -622,7 +1022,11 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       return validation('A field already uses a workflow field name');
     }
     return change({
-      ops: changed ? planWorkflow(col.name, enable) : [],
+      ops: [
+        ...(changed ? planWorkflow(col.name, enable) : []),
+        ...(flexChanged ? [planFlexOptions(col.name, infer, max)] : []),
+        ...(annotationsChanged ? [planAnnotations(col.name)] : [])
+      ],
       dryRun, confirm, status: 200,
       apply: () => {
         const managed = workflowFields();
@@ -636,14 +1040,39 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
             else delete row[f.name];
           }
         }
+        if (wantsFlex) {
+          col.infer_attributes = infer;
+          col.max_attributes = max;
+        }
+        if ('description' in b) {
+          const value = annotation(b.description);
+          if (value) col.description = value;
+          else delete col.description;
+        }
+        if ('agent_hint' in b) {
+          const value = annotation(b.agent_hint);
+          if (value) col.agent_hint = value;
+          else delete col.agent_hint;
+        }
         return col;
       }
     });
   }
   if (method === 'DELETE' && colPath) {
     const col = collectionOf(decodeURIComponent(colPath[1]));
+    const incoming = state.collections.flatMap((c) =>
+      c === col ? [] : (c.relations ?? []).filter((r) => r.target === col.name).map((r) => `${c.name}.${r.name}`)
+    );
+    if (incoming.length) {
+      return fail(409, 'conflict', `cannot drop '${col.name}': ${incoming.join(', ')} targets it`);
+    }
     return change({
-      ops: planDropCollection(col.name),
+      ops: [
+        ...(col.relations ?? [])
+          .filter((r) => r.kind === 'many_to_many')
+          .flatMap((r) => planDropRelation(col.name, r)),
+        ...planDropCollection(col.name)
+      ],
       dryRun,
       confirm,
       status: 200,
@@ -679,7 +1108,9 @@ function scopeFor(p: Principal, collection: string, action: PermissionAction): S
 }
 
 const allowedFields = (scope: Scope, c: Collection): string[] =>
-  scope !== 'admin' && scope.fields ? [...SYSTEM_FIELDS, ...scope.fields] : [...SYSTEM_FIELDS, ...c.fields.map((f) => f.name)];
+  scope !== 'admin' && scope.fields
+    ? [...SYSTEM_FIELDS, ...scope.fields]
+    : [...SYSTEM_FIELDS, ...c.fields.map((f) => f.name), ...listRelations(c).map((r) => r.name)];
 
 function scopeAst(scope: Scope, types: TypeMap): Ast | null {
   if (scope === 'admin' || !scope.filter || Object.keys(scope.filter).length === 0) return null;
@@ -719,6 +1150,26 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function invalidValue(field: string, message: string): never {
   return fail(400, 'invalid_value', `invalid value for field '${field}': ${message}`, { field });
+}
+
+/** The ids of a many-to-many value: unique uuids that name items of the target. */
+function relationList(r: Relation, value: unknown): string[] {
+  if (!Array.isArray(value)) invalidValue(r.name, 'expected a list of ids');
+  if (value.length > 1000) invalidValue(r.name, 'at most 1000 ids');
+  const ids = value.map((id) =>
+    typeof id === 'string' && UUID_RE.test(id) ? id.toLowerCase() : invalidValue(r.name, 'expected a list of uuids')
+  );
+  if (new Set(ids).size !== ids.length) invalidValue(r.name, 'the same item is linked twice');
+  for (const id of ids) {
+    if (!(state.items[r.target] ?? []).some((t) => t.id === id)) {
+      fail(400, 'invalid_reference', `field '${r.name}' names no item of '${r.target}'`, {
+        field: r.name,
+        relation: r.name,
+        target: r.target
+      });
+    }
+  }
+  return ids;
 }
 
 /** Convert one written value to its stored form, as the server does. */
@@ -778,13 +1229,14 @@ function prepareWrite(
   const row = raw as Record<string, unknown>;
   checkNoSystemFields(row);
   const allowed = new Set(allowedFields(scope, c));
+  const known = new Set([...c.fields.map((f) => f.name), ...listRelations(c).map((r) => r.name)]);
   for (const key of Object.keys(row)) {
-    if (!c.fields.some((f) => f.name === key)) fail(422, 'unknown_field', `unknown field '${key}' in collection '${c.name}'`);
+    if (!known.has(key)) fail(422, 'unknown_field', `unknown field '${key}' in collection '${c.name}'`);
     if (!allowed.has(key)) fail(403, 'field_not_allowed', `field '${key}' is not allowed (not in the role's allow-list)`, { field: key });
   }
   const presets = scope !== 'admin' && scope.presets ? (resolveDeep(scope.presets, ctx) as Record<string, unknown>) : {};
   for (const key of Object.keys(presets)) {
-    if (!c.fields.some((f) => f.name === key)) fail(422, 'unknown_field', `unknown field '${key}' in a preset`);
+    if (!known.has(key)) fail(422, 'unknown_field', `unknown field '${key}' in a preset`);
   }
   const merged = { ...row, ...presets };
   if (c.workflow === 'draft_publish') {
@@ -797,6 +1249,30 @@ function prepareWrite(
       if (f.default !== null && f.default !== undefined) out[f.name] = coerce(f, f.default);
       else if (!f.nullable) fail(422, 'missing_field', `field '${f.name}' is required`);
       else out[f.name] = null;
+    }
+  }
+  // Relations (ADR-019): the key of a many-to-one must name an item of the target; a
+  // many-to-many is the whole ordered id list, which replaces the links on update.
+  for (const r of relationsOf(c)) {
+    if (r.kind === 'many_to_many') {
+      if (r.name in merged) out[r.name] = relationList(r, merged[r.name]);
+      else if (!existing) out[r.name] = [];
+      continue;
+    }
+    const key = `${r.name}_id`;
+    if (key in out) {
+      const id = out[key];
+      if (id === null) {
+        if (r.required) invalidValue(key, 'this relation is required');
+      } else if (typeof id !== 'string' || !(state.items[r.target] ?? []).some((t) => t.id === id)) {
+        fail(400, 'invalid_reference', `field '${key}' names no item of '${r.target}'`, {
+          field: key,
+          relation: r.name,
+          target: r.target
+        });
+      }
+    } else if (!existing && r.required) {
+      fail(422, 'missing_field', `field '${key}' is required`);
     }
   }
   return out;
@@ -1533,7 +2009,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
       };
       applyAgentFields(agent, b);
       state.agents.push(agent);
-      return data(201, agent);
+      return data(201, withUsage(agent));
     }
     return null;
   }
@@ -1546,7 +2022,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
       if (Object.keys(b).length === 0) fail(400, 'invalid_operation', 'nothing to update');
       applyAgentFields(agent, b);
       agent.updated_at = nowIso();
-      return data(200, agent);
+      return data(200, withUsage(agent));
     }
     if (method === 'DELETE') {
       state.agents = state.agents.filter((a) => a !== agent);
@@ -1558,7 +2034,7 @@ function handleAgents(method: string, path: string, body: unknown, p: Principal)
   if ((sub === 'pause' || sub === 'resume') && method === 'POST' && !tokenId) {
     agent.status = sub === 'pause' ? 'paused' : 'active';
     agent.updated_at = nowIso();
-    return data(200, agent);
+    return data(200, withUsage(agent));
   }
   if (sub !== 'tokens') return null;
   if (!tokenId) {
@@ -1664,6 +2140,7 @@ const rpcResult = (id: unknown, result: unknown) => json(200, { jsonrpc: '2.0', 
 
 function handleMcp(method: string, path: string, body: unknown, p: Principal): Response | null {
   if (path !== '/mcp') return null;
+  state.requests++;
   if (method !== 'POST') return json(405, errorBody('method_not_allowed', 'the MCP endpoint takes POST requests'));
   const me = requireUser(p);
   const b = isObj(body) ? body : {};
@@ -1671,12 +2148,21 @@ function handleMcp(method: string, path: string, body: unknown, p: Principal): R
   const params = isObj(b.params) ? b.params : {};
   const answer = (res: Response) => res;
   const fromTool = (run: () => unknown): Response => {
+    const start = performance.now();
+    const record = (outcome: string) => {
+      state.calls.unshift({ at: new Date().toISOString(), summary: {
+        capability: String(params.name), outcome, duration_ms: Math.round(performance.now() - start)
+      } });
+      if (state.calls.length > 100) state.calls.pop();
+    };
     try {
       const value = run();
+      record('ok');
       return json(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, isError: false } });
     } catch (err) {
       const he = err instanceof EngineError ? err : err instanceof HttpError ? err : null;
       if (!he) throw err;
+      record(he.code);
       const error = { code: he.code, message: he.message, status: he.status, ...(he.details === undefined ? {} : { details: he.details }) };
       return json(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ error }) }], structuredContent: { error }, isError: true } });
     }
@@ -1752,6 +2238,9 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   const query = url.searchParams;
   const headers = new Headers(init?.headers);
 
+  if (method === 'GET' && path === '/metrics') {
+    return new Response(`contentera_mcp_requests_total{node="${state.nodeId}"} ${state.requests}\n`);
+  }
   if (method === 'GET' && path === '/health') return json(200, { status: 'ok' });
   if (method === 'GET' && path === '/ready') return json(200, { status: 'ready', node_id: state.nodeId, version: state.version });
 
@@ -1763,10 +2252,29 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
 
   const p = authenticate(headers);
 
+  if (method === 'GET' && path === '/activity') {
+    requireAdmin(p);
+    const since = query.get('since') ?? '';
+    const until = query.get('until') ?? '9999';
+    if (query.get('action') === 'capability.invoke') {
+      return data(200, state.calls.filter((c) => c.at >= since && c.at < until));
+    }
+    const count = state.engine.list(callerOf(p), { limit: Infinity }).filter((s) =>
+      s.author.kind === 'agent' && s.created_at >= since && s.created_at < until).length;
+    return data(200, [], { total_count: count });
+  }
+
   if (path.startsWith('/omni/')) {
     requireAdmin(p);
     if (method === 'GET' && path === '/omni/status') {
-      return data(200, { custom_http: true, access: { channels: true, create_channels: true, update_channels: true } });
+      return data(200, { custom_http: true, channels_needing_attention: 0, access: { channels: true, create_channels: true, update_channels: true, posts: true, create_posts: true, publish: true } });
+    }
+    if (method === 'GET' && path === '/omni/integrations') {
+      return data(200, Object.entries({ telegram: 4096, facebook: 63206, mastodon: 500, linkedin: 3000,
+        x: 280, zalo: 2000, youtube: 5000, tiktok: 2200, custom_http: 20000 }).map(([kind,max_text]) => ({
+          kind, max_text, max_caption: kind === 'telegram' ? 1024 : max_text,
+          can_delete: ['telegram','facebook','mastodon'].includes(kind)
+        })));
     }
     if (method === 'GET' && path === '/omni/channels') {
       const offset = Number(query.get('offset') ?? 0);
@@ -1778,6 +2286,62 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
       const row = {id:uuid(), name, kind, config, status:'active'};
       state.channels.push(row);
       return data(201, row);
+    }
+    const [, , resource, id, action] = path.split('/');
+    if (resource === 'channels' && method === 'PATCH') {
+      const channel = state.channels.find(c => c.id === id) ?? fail(404, 'not_found', 'Channel missing');
+      const patch = bodyObject(body);
+      if (patch.status) channel.status = patch.status;
+      return data(200, channel);
+    }
+    if (resource === 'posts') {
+      if (!id && method === 'GET') {
+        const start = Number(query.get('offset') ?? 0);
+        return data(200, state.posts.filter(p => !query.get('status') || p.status === query.get('status'))
+          .slice(start, start + Number(query.get('limit') ?? 50)));
+      }
+      if (!id && method === 'POST') {
+        const post = { ...bodyObject(body), id: uuid(), created_at: nowIso(), status: 'pending_approval', deliveries: [] } as unknown as Detail;
+        if (!post.body?.trim() || !post.channel_ids?.length) fail(422, 'invalid_value', 'Choose channels and enter a message');
+        state.posts.unshift(post);
+        return data(201, post);
+      }
+      const post = state.posts.find(p => p.id === id) ?? fail(404, 'not_found', 'Post missing');
+      if (method === 'PATCH' || action === 'approve' || action === 'reject') {
+        if (post.status !== 'pending_approval') fail(409, 'conflict', 'Post already reviewed');
+        const input = bodyObject(body);
+        if (method === 'PATCH') Object.assign(post, input);
+        else {
+          post.decision_note = String(input.note ?? '');
+          post.status = action === 'approve' ? 'approved' : 'rejected';
+          if (action === 'approve') post.deliveries = post.channel_ids.map(channel_id => ({
+            id: uuid(), channel_id, state: 'queued', attempt: 0
+          }));
+        }
+      }
+      if (action === 'cancel') {
+        post.status = 'cancelled';
+        for (const d of post.deliveries) if (d.state === 'queued') d.state = 'cancelled';
+      }
+      if (action === 'schedule') post.publish_at = bodyObject(body).publish_at as string | undefined;
+      for (const delivery of post.deliveries) {
+        if (delivery.state !== 'queued') continue;
+        delivery.next_attempt_at = post.publish_at;
+        if (!post.publish_at || Date.parse(post.publish_at) <= Date.now()) {
+          delivery.state = 'sent';
+          delivery.attempt++;
+        }
+      }
+      return data(200, post);
+    }
+    if (resource === 'deliveries') {
+      const delivery: Delivery = state.posts.flatMap(p => p.deliveries).find(d => d.id === id) ?? fail(404, 'not_found', 'Delivery missing');
+      if (action === 'cancel') delivery.state = 'cancelled';
+      if (action === 'unpublish') delivery.unpublished_at = nowIso();
+      if (action === 'retry') delivery.state = 'queued';
+      return data(200, { ...delivery, attempts: delivery.attempt ? [
+        { attempt: delivery.attempt, outcome: 'sent', node: state.nodeId, started_at: nowIso() }
+      ] : [] });
     }
     if (method === 'POST' && path.endsWith('/validate')) {
       const row = state.channels.find((c) => c.id === path.split('/')[3]);

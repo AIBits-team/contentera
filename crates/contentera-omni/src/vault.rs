@@ -32,11 +32,19 @@ struct KeyEntry {
     cipher: ChaCha20Poly1305,
 }
 
+/// Only the trusted server supplies this channel-specific backend.
+#[async_trait::async_trait]
+pub trait ChannelSecrets: Send + Sync {
+    async fn store_channel(&self, channel: Uuid, value: &Value) -> Result<i64>;
+    async fn load_channel(&self, channel: Uuid, revision: i64) -> Result<Value>;
+}
+
 /// The primary key plus any previous keys that may still decrypt old rows.
 #[derive(Clone)]
 pub struct Vault {
     primary: KeyEntry,
     previous: Vec<KeyEntry>,
+    channels: Option<std::sync::Arc<dyn ChannelSecrets>>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -99,7 +107,47 @@ impl Vault {
                     .map_err(|e| format!("a previous key {e}"))
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(Vault { primary, previous })
+        Ok(Vault {
+            primary,
+            previous,
+            channels: None,
+        })
+    }
+
+    pub fn with_channels(mut self, channels: std::sync::Arc<dyn ChannelSecrets>) -> Self {
+        self.channels = Some(channels);
+        self
+    }
+
+    pub(crate) fn managed(&self) -> bool {
+        self.channels.is_some()
+    }
+
+    pub(crate) async fn save(&self, id: Uuid, value: &Value) -> Result<String> {
+        match &self.channels {
+            Some(store) => Ok(format!(
+                "sm1.{id}.{}",
+                store.store_channel(id, value).await?
+            )),
+            None => self.seal(id, value),
+        }
+    }
+
+    pub(crate) async fn load(&self, id: Uuid, reference: &str) -> Result<Value> {
+        if !self.managed() && !reference.starts_with("sm1.") {
+            return self.open(id, reference);
+        }
+        let invalid = || OmniError::Vault("managed channel credentials unavailable".into());
+        let rev = reference
+            .strip_prefix(&format!("sm1.{id}."))
+            .and_then(|s| s.parse::<i64>().ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(invalid)?;
+        self.channels
+            .as_ref()
+            .ok_or_else(invalid)?
+            .load_channel(id, rev)
+            .await
     }
 
     /// Identifier of the primary key (safe to show).

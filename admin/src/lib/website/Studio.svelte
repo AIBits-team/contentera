@@ -1,0 +1,2267 @@
+<script lang="ts">
+  import { beforeNavigate } from '$app/navigation';
+  import { tick, untrack } from 'svelte';
+  import { api, describeError, type Item } from '../api';
+  import { library } from '../studio/media';
+  import { imageSource } from '../studio/content';
+  import Dialog from '../components/kit/Dialog.svelte';
+  import Environments from './Environments.svelte';
+  let environment = $state('');
+  import Checks from './Checks.svelte';
+  import Templates from './Templates.svelte';
+  import { insertSection, templatePage, type pageTemplates, type sections } from './templates';
+  import Board from './Board.svelte';
+  import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
+  import Library from './Library.svelte';
+  import Handles from './Handles.svelte';
+  import DesignControls from './DesignControls.svelte';
+  import ThemePanel from './ThemePanel.svelte';
+  import WidgetSettings from './WidgetSettings.svelte';
+  import { devices, type Device, type Appearance } from './responsive';
+  import Page from './Page.svelte';
+  import Assistant from './Assistant.svelte';
+  import {
+    collection,
+    summary,
+    parseSite,
+    editableSite,
+    makePage,
+    kinds,
+    section,
+    unreachable,
+    type Site,
+    type Block,
+    type Kind
+  } from './site';
+  import { loadSite, saveSite, checkCurrent, snapshots, type Loaded } from './storage';
+  let {
+    initial,
+    initialSite,
+    name,
+    close
+  }: { initial: Loaded | null; initialSite: Site; name: string; close: () => void } = $props();
+  type Step = { site: Site; r: number; c: number; part: number; pageId: string };
+  let future = $state.raw<Step[]>([]);
+  let auto = $state(true),
+    saving = $state(false),
+    autosaveError = $state(''),
+    savedAt = $state('');
+  let version = $state(0),
+    zoom = $state(100),
+    fit = $state(false),
+    nativeWidth = $state(false),
+    available = $state(0),
+    wide = $state(false);
+  let site = $state.raw(untrack(() => initialSite)),
+    loaded = $state.raw(untrack(() => initial)),
+    past = $state.raw<Step[]>([]);
+  let view = $state<'board' | 'editor' | 'test'>('board'),
+    origin = $state<'board' | 'editor'>('board'),
+    start = 0;
+  let visitor = $state<HTMLDivElement>();
+  let history = $state<number[]>([]),
+    index = $state(0),
+    part = $state(0),
+    device = $state<Device>('Desktop'),
+    drag = $state.raw<number | Kind | Block | number[] | null>(null);
+  const deviceWidth = $derived(
+    device === 'Phone' ? 390 : device === 'Tablet' ? 720 : (site.theme?.width ?? 1280)
+  );
+  const scale = $derived(fit && available ? Math.min(1, available / deviceWidth) : zoom / 100);
+  let mode = $state('A'),
+    tab = $state('Widgets'),
+    selected = $state(false),
+    settings = $state(false),
+    r = $state(0),
+    c = $state(0),
+    custom = $state('12'),
+    search = $state(''),
+    widgetName = $state('');
+  let typePopup = $state(false);
+  let layers = $state(true);
+  let inspector = $state(true);
+
+  function styleWidget(patch: Appearance | null) {
+    const responsive = { ...current.responsive };
+    if (patch) responsive[device] = { ...appearance, ...patch };
+    else delete responsive[device];
+    update(part, { ...current, responsive });
+  }
+  function showDesign() {
+    inspector = true;
+    tab = 'Design';
+    panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
+    settings = false;
+  }
+  function ask() {
+    settings = false;
+    if (!selected) {
+      const first = page.blocks.findIndex((b) => ['Text', 'Heading', 'Hero'].includes(b.kind));
+      choose(first < 0 ? part : first);
+      settings = false;
+    }
+    panel = 'ai';
+    void tick().then(() => document.querySelector<HTMLInputElement>('.designer input')?.focus());
+  }
+  function focusPart(i: number) {
+    choose(i);
+    panel = '';
+    void tick().then(() =>
+      document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
+    );
+  }
+  let mediaEntry = -1;
+  function starter(types: Kind[]) {
+    let first = 0;
+    change((s) => {
+      const p = s.pages[index],
+        { siblings, index: i, start, size } = rows(p.grids)[cell.r];
+      first = start + size;
+      siblings.splice(i + 1, 0, ...types.map(() => row([12], 1)));
+      p.blocks.splice(first, 0, ...types.map((k) => section(k)));
+    });
+    if (!error) {
+      choose(first);
+      panel = '';
+    }
+  }
+  function sharedPages(id: string) {
+    return site.pages.filter((p) => p.blocks.some((b) => b.settings?.shared === id));
+  }
+  function share() {
+    const id = current.settings?.shared ?? crypto.randomUUID();
+    const revision =
+      Math.max(
+        0,
+        ...site.pages.flatMap((p) =>
+          p.blocks.filter((b) => b.settings?.shared === id).map((b) => b.settings?.revision ?? 0)
+        )
+      ) + 1;
+    change((s) => {
+      for (const p of s.pages) {
+        const match =
+          p.id === page.id
+            ? part
+            : p.blocks.findIndex((b) =>
+                current.settings?.shared ? b.settings?.shared === id : b.kind === current.kind
+              );
+        const next = { ...current, settings: { ...current.settings, shared: id, revision } };
+        if (match >= 0) p.blocks[match] = next;
+        else if (!current.settings?.shared) {
+          if (current.kind === 'Header') {
+            p.grids.unshift(row([12], 1));
+            p.blocks.unshift(next);
+          } else {
+            p.grids.push(row([12], 1));
+            p.blocks.push(next);
+          }
+        }
+      }
+    });
+  }
+  function matches(name: string) {
+    return name.toLowerCase().includes(search.trim().toLowerCase());
+  }
+  function saveWidget() {
+    change((s) => {
+      s.widgets ??= [];
+      s.widgets.push({ name: widgetName, block: { ...current, action: undefined } });
+    });
+    if (!error) {
+      tab = 'Widgets';
+      widgetName = search = '';
+      settings = false;
+    }
+  }
+
+  const spans = $derived(custom.trim().split(/[ ,]+/).map(Number));
+  const page = $derived(site.pages[index]);
+  const layoutRows = $derived(rows(page.grids));
+  const entry = $derived(layoutRows[Math.min(r, layoutRows.length - 1)]);
+  const grid = $derived(entry.grid);
+  const cell = $derived(entry.group[Math.min(c, grid.counts.length - 1)]);
+  function pick(x: Cell) {
+    r = x.r;
+    c = x.c;
+    selected = settings = false;
+    const target = layoutRows[x.r].grid;
+    custom = deviceWidths(target);
+  }
+  function deviceWidths(target: typeof grid) {
+    const widths = device === 'Desktop' ? target.spans : (target[device] ?? target.spans);
+    return valid(widths) ? widths.join(' ') : target.spans.join(' ');
+  }
+  function choose(i: number) {
+    widgetName = '';
+    part = i;
+    pick(locate(page, i));
+    selected = true;
+    settings = mode === 'B' && tab !== 'Design';
+  }
+  function beginDrag(e: DragEvent, value: number | Kind | Block | number[]) {
+    drag = value;
+    e.dataTransfer?.setData('text/plain', String(value));
+  }
+  function insert(value: Kind | number | Block, x = cell, at?: number) {
+    let i = 0;
+    change((s) => {
+      i = place(s.pages[index], typeof value === 'string' ? section(value) : value, x, at);
+    });
+    if (!error) {
+      choose(i);
+      panel = '';
+      void tick().then(() =>
+        document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
+      );
+    }
+  }
+  function drop(x: Cell, at?: number) {
+    if (Array.isArray(drag)) inside(drag, x);
+    else if (drag !== null) insert(drag, x, at);
+    drag = null;
+  }
+  function inside(widths: number[], x = cell) {
+    let pos = 0;
+    change((s) => (pos = nest(s.pages[index].grids, x, widths)));
+    if (!error) {
+      pick(layoutRows[pos].group[0]);
+      tab = 'Widgets';
+    }
+  }
+  function adjust(pos: number, widths: number[]) {
+    change((s) => {
+      const target = rows(s.pages[index].grids)[pos].grid;
+      if (device === 'Desktop') resize(target, widths);
+      else if (widths.length === target.spans.length) target[device] = widths;
+      else throw Error('Change the number of columns on Desktop.');
+    });
+    if (!error) pick(layoutRows[pos].group[0]);
+  }
+  function layout(widths: number[], replace = false) {
+    if (replace) {
+      adjust(cell.r, widths);
+      return;
+    }
+    let pos = 0;
+    change((s) => {
+      const grids = s.pages[index].grids;
+      const { siblings, index: i } = rows(grids)[cell.r];
+      const next = row(widths);
+      siblings.splice(i + 1, 0, next);
+      pos = rows(grids).findIndex((x) => x.grid === next);
+    });
+    if (!error) {
+      pick(layoutRows[pos].group[0]);
+      tab = 'Widgets';
+    }
+  }
+  function reorder(to: number) {
+    let pos = 0;
+    change((s) => (pos = shiftRow(s.pages[index], cell.r, to)));
+    if (!error) pick(layoutRows[pos].group[0]);
+  }
+  function unlink(p: Site['pages'][number], i: number) {
+    p.links.splice(i, 1);
+    for (const b of p.blocks)
+      if (b.action === i) delete b.action;
+      else if (b.action !== undefined && b.action > i) b.action--;
+  }
+  function float(node: HTMLElement) {
+    const anchor = node.parentElement!;
+    function position() {
+      const box = anchor.getBoundingClientRect();
+      const bounds = anchor.closest('.canvas')!.getBoundingClientRect();
+      const left = node.querySelector('.options')
+        ? box.right + node.offsetWidth + 12 < bounds.right
+          ? box.right + 8
+          : box.left - node.offsetWidth - 8 > bounds.left
+            ? box.left - node.offsetWidth - 8
+            : box.left
+        : box.left;
+      node.style.left = Math.max(bounds.left + 4, Math.min(left, bounds.right - node.offsetWidth - 4)) + 'px';
+      const top = bounds.top + (anchor.closest('.canvas')?.querySelector('.tools')?.clientHeight ?? 52);
+      const y = box.top - 42 >= top ? box.top - 42 : Math.max(top, box.top + 30);
+      node.style.top = Math.max(top, Math.min(y, bounds.bottom - node.offsetHeight - 6)) + 'px';
+      node.style.visibility = box.bottom < bounds.top + 48 || box.top > bounds.bottom ? 'hidden' : 'visible';
+    }
+    const observer = new ResizeObserver(position);
+    observer.observe(node);
+    observer.observe(anchor);
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    position();
+    return {
+      destroy() {
+        observer.disconnect();
+        window.removeEventListener('scroll', position, true);
+        window.removeEventListener('resize', position);
+      }
+    };
+  }
+
+  let dialog = $state(''),
+    panel = $state(''),
+    error = $state(''),
+    notice = $state(''),
+    busy = $state(false);
+  let source = $state(0),
+    link = $state(-1),
+    dest = $state(''),
+    label = $state(''),
+    path = $state(''),
+    title = $state(''),
+    preview = $state(0);
+  let images = $state<Item[]>([]),
+    versions = $state.raw<Awaited<ReturnType<typeof snapshots>>>([]);
+  const current = $derived(page.blocks[part]);
+  const appearance = $derived(current.responsive?.[device] ?? {});
+  const dirty = $derived(!loaded || JSON.stringify(site) !== JSON.stringify(loaded.site));
+  const pending = $derived(loaded && (!loaded.published || loaded.version > 0));
+  $effect(() => {
+    if (
+      environment ||
+      !auto ||
+      !loaded ||
+      !dirty ||
+      saving ||
+      busy ||
+      dialog ||
+      autosaveError ||
+      view === 'test'
+    )
+      return;
+    const draft = site,
+      original = loaded;
+    const id = setTimeout(async () => {
+      saving = true;
+      try {
+        const saved = await saveSite(draft, name, original);
+        if (JSON.stringify(saved.site) !== JSON.stringify(draft))
+          throw Error('Another revision is available. Reopen the site before saving.');
+        loaded = saved;
+        savedAt = new Date().toLocaleTimeString();
+      } catch (e) {
+        autosaveError = e instanceof Error ? e.message : describeError(e);
+        auto = false;
+      } finally {
+        saving = false;
+      }
+    }, 3500);
+    return () => clearTimeout(id);
+  });
+  function currentStep(): Step {
+    return { site, r, c, part, pageId: page.id };
+  }
+  function addTemplate(item: (typeof sections)[number]) {
+    const parent = layoutRows
+      .slice(0, cell.r + 1)
+      .filter((n) => n.siblings === page.grids)
+      .at(-1)!;
+    const offset = parent.start + parent.size;
+    change((next) => insertSection(next.pages[index], item, parent.index + 1, offset));
+    if (!error) focusPart(offset);
+  }
+  function createTemplate(item: (typeof pageTemplates)[number], title: string, path: string) {
+    change((next) => {
+      const connected = templatePage(item, title, path, next.pages.length, name);
+      next.pages.push(connected);
+      next.pages[index].links.push({ label: title, to: connected.id });
+      connected.links.push({ label: page.name, to: page.id });
+    });
+    if (!error) edit(site.pages.length - 1);
+  }
+  function revisionName(action: string) {
+    switch (action) {
+      case 'item.create':
+        return 'Created';
+      case 'item.update':
+        return 'Edited';
+      case 'item.publish':
+        return 'Published';
+      case 'item.unpublish':
+        return 'Unpublished';
+      default:
+        return action.replace(/^item\./, '').replaceAll('_', ' ');
+    }
+  }
+  function toggleScreen() {
+    if (wide) {
+      wide = false;
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    } else {
+      wide = true;
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }
+  function resizeView(amount: number) {
+    zoom = Math.max(25, Math.min(200, Math.round(scale * 100) + amount));
+    if (fit) nativeWidth = true;
+    fit = false;
+  }
+  beforeNavigate((n) => {
+    if (busy || saving || (dirty && !window.confirm('Leave without saving your website changes?')))
+      n.cancel();
+  });
+  function exit() {
+    if (saving) return;
+    if (!dirty || window.confirm('Discard unsaved changes and return to websites?')) close();
+  }
+  function apply(next: Site, merge = false) {
+    if (busy) return;
+    try {
+      const checked = editableSite(next);
+      if (!merge || future.length) past = [...past.slice(-29), currentStep()];
+      future = [];
+      site = checked;
+      normalize();
+      error = '';
+      dialog = '';
+      notice = '';
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  function normalize() {
+    index = Math.max(0, Math.min(index, site.pages.length - 1));
+    part = Math.min(part, page.blocks.length - 1);
+  }
+  function change(edit: (s: Site) => void) {
+    const next = parseSite(site);
+    try {
+      edit(next);
+    } catch (e) {
+      error = String(e);
+      return;
+    }
+    apply(next);
+  }
+  function undo(redo = false) {
+    if (busy || view === 'test') return;
+    const step = (redo ? future : past).at(-1);
+    if (!step) return;
+    if (redo) {
+      past = [...past, currentStep()];
+      future = future.slice(0, -1);
+    } else {
+      future = [...future, currentStep()];
+      past = past.slice(0, -1);
+    }
+    site = step.site;
+    index = Math.max(
+      0,
+      site.pages.findIndex((p) => p.id === step.pageId)
+    );
+    selected = settings = false;
+    panel = '';
+    r = step.r;
+    c = step.c;
+    part = step.part;
+    normalize();
+    custom = deviceWidths(grid);
+    notice = redo ? 'Redone' : 'Undone';
+    error = '';
+  }
+  async function task(fn: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    error = '';
+    notice = '';
+    try {
+      await fn();
+    } catch (e) {
+      error = e instanceof Error ? e.message : describeError(e);
+    } finally {
+      busy = false;
+    }
+  }
+  function save() {
+    if (saving) return;
+    void task(async () => {
+      loaded = await saveSite(site, name, loaded);
+      site = loaded.site;
+      autosaveError = '';
+      savedAt = '';
+      normalize();
+      notice = 'Draft saved';
+    });
+  }
+  function publish() {
+    void task(async () => {
+      if (saving || !loaded || dirty || !loaded.canPublish) return;
+      await checkCurrent(loaded);
+      await api.transitionItem(collection, loaded.id, 'publish', loaded.version);
+      loaded = await loadSite(loaded.id);
+      site = loaded.site;
+      dialog = '';
+      notice = 'Published';
+    });
+  }
+  function edit(i: number) {
+    index = i;
+    part = 0;
+    r = c = 0;
+    selected = settings = false;
+    search = widgetName = '';
+    custom = deviceWidths(page.grids[0]);
+    tab = 'Widgets';
+    view = 'editor';
+    void tick().then(() => document.querySelector('.canvas')?.scrollTo(0, 0));
+    panel = '';
+  }
+  function openPage(i = -1) {
+    source = i;
+    title = i < 0 ? '' : site.pages[i].name;
+    path = i < 0 ? '' : site.pages[i].path;
+    dialog = 'page';
+    error = '';
+  }
+  function submitPage() {
+    const next = parseSite(site);
+    if (source < 0) {
+      const p = makePage(title.trim(), path.trim(), next.pages.length);
+      next.pages.push(p);
+      next.pages[index].links.push({ label: title.trim(), to: p.id });
+    } else {
+      next.pages[source].name = title.trim();
+      next.pages[source].path = path.trim();
+    }
+    apply(next);
+    if (!error && source < 0) {
+      if (view === 'editor') edit(next.pages.length - 1);
+      else index = next.pages.length - 1;
+    }
+  }
+  let bindButton = false;
+  function connect(i: number, j = -1, to?: string, bind = false) {
+    bindButton = bind;
+    source = i;
+    link = j;
+    const p = site.pages[i];
+    label = p.links[j]?.label ?? 'Learn more';
+    dest = to ?? p.links[j]?.to ?? site.pages.find((q) => q.id !== p.id)?.id ?? '';
+    dialog = 'link';
+    error = '';
+  }
+  function submitLink() {
+    change((s) => {
+      const links = s.pages[source].links;
+      if (bindButton && link < 0) s.pages[source].blocks[part].action = links.length;
+      links[link < 0 ? links.length : link] = { label: label.trim(), to: dest };
+    });
+  }
+  function move(i: number, j: number) {
+    if (i < 0 || j < 0 || j >= page.blocks.length || i === j) return;
+    change((s) => {
+      const blocks = s.pages[index].blocks;
+      blocks.splice(j, 0, blocks.splice(i, 1)[0]);
+    });
+    choose(j);
+  }
+  function update(i: number, b: Block, merge = false) {
+    const next = parseSite(site);
+    next.pages[index].blocks[i] = b;
+    apply(next, merge);
+  }
+  function add(kind: Kind) {
+    insert(kind);
+  }
+  function test() {
+    origin = view === 'board' ? 'board' : 'editor';
+    start = index;
+    history = [];
+    if (origin === 'board') index = 0;
+    part = 0;
+    r = c = 0;
+    selected = settings = false;
+    view = 'test';
+    panel = '';
+  }
+  function media(i = -1) {
+    mediaEntry = i;
+    void task(async () => {
+      images = (
+        await api.listItems(library, {
+          limit: 24,
+          fields: ['id', 'thumbnail', 'filename'],
+          sort: ['-created_at']
+        })
+      ).data;
+      dialog = 'image';
+    });
+  }
+  function showHistory() {
+    void task(async () => {
+      if (loaded) versions = await snapshots(loaded.id);
+      version = preview = 0;
+      dialog = 'history';
+    });
+  }
+</script>
+
+<svelte:document
+  onfullscreenchange={() => {
+    if (!document.fullscreenElement) wide = false;
+  }}
+/>
+<svelte:window
+  onbeforeunload={(event) => {
+    if (saving || dirty) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }}
+  ondragend={() => (drag = null)}
+  onkeydown={(e) => {
+    if (dialog || busy || document.querySelector('dialog[open]')) return;
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.key.toLowerCase() === 'z' &&
+      view !== 'test' &&
+      e.target instanceof Element &&
+      !e.target.closest('input,textarea,select,[contenteditable]')
+    ) {
+      e.preventDefault();
+      undo(e.shiftKey);
+      return;
+    }
+    if (e.key === 'Escape' && !dialog) {
+      if (wide) {
+        toggleScreen();
+        return;
+      }
+      if (panel) panel = '';
+      else if (settings) settings = false;
+      else selected = false;
+    }
+  }}
+/>
+{#snippet properties()}
+  <strong>{current.kind} settings</strong>
+  {#if current.kind === 'Button'}
+    <label>
+      Page action<select
+        value={current.action ?? ''}
+        onchange={(e) =>
+          update(part, {
+            ...current,
+            action: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
+          })}
+      >
+        <option value="">Choose an action</option>{#each page.links as l, i (i)}<option value={i}>
+            {l.label}
+          </option>{/each}
+      </select>
+    </label>
+    <button onclick={() => connect(index, current.action ?? -1, undefined, true)}>
+      {current.action === undefined ? 'Add link' : 'Edit link'}
+    </button>
+  {:else}
+    <label>
+      {current.kind === 'Image' ? 'Image title' : 'Heading'}<input
+        value={current.heading}
+        maxlength="240"
+        onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
+      />
+    </label>
+    {#if !['Image', 'Heading'].includes(current.kind)}<label>
+        {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea
+          rows={current.kind === 'HTML and CSS' ? 10 : 3}
+          value={current.text}
+          onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
+      </label>{/if}
+  {/if}
+  <WidgetSettings block={current} save={(b) => update(part, b)} {media} />
+  {#if current.kind === 'Header' || current.kind === 'Footer'}
+    <button onclick={() => (dialog = 'share')}>
+      {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
+    </button>
+    {#if current.settings?.shared}<button
+        onclick={() =>
+          update(part, {
+            ...current,
+            settings: { ...current.settings, shared: undefined, revision: undefined }
+          })}
+      >
+        Detach
+      </button>{/if}
+  {/if}
+  <label>
+    Background<input
+      type="color"
+      value={current.color}
+      onchange={(e) =>
+        update(part, {
+          ...current,
+          color: e.currentTarget.value,
+          settings: { ...current.settings, override: true }
+        })}
+    />
+  </label>
+  {#if site.theme}<button
+      onclick={() =>
+        update(part, {
+          ...current,
+          color: '#ffffff',
+          settings: { ...current.settings, override: false }
+        })}
+    >
+      Use theme background
+    </button>{/if}
+  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card'].includes(current.kind)}<button onclick={() => media()}>
+      Choose cover
+    </button>
+    {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
+        Default cover
+      </button>{/if}{/if}
+  <label>
+    Move to<select
+      value={locate(page, part).r + '-' + locate(page, part).c}
+      onchange={(e) => {
+        const [a, b] = e.currentTarget.value.split('-').map(Number);
+        insert(part, cells(page.grids)[a][b]);
+      }}
+    >
+      {#each cells(page.grids).flat() as x (x.r + '-' + x.c)}<option value={x.r + '-' + x.c}>
+          Grid {x.r + 1} · Cell {x.c + 1}
+        </option>{/each}
+    </select>
+  </label>
+  <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
+  <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
+  <button
+    disabled={page.blocks.length === 1}
+    onclick={() => {
+      change((s) => remove(s.pages[index], part));
+      selected = settings = false;
+    }}
+  >
+    Remove
+  </button>
+{/snippet}
+{#snippet toolbar()}
+  <Handles value={appearance} save={styleWidget} />
+  <div class="floating" class:dragging={drag !== null} use:float>
+    <div class="quick">
+      <button onclick={() => (settings = !settings)} aria-expanded={settings}>⚙ Settings</button>
+      <button aria-label="Design selected widget" onclick={showDesign}>Design</button>
+      {#if ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<button
+          aria-label="Format text"
+          aria-expanded={typePopup}
+          onclick={() => {
+            typePopup = !typePopup;
+            settings = false;
+          }}
+        >
+          Aa
+        </button>{/if}
+      {#if mode !== 'C'}
+        <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}>↑</button>
+        <button
+          aria-label="Move down"
+          disabled={part === page.blocks.length - 1}
+          onclick={() => move(part, part + 1)}
+        >
+          ↓
+        </button>
+        <button
+          onclick={() =>
+            insert(
+              {
+                ...current,
+                settings: current.settings
+                  ? { ...current.settings, shared: undefined, revision: undefined }
+                  : undefined
+              },
+              locate(page, part),
+              part + 1
+            )}
+        >
+          Copy
+        </button>
+      {/if}
+      <button onclick={ask}>✦ AI</button>
+      <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}>×</button>
+    </div>
+    {#if typePopup && !settings && ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<div
+        class="types"
+      >
+        {#key part}<DesignControls
+            inline
+            block={current}
+            value={appearance}
+            save={styleWidget}
+            change={(b) => update(part, b)}
+          />{/key}
+      </div>{/if}
+    {#if settings}
+      <div class="options">
+        {@render properties()}
+        <button class="primary" onclick={() => (settings = false)}>Done</button>
+      </div>{/if}
+  </div>
+{/snippet}
+
+<div class="studio" class:wideview={wide}>
+  <header>
+    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites">C</button>
+    {#if view === 'editor'}<button
+        onclick={() => {
+          view = 'board';
+          part = 0;
+          r = c = 0;
+          selected = settings = false;
+          panel = '';
+        }}
+      >
+        ← Map
+      </button>{/if}
+    {#if view === 'editor'}<b class="name">{name}</b><select
+        class="switcher"
+        aria-label="Current page"
+        value={index}
+        onchange={(e) => edit(+e.currentTarget.value)}
+      >
+        {#each site.pages as item, i (item.id)}<option value={i}>{item.name}</option>{/each}
+      </select>{:else}<b class="name">{view === 'board' ? name : page.name}</b>{/if}
+    <small class="wide" role="status">
+      {saving
+        ? 'Saving…'
+        : dirty
+          ? 'Unsaved'
+          : pending
+            ? savedAt
+              ? 'Saved ' + savedAt
+              : 'Draft saved'
+            : 'Published'}
+    </small>
+    <div class="actions">
+      {#if view === 'test'}
+        <button
+          onclick={() => {
+            index = start;
+            view = origin;
+          }}
+        >
+          Exit preview
+        </button>
+      {:else}
+        <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo">↶</button>
+        <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo">↷</button>
+        {#if loaded}<label class="autosave">
+            <input
+              type="checkbox"
+              disabled={saving || busy}
+              checked={auto}
+              onchange={(e) => {
+                auto = e.currentTarget.checked;
+                autosaveError = '';
+              }}
+            />Autosave
+          </label>{/if}
+        <button disabled={busy} onclick={() => (dialog = 'checks')}>Checks</button>
+        {#if loaded}<button disabled={busy || saving} onclick={showHistory}>History</button>{/if}
+        {#if loaded}<button
+            disabled={busy || saving}
+            onclick={() => {
+              auto = false;
+              environment = 'Preview';
+            }}
+          >
+            Preview
+          </button>
+          <button disabled={busy || saving} onclick={() => (environment = 'Live site')}>
+            Live site
+          </button>{/if}
+        <button disabled={busy} onclick={test}>▷ Test flow</button>
+        {#if dirty}<button class="primary" disabled={busy || saving} onclick={save}>Save draft</button>
+        {:else if pending}<button
+            class="primary"
+            disabled={busy}
+            onclick={() => {
+              preview = 0;
+              dialog = 'review';
+            }}
+          >
+            Review
+          </button>
+        {:else if loaded}<a href={'/sites/' + loaded.id} target="_blank" rel="noreferrer">
+            Public site ↗
+          </a>{/if}
+      {/if}
+    </div>
+  </header>
+  {#if autosaveError}<div class="error" role="alert">
+      Autosave paused. {autosaveError} Your changes are still on the canvas.
+    </div>{/if}
+  {#if error && !dialog}<div class="error" role="alert">
+      {error}<button onclick={() => (error = '')}>Dismiss</button>
+    </div>{/if}
+  {#if busy || notice}<div class="notice" role="status">{busy ? 'Working…' : notice}</div>{/if}
+  <div inert={busy} class="stage">
+    {#if view === 'board'}
+      <Board
+        {site}
+        current={index}
+        pick={(i) => (index = i)}
+        open={edit}
+        settings={openPage}
+        {connect}
+        move={(i, x, y) =>
+          change((s) => {
+            s.pages[i].x = x;
+            s.pages[i].y = y;
+          })}
+      />
+      <div class="bar">
+        <div class="wide">
+          <strong>Website flow</strong><small>
+            {site.pages.length} pages · Drag cards to arrange, drag + to connect
+          </small>
+        </div>
+        <select aria-label="Current page" bind:value={index}>
+          {#each site.pages as p, i (i)}<option value={i}>{p.name}</option>{/each}
+        </select>
+        <button onclick={() => connect(index)}>Connect</button>
+        <button onclick={() => edit(index)}>Edit page</button>
+        <button class="primary" onclick={() => openPage()}>＋ Page</button>
+      </div>
+      <Assistant {site} scope={null} {apply} add={() => openPage()} />
+    {:else if view === 'editor'}
+      <div class="work" class:collapsed={!layers} class:expanded={!inspector}>
+        <nav class="rail" aria-label="Studio shortcuts">
+          <button
+            title="Layers"
+            aria-label="Toggle layers"
+            aria-pressed={layers}
+            onclick={() => (layers = !layers)}
+          >
+            ▱
+          </button>
+          {#each ['Widgets', 'Layout', 'Design', 'Theme'] as tool, i (tool)}<button
+              title={tool}
+              aria-label={'Open ' + tool}
+              aria-pressed={inspector && tab === tool}
+              onclick={() => {
+                showDesign();
+                tab = tool;
+              }}
+            >
+              {['＋', '▦', '◩', '◉'][i]}
+            </button>{/each}
+          <button title="Assistant" aria-label="Open assistant" onclick={ask}>✦</button>
+        </nav>
+        {#if layers || panel === 'layers'}
+          <aside class="pages" class:open={panel === 'layers'}>
+            <button class="mobile" onclick={() => (panel = '')}>Close</button>
+            <div class="sideheading">
+              <strong>Pages</strong><button aria-label="Add page" onclick={() => openPage()}>＋</button>
+            </div>
+            {#each site.pages as item, i (item.id)}
+              <button class="pagepick" aria-pressed={i === index} onclick={() => edit(i)}>{item.name}</button>
+            {/each}
+            <hr />
+            <strong>Layers</strong>
+            {#snippet branches(pos: number)}
+              {@const node = layoutRows[pos]}
+              <details open class="branch">
+                <summary>
+                  {mode === 'C'
+                    ? 'Grid ' + (pos + 1) + ' · ' + node.grid.spans.join(' / ')
+                    : node.group.length > 1
+                      ? node.group.length + ' columns'
+                      : (page.blocks[node.start]?.kind ?? 'Empty section')}
+                </summary>
+                {#each node.group as slot (slot.c)}
+                  {#if node.group.length > 1 || !slot.count}<button
+                      class="cellpick"
+                      onclick={() => {
+                        pick(slot);
+                        panel = 'style';
+                        inspector = true;
+                        tab = 'Widgets';
+                      }}
+                    >
+                      Column {slot.c + 1}
+                      {slot.count ? '' : '· Add widget'}
+                    </button>{/if}
+                  {#each page.blocks.slice(slot.start, slot.start + slot.count) as b, k (k)}
+                    {@const i = slot.start + k}
+                    <div class="layer" class:chosen={selected && part === i}>
+                      <button
+                        draggable="true"
+                        ondragstart={(e) => beginDrag(e, i)}
+                        ondragover={(e) => e.preventDefault()}
+                        ondrop={(e) => {
+                          e.preventDefault();
+                          if (typeof drag === 'number') move(drag, i);
+                          drag = null;
+                        }}
+                        onclick={() => {
+                          focusPart(i);
+                          panel = '';
+                        }}
+                      >
+                        <span title={b.heading}>⠿ {b.kind} · {b.heading.slice(0, 18)}</span>
+                      </button>
+                      <button
+                        aria-label={'Move section ' + (i + 1) + ' up'}
+                        disabled={!i}
+                        onclick={() => move(i, i - 1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        aria-label={'Move section ' + (i + 1) + ' down'}
+                        disabled={i === page.blocks.length - 1}
+                        onclick={() => move(i, i + 1)}
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  {/each}
+                  {#each slot.children as child (child)}{@render branches(child)}{/each}
+                {/each}
+              </details>
+            {/snippet}
+            {#each layoutRows as node, pos (pos)}
+              {#if node.siblings === page.grids}{@render branches(pos)}{/if}
+            {/each}
+          </aside>
+        {/if}
+        <div class="canvas">
+          <div class="tools">
+            <button onclick={() => (dialog = 'templates')}>Templates</button>
+            <button
+              aria-label="Pages and layers"
+              aria-pressed={layers}
+              onclick={() => {
+                if (wide || matchMedia('(max-width:920px)').matches) panel = 'layers';
+                else layers = !layers;
+              }}
+            >
+              ☰
+            </button>
+            <label>
+              Editing tools<select
+                bind:value={mode}
+                onchange={(e) => {
+                  settings = false;
+                  layers = e.currentTarget.value !== 'B';
+                  inspector = true;
+                  panel = '';
+                }}
+              >
+                <option value="A">A · Visual Studio</option><option value="B">
+                  B · Guided Builder
+                </option><option value="C"> C · Advanced Designer </option>
+              </select>
+            </label>
+
+            <button onclick={() => (dialog = 'section')}>＋ Section</button>
+            {#each devices as option (option)}<button
+                aria-pressed={device === option}
+                onclick={() => {
+                  device = option;
+                  custom = deviceWidths(grid);
+                }}
+              >
+                {option}
+              </button>{/each}
+            <button
+              aria-label="Toggle inspector"
+              aria-pressed={inspector}
+              onclick={() => {
+                if (wide || matchMedia('(max-width:920px)').matches) panel = 'style';
+                else inspector = !inspector;
+              }}
+            >
+              ☷
+            </button>
+          </div>
+          <div class="viewport" bind:clientWidth={available}>
+            <div
+              class="zoom"
+              style:zoom={scale}
+              style:width={(fit || nativeWidth
+                ? deviceWidth
+                : Math.min(available || deviceWidth, deviceWidth)) + 'px'}
+              style:--inverse={1 / scale}
+            >
+              <Page
+                theme={site.theme}
+                {page}
+                {index}
+                advanced={mode === 'C'}
+                dragging={drag !== null}
+                active={selected ? part : -1}
+                select={choose}
+                {toolbar}
+                {adjust}
+                pick={(x) => {
+                  pick(x);
+                  if (!x.count && !x.children.length) {
+                    tab = 'Widgets';
+                    inspector = true;
+                    panel = 'style';
+                  }
+                }}
+                start={beginDrag}
+                {drop}
+                target={cell.r + '-' + cell.c}
+                {update}
+                {device}
+                editLink={(i) => connect(index, i)}
+              />
+            </div>
+          </div>
+          <div class="dock" class:obscured={settings || drag !== null}>
+            <div class="zoomtools">
+              <button
+                aria-pressed={!layers && !inspector}
+                onclick={() => {
+                  layers = inspector = !layers && !inspector;
+                  panel = '';
+                  settings = false;
+                }}
+              >
+                Focus
+              </button>
+              <button aria-label="Zoom out" disabled={scale <= 0.25} onclick={() => resizeView(-10)}>
+                −
+              </button>
+              <button
+                aria-label="Reset zoom"
+                onclick={() => {
+                  nativeWidth = false;
+                  zoom = 100;
+                  fit = false;
+                }}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+              <button aria-label="Zoom in" disabled={scale >= 2} onclick={() => resizeView(10)}>＋</button>
+              <button aria-pressed={fit} onclick={() => (fit = true)}>Fit</button>
+              <button
+                aria-label={wide ? 'Exit fullscreen' : 'Fullscreen'}
+                title={wide ? 'Exit fullscreen' : 'Fullscreen'}
+                onclick={toggleScreen}
+              >
+                {wide ? '↙' : '⛶'}
+              </button>
+            </div>
+            <button class="ask" onclick={ask}>✦ Ask AI</button>
+          </div>
+        </div>
+        {#if panel === 'ai'}
+          <div class="designer">
+            <button aria-label="Close assistant" onclick={() => (panel = '')}>×</button>
+            {#key page.id + ':' + part + device}<Assistant
+                {device}
+                {site}
+                scope={{ page: page.id, index: part }}
+                {apply}
+                add={() => openPage()}
+              />{/key}
+          </div>
+        {/if}
+        {#if inspector || panel === 'style'}
+          <aside class="inspector" class:open={panel === 'style'}>
+            <button class="mobile" onclick={() => (panel = '')}>Close</button>
+
+            {#if mode === 'B'}
+              <div class="guide">
+                <strong>Build your page</strong>
+                <button
+                  onclick={() => {
+                    layers = true;
+                    panel = 'layers';
+                  }}
+                >
+                  1 · Choose a page
+                </button>
+                <button onclick={() => (tab = 'Layout')}>2 · Add a layout</button>
+                <button onclick={() => (tab = 'Widgets')}>3 · Insert a widget</button>
+                <button onclick={showDesign}>4 · Style the selection</button>
+                <button onclick={ask}>5 · Refine with AI</button>
+                <button onclick={test}>6 · Preview website</button>
+              </div>
+            {/if}
+            <div class="tabs">
+              {#each ['Layout', 'Widgets', 'Design', 'Theme'] as t (t)}<button
+                  aria-pressed={tab === t}
+                  onclick={() => (tab = t)}
+                >
+                  {t}
+                </button>{/each}
+            </div>
+            {#if mode === 'C'}<strong>
+                Grid {cell.r + 1} · Cell {cell.c + 1} · {grid.spans.join(' / ')}
+              </strong>{/if}
+            {#if tab === 'Design'}
+              {#if selected}
+                <strong>{current.kind} · {device}</strong>
+                <small>Only this device changes. Text and images are shared.</small>
+                {#key page.id + part + device + current.kind}<DesignControls
+                    block={current}
+                    value={appearance}
+                    save={styleWidget}
+                    change={(b) => update(part, b)}
+                  />{/key}
+                {#if ['Heading', 'Text', 'Hero', 'Articles', 'Newsletter', 'Button'].includes(current.kind)}
+                  <label>
+                    {current.kind === 'Button' ? 'Button' : 'Heading'} size (px)<input
+                      type="number"
+                      min="10"
+                      max="112"
+                      placeholder="Auto"
+                      value={appearance.size ?? ''}
+                      onchange={(e) =>
+                        styleWidget({
+                          size: e.currentTarget.value ? Number(e.currentTarget.value) : undefined
+                        })}
+                    />
+                  </label>
+                {/if}
+                <label>
+                  Space above (px)<input
+                    type="number"
+                    min="0"
+                    max="160"
+                    value={appearance.space ?? 0}
+                    onchange={(e) => styleWidget({ space: Number(e.currentTarget.value) })}
+                  />
+                </label>
+                {#if current.kind !== 'Image'}
+                  <label>
+                    Alignment<select
+                      value={appearance.align ?? 'left'}
+                      onchange={(e) => styleWidget({ align: e.currentTarget.value as Appearance['align'] })}
+                    >
+                      {#each ['left', 'center', 'right'] as a (a)}<option value={a}>{a}</option>{/each}
+                    </select>
+                  </label>
+                  {#if current.kind !== 'Button'}<label>
+                      Text color<input
+                        type="color"
+                        value={appearance.ink ?? site.theme?.ink ?? '#19372e'}
+                        onchange={(e) => styleWidget({ ink: e.currentTarget.value })}
+                      />
+                    </label>{/if}
+                {/if}
+                <button onclick={() => styleWidget(null)}>Reset {device} styles</button>
+                {#if !settings}
+                  <details class="shared" open>
+                    <summary>Content · all devices</summary>
+                    {@render properties()}
+                  </details>
+                {/if}
+              {:else}<small>Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
+            {:else if tab === 'Theme'}<ThemePanel
+                value={site.theme}
+                save={(v) => change((s) => (s.theme = v))}
+              />{:else if tab === 'Layout'}
+              <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
+              <div class="tiles">
+                {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
+                  <button
+                    draggable="true"
+                    ondragstart={(e) => beginDrag(e, widths)}
+                    onclick={() => layout(widths)}
+                  >
+                    <span class="diagram">
+                      {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
+                    </span>{widths.join(' / ')}
+                  </button>{/each}
+              </div>
+              {#if device !== 'Desktop'}
+                <strong>{device} layout</strong>
+                <small>
+                  Choose custom columns to enable resize handles. Adding and moving widgets affects all
+                  devices.
+                </small>
+                <button onclick={() => adjust(cell.r, grid.spans.slice())}>Use desktop proportions</button>
+                <button
+                  onclick={() =>
+                    adjust(
+                      cell.r,
+                      grid.spans.map(() => 12)
+                    )}
+                >
+                  Stack vertically
+                </button>
+                <button
+                  onclick={() => {
+                    const d = device;
+                    if (d !== 'Desktop') {
+                      change((s) => {
+                        delete rows(s.pages[index].grids)[cell.r].grid[d];
+                      });
+                      custom = deviceWidths(grid);
+                    }
+                  }}
+                >
+                  Reset {device} columns
+                </button>
+              {/if}
+              <small>
+                {device === 'Desktop'
+                  ? 'Changing the number of columns resets tablet and phone proportions.'
+                  : 'Resize the current grid to change only this device.'}
+              </small>
+              <label>Column widths<input bind:value={custom} /></label><small>
+                Use up to six whole numbers totaling 12.
+              </small>
+              <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
+              <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
+              <button
+                disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
+                onclick={() => layout(spans, true)}
+              >
+                Resize current grid
+              </button>
+              <label>
+                Spacing (all devices) · {grid.gap}px<input
+                  type="range"
+                  min="0"
+                  max="64"
+                  value={grid.gap}
+                  onchange={(e) =>
+                    change(
+                      (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
+                    )}
+                />
+              </label>
+              <button disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
+              <button
+                disabled={entry.index === entry.siblings.length - 1}
+                onclick={() => reorder(entry.index + 1)}
+              >
+                Move grid down
+              </button>
+              <button
+                onclick={() => {
+                  change((s) => rows(s.pages[index].grids)[cell.r].siblings.splice(entry.index, 1));
+                  pick(cells(page.grids)[0][0]);
+                }}
+                disabled={grid.counts.some(Boolean) || !!grid.children}
+              >
+                Remove empty grid
+              </button>
+            {:else}
+              <label>
+                Widget library<input type="search" placeholder="Search widgets" bind:value={search} />
+              </label>
+              <small>Drag to a cell or click to insert here.</small>
+              <Library {search} {page} {insert} {beginDrag} {starter} />
+              <strong>Saved widgets</strong>
+              <small>
+                Reusable copies for this site. Page links are set separately. Published definitions are
+                public.
+              </small>
+              {#each site.widgets ?? [] as w, i (i)}{#if matches(w.name)}
+                  <div class="layer">
+                    <button
+                      draggable="true"
+                      ondragstart={(e) => beginDrag(e, w.block)}
+                      onclick={() => insert(w.block)}
+                    >
+                      {w.name}
+                    </button>
+                    <button
+                      aria-label={'Rename ' + w.name}
+                      onclick={() => {
+                        const name = window.prompt('Widget name', w.name);
+                        if (name) change((s) => (s.widgets![i].name = name));
+                      }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      aria-label={'Remove ' + w.name}
+                      onclick={() => {
+                        if (window.confirm('Remove this template? Existing copies will stay.'))
+                          change((s) => s.widgets!.splice(i, 1));
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                {/if}{:else}<small>Open widget settings to save your first template.</small>{/each}
+              {#if !kinds.some(matches) && !site.widgets?.some((w) => matches(w.name))}<small>
+                  No matching widgets
+                </small>{/if}
+            {/if}
+            <hr />
+            <strong>Page actions</strong>
+            {#each page.links as l, i (i)}<button onclick={() => connect(index, i)}>
+                {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
+              </button>{/each}
+            <button onclick={() => connect(index)}>＋ Link</button>
+            <small>
+              The first action appears on the first section. A newsletter section can show the second action.
+            </small>
+          </aside>
+        {/if}
+      </div>
+    {:else}
+      <div class="visit" bind:this={visitor}>
+        <div class="tools">
+          <button
+            disabled={!history.length}
+            onclick={() => {
+              index = history.at(-1)!;
+              history = history.slice(0, -1);
+              visitor?.scrollTo(0, 0);
+            }}
+          >
+            ← Back
+          </button>
+          <small>{[...history, index].map((i) => site.pages[i].name).join(' → ')}</small>
+          <button
+            onclick={() => {
+              index = 0;
+              history = [];
+              visitor?.scrollTo(0, 0);
+            }}
+          >
+            Start over
+          </button>
+        </div>
+        <Page
+          theme={site.theme}
+          {page}
+          {index}
+          follow={(id) => {
+            history = [...history, index];
+            index = site.pages.findIndex((p) => p.id === id);
+            visitor?.scrollTo(0, 0);
+          }}
+        />
+      </div>
+    {/if}
+  </div>
+</div>
+{#if environment && loaded}<Environments
+    {loaded}
+    {site}
+    {index}
+    initial={environment}
+    close={() => (environment = '')}
+  />{/if}
+{#if dialog}
+  <Dialog
+    open
+    title={{
+      page: source < 0 ? 'Add a connected page' : 'Page settings',
+      link: 'Connect from ' + site.pages[source]?.name,
+      share: 'Review shared component',
+      section: 'Add a section',
+      image: 'Choose a cover',
+      review: 'Review website',
+      checks: 'Website checks',
+      templates: 'Template library',
+      history: 'Revision history'
+    }[dialog] ?? 'Website'}
+    size={['review', 'templates', 'history'].includes(dialog) ? 'lg' : 'md'}
+    onclose={() => {
+      if (!busy) {
+        dialog = '';
+        error = '';
+      }
+    }}
+  >
+    {#if error}<p role="alert">{error}</p>{/if}
+    {#if dialog === 'templates'}
+      <Templates {site} {index} brand={name} insert={addTemplate} create={createTemplate} />
+    {:else if dialog === 'checks'}
+      <Checks
+        {site}
+        {index}
+        open={(finding) => {
+          dialog = '';
+          edit(finding.page);
+          device = finding.device ?? 'Desktop';
+          focusPart(finding.part);
+          if (finding.target === 'title') openPage(finding.page);
+          else if (finding.target === 'map') {
+            panel = '';
+            view = 'board';
+          } else if (finding.target === 'insert') {
+            inspector = true;
+            tab = 'Widgets';
+            panel = 'style';
+          } else if (finding.target === 'layout') {
+            inspector = true;
+            tab = 'Layout';
+            panel = 'style';
+          } else showDesign();
+        }}
+      />
+    {:else if dialog === 'share'}
+      <p>
+        Update the {current.kind} on {(current.settings?.shared
+          ? sharedPages(current.settings.shared)
+          : site.pages
+        )
+          .map((p) => p.name)
+          .join(', ')}. {current.settings?.shared
+          ? 'Detached copies stay unchanged.'
+          : 'The first existing ' + current.kind + ' on each page will be replaced.'} Each page keeps its own links.
+      </p>
+      <Page page={{ ...page, blocks: [current], grids: [row([12], 1)] }} {index} theme={site.theme} />
+      <button class="primary" onclick={share}>Apply shared component</button>
+    {:else if dialog === 'page'}
+      <label>Page name<input maxlength="60" bind:value={title} /></label>
+      <label>Page path<input placeholder="/about" disabled={source === 0} bind:value={path} /></label>
+      {#if source < 0}<p>Add a link from {page.name}.</p>{/if}
+      <button class="primary" onclick={submitPage}>{source < 0 ? 'Create page' : 'Save settings'}</button>
+      {#if source > 0}<button
+          onclick={() => {
+            const id = site.pages[source].id;
+            change((s) => {
+              s.pages.splice(source, 1);
+              for (const p of s.pages)
+                for (let j = p.links.length - 1; j >= 0; j--) if (p.links[j].to === id) unlink(p, j);
+            });
+          }}
+        >
+          Remove page and its links
+        </button>{/if}
+    {:else if dialog === 'link'}
+      {#if link < 0}{#each site.pages[source].links as l, i (i)}<button onclick={() => connect(source, i)}>
+            {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
+          </button>{/each}{/if}
+      <label>Button or action<input maxlength="60" bind:value={label} /></label>
+      <label>
+        Destination<select bind:value={dest}>
+          {#each site.pages as p, i (i)}{#if source !== i}<option value={p.id}>{p.name}</option>{/if}{/each}
+        </select>
+      </label>
+      {#if !dest}<p>Create another page first.</p>{/if}
+      <button class="primary" disabled={!dest} onclick={submitLink}>
+        {link < 0 ? 'Add connection' : 'Update link'}
+      </button>
+      {#if link >= 0}<button onclick={() => change((s) => unlink(s.pages[source], link))}>
+          Remove link
+        </button>{/if}
+    {:else if dialog === 'section'}
+      {#each kinds as kind, k (k)}<button onclick={() => add(kind)}>{kind}</button>{/each}
+    {:else if dialog === 'image'}
+      <p>Recent library images. Visitors need public read access to the selected image.</p>
+      {#each images as image, k (k)}{#if imageSource(image.thumbnail)}<button
+            onclick={() =>
+              mediaEntry < 0
+                ? update(part, { ...current, image: image.id })
+                : update(part, {
+                    ...current,
+                    settings: {
+                      ...current.settings,
+                      entries: current.settings?.entries?.map((v, i) =>
+                        i === mediaEntry ? { ...v, image: image.id } : v
+                      )
+                    }
+                  })}
+          >
+            <img src={image.thumbnail} width="92" alt={String(image.filename)} />
+          </button>{/if}{:else}<p>No images available.</p>{/each}
+    {:else if dialog === 'history'}
+      {#if versions.length}
+        {@const snapshot = versions[version].site}
+        {@const before = site.pages.findIndex((p) => p.id === snapshot.pages[preview].id)}
+        <label>
+          Revision<select bind:value={version} onchange={() => (preview = 0)}>
+            {#each versions as rev, k (k)}<option value={k}>
+                {revisionName(rev.action)} · {new Date(rev.at).toLocaleString()}
+              </option>{/each}
+          </select>
+        </label>
+        <label>
+          Compare page<select bind:value={preview}>
+            {#each snapshot.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
+          </select>
+        </label>
+        <ul>
+          {#each summary(site, snapshot) as item, k (k)}<li>{item}</li>{:else}<li>
+              Identical to your current site
+            </li>{/each}
+        </ul>
+        <div class="compare">
+          <div>
+            <b>Current canvas</b>{#if before >= 0}<Page
+                theme={site.theme}
+                page={site.pages[before]}
+                index={before}
+              />{:else}<p>Page not present</p>{/if}
+          </div>
+          <div>
+            <b>Selected revision</b><Page
+              theme={snapshot.theme}
+              page={snapshot.pages[preview]}
+              index={preview}
+            />
+          </div>
+        </div>
+        <p>Restoring replaces the entire canvas and pauses autosave. Review it before saving a draft.</p>
+        <button
+          class="primary"
+          onclick={() => {
+            auto = false;
+            apply(snapshot);
+            index = preview;
+            r = c = part = 0;
+            settings = selected = false;
+            panel = '';
+            custom = deviceWidths(grid);
+          }}
+        >
+          Restore to canvas
+        </button>
+      {:else}<p>No restorable snapshots available.</p>{/if}
+    {:else if dialog === 'review' && loaded}
+      <p>
+        Publishing replaces all pages and routes together. The public role needs read access to this published
+        website.
+      </p>
+      {#each unreachable(site) as p, k (k)}<p>Not reachable from Home · {p.name}</p>{/each}
+      {#if loaded.published}<ul>
+          {#each summary(loaded.published, site) as change, k (k)}<li>{change}</li>{/each}
+        </ul>{/if}
+      <select aria-label="Review page" bind:value={preview}>
+        {#each site.pages as p, i (i)}<option value={i}>{p.name}</option>{/each}
+      </select>
+      <div class="compare">
+        {#if loaded.published}
+          {@const before = loaded.published.pages.findIndex((p) => p.id === site.pages[preview].id)}
+          {#if before >= 0}<div>
+              <b>Published</b><Page
+                theme={loaded.published.theme}
+                page={loaded.published.pages[before]}
+                index={before}
+              />
+            </div>{/if}
+        {/if}
+        <div><b>Saved draft</b><Page theme={site.theme} page={site.pages[preview]} index={preview} /></div>
+      </div>
+      {#if loaded.canPublish}<button class="primary" disabled={busy} onclick={publish}>
+          Publish website
+        </button>{:else}<p>A publisher can approve this website.</p>{/if}
+    {/if}
+  </Dialog>
+{/if}
+
+<style>
+  .tabs,
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin: 12px 0;
+  }
+  .tiles button,
+  .tabs button {
+    padding: 9px 3px;
+    font-size: 13px;
+  }
+  .tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tabs button {
+    font-size: 12px;
+  }
+  .tiles button[draggable] {
+    cursor: grab;
+  }
+  .diagram {
+    display: flex;
+    gap: 3px;
+    margin: 4px;
+  }
+  .diagram i {
+    height: 22px;
+    border-radius: 3px;
+    background: var(--accent);
+    opacity: 0.5;
+  }
+  .tabs button[aria-pressed='true'],
+  .tools button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .floating.dragging {
+    pointer-events: none;
+    visibility: hidden !important;
+  }
+  .floating {
+    zoom: var(--inverse, 1);
+    position: fixed;
+    z-index: 9;
+    color: var(--text);
+    font: 14px system-ui;
+    max-width: calc(100vw - 32px);
+  }
+  .quick {
+    display: flex;
+    background: #252541;
+    border-radius: 10px;
+    box-shadow: 0 6px 22px #10102c33;
+  }
+  .quick button {
+    background: transparent;
+    color: white;
+    border: 0;
+    padding: 8px;
+  }
+  .quick button:hover {
+    background: #494569;
+  }
+  .options {
+    width: min(270px, 80vw);
+    max-height: 45vh;
+    overflow: auto;
+    background: var(--surface);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    padding: 14px;
+    box-shadow: 0 12px 36px #12173233;
+  }
+  .options label {
+    display: block;
+    margin: 10px 0;
+  }
+  .options :is(input, textarea, select),
+  aside :is(input, select) {
+    width: 100%;
+  }
+  .tools {
+    flex-wrap: wrap;
+  }
+
+  .studio {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+  }
+  header,
+  .bar,
+  .tools,
+  .actions,
+  .layer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  header {
+    padding: 13px 21px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .brand {
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 800;
+    font-size: 20px;
+    padding: 6px 12px;
+  }
+  .actions {
+    margin-left: auto;
+  }
+  .stage,
+  .canvas {
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--text-muted) 23%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 17px 17px;
+  }
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .bar {
+    position: absolute;
+    left: 20px;
+    right: 20px;
+    top: 14px;
+    pointer-events: none;
+  }
+  .bar > * {
+    pointer-events: auto;
+  }
+  .bar .wide {
+    margin-right: auto;
+  }
+  .bar strong {
+    font-size: 20px;
+  }
+  .bar select {
+    width: auto;
+    max-width: 170px;
+    min-width: 0;
+  }
+  .bar button {
+    white-space: nowrap;
+  }
+  .work {
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr) 278px;
+    height: 100%;
+  }
+  aside {
+    background: var(--surface);
+    padding: 18px;
+    overflow: auto;
+    border: 1px solid var(--border);
+  }
+  aside label {
+    display: block;
+    margin-block: 12px;
+  }
+  aside > button {
+    font-size: 13px;
+    width: 100%;
+    margin: 5px 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .layer {
+    margin: 6px 0;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .layer button {
+    padding: 4px;
+    font-size: 13px;
+    border: 0;
+    background: transparent;
+  }
+  .layer button:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    margin-right: auto;
+    cursor: grab;
+  }
+  .chosen {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 18px 0;
+  }
+  input[type='color'] {
+    width: 100%;
+    height: 38px;
+    padding: 4px;
+  }
+  .canvas,
+  .visit {
+    padding: 0 24px 80px;
+    overflow: auto;
+    height: 100%;
+  }
+  .visit {
+    max-width: 1200px;
+    margin: auto;
+  }
+  .tools {
+    justify-content: space-between;
+    padding: 14px 0;
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 10;
+  }
+  small {
+    display: block;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .error,
+  .notice {
+    padding: 6px 16px;
+    background: var(--surface-2);
+  }
+  .error {
+    color: var(--danger-fg);
+  }
+  .compare {
+    display: flex;
+    gap: 10px;
+    margin: 12px 0;
+  }
+  .compare > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .mobile {
+    display: none;
+  }
+
+  .work.collapsed {
+    grid-template-columns: minmax(0, 1fr) 278px;
+  }
+  .work.expanded {
+    grid-template-columns: 228px minmax(0, 1fr);
+  }
+  .work.expanded.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .work aside {
+    padding: 14px;
+  }
+  .sideheading,
+  .guide {
+    display: flex;
+    gap: 5px;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .guide {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 12px;
+  }
+  .guide button,
+  .pagepick,
+  .cellpick,
+  .branch summary {
+    text-align: left;
+    font-size: 13px;
+  }
+  .branch {
+    margin: 10px 0 0 4px;
+    border-left: 1px solid var(--border);
+    padding-left: 6px;
+  }
+  .branch summary {
+    cursor: pointer;
+    padding: 6px;
+    color: var(--text-muted);
+  }
+  .pagepick {
+    border-color: transparent;
+  }
+  .pagepick[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+  .layer button:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+  }
+  .cellpick {
+    padding: 4px 6px;
+    border: none;
+    color: var(--text-muted);
+  }
+  .work .tools {
+    justify-content: center;
+    gap: 4px;
+  }
+  .tools button,
+  .tools label,
+  .tools label select {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .tools label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0;
+    padding: 0;
+  }
+  .ask {
+    position: sticky;
+    bottom: 12px;
+    display: block;
+    margin: 20px 0 0 auto;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    z-index: 8;
+    border-radius: 24px;
+    padding: 12px 22px;
+  }
+  .designer {
+    position: absolute;
+    bottom: 24px;
+    right: 294px;
+    z-index: 15;
+    width: min(365px, 94vw);
+    max-height: 80%;
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 18px;
+    box-shadow: 0 12px 48px #10122844;
+  }
+  .expanded .designer {
+    right: 14px;
+  }
+  .designer > button {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    padding: 3px 9px;
+  }
+  .designer :global(.agent) {
+    height: auto;
+  }
+  .quick {
+    flex-wrap: wrap;
+  }
+  .canvas .ask {
+    border: none;
+    box-shadow: var(--shadow);
+  }
+  .canvas .ask:hover {
+    background: var(--accent);
+    filter: brightness(1.08);
+  }
+  .designer button {
+    font-size: 13px;
+  }
+  .tools label select {
+    max-width: 158px;
+  }
+  .work .guide button:hover,
+  .work .pagepick:hover {
+    background: var(--surface-2);
+  }
+  .work .inspector .shared :is(input, select, textarea) {
+    max-width: 100%;
+  }
+  .shared {
+    font-size: 13px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+  }
+  .shared summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .shared button {
+    font-size: 12px;
+    white-space: normal;
+    padding: 6px;
+  }
+  .shared textarea {
+    width: 100%;
+  }
+  .inspector input[type='color'] {
+    height: 40px;
+  }
+  @media (max-width: 920px) {
+    .designer {
+      right: 3vw;
+    }
+    .work aside.open {
+      z-index: 16;
+      display: block;
+    }
+
+    .wide,
+    .name {
+      display: none;
+    }
+    .work {
+      display: block;
+    }
+    .mobile {
+      display: inline-block;
+    }
+    aside {
+      display: none;
+    }
+    aside.open {
+      display: flex;
+      flex-direction: column;
+      position: absolute;
+      inset: 12% 0 0;
+      z-index: 4;
+      box-shadow: 0 -5px 30px #0002;
+    }
+    .bar {
+      inset: 12px 6px auto;
+      gap: 4px;
+    }
+    .bar button,
+    header button,
+    .tools button {
+      padding: 7px 6px;
+      font-size: 12px;
+    }
+    header {
+      padding: 9px 6px;
+      gap: 5px;
+    }
+    .actions {
+      gap: 4px;
+    }
+    .canvas,
+    .visit {
+      padding: 0 8px 80px;
+    }
+    .compare {
+      display: block;
+    }
+  }
+
+  .viewport {
+    min-width: 0;
+  }
+  .zoom {
+    margin: auto;
+  }
+  .dock {
+    position: sticky;
+    left: 0;
+    bottom: 12px;
+    z-index: 8;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    margin-top: 20px;
+    pointer-events: none;
+  }
+  .dock.obscured {
+    visibility: hidden;
+  }
+  .dock .ask {
+    position: static;
+    margin: 0;
+    pointer-events: auto;
+  }
+  .zoomtools {
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    border: 1px solid var(--border);
+    pointer-events: auto;
+  }
+  .zoomtools button {
+    font-size: 13px;
+    border: none;
+    padding: 7px;
+  }
+  .zoomtools button[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+  .autosave {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .wideview .work {
+    display: block;
+  }
+  .wideview .work aside {
+    display: none;
+  }
+  .wideview .work aside.open {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(320px, 95vw);
+    z-index: 18;
+  }
+  .wideview .work .inspector.open {
+    left: auto;
+    right: 0;
+  }
+  .wideview .mobile {
+    display: inline-block;
+  }
+  header,
+  .actions {
+    flex-wrap: wrap;
+  }
+  @media (max-width: 920px) {
+    .actions {
+      gap: 3px;
+    }
+    .autosave {
+      font-size: 11px;
+    }
+    .dock .ask {
+      font-size: 12px;
+      padding: 8px;
+    }
+    .zoomtools button {
+      padding: 5px;
+    }
+  }
+  .switcher {
+    width: auto;
+    max-width: 145px;
+  }
+  .rail {
+    display: none;
+  }
+  @media (min-width: 921px) {
+    .work {
+      position: relative;
+      padding-left: 46px;
+      box-sizing: border-box;
+    }
+    .work .rail {
+      display: flex;
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 46px;
+      align-items: center;
+      flex-direction: column;
+      background: var(--surface);
+      gap: 8px;
+      padding-top: 12px;
+    }
+    .rail button {
+      font-size: 19px;
+      padding: 4px;
+      width: 36px;
+      height: 36px;
+      border: 0;
+    }
+    .rail button[aria-pressed='true'] {
+      background: #6651cc;
+      color: white;
+    }
+    .wideview .rail {
+      display: none;
+    }
+    .wideview .work {
+      padding: 0;
+    }
+  }
+  .types {
+    background: var(--surface);
+    color: var(--text);
+    max-height: 38vh;
+    overflow: auto;
+    padding: 12px;
+    width: min(285px, 80vw);
+    box-shadow: var(--shadow);
+    border-radius: 12px;
+  }
+</style>

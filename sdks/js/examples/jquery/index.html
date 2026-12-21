@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Articles</title></head>
+  <body>
+    <main><h1>Articles</h1><p role="status"></p><ul></ul><button>Refresh</button></main>
+    <script src="./jquery.min.js"></script>
+    <script src="./contentera.global.js"></script>
+    <script>
+      const client = Contentera.createClient({ url: '/api' });
+      const query = Contentera.watchQuery(
+        options => client.items('web_posts').list({ fields: ['title'] }, options),
+        ({ data, loading, error }) => {
+          $('button').prop('disabled', loading);
+          $('[role=status]').text(error ? error.message : loading ? 'Loading…' : '');
+          $('ul').empty();
+          for (const post of data || []) $('<li>').text(post.title).appendTo('ul');
+        }
+      );
+      $('button').on('click', query.refresh);
+    </script>
+  </body>
+</html>

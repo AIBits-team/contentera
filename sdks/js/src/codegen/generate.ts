@@ -73,6 +73,7 @@ export function parseSchema(input: unknown): SchemaSnapshot {
       seenFields.add(fl.name);
       return {
         name: fl.name,
+        ...(fl.storage === 'typed' || fl.storage === 'flex' ? { storage: fl.storage } : {}),
         type: fl.type as FieldType,
         nullable: fl.nullable === undefined ? true : fl.nullable === true,
         unique: fl.unique === true,
@@ -80,7 +81,7 @@ export function parseSchema(input: unknown): SchemaSnapshot {
       };
     });
     const collection: SchemaCollection = { name, fields };
-    if (c.mode === 'flex' || c.mode === 'typed') collection.mode = c.mode;
+    if (c.mode === 'flex' || c.mode === 'typed' || c.mode === 'hybrid') collection.mode = c.mode;
     return collection;
   });
 
@@ -99,12 +100,13 @@ function jsdoc(indent: string, text: string): string {
   return `${indent}/** ${text.replaceAll('*/', '*\\/').replaceAll(/[\r\n]+/g, ' ')} */`;
 }
 
-function fieldDoc(field: SchemaField): string | undefined {
+function fieldDoc(field: SchemaField, mode: SchemaCollection['mode']): string | undefined {
   const parts: string[] = [];
   if (field.unique) parts.push('Unique.');
   if (field.default !== null && field.default !== undefined) {
     parts.push(`Default: ${JSON.stringify(field.default)}.`);
   }
+  if (mode === 'hybrid' && field.storage) parts.push(`Storage: ${field.storage}.`);
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
@@ -132,15 +134,16 @@ export function generateTypes(input: SchemaSnapshot, options: GenerateOptions = 
       .sort((a, b) => compareCodePoints(a.name, b.name));
 
     // Item as read
-    const flexNote = collection.mode === 'flex' ? ' Stored in the flex (EAV) database.' : '';
-    out.push(jsdoc('', `A row of the \`${collection.name}\` collection.${flexNote}`));
+    const storageNote = collection.mode === 'hybrid' ? ' Hybrid storage (typed and flex fields).'
+      : collection.mode === 'flex' ? ' Stored in the flex (EAV) database.' : '';
+    out.push(jsdoc('', `A row of the \`${collection.name}\` collection.${storageNote}`));
     out.push(`export interface ${typeNames.item} {`);
     for (const s of SYSTEM_FIELDS) {
       out.push(jsdoc('  ', s.doc));
       out.push(`  ${s.name}: ${s.type};`);
     }
     for (const fl of fields) {
-      const doc = fieldDoc(fl);
+      const doc = fieldDoc(fl, collection.mode);
       if (doc) out.push(jsdoc('  ', doc));
       out.push(`  ${propertyKey(fl.name)}: ${valueType(fl)};`);
     }
@@ -150,7 +153,7 @@ export function generateTypes(input: SchemaSnapshot, options: GenerateOptions = 
     out.push(jsdoc('', `Input of \`create\` for \`${collection.name}\`.`));
     out.push(`export interface ${typeNames.create} {`);
     for (const fl of fields) {
-      const doc = fieldDoc(fl);
+      const doc = fieldDoc(fl, collection.mode);
       if (doc) out.push(jsdoc('  ', doc));
       const optional = fl.nullable || hasDefault(fl);
       out.push(`  ${propertyKey(fl.name)}${optional ? '?' : ''}: ${valueType(fl)};`);

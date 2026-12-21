@@ -279,10 +279,7 @@ impl Reads for ServerBackend {
             .map_err(|e| ToolError::internal(e.to_string()))?;
         req.extensions_mut()
             .insert(crate::extract::Preauthenticated(who.clone()));
-        let resp = rest
-            .oneshot(req)
-            .await
-            .map_err(|e| ToolError::internal(e.to_string()))?;
+        let Ok(resp) = rest.oneshot(req).await;
         let status = resp.status();
         let bytes = axum::body::to_bytes(resp.into_body(), 16 << 20)
             .await

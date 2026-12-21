@@ -9,6 +9,7 @@
   import { live } from '#lib/stores/live.svelte.ts';
 
   const name = $derived(page.params.collection ?? '');
+  const listUrl = $derived('/content/' + name + page.url.search);
   const id = $derived(page.params.id ?? '');
   const collection = $derived(live.schema?.collections.find((c) => c.name === name));
 
@@ -55,24 +56,26 @@
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href="/content/{name}">{name}</a> <span aria-hidden="true">/</span> <span aria-current="page">Edit item</span>
+  <a href={listUrl}>← {name.replaceAll('_',' ')}</a>
+  {#if item && collection}<a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
 </nav>
-<h1>Edit {name} item</h1>
+<h1>Edit entry</h1>
 
 {#if loading && !item}
   <p class="muted" role="status">Loading…</p>
 {:else if createdUnreadable}
   <Alert tone="ok" testid="created-unreadable">
-    The item was created. Your role may not read it back, so it cannot be shown here. <a href="/content/{name}">Back to {name}</a>
+    The item was created. Your role may not read it back, so it cannot be shown here. <a href={listUrl}>Back to {name}</a>
   </Alert>
 {:else if notFound}
-  <Alert tone="danger">This item does not exist, or you may not see it. <a href="/content/{name}">Back to {name}</a></Alert>
+  <Alert tone="danger">This item does not exist, or you may not see it. <a href={listUrl}>Back to {name}</a></Alert>
 {:else if error}
   <Alert tone="danger">{error}</Alert>
 {:else if item && collection}
+
   {#if collection.workflow === 'draft_publish'}
     {#key JSON.stringify([name, id, collection.mode])}
-      <WorkflowEditor {collection} {item} onback={() => goto(`/content/${name}`)} />
+      <WorkflowEditor {collection} {item} onback={() => goto(listUrl)} />
     {/key}
   {:else}
   {#if justSaved}<Alert tone="ok" testid="saved">Saved.</Alert>{/if}
@@ -85,8 +88,8 @@
         item = { ...item, ...saved };
         justSaved = true;
       }}
-      ondeleted={() => goto(`/content/${name}`)}
-      oncancel={() => goto(`/content/${name}`)}
+      ondeleted={() => goto(listUrl)}
+      oncancel={() => goto(listUrl)}
     />
   {/key}
   {/if}
@@ -95,7 +98,15 @@
 {/if}
 
 <style>
+  .crumbs a:first-child { font-weight:600; text-transform:capitalize }
+  h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .crumbs {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+
     font-size: var(--text-sm);
     margin-bottom: var(--space-2);
     color: var(--text-muted);

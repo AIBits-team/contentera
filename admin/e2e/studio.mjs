@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+
+export async function studioFlow(page, reload = false) {
+  await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('button', { name: /^Articles/ }).click();
+  await page.getByLabel('Collection name').fill('Studio stories');
+  await page.getByRole('button', { name: /Review form/ }).click();
+  await page.getByTestId('apply').click();
+  await page.getByRole('link', { name: /Add first entry/ }).click();
+  const mode = page.getByLabel('Writing mode');
+  assert.equal(await mode.inputValue(), 'Studio');
+  await page.getByLabel(/^title/).fill('By the river');
+  await page.locator('.tiptap').fill('Morning walk');
+  const click = name => page.getByRole('button', { name, exact: true }).last().click();
+  await click('Preview library setup');
+  await click('Create media library');
+  await page.getByRole('dialog').getByText('Upload or drop', { exact: false }).waitFor();
+  const buffer = await page.screenshot({ clip: { x: 1, y: 1, width: 30, height: 30 } });
+  await page.locator('input[type=file]').setInputFiles({ name: 'river.png', mimeType: 'image/png', buffer });
+  await page.getByLabel('Describe the image', { exact: false }).fill('River');
+  await click('Insert in article');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.locator('.tiptap').getByAltText('River').waitFor();
+  await click('+ Add cover');
+  await page.getByRole('dialog').getByRole('button', { name: 'river.png' }).click();
+  await click('Use as cover');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.locator('.cover').getByAltText('River').waitFor();
+  await mode.selectOption('Focus');
+  await mode.selectOption('Live preview');
+  await page.getByRole('article').getByAltText('River').nth(1).waitFor();
+  await page.getByTestId('save-item').click();
+  await page.getByRole('button', { name: 'Publish', exact: true }).waitFor();
+  if (reload) await page.reload();
+  await page.locator('.cover').getByAltText('River').waitFor();
+  await click('Preview');
+  await page.getByRole('article').getByAltText('River').nth(1).waitFor();
+  assert.match(await page.getByRole('article').innerText(), /Morning walk/);
+  await page.getByRole('group', { name: 'Portal' }).getByRole('link', { name: 'Developer' }).click();
+}

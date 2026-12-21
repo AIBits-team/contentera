@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ContentSetup from '#lib/setup/ContentSetup.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -22,6 +23,7 @@
     portalForPath,
     safeNext
   } from '#lib/nav.ts';
+  import { clearConversations } from '#lib/agent/history.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
   import '#lib/styles/tokens.css';
@@ -33,6 +35,7 @@
   let signingOut = $state(false);
 
   const path = $derived(page.url.pathname);
+  const publicSite = $derived(page.route.id === '/sites/[id]/[...path]');
   const onLogin = $derived(path === LOGIN_PATH);
   const signedIn = $derived(auth.status === 'authenticated');
 
@@ -48,7 +51,7 @@
 
   // Route guard: anonymous visitors go to the login page, signed-in users leave it.
   $effect(() => {
-    if (auth.status === 'loading') return;
+    if (publicSite || auth.status === 'loading') return;
     if (auth.status === 'anonymous' && !onLogin) {
       void goto(loginUrl(page.url.pathname, page.url.search), { replace: true });
     } else if (signedIn && onLogin) {
@@ -66,6 +69,7 @@
     signingOut = true;
     try {
       await auth.logout();
+      clearConversations(); // conversations stay in this browser only while the person is signed in
     } finally {
       signingOut = false;
     }
@@ -114,8 +118,10 @@
   </div>
 {/if}
 
-{#if onLogin}
-  <main id="main" class="bare" tabindex="-1">
+{#if publicSite || (path === '/website' && signedIn && auth.hasAppAccess)}
+  <main id="main" class="guided" tabindex="-1">{@render children()}</main>
+{:else if onLogin}
+  <main id="main" class="guided" tabindex="-1">
     {@render children()}
   </main>
 {:else if auth.status === 'loading'}
@@ -125,6 +131,10 @@
 {:else if auth.status === 'anonymous'}
   <main id="main" class="bare" tabindex="-1">
     <p class="muted" role="status">Redirecting to sign in…</p>
+  </main>
+{:else if auth.hasAppAccess && auth.isAdmin && ((path === '/' && !page.url.searchParams.has('manage')) || (path === '/collections/new' && !page.url.searchParams.has('advanced')))}
+  <main id="main" class="guided" tabindex="-1">
+    {#key path}<ContentSetup />{/key}
   </main>
 {:else}
   <div class="app" data-portal={portal}>
@@ -225,6 +235,11 @@
 <Toaster />
 
 <style>
+  .app:has(:global(.writing.focus)), .app:has(:global(.writing.live)) { grid-template-columns:minmax(0,1fr) }
+  .app:has(:global(.writing.focus)) #sidebar, .app:has(:global(.writing.live)) #sidebar,
+  .app:has(:global(.writing.focus)) header, .app:has(:global(.writing.live)) header { display:none }
+
+  main.guided { padding:0; margin:0; max-width:none; width:100% }
   .app {
     display: grid;
     grid-template-columns: 16.25rem minmax(0, 1fr);

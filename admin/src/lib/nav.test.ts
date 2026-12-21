@@ -8,12 +8,12 @@ describe('safeNext', () => {
   });
   it('rejects anything that could leave the app', () => {
     for (const bad of ['https://evil.example', '//evil.example', '/\\evil.example', 'javascript:alert(1)', 'content', '', null, undefined]) {
-      expect(safeNext(bad as string | null)).toBe('/content');
+      expect(safeNext(bad as string | null)).toBe('/home');
     }
   });
   it('never loops back to the login page', () => {
-    expect(safeNext('/login')).toBe('/content');
-    expect(safeNext('/login?next=/x')).toBe('/content');
+    expect(safeNext('/login')).toBe('/home');
+    expect(safeNext('/login?next=/x')).toBe('/home');
     expect(safeNext('/loginx')).toBe('/loginx');
   });
   it('takes a custom fallback', () => {
@@ -43,12 +43,12 @@ describe('isActivePath', () => {
 
 describe('portalForPath', () => {
   it('puts building and operating screens in the Developer portal', () => {
-    for (const p of ['/', '/collections/new', '/roles', '/roles/public', '/users', '/tokens', '/agents', '/kit']) {
+    for (const p of ['/', '/developer/overview', '/collections/new', '/roles', '/roles/public', '/users', '/tokens', '/agents', '/kit']) {
       expect(portalForPath(p)).toBe('developer');
     }
   });
   it('puts everyday screens in the User portal', () => {
-    for (const p of ['/content', '/content/articles/42', '/integrations', '/change-sets/7', '/agent', '/login']) {
+    for (const p of ['/home', '/content', '/content/articles/42', '/integrations', '/change-sets/7', '/agent', '/login']) {
       expect(portalForPath(p)).toBe('user');
     }
   });

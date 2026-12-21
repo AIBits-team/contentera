@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { plain } from '#lib/studio/content.ts';
+  import ArticlePreview from '#lib/components/ArticlePreview.svelte';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
@@ -13,7 +15,9 @@
   import {
     PAGE_SIZES,
     STATUS_FILTERS,
-    parseStatus,
+    parseDays,
+    parseSort,
+    formatSort,
     allColumns,
     buildListOptions,
     clampPage,
@@ -149,6 +153,8 @@
     untrack(() => {
       fieldMode = 'columns';
       unreadable = [];
+      preview = '';
+
       rows = [];
       total = null;
       selected = [];
@@ -170,7 +176,9 @@
   async function go(patch: Partial<ListQuery>) {
     const next: ListQuery = { ...query, ...patch };
     if (!('page' in patch)) next.page = 1;
-    const params = listQueryToParams(next).toString();
+    const state = listQueryToParams(next);
+    if (table) state.set('table','1');
+    const params = state.toString();
     await goto(`${page.url.pathname}${params ? `?${params}` : ''}`, { reset: false });
   }
 
@@ -178,6 +186,10 @@
 
   let searchText = $derived(query.q);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  $effect(() => {
+    void name;
+    return () => { if (searchTimer) clearTimeout(searchTimer); };
+  });
   function onSearch(value: string) {
     searchText = value;
     if (searchTimer) clearTimeout(searchTimer);
@@ -229,17 +241,55 @@
     }
   }
 
-  const colLabel = (c: string) => c;
+  const colLabel = (c: string) => c.replaceAll('_',' ');
+  const displayName = $derived(colLabel(name).replace(/^./, c => c.toUpperCase()));
+  const articles = $derived(name === 'articles' || (typeOf.has('title') &&
+    ['story','summary','body','content'].some(c => typeOf.get(c) === 'text')));
+  let table = $derived(page.url.searchParams.has('table'));
+  let preview = $state('');
+  const browse = $derived(articles && !table && shownColumns.includes('title'));
+  const columns = $derived(browse
+    ? ['title','status','views','created_at'].filter(c => shownColumns.includes(c))
+    : shownColumns);
+  const sort = $derived(formatSort(query.sort) || '-created_at');
+  const sorts = $derived([
+    ['-created_at','Newest first'], ['created_at','Oldest first'], ['-updated_at','Recently updated'],
+    ...(shownColumns.includes('title') ? [['title','Title A–Z'],['-title','Title Z–A']] : []),
+    ...(shownColumns.includes('views') ? [['-views','Most viewed']] : [])
+  ]);
+
+  function excerpt(row: Item) {
+    for (const key of ['summary','story','body','content','slug']) {
+      const value = row[key];
+      if (shownColumns.includes(key) && typeof value === 'string' && value.trim()) {
+        return (key === 'slug' ? '/' : '') + plain(value).trim().slice(0,180);
+      }
+    }
+    return '';
+  }
+
+  function resetSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchText = '';
+    filterOpen = false;
+    void go({q:'',status:null,filter:null,days:undefined});
+  }
+
+  function editLink(id: string) {
+    const params = listQueryToParams(query);
+    if (table) params.set('table','1');
+    return '/content/' + name + '/' + id + (params.size ? '?' + params : '');
+  }
 </script>
 
 <svelte:head>
   <title>{name} · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title={name}>
+<PageHeader title={displayName}>
   {#snippet actions()}
     {#if collection}
-      <a class="button primary" href="/content/{name}/new" data-testid="new-item">New item</a>
+      <a class="button primary" href="/content/{name}/new" data-testid="new-item">{articles ? '+ New article' : '+ New entry'}</a>
     {/if}
   {/snippet}
 </PageHeader>
@@ -249,12 +299,23 @@
 {:else if !collection}
   <p class="muted" role="status">Loading…</p>
 {:else}
+  {#if hasWorkflow}
+    <div class="statuses" role="group" aria-label="Workflow status">
+      <button aria-pressed={!statusActive} onclick={()=>go({status:null})}>All</button>
+      {#each STATUS_FILTERS as status (status)}
+        <button aria-pressed={query.status===status} onclick={()=>go({status})}>
+          {status[0].toUpperCase()+status.slice(1)}
+        </button>
+      {/each}
+    </div>
+  {/if}
   <div class="toolbar" role="search">
     <label class="search">
       <span class="visually-hidden">Search text fields</span>
+      <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
       <input
         type="search"
-        placeholder="Search text fields…"
+        placeholder={articles ? 'Search articles…' : 'Search '+colLabel(name)+'…'}
         value={searchText}
         oninput={(e) => onSearch(e.currentTarget.value)}
         data-testid="search"
@@ -268,21 +329,25 @@
       onclick={() => (filterOpen = !filterOpen)}
       data-testid="toggle-filter"
     >
-      Filter{filterActive ? ' (active)' : ''}
+      More filters{filterActive ? ' (active)' : ''}
     </button>
 
-    {#if hasWorkflow}
-      <label class="size">
-        <span>Workflow status</span>
-        <select value={query.status ?? ''} onchange={(e) => go({ status: parseStatus(e.currentTarget.value) })}>
-          <option value="">All statuses</option>
-          {#each STATUS_FILTERS as status (status)}
-            <option value={status}>{status[0].toUpperCase() + status.slice(1)}</option>
-          {/each}
-        </select>
-      </label>
+    <select aria-label="Date created" value={String(query.days ?? '')} onchange={e=>go({days:parseDays(e.currentTarget.value)})}>
+      <option value="">Any date</option>
+      <option value="7">Created in last 7 days</option>
+      <option value="30">Created in last 30 days</option>
+    </select>
+    <select aria-label="Sort by" value={sort} onchange={e=>go({sort:parseSort(e.currentTarget.value)})}>
+      {#if !sorts.some(([key])=>key===sort)}<option value={sort}>Custom order</option>{/if}
+      {#each sorts as [key,label] (key)}<option value={key}>{label}</option>{/each}
+    </select>
+    {#if articles && shownColumns.includes('title')}
+      <div class="views" role="group" aria-label="Layout">
+        <button aria-pressed={!table} onclick={()=>{table=false;void go({page:query.page})}}>List</button>
+        <button aria-pressed={table} onclick={()=>{table=true;void go({page:query.page})}}>Table</button>
+      </div>
     {/if}
-
+    {#if !browse}
     <details class="columns">
       <summary>Columns</summary>
       <div class="menu">
@@ -304,12 +369,7 @@
       </div>
     </details>
 
-    <label class="size">
-      <span>Per page</span>
-      <select value={query.size} onchange={(e) => go({ size: Number(e.currentTarget.value) })}>
-        {#each PAGE_SIZES as s (s)}<option value={s}>{s}</option>{/each}
-      </select>
-    </label>
+    {/if}
   </div>
 
   {#if filterOpen}
@@ -327,11 +387,16 @@
     </section>
   {:else if filterActive}
     <p class="active-filter muted">
-      Filtered by <code data-testid="active-filter">{JSON.stringify(query.filter)}</code>
+      <button class="link" data-testid="active-filter" onclick={()=>filterOpen=true}>Review active filter</button>
       <button type="button" class="link" onclick={() => go({ filter: null })}>remove</button>
     </p>
   {/if}
 
+  {#if query.q || filterActive || statusActive || query.days}
+    <div class="results"><span>{total ?? '…'} {total === 1 ? 'result' : 'results'}{query.q ? ' for “'+query.q+'”' : ''}</span>
+      <button class="link" onclick={resetSearch}>Reset filters</button>
+    </div>
+  {/if}
   {#if selected.length > 0}
     <div class="bulk" role="status">
       <span>{selected.length} selected</span>
@@ -344,7 +409,7 @@
     <Alert tone="danger" testid="list-error">
       <p>{forbidden ? 'Your role may not read this collection, or the request was refused: ' : ''}{error}</p>
       {#snippet actions()}
-        {#if query.sort.length || query.q || filterActive || statusActive}
+        {#if query.sort.length || query.q || filterActive || statusActive || query.days}
           <button type="button" onclick={() => goto(page.url.pathname)}>Reset view</button>
         {/if}
       {/snippet}
@@ -355,15 +420,15 @@
     <p class="muted small-note">Some columns are hidden because your role may not read those fields.</p>
   {/if}
 
-  <div class="table-wrap" aria-busy={loading}>
+  <div class="table-wrap" class:browse aria-busy={loading}>
     <table class="data" data-testid="items-table">
       <caption class="visually-hidden">{name} items, {total ?? 0} in total</caption>
       <thead>
         <tr>
           <th class="select"><input type="checkbox" aria-label="Select all items on this page" checked={allSelected} onchange={(e) => toggleAll(e.currentTarget.checked)} disabled={rows.length === 0} /></th>
-          {#each shownColumns as c (c)}
+          {#each columns as c (c)}
             {@const dir = sortDirection(query.sort, c)}
-            <th aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
+            <th data-col={c} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
               {#if typeOf.get(c) === 'json'}
                 {c}
               {:else}
@@ -373,7 +438,7 @@
                   onclick={(e) => sortBy(c, e.shiftKey)}
                   title="Sort by {c} (shift-click adds a sort key)"
                 >
-                  {c}<span aria-hidden="true">{dir === 'asc' ? ' ▲' : dir === 'desc' ? ' ▼' : ''}</span>
+                  {browse && c==='created_at' ? 'Created' : colLabel(c)}<span aria-hidden="true">{dir === 'asc' ? ' ▲' : dir === 'desc' ? ' ▼' : ''}</span>
                 </button>
               {/if}
             </th>
@@ -383,27 +448,41 @@
       </thead>
       <tbody>
         {#each rows as row, i (row.id)}
-          <tr data-testid="item-row">
+          <tr class:checked={selected.includes(row.id)} data-testid="item-row">
             <td class="select"><input type="checkbox" aria-label="Select item {row.id}" checked={selected.includes(row.id)} onchange={(e) => toggleRow(row.id, e.currentTarget.checked)} /></td>
-            {#each shownColumns as c, ci (c)}
-              <td class:mono={typeOf.get(c) === 'uuid'} class:nowrap={typeOf.get(c) === 'timestamp'}>
-                {#if ci === 0}
-                  <a href="/content/{name}/{row.id}">{formatCell(row[c], typeOf.get(c) ?? '') || row.id}</a>
+            {#each columns as c, ci (c)}
+              <td data-col={c} class:mono={typeOf.get(c) === 'uuid'} class:nowrap={typeOf.get(c) === 'timestamp'}>
+                {#if browse && c==='title'}
+                  <div class="story">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h5"/></svg>
+                    <div>
+                      <a href={editLink(row.id)}>{row.title || 'Untitled article'}</a>
+                      {#if excerpt(row)}<small>{excerpt(row)}</small>{/if}
+                    </div>
+                  </div>
+                {:else if c==='status' && hasWorkflow && row.status}
+                  <span class="badge" data-status={row.status}>{row.status}</span>
+                {:else if browse && c==='created_at' && typeof row.created_at==='string'}
+                  <time datetime={row.created_at} title={formatCell(row.created_at,'timestamp')}>{new Date(row.created_at).toLocaleDateString(undefined,{dateStyle:'medium'})}</time>
+                {:else if ci === 0}
+                  <a href={editLink(row.id)}>{formatCell(row[c], typeOf.get(c) ?? '') || row.id}</a>
                 {:else}
                   {formatCell(row[c], typeOf.get(c) ?? '')}
                 {/if}
               </td>
             {/each}
-            <td class="row-actions"><a class="small" href="/content/{name}/{row.id}" aria-label="Edit item {i + 1}">Edit</a></td>
+            <td class="row-actions">
+              {#if browse}<button class="peek" onclick={()=>preview=row.id}>Quick view</button>{/if}
+              <a class="small" href={editLink(row.id)} aria-label="Edit item {i + 1}">Edit</a></td>
           </tr>
         {:else}
           <tr>
-            <td colspan={shownColumns.length + 2} class="empty">
+            <td colspan={columns.length + 2} class="empty">
               {#if loading}
                 Loading…
               {:else if error}
                 No items could be loaded.
-              {:else if filterActive || query.q || statusActive}
+              {:else if filterActive || query.q || statusActive || query.days}
                 No items match. <button type="button" class="link" onclick={() => goto(page.url.pathname)}>Reset search and filter</button>
               {:else}
                 No items yet. <a href="/content/{name}/new">Create the first one</a>.
@@ -419,9 +498,18 @@
     <span class="muted" data-testid="range" aria-live="polite">
       {#if total !== null}{rangeLabel(query.page, query.size, total, rows.length)}{/if}
     </span>
+    <label class="size">
+      <span>Per page</span>
+      <select value={query.size} onchange={(e) => go({ size: Number(e.currentTarget.value) })}>
+        {#each PAGE_SIZES as s (s)}<option value={s}>{s}</option>{/each}
+      </select>
+    </label>
     <Pagination page={query.page} {pages} onpage={(p) => go({ page: p })} />
   </div>
 
+  {#if preview}
+    <ArticlePreview collection={name} id={preview} href={editLink(preview)} close={()=>preview=''}/>
+  {/if}
   <ConfirmDialog
     open={confirmOpen}
     title="Delete {selected.length} {selected.length === 1 ? 'item' : 'items'}?"
@@ -440,6 +528,52 @@
 {/if}
 
 <style>
+  .statuses,.views,.results { display:flex; gap:5px; align-items:center; flex-wrap:wrap }
+  .statuses { border-bottom:1px solid var(--border); margin:0 0 20px }
+  .statuses button { background:none; border:none; border-bottom:3px solid transparent; border-radius:0; padding:12px 14px; color:var(--text-muted) }
+  .statuses button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600 }
+  .views { background:var(--surface-2); padding:4px; border-radius:12px }
+  .views button { border:0; background:transparent; padding:7px 13px; border-radius:9px }
+  .views button[aria-pressed=true] { background:var(--surface); color:var(--accent); box-shadow:var(--shadow) }
+  .results { margin:12px 0; gap:16px; overflow-wrap:anywhere; font-size:var(--text-sm) }
+  .search { position:relative }
+  .search svg { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none }
+  svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+  .toolbar .search input[type=search][data-testid] { padding:12px 14px 12px 42px; border-radius:12px }
+  .toolbar > button,.toolbar > select { height:44px; border-radius:10px }
+  .browse { border-radius:16px; box-shadow:var(--shadow) }
+  .browse table.data td { padding-block:17px }
+  .browse th { padding-block:14px; background:var(--surface-2) }
+  .browse th button::first-letter,.badge::first-letter { text-transform:uppercase }
+  .browse td[data-col=title] { width:55%; min-width:14rem }
+  .story { display:flex; align-items:center; gap:15px }
+  .story svg { background:color-mix(in srgb,var(--accent) 10%,transparent); color:var(--accent); width:40px; height:44px; flex:none; padding:9px; border-radius:11px }
+  .story div { min-width:0 }
+  .story a { text-decoration:none; color:var(--text); font-weight:650; font-size:1.03rem; overflow-wrap:anywhere }
+  .story a:hover { color:var(--accent) }
+  .story small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px }
+  .story small,time,.peek { color:var(--text-muted); font-size:var(--text-sm) }
+  .peek { border:0; background:transparent; padding:8px }
+  .browse .row-actions a { text-decoration:none; display:inline-block; padding:7px 14px; border:1px solid var(--border); border-radius:9px; margin-left:6px; font-weight:600 }
+  .badge { display:inline-block; font-size:var(--text-sm); font-weight:600; padding:4px 10px; border-radius:30px; background:var(--surface-2) }
+  .badge[data-status=published] { background:var(--ok-bg); color:var(--ok-fg) }
+  .badge[data-status=draft] { background:var(--warn-bg); color:var(--warn-fg) }
+  .checked { background:var(--info-bg) }
+  @media(max-width:76rem) {
+    .browse table,.browse tbody { display:block }
+    .browse thead { display:none }
+    .browse tbody tr { display:flex; flex-wrap:wrap; align-items:center; padding:12px; border-bottom:1px solid var(--border) }
+    .browse table.data td { border:0; padding:6px; max-width:100% }
+    .browse td[data-col=title] { flex:1 1 calc(100% - 44px); min-width:0 }
+    .browse td[data-col=views]::after { content:' views' }
+    .browse td.row-actions { margin-left:auto }
+    .story svg { display:none }
+    .toolbar .search { flex-basis:100% }
+    .toolbar > select { min-width:0; max-width:52%; flex:1 1 8rem }
+    .toolbar .views { margin-left:auto }
+    .statuses button { padding:10px 7px; font-size:var(--text-sm) }
+  }
+
   .toolbar {
     display: flex;
     gap: var(--space-3);

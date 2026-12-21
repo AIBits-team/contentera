@@ -1,0 +1,21 @@
+[package]
+name = "contentera-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "contentera"
+path = "src/main.rs"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
+contentera-plugin.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wit-component = "0.252"
+
+[lints]
+workspace = true

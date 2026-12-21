@@ -5,7 +5,8 @@ import { chromium } from 'playwright-core';
 /** Switch the portal (User | Developer) if it is not the current one. */
 const portal = async (page, name) => {
   const link = page.getByRole('group', { name: 'Portal' }).getByRole('link', { name });
-  if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
+  // The quickstart always signs in as admin. Wait for the shell after login.
+  await link.waitFor();
   if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
 };
 
@@ -21,7 +22,9 @@ try {
   await page.getByTestId('login-submit').click();
   await portal(page, 'Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill(collection);
   await page.getByLabel('Field 1 name').fill('title');
   await page.getByLabel('Draft / publish workflow').check();

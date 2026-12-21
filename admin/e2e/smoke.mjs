@@ -6,7 +6,17 @@
  * tokens. Needs a Chrome/Chromium binary: set CHROME_PATH or install google-chrome.
  * Screenshots go to $SMOKE_SHOTS (default: the OS temp dir).
  */
+import { checkAccessibility, failureShot } from './browser-checks.mjs';
+import { omniFlow } from './omni.mjs';
+import { developerFlow } from './developer.mjs';
+import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
+import { relationFlow } from './relations.mjs';
+import { websiteFlow } from './website.mjs';
+import { studioFlow } from './studio.mjs';
+import { builderRelationsFlow } from './builder-relations.mjs';
+import { builderModeFlow } from './builder-mode.mjs';
+import { homeFlow } from './home.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,6 +67,7 @@ async function step(name, fn) {
   } catch (e) {
     failures += 1;
     results.push(['FAIL', name]);
+    await failureShot(page, join(shots, `FAIL-${results.length}.png`));
     console.log(`  FAIL ${name}\n       ${String(e?.message ?? e).split('\n').slice(0, 6).join('\n       ')}`);
   }
 }
@@ -97,8 +108,17 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.goto(`${origin}/content/articles?page=2`);
   await page.waitForURL(/\/login\?next=/);
   expect(decodeURIComponent(search()).includes('/content/articles?page=2'), `next param lost: ${page.url()}`);
-  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
+  await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+  await page.getByRole('button', { name: 'Show AI Assistant' }).click();
+  await page.getByText('A quieter Kyoto').waitFor();
+  await page.getByRole('button', { name: 'Show Content Manager' }).click();
+  await page.getByText('Hidden gardens').waitFor();
+  await page.getByRole('button', { name: 'Show Website Studio' }).click();
+  await page.getByRole('button', { name: 'Show password' }).click();
+  expect(await page.locator('#login-password').getAttribute('type') === 'text', 'password visible');
+  await page.getByRole('button', { name: 'Hide password' }).click();
   await shot('01-login');
+  await checkAccessibility(page);
 });
 
 await step('wrong password shows an error and clears the password', async () => {
@@ -138,7 +158,7 @@ await step('admin signs in and is sent to the original target', async () => {
 await step('sidebar lists the collections', async () => {
   await page.getByTestId('collection-list').waitFor();
   const items = await page.getByTestId('collection-list').getByRole('link').allInnerTexts();
-  expect(items.join(',') === 'articles,tags', `got ${items}`);
+  expect(items.join(',') === 'articles,tags,authors,books', `got ${items}`);
 });
 
 await step('items table: server-side paging with total_count (starting on page 2 from the login redirect)', async () => {
@@ -148,6 +168,24 @@ await step('items table: server-side paging with total_count (starting on page 2
   await shot('03-items-page2');
   await page.getByRole('button', { name: 'Previous' }).click();
   await page.waitForFunction(() => document.querySelector('[data-testid=range]')?.textContent?.includes('1–25 of 57'));
+});
+
+await step('article preview, date filter and table switch preserve list state', async () => {
+  const first = rows().first();
+  const title = await first.locator('[data-col=title] a').innerText();
+  await first.getByRole('button', { name: 'Quick view' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Quick view' });
+  await dialog.getByRole('heading', { name: title, exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Back to list' }).click();
+  await page.getByLabel('Date created').selectOption('7');
+  await page.waitForURL(/days=7/);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.waitForURL(/table=1/);
+  expect(search().includes('days=7'), 'lost date filter');
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.waitForURL(url => !url.search);
+  await rows().first().waitFor();
 });
 
 await step('sorting by a column updates aria-sort and the URL', async () => {
@@ -182,8 +220,8 @@ await step('filter builder: condition, group, NOT; shows JSON; applies', async (
   const range = await page.getByTestId('range').innerText();
   const total = Number(/of (\d+)/.exec(range)?.[1]);
   expect(total > 0 && total < 57, `total after filter: ${range}`);
-  const views = await page.locator('tbody tr td:nth-child(5)').allInnerTexts();
-  expect(views.every((v) => Number(v) >= 900), `views: ${views}`);
+  const views = await page.locator('tbody tr td[data-col=views]').allInnerTexts();
+  expect(views.length > 0 && views.every((v) => Number(v) >= 900), `views: ${views}`);
 });
 
 await step('JSON mode edits the filter and a complex filter survives the round trip', async () => {
@@ -237,6 +275,12 @@ await step('create form validates, maps server errors onto fields, then creates'
 
 await step('edit saves only changes; delete asks for confirmation', async () => {
   await page.getByLabel(/^title/).fill('Smoke test article (edited)');
+  const form = page.getByTestId('item-form');
+  await form.getByRole('button', { name: 'Preview', exact: true }).click();
+  await form.getByRole('heading', { name: 'Smoke test article (edited)' }).waitFor();
+  await checkAccessibility(page);
+  await form.getByRole('button', { name: 'Edit', exact: true }).click();
+  expect(await page.getByLabel(/^title/).inputValue() === 'Smoke test article (edited)', 'preview preserved changes');
   await page.getByTestId('save-item').click();
   await page.getByTestId('saved').waitFor();
   await page.getByTestId('delete-item').click();
@@ -278,6 +322,7 @@ await step('roles: create a role, edit its permission matrix with fields, filter
   await page.getByLabel('Preset 1 value').fill('false');
   const summary = await page.getByTestId('diff-summary').innerText();
   expect(/3 added/.test(summary), `summary: ${summary}`);
+  await page.getByLabel('May publish').check();
   await shot('07-permissions');
   await page.getByTestId('save-permissions').click();
   await page.getByTestId('permissions-saved').waitFor();
@@ -287,6 +332,7 @@ await step('saved permissions persist (reload via navigation) and the Public rol
   await page.getByRole('link', { name: 'Roles', exact: true }).first().click();
   await page.getByTestId('role-row').filter({ hasText: 'Smoke Reviewer' }).getByRole('link', { name: 'Permissions' }).click();
   await page.getByTestId('permission-matrix').waitFor();
+  expect(await page.getByLabel('May publish').isChecked(), 'publisher grant should persist');
   expect(await page.getByLabel('Allow update on articles').isChecked(), 'update should be allowed');
   await page.getByLabel('Configure update on articles').click();
   const jsonText = await page.getByTestId('filter-json').first().innerText();
@@ -358,8 +404,10 @@ await step('agents: create, pause/resume, issue and revoke a token', async () =>
 await step('data model page and the collection builder still work behind auth', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByTestId('collection').first().waitFor();
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('notes');
   await page.getByLabel('Draft / publish workflow').check();
   await page.getByLabel('Field 1 name').fill('title');
@@ -373,6 +421,8 @@ await step('data model page and the collection builder still work behind auth', 
 
 await step('workflow settings preview destructive and rewrite changes before applying', async () => {
   await portal('Developer');
+  await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const notes = page.getByRole('region', { name: 'notes', exact: true });
   const workflow = notes.getByLabel('Draft / publish workflow');
   expect(await workflow.isChecked(), 'new collection should have the workflow');
@@ -402,11 +452,11 @@ await step('workflow list shows visible drafts and filters by status', async () 
   await page.waitForURL(/\/content\/notes\/[0-9a-f-]{36}$/);
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'notes' }).click();
   await rows().getByText('draft', { exact: true }).waitFor();
-  const status = page.getByLabel('Workflow status');
-  await status.selectOption('scheduled');
+  const status = page.getByRole('group', { name: 'Workflow status' });
+  await status.getByRole('button', { name: 'Scheduled' }).click();
   await page.getByText('No items match.', { exact: false }).waitFor();
   expect(new URL(page.url()).searchParams.get('status') === 'scheduled', 'status should be in the URL');
-  await status.selectOption('draft');
+  await status.getByRole('button', { name: 'Draft' }).click();
   await rows().getByText('Draft note').waitFor();
 });
 
@@ -434,7 +484,62 @@ await step('dark colour scheme renders', async () => {
   await page.emulateMedia({ colorScheme: 'light' });
 });
 
-await step('build, preview, save and recheck a custom channel', () => integrationFlow(page));
+await step('developer overview, keyboard, mobile and axe in both themes', () => overviewFlow(page, shot));
+
+await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
+
+await step('build, preview, save and recheck a custom channel', async () => {
+  await portal('User');
+  await integrationFlow(page);
+});
+
+await step('Omni local publishing workflow', () => omniFlow(page, shot));
+
+await step('announce a CMS item and reject the proposal without delivery', async () => {
+  await page.getByTestId('collection-list').getByRole('link', { name: 'articles' }).click();
+  await page.getByRole('link', { name: 'Edit item 1', exact: true }).click();
+  const announce = page.getByRole('link', { name: 'Announce this item' });
+  await announce.waitFor();
+  const id = new URL(page.url()).pathname.split('/').pop();
+  await announce.click();
+  await page.getByText(/Announcing articles/).waitFor();
+  await page.getByRole('checkbox', { name: 'Test telegram' }).check();
+  await page.getByLabel('Message', { exact: true }).fill('Article announcement');
+  await page.getByRole('button', { name: 'Ask for approval' }).click();
+  const detail = page.getByTestId('post-detail');
+  await detail.getByText('Source · articles / ' + id).waitFor();
+  await page.getByLabel('Review note').fill('Needs changes');
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await detail.getByText('rejected', { exact: true }).waitFor();
+  expect(await detail.getByTestId('delivery').count() === 0, 'rejected proposal not queued');
+});
+
+await step('relation editors: picker, many-to-many list, inline create, save and reload', async () => {
+  await portal('User');
+  await relationFlow(page);
+});
+
+await step('collection builder: relations on a new and on an existing collection', async () => {
+  await portal('Developer');
+  await builderRelationsFlow(page);
+});
+
+await step('Writing Studio opens by default, embeds shared media and previews saved content', async () => {
+  await studioFlow(page);
+});
+
+await step('Website Studio connects pages, tests navigation and separates saved edits from published pages', async () => {
+  await page.getByRole('link', { name: 'Data model', exact: true }).waitFor();
+  await portal('User');
+  await page.getByRole('link', { name: 'Website Studio' }).click();
+  await websiteFlow(page,shot);
+});
+
+await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
+  await portal('Developer');
+  await builderModeFlow(page);
+});
 
 await step('sign out returns to the login page and drops the session', async () => {
   await page.getByTestId('sign-out').click();
@@ -448,6 +553,7 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
   await page.getByLabel('Password').fill('contentera-editor');
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/content/);
+  expect(await page.getByRole('link', { name: 'Overview', exact: true }).count() === 0, 'overview hidden for editors');
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');
   expect((await page.getByRole('group', { name: 'Portal' }).count()) === 0, 'editors see no portal switch');
   await page.getByTestId('collection-list').getByRole('link', { name: 'articles' }).click();
@@ -462,7 +568,10 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
   });
   await page.locator('#probe').click();
   await page.getByTestId('admin-only').waitFor();
+  await page.evaluate(() => document.querySelector('#probe')?.remove()); // the probe is this test's own; leave the page as it was
 });
+
+await step('User Home: ask from the landing page, resume the conversation, keep it private', () => homeFlow(page, shot));
 
 const real = problems.filter((p) => !/favicon|Failed to load resource/.test(p));
 console.log(`\nbrowser console problems: ${real.length}`);
@@ -470,6 +579,7 @@ for (const p of real.slice(0, 15)) console.log(`  ${p}`);
 console.log(`screenshots: ${shots}`);
 console.log(`${results.filter((r) => r[0] === 'ok').length} passed, ${failures} failed`);
 
+if (real.length) await failureShot(page, join(shots, `FAIL-console.png`));
 await browser.close();
 server.close();
 process.exit(failures > 0 || real.length > 0 ? 1 : 0);

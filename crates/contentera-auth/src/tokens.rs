@@ -126,6 +126,9 @@ pub struct AccessClaims {
     pub app: bool,
     /// Issued at (unix seconds).
     pub iat: u64,
+    /// True only for the initial password exchange, never a refresh.
+    #[serde(default)]
+    pub password_login: bool,
     /// Expiry (unix seconds).
     pub exp: u64,
     /// Unique token id.
@@ -208,7 +211,8 @@ impl JwtCodec {
         self.issue_at(user_id, role, admin, app, now_secs())
     }
 
-    /// Issue a token of the session `sid` now.
+    /// Issue a token of the session `sid` now; `password_login` only for
+    /// the token of a password exchange, never a refresh.
     pub fn issue_for_session(
         &self,
         user_id: Uuid,
@@ -216,9 +220,11 @@ impl JwtCodec {
         admin: bool,
         app: bool,
         sid: Uuid,
+        password_login: bool,
     ) -> Result<(String, AccessClaims)> {
         self.encode_claims(AccessClaims {
             sid: Some(sid),
+            password_login,
             ..self.claims(user_id, role, admin, app, now_secs())
         })
     }
@@ -243,6 +249,7 @@ impl JwtCodec {
         iat: u64,
     ) -> AccessClaims {
         AccessClaims {
+            password_login: false,
             sub: user_id,
             role,
             admin,
@@ -436,6 +443,7 @@ mod tests {
             role: None,
             admin: true,
             app: true,
+            password_login: false,
             iat: now_secs(),
             exp: now_secs() + 900,
             jti: Uuid::new_v4(),

@@ -14,6 +14,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:render": "node render/builder.mjs && node --test render/releases.test.mjs",
     "test:watch": "vitest",
     "build:mock": "VITE_CONTENTERA_MOCK=1 vite build",
     "smoke": "CONTENTERA_BUILD_DIR=build-mock VITE_CONTENTERA_MOCK=1 vite build && node e2e/smoke.mjs",
@@ -27,6 +28,7 @@
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "axe-core": "^4.14.1",
     "eslint": "^10.16.0",
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.15.0",
@@ -41,5 +43,18 @@
   },
   "imports": {
     "#lib/*": "./src/lib/*"
+  },
+  "dependencies": {
+    "@floating-ui/dom": "^1.8.1",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-drag-handle": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "diff": "^8.0.4",
+    "dompurify": "^3.5.1",
+    "fflate": "^0.8.4"
   }
 }

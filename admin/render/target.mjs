@@ -1,0 +1,53 @@
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+export class LocalTarget {
+  current = null;
+  history = [];
+  busy = false;
+  constructor(dir) {
+    this.dir = dir;
+  }
+  async init() {
+    await mkdir(this.dir, { recursive: true });
+    let raw;
+    try {
+      raw = await readFile(this.dir + '/index.json', 'utf8');
+    } catch (e) {
+      if (e.code === 'ENOENT') return;
+      throw e;
+    }
+    this.history = JSON.parse(raw);
+    const active = this.history.find((r) => !r.staged);
+    if (active) this.current = await this.read(active.id);
+  }
+  async read(id) {
+    return JSON.parse(await readFile(this.dir + '/' + id + '.json', 'utf8'));
+  }
+  async rollback(site, id, expected) {
+    if (!this.history.some((r) => r.id === id && r.site === site)) throw Error('Unknown release');
+    await this.activate(await this.read(id), expected);
+  }
+  async activate(input, expected, staged = false) {
+    if (this.busy || (this.current?.id ?? 'sample') !== expected)
+      throw Object.assign(Error('Live release changed. Refresh first.'), { status: 409 });
+    this.busy = true;
+    try {
+      const id = randomUUID(),
+        release = { ...input, id };
+      if (!release.files['/']?.includes('<main>')) throw Error('Missing home');
+      await writeFile(this.dir + '/' + id + '.json', JSON.stringify(release), { flag: 'wx' });
+      const verified = await this.read(id);
+      if (JSON.stringify(verified) !== JSON.stringify(release)) throw Error('Verification failed');
+      const history = [
+        { id, staged, site: release.site, digest: release.digest, at: new Date().toISOString() },
+        ...this.history
+      ];
+      await writeFile(this.dir + '/next.json', JSON.stringify(history));
+      await rename(this.dir + '/next.json', this.dir + '/index.json');
+      this.history = history;
+      if (!staged) this.current = verified;
+    } finally {
+      this.busy = false;
+    }
+  }
+}

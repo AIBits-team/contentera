@@ -109,6 +109,7 @@ export function parseStatus(value: string | null): StatusFilter | null {
 }
 
 export interface ListQuery {
+  days?: 7 | 30;
   status: StatusFilter | null;
   page: number;
   size: number;
@@ -129,6 +130,7 @@ export function parseListQuery(params: Pick<URLSearchParams, 'get'>): ListQuery 
   const f = params.get('filter');
   const parsed = f ? parseFilterJson(f) : null;
   return {
+    days: parseDays(params.get('days')),
     status: parseStatus(params.get('status')),
     page: posInt(params.get('page'), 1),
     size: (PAGE_SIZES as readonly number[]).includes(size) ? size : DEFAULT_PAGE_SIZE,
@@ -141,6 +143,7 @@ export function parseListQuery(params: Pick<URLSearchParams, 'get'>): ListQuery 
 /** Serialise, omitting defaults so URLs stay short. */
 export function listQueryToParams(q: ListQuery): URLSearchParams {
   const p = new URLSearchParams();
+  if (q.days) p.set('days', String(q.days));
   if (q.status) p.set('status', q.status);
   if (q.page > 1) p.set('page', String(q.page));
   if (q.size !== DEFAULT_PAGE_SIZE) p.set('size', String(q.size));
@@ -148,6 +151,10 @@ export function listQueryToParams(q: ListQuery): URLSearchParams {
   if (q.q.trim()) p.set('q', q.q.trim());
   if (q.filter && Object.keys(q.filter).length > 0) p.set('filter', JSON.stringify(q.filter));
   return p;
+}
+
+export function parseDays(value: string | null) {
+  return value === '7' ? 7 : value === '30' ? 30 : undefined;
 }
 
 function workflowFilter(status: StatusFilter | null, collection: Collection | undefined): Filter | null {
@@ -169,10 +176,11 @@ export function buildListOptions(
   /** Text fields the role may not read: the server refuses to filter on them, so search skips them. */
   unreadable: readonly string[] = []
 ): ListOptions {
+  const recent = q.days ? { created_at: { _gte: new Date(Date.now() - q.days * 86400000).toISOString() } } : null;
   const fields = columns ? ['id', ...columns.filter((c) => c !== 'id')] : ['*'];
   return {
     fields,
-    filter: combineFilters(searchFilter(q.q, searchableFields(collection).filter((f) => !unreadable.includes(f))), q.filter, workflowFilter(q.status, collection)),
+    filter: combineFilters(searchFilter(q.q, searchableFields(collection).filter((f) => !unreadable.includes(f))), q.filter, workflowFilter(q.status, collection), recent),
     sort: effectiveSort(q.sort),
     limit: q.size,
     offset: offsetFor(q.page, q.size),

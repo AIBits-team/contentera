@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Contentera articles</title></head>
+  <body><main id="app"><section ng-controller="Articles as vm">
+    <h1>Articles</h1>
+    <p role="alert" ng-if="vm.query.state.error" ng-bind="vm.query.state.error.message"></p>
+    <ul><li ng-repeat="post in vm.query.state.data track by post.id" ng-bind="post.title"></li></ul>
+    <button ng-click="vm.query.refresh()" ng-disabled="vm.query.state.loading">Refresh</button>
+  </section></main><script type="module" src="./main.js"></script></body>
+</html>

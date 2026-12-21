@@ -15,9 +15,9 @@
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href="/content/{name}">{name}</a> <span aria-hidden="true">/</span> <span aria-current="page">New item</span>
+  <a href="/content/{name}">← {name.replaceAll('_',' ')}</a>
 </nav>
-<h1>New {name} item</h1>
+<h1>New entry</h1>
 
 {#if collection}
   <ItemForm
@@ -35,7 +35,15 @@
 {/if}
 
 <style>
+  .crumbs a:first-child { font-weight:600; text-transform:capitalize }
+  h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .crumbs {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+
     font-size: var(--text-sm);
     margin-bottom: var(--space-2);
     color: var(--text-muted);

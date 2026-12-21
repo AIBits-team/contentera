@@ -3,7 +3,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-  { ignores: ['dist/', 'node_modules/', 'coverage/'] },
+  { ignores: ['dist/', 'node_modules/', 'coverage/', 'examples/next/.next/', 'examples/next/out/', 'examples/nuxt/.nuxt/', 'examples/nuxt/.output/', 'examples/sveltekit/.svelte-kit/', 'examples/**/dist/', 'examples/astro/.astro/', 'examples/contentera.generated.ts'] },
   js.configs.recommended,
   ...ts.configs.strictTypeChecked,
   ...ts.configs.stylisticTypeChecked,

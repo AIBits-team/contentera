@@ -12,6 +12,7 @@
 !admin/
 admin/*
 !admin/src/
+!admin/render/
 !admin/static/
 !admin/package.json
 !admin/pnpm-lock.yaml

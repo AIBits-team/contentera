@@ -20,7 +20,44 @@
       "types": "./dist/codegen/index.d.ts",
       "default": "./dist/codegen/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./astro": {
+      "types": "./dist/web/astro.d.ts",
+      "default": "./dist/web/astro.js"
+    },
+    "./react": {
+      "types": "./dist/web/react.d.ts",
+      "default": "./dist/web/react.js"
+    },
+    "./svelte": {
+      "types": "./dist/web/svelte.d.ts",
+      "default": "./dist/web/svelte.js"
+    },
+    "./vue": {
+      "types": "./dist/web/vue.d.ts",
+      "default": "./dist/web/vue.js"
+    },
+    "./angular": {
+      "types": "./dist/web/angular.d.ts",
+      "default": "./dist/web/angular.js"
+    },
+    "./angularjs": {
+      "types": "./dist/web/angularjs.d.ts",
+      "default": "./dist/web/angularjs.js"
+    },
+    "./preact": {
+      "types": "./dist/web/preact.d.ts",
+      "default": "./dist/web/preact.js"
+    },
+    "./solid": {
+      "types": "./dist/web/solid.d.ts",
+      "default": "./dist/web/solid.js"
+    },
+    "./browser": {
+      "types": "./dist/web/browser.d.ts",
+      "default": "./dist/web/browser.js"
+    },
+    "./contentera.global.js": "./dist/contentera.global.js"
   },
   "bin": {
     "contentera": "./dist/cli.js"
@@ -36,15 +73,77 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run -c vitest.integration.config.ts",
-    "test:e2e": "node scripts/e2e.mjs"
+    "test:e2e": "node scripts/e2e.mjs",
+    "docs:build": "pnpm build && node scripts/e2e.mjs --docs",
+    "test:examples": "pnpm build && node scripts/e2e.mjs --examples"
   },
   "devDependencies": {
+    "@angular/common": "^21.2.28",
+    "@angular/compiler": "^21.2.28",
+    "@angular/core": "^21.2.28",
+    "@angular/platform-browser": "^21.2.28",
     "@eslint/js": "^10.0.1",
+    "@ionic/react": "^8.8.21",
+    "@sveltejs/adapter-static": "^3.0.11",
+    "@sveltejs/kit": "^2.70.4",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "alpinejs": "^3.17.6",
+    "angular": "1.8.3",
+    "astro": "^6.4.8",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
+    "jquery": "^4.1.0",
+    "lit": "^3.3.3",
+    "marked": "^17.0.6",
+    "next": "^16.5.3",
+    "nuxt": "^4.7.1",
+    "playwright-core": "1.65.2",
+    "preact": "^10.29.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rxjs": "^7.8.2",
+    "solid-js": "^1.9.21",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.48"
+  },
+  "peerDependencies": {
+    "@angular/core": "^21.0.0",
+    "astro": "^6.0.0",
+    "preact": "^10.0.0",
+    "react": "^18.0.0 || ^19.0.0",
+    "solid-js": "^1.0.0",
+    "svelte": "^5.0.0",
+    "vue": "^3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "astro": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "@angular/core": {
+      "optional": true
+    },
+    "preact": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
   }
 }

@@ -92,6 +92,15 @@ describe('paging', () => {
 });
 
 describe('URL state', () => {
+  it('limits recent entries on the server alongside existing filters', () => {
+    const q = parseListQuery(new URLSearchParams('days=7&q=tea'));
+    expect(listQueryToParams(q).get('days')).toBe('7');
+    expect(buildListOptions(q, collection, null).filter).toMatchObject({
+      _and: [expect.anything(), {created_at: {_gte: expect.any(String)}}]
+    });
+    expect(parseListQuery(new URLSearchParams('days=-1')).days).toBeUndefined();
+  });
+
   it('round-trips and omits defaults', () => {
     const q: ListQuery = {
       status: 'archived',

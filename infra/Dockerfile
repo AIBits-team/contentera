@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
 # Build from the repository root. The runtime serves the API and the static admin.
-# 1.94 is the workspace `rust-version` (and the highest MSRV among the dependencies).
+# 1.95 is the workspace `rust-version` (and the highest MSRV among the dependencies).
 # rust-toolchain.toml is deliberately not copied: it says "stable" and would make rustup
 # download another toolchain inside the build.
-ARG RUST_VERSION=1.94
+ARG RUST_VERSION=1.95
 ARG DEBIAN_RELEASE=bookworm
 
 # ---------------------------------------------------------------------------
@@ -16,6 +16,24 @@ COPY admin/package.json admin/pnpm-lock.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
 COPY admin/ ./
 RUN VITE_CONTENTERA_URL=/api pnpm build
+
+FROM admin AS render-build
+RUN node render/builder.mjs
+
+FROM node:22-bookworm-slim AS delivery
+WORKDIR /app
+RUN mkdir /releases && chown node:node /releases
+COPY --from=render-build /admin/build-render ./build-render
+COPY admin/render ./render
+COPY admin/package.json ./
+USER node
+CMD ["node","render/server.mjs"]
+
+# Optional image for the trusted Cloudflare deployment runner.
+FROM delivery AS cloudflare
+USER root
+RUN npm install -g wrangler@4.54.0 --omit=dev --no-audit --no-fund
+USER node
 
 FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
 WORKDIR /app

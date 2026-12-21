@@ -15,6 +15,11 @@ name = "contentera-server"
 path = "src/main.rs"
 
 [dependencies]
+chacha20poly1305 = "0.11"
+getrandom.workspace = true
+zeroize = "1"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 contentera-plugin.workspace = true
 contentera-core.workspace = true
 contentera-db.workspace = true
@@ -34,7 +39,6 @@ axum.workspace = true
 chrono = { workspace = true, features = ["serde"] }
 mimalloc.workspace = true
 fred.workspace = true
-futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -51,8 +55,6 @@ wat = "1.252"
 base64.workspace = true
 contentera-omni = { workspace = true, features = ["test-support"] }
 http-body-util.workspace = true
-# a real HTTP client for nodes served on ports (multi_node)
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
 
 [lints]
 workspace = true

@@ -163,7 +163,7 @@ impl AuthService {
         let session = Uuid::new_v4();
         let (refresh, _) =
             insert_refresh_token(&mut conn, &self.cfg, row.id, session, ip, user_agent).await?;
-        self.token_pair(&row, refresh, session)
+        self.token_pair(&row, refresh, session, true)
     }
 
     /// Exchange a refresh token for a new access + refresh token.
@@ -250,7 +250,7 @@ impl AuthService {
                 .execute(&mut *tx)
                 .await?;
                 tx.commit().await?;
-                self.token_pair(&user, new_secret, family_id)
+                self.token_pair(&user, new_secret, family_id, false)
             }
         }
     }
@@ -303,15 +303,46 @@ impl AuthService {
         )
     }
 
+    /// Vault access requires a current human administrator and a real password login.
+    pub async fn recent_admin(&self, token: &str) -> Result<Uuid> {
+        let claims = self.jwt.verify(token)?;
+        let now = jsonwebtoken::get_current_timestamp();
+        if !claims.password_login
+            || !claims.admin
+            || claims.iat > now
+            || now - claims.iat >= 300
+            || now >= claims.exp
+        {
+            return Err(AuthError::TokenInvalid);
+        }
+        if let (Some(cache), Some(sid)) = (&self.revocations, claims.sid)
+            && cache.is_revoked(sid).await
+        {
+            return Err(AuthError::TokenInvalid);
+        }
+        let mut conn = self.pool.acquire().await?;
+        let row = auth_row_by_id(&mut conn, claims.sub)
+            .await?
+            .filter(|u| u.status == UserStatus::Active && u.admin)
+            .ok_or(AuthError::TokenInvalid)?;
+        Ok(row.id)
+    }
+
     fn token_pair(
         &self,
         user: &AuthRow,
         refresh: SecretString,
         session: Uuid,
+        password_login: bool,
     ) -> Result<TokenPair> {
-        let (access, claims) =
-            self.jwt
-                .issue_for_session(user.id, user.role_id, user.admin, user.app, session)?;
+        let (access, claims) = self.jwt.issue_for_session(
+            user.id,
+            user.role_id,
+            user.admin,
+            user.app,
+            session,
+            password_login,
+        )?;
         Ok(TokenPair {
             access_token: SecretString::new(access),
             refresh_token: refresh,

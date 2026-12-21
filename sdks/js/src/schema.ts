@@ -12,6 +12,7 @@ export type FieldType =
 
 export interface SchemaField {
   id?: string;
+  storage?: 'typed' | 'flex';
   name: string;
   type: FieldType;
   nullable: boolean;
@@ -20,8 +21,8 @@ export interface SchemaField {
   default: unknown;
 }
 
-/** How a collection stores its items: a table per collection, or flex (entity-attribute-value). */
-export type CollectionMode = 'typed' | 'flex';
+/** How a collection stores its items: a table per collection, flex (entity-attribute-value), or a hybrid of both. */
+export type CollectionMode = 'typed' | 'flex' | 'hybrid';
 
 export interface SchemaCollection {
   id?: string;

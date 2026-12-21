@@ -1,0 +1,11 @@
+# Optional operator configuration. Only use trusted, read-only configuration files.
+services:
+  delivery:
+    build:
+      target: cloudflare
+    environment:
+      HOSTING_CONFIG: /etc/contentera/targets.json
+    volumes:
+      - ${CONTENTERA_HOSTING_DIR:?Set CONTENTERA_HOSTING_DIR}/targets.json:/etc/contentera/targets.json:ro
+      - ${CONTENTERA_HOSTING_DIR:?Set CONTENTERA_HOSTING_DIR}/tokens:/run/secrets:ro
+      - ${CONTENTERA_HOSTING_DIR:?Set CONTENTERA_HOSTING_DIR}/sites:/releases/hosts

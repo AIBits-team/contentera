@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { followReviews } from '#lib/api/events.ts';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
@@ -17,7 +18,6 @@
     { value: 'failed', label: 'Failed' }
   ];
   const RISKS: PlanClass[] = ['instant', 'rewrite', 'destructive', 'code'];
-  const POLL_MS = 5000;
 
   let rows = $state<ChangeSet[]>([]);
   let loading = $state(true);
@@ -82,10 +82,7 @@
   });
 
   onMount(() => {
-    const t = setInterval(() => {
-      if (document.visibilityState !== 'hidden') void load(true);
-    }, POLL_MS);
-    return () => clearInterval(t);
+    return followReviews(() => load(true));
   });
 
   function clear() {

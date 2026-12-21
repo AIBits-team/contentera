@@ -36,7 +36,7 @@ export const isMock: boolean = detectMock();
 // Imported lazily behind build-time constants, so a plain production build drops the mock entirely.
 const loadMock = import.meta.env.VITE_CONTENTERA_MOCK === '1' || import.meta.env.DEV ? () => import('../mock/backend') : null;
 
-const mockFetch: FetchLike | undefined =
+export const mockFetch: FetchLike | undefined =
   isMock && loadMock ? async (input, init) => (await loadMock()).fakeBackendFetch(input, init) : undefined;
 
 /** Mock mode only: the demo accounts to show on the login page; null otherwise. */

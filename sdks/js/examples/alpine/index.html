@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>Articles</title>
+    <script src="./contentera.global.js"></script>
+    <script>
+      document.addEventListener('alpine:init', () => {
+        Alpine.data('articles', () => {
+          const client = Contentera.createClient({ url: '/api' });
+          let query;
+          return {
+            state: { loading: true },
+            init() {
+              query = Contentera.watchQuery(
+                options => client.items('web_posts').list({ fields: ['id', 'title'] }, options),
+                state => { this.state = state; }
+              );
+            },
+            refresh() { query.refresh(); },
+            destroy() { query.stop(); }
+          };
+        });
+      });
+    </script>
+    <script defer src="./alpine.min.js"></script>
+  </head>
+  <body>
+    <main x-data="articles">
+      <h1>Articles</h1>
+      <p role="status" x-text="state.error?.message || (state.loading ? 'Loading…' : '')"></p>
+      <ul><template x-for="post in state.data || []" :key="post.id"><li x-text="post.title"></li></template></ul>
+      <button @click="refresh" :disabled="state.loading">Refresh</button>
+    </main>
+  </body>
+</html>

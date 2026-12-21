@@ -17,6 +17,15 @@
  *   REAL_DIR               built admin (default build-real), REAL_SHOTS screenshots (default
  *                          /tmp/contentera-admin-real-shots), CHROME_PATH
  */
+import { checkAccessibility, failureShot } from './browser-checks.mjs';
+import { omniFlow } from './omni.mjs';
+import { developerFlow } from './developer.mjs';
+import { overviewFlow } from './overview.mjs';
+import { relationFlow } from './relations.mjs';
+import { generatorFlow, websiteFlow } from './website.mjs';
+import { studioFlow } from './studio.mjs';
+import { builderRelationsFlow } from './builder-relations.mjs';
+import { builderModeFlow } from './builder-mode.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -84,8 +93,8 @@ async function step(name, fn) {
   } catch (e) {
     failures += 1;
     results.push(['FAIL', name]);
+    await failureShot(page, join(shots, `FAIL-${results.length}.png`));
     console.log(`  FAIL ${name}\n       ${String(e?.message ?? e).split('\n').slice(0, 6).join('\n       ')}`);
-    await page.screenshot({ path: join(shots, `FAIL-${results.length}.png`), fullPage: true }).catch(() => {});
   }
 }
 
@@ -131,6 +140,20 @@ const portal = async (name) => {
   if (!(await link.isVisible())) return; // no switch for non-administrators (or a closed phone menu)
   if ((await link.getAttribute('aria-current')) !== 'true') await link.click();
 };
+
+/**
+ * The layout polls the schema every 3s, so a schema change made through the API raises a toast in
+ * the bottom-right corner. It floats over the buttons the following steps click: dismiss it.
+ */
+const dismissSchemaChange = async () => {
+  const dismiss = page.getByTestId('version-banner').getByRole('button', { name: 'Dismiss' });
+  try {
+    await dismiss.click({ timeout: 5000 });
+  } catch {
+    /* no toast: the schema did not change */
+  }
+};
+
 page.setDefaultTimeout(10000);
 
 const problems = [];
@@ -181,8 +204,9 @@ const ghost = `ghost-${Date.now()}@example.com`;
 await step('anonymous visit is redirected to the login page, keeping the target', async () => {
   await page.goto(`${origin}/content`);
   await page.waitForURL(/\/login\?next=/);
-  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
+  await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
   await shot('01-login');
+  await checkAccessibility(page);
 });
 
 await step('wrong password shows an error; repeated failures show the 429 countdown from Retry-After', async () => {
@@ -220,10 +244,52 @@ await step('administrator signs in and lands on the content studio', async () =>
   await page.getByTestId('schema-version').waitFor();
 });
 
+if (process.env.REAL_OMNI_MASTODON) {
+  await step('Omni publishing against local platforms', async () => {
+    expect(/^http:\/\/127\.0\.0\.1:\d+$/.test(API), 'Omni smoke requires a local server');
+    await omniFlow(page, shot, process.env.REAL_OMNI_MASTODON);
+  });
+}
+
+await step('developer overview, keyboard, mobile and axe in both themes', async () => {
+  const call = await curl('POST', '/mcp', {
+    token: await adminToken(),
+    headers: { Accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+    body: { jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'invoke', arguments: { name: 'roles.list', arguments: {} } } }
+  });
+  expect(call.status === 200 && call.body.result && !call.body.result.isError, 'read-only MCP call failed');
+  await overviewFlow(page, shot);
+  await page.getByText('roles.list', { exact: true }).waitFor();
+});
+
+await step('agent budgets, MCP connection, eval reports and axe', async () => {
+  await developerFlow(page, shot, API);
+  const token = await adminToken();
+  await page.getByRole('link', { name: 'MCP servers', exact: true }).click();
+  await page.waitForURL('**/developer/mcp');
+  await page.getByRole('button', { name: 'Connect to /mcp/d/activity', exact: true }).waitFor();
+  const paths = [
+    '/mcp', '/mcp/t/content-editor', '/mcp/t/modeller', '/mcp/t/admin', '/mcp/t/default',
+    ...['items', 'schema', 'change_sets', 'roles', 'users', 'tokens', 'agents', 'activity'].map(d => '/mcp/d/' + d)
+  ];
+  for (const path of paths) {
+    await page.getByRole('button', { name: 'Connect to ' + path, exact: true }).waitFor();
+    const result = await curl('POST', path, {
+      token,
+      headers: { Accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+      body: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }
+    });
+    expect(result.status === 200 && Array.isArray(result.body.result?.tools), 'MCP discovery failed at ' + path);
+  }
+});
+
 await step('data model builder: create a collection with one field of every type (dry run, review, apply)', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
+  await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('articles');
   const fields = [
     ['title', 'string', { nullable: false }],
@@ -252,12 +318,13 @@ await step('data model builder: create a collection with one field of every type
   await shot('03-builder-plan');
   await page.getByTestId('apply').click();
   await page.getByTestId('applied').waitFor();
-  await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).waitFor();
   await shot('04-builder-applied');
+  await portal('User');
+  await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'articles' }).waitFor();
 });
 
 await step('the collection builder reports a duplicate collection as an error', async () => {
-  await page.goto(`${origin}/collections/new`);
+  await page.goto(`${origin}/collections/new?advanced=1`);
   await page.getByLabel('Collection name').fill('articles');
   await page.getByLabel('Field 1 name').fill('title');
   await page.getByRole('button', { name: 'Preview migration' }).click();
@@ -266,7 +333,7 @@ await step('the collection builder reports a duplicate collection as an error', 
 });
 
 await step('data model page lists the new collection with its fields', async () => {
-  await page.goto(`${origin}/`);
+  await page.goto(`${origin}/?manage=1`);
   const card = page.getByTestId('collection').filter({ hasText: 'articles' });
   await card.waitFor();
   const text = await card.innerText();
@@ -318,12 +385,10 @@ await step('sorting by a column updates aria-sort and orders the rows on the ser
   await page.getByRole('button', { name: /^views/ }).click();
   await page.waitForURL(/sort=-views/);
   await page.waitForFunction(() => document.querySelector('th[aria-sort=descending]'));
-  const idx = (await page.locator('thead th').allInnerTexts()).findIndex((t) => t.trim().startsWith('views'));
   await page.waitForFunction(
-    (i) => Number(document.querySelector(`tbody tr:first-child td:nth-child(${i})`)?.textContent) === 300,
-    idx + 1
+    () => Number(document.querySelector('tbody tr:first-child td[data-col=views]')?.textContent) === 300
   );
-  const views = (await page.locator(`tbody tr td:nth-child(${idx + 1})`).allInnerTexts()).map(Number);
+  const views = (await page.locator('tbody tr td[data-col=views]').allInnerTexts()).map(Number);
   expect(views.every((v, i) => i === 0 || views[i - 1] >= v), `not descending: ${views}`);
   await page.goto(`${origin}/content/articles`);
   await waitRange(/of 30/);
@@ -346,8 +411,8 @@ await step('filter builder: condition, group, NOT; shows JSON; applies on the se
   await page.waitForURL(/filter=/);
   // views >= 100 -> items 10..30 (21 items); featured when i%3==0 (item numbers 1,4,7,...,28): 10,13,...,28 -> 7 of them
   await waitRange(/1–14 of 14/);
-  const views = await page.locator('tbody tr td:nth-child(5)').allInnerTexts();
-  expect(views.every((v) => Number(v) >= 100), `views: ${views}`);
+  const views = await page.locator('tbody tr td[data-col=views]').allInnerTexts();
+  expect(views.length === 14 && views.every((v) => Number(v) >= 100), `views: ${views}`);
 });
 
 await step('JSON mode: operators _in, _between, _contains, _null and _empty are accepted by the server', async () => {
@@ -404,7 +469,7 @@ await step('create form: client validation, server errors on fields (unique, bad
   await page.getByLabel(/^big/).fill('9007199254740993');
   await page.getByLabel(/^ref/).fill('123e4567-e89b-12d3-a456-426614174000');
   await page.getByLabel(/^meta/).fill('{"a": [1, 2]}');
-  await page.getByLabel(/^published_at/).fill('2026-03-04T05:06');
+  await page.getByLabel(/^published at/).fill('2026-03-04T05:06');
   await page.getByTestId('save-item').click();
   await page.waitForURL(/\/content\/articles\/[0-9a-f-]{36}$/);
   createdId = path().split('/').pop();
@@ -483,11 +548,21 @@ await step('workflow editor publishes, previews, detects conflicts, discards, sc
   await page.getByLabel(/^title/).fill('Pending title');
   await page.getByTestId('save-item').click();
   await page.getByText('Pending changes', { exact: true }).waitFor();
-  await page.getByText('Preview pending changes', { exact: true }).click();
-  await page.getByText('"Pending title"', { exact: true }).waitFor();
+  const diff = page.getByTestId('version-diff');
+  await diff.locator('dd').filter({hasText:'First title'}).waitFor();
+  await diff.locator('dd').filter({hasText:'Pending title'}).waitFor();
+  await page.getByLabel('Schedule for later').check();
+  await page.getByLabel('Publish at', { exact: true }).fill('2099-01-01T12:00');
+  await page.getByRole('button', { name: 'Review schedule' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Publish now').check();
+  await page.getByRole('button', { name: 'Approve and publish' }).click();
+  const review = page.getByRole('dialog', { name: /Publish version/ });
+  await review.locator('dd').filter({hasText:'Pending title'}).waitFor();
+  await review.getByRole('button', { name: 'Cancel' }).click();
   expect((await curl('GET', uri, { token: await adminToken() })).body.data.title === 'First title', 'published title must stay live');
   await curl('PATCH', uri, { token: await adminToken(), body: { title: 'Another edit' } });
-  await confirmAction('Publish');
+  await confirmAction('Approve and publish');
   await page.getByRole('button', { name: 'Reload item' }).click();
   await page.waitForFunction(() => document.querySelector('[data-field=title] input')?.value === 'Another edit');
   await confirmAction('Discard pending changes');
@@ -499,6 +574,92 @@ await step('workflow editor publishes, previews, detects conflicts, discards, sc
   await page.getByText('archived', { exact: true }).waitFor();
   await page.getByText('Recent revisions', { exact: true }).click();
   await page.getByText(/item\.schedule ·/).waitFor();
+});
+
+/* ------------------------------------------------ relation editors (C2, ADR-019) */
+
+await step('relation editors: picker, many-to-many list, inline create, save and reload', async () => {
+  const token = await adminToken();
+  const create = async (body) => {
+    const r = await curl('POST', '/schema/collections', { token, body });
+    expect(r.status === 201, 'create ' + body.name + ': ' + r.status + ' ' + r.raw.slice(0, 200));
+  };
+  await create({ name: 'rel_authors', fields: [{ name: 'name', type: 'string' }, { name: 'bio', type: 'text', nullable: true }] });
+  await create({ name: 'rel_tags', fields: [{ name: 'name', type: 'string', unique: true }, { name: 'color', type: 'string', nullable: true }] });
+  await create({
+    name: 'rel_books',
+    fields: [{ name: 'title', type: 'string' }],
+    relations: [
+      { name: 'author', kind: 'many_to_one', target: 'rel_authors', inverse: 'books' },
+      { name: 'tags', kind: 'many_to_many', target: 'rel_tags', inverse: 'books' }
+    ]
+  });
+  const item = async (collection, body) => {
+    const r = await curl('POST', '/items/' + collection, { token, body });
+    expect(r.status === 201, 'create item of ' + collection + ': ' + r.status + ' ' + r.raw.slice(0, 200));
+    return r.body.data.id;
+  };
+  const ada = await item('rel_authors', { name: 'Ada Lovelace' });
+  await item('rel_authors', { name: 'Grace Hopper' });
+  const news = await item('rel_tags', { name: 'news' });
+  const howto = await item('rel_tags', { name: 'howto' });
+  await item('rel_tags', { name: 'release' });
+  await item('rel_books', { title: 'Notes on the Analytical Engine', author_id: ada, tags: [news, howto] });
+
+  await portal('User');
+  await relationFlow(page, { collection: 'rel_books', one: 'author', many: 'tags', pickOne: 'Grace Hopper', pickMany: 'release' });
+  await dismissSchemaChange();
+});
+
+await step('collection builder: relations on a new and on an existing collection', async () => {
+  await portal('Developer');
+  await builderRelationsFlow(page, {
+    collection: 'rel_reviews',
+    one: 'reviewer',
+    oneTarget: 'rel_authors',
+    many: 'topics',
+    manyTarget: 'rel_tags',
+    inverse: 'reviews'
+  });
+  const schema = await curl('GET', '/schema', { token: await adminToken() });
+  const root = schema.body?.data?.collections ? schema.body.data : schema.body;
+  const reviews = root.collections.find((c) => c.name === 'rel_reviews');
+  const saved = reviews?.relations?.map((r) => [r.name, r.kind, r.target, r.on_delete]);
+  expect(
+    JSON.stringify(saved) === JSON.stringify([['reviewer', 'many_to_one', 'rel_authors', 'cascade']]),
+    `relations: ${JSON.stringify(reviews?.relations)}`
+  );
+  expect(reviews?.fields?.some((f) => f.name === 'reviewer_id') === true, 'the key field exists');
+  await dismissSchemaChange();
+});
+
+await step('Writing Studio opens by default, embeds shared media and previews saved content', async () => {
+  await studioFlow(page, true);
+});
+
+await step('Website Studio connects pages, tests navigation and separates saved edits from published pages', async () => {
+  await page.getByRole('link', { name: 'Data model', exact: true }).waitFor();
+  await portal('User');
+  await page.getByRole('link', { name: 'Website Studio' }).click();
+  await websiteFlow(page,shot);
+});
+
+await step('Generate, navigate, edit and reopen a multi-page website', async () => {
+  await generatorFlow(page, origin);
+});
+
+await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
+  await portal('Developer');
+  await builderModeFlow(page, { hybrid: 'mode_events', flex: 'mode_logs', dismiss: dismissSchemaChange });
+  const schema = await curl('GET', '/schema', { token: await adminToken() });
+  const root = schema.body?.data?.collections ? schema.body.data : schema.body;
+  const events = root.collections.find((c) => c.name === 'mode_events');
+  expect(events?.mode === 'hybrid', `mode: ${JSON.stringify(events?.mode)}`);
+  expect(events?.infer_attributes === true && events?.max_attributes === 30, `flex settings: ${JSON.stringify(events)}`);
+  expect(events?.fields?.every((f) => f.storage === undefined) === true, 'the promoted field is a column');
+  const logs = root.collections.find((c) => c.name === 'mode_logs');
+  expect(logs?.mode === 'typed', `promoted mode: ${JSON.stringify(logs?.mode)}`);
+  await dismissSchemaChange();
 });
 
 /* ------------------------------------------------ roles, permissions, a restricted user */
@@ -555,7 +716,10 @@ await step('roles: create the Editor role and its permission matrix (fields, row
   await validation.getByLabel('Field of condition 1').selectOption('views');
   await validation.getByLabel('Operator of condition 1').selectOption('_gte');
   await validation.getByLabel('Value of condition 1').fill('100');
+  await page.getByLabel('View channels').check();
   await shot('11-permission-matrix');
+  await page.getByLabel('Allow read on editor_posts').check();
+  await page.getByLabel('Allow update on editor_posts').check();
   await page.getByTestId('save-permissions').click();
   await page.getByTestId('permissions-saved').waitFor();
 });
@@ -564,12 +728,13 @@ await step('saved permissions round-trip through the server (GET /roles/{id}/per
   const t = await adminToken();
   const r = await curl('GET', `/roles/${editorRoleId}/permissions`, { token: t });
   expect(r.status === 200, `status ${r.status}`);
-  const read = r.body.data.find((p) => p.action === 'read');
+  expect(r.body.data.some(p => p.collection === 'ochna_omni_channels' && p.action === 'read'), 'channel permission persisted');
+  const read = r.body.data.find((p) => p.action === 'read' && p.collection === 'articles');
   expect(JSON.stringify(read.fields) === JSON.stringify(['title', 'slug', 'views']) || (read.fields.length === 3 && read.fields.includes('views')), `read fields ${JSON.stringify(read.fields)}`);
   expect(JSON.stringify(read.filter).includes('_gte'), `read filter ${JSON.stringify(read.filter)}`);
   const create = r.body.data.find((p) => p.action === 'create');
   expect(create.presets?.body === 'created by an editor', `presets ${JSON.stringify(create.presets)}`);
-  const update = r.body.data.find((p) => p.action === 'update');
+  const update = r.body.data.find((p) => p.action === 'update' && p.collection === 'articles');
   expect(JSON.stringify(update.validation).includes('_gte'), `validation ${JSON.stringify(update.validation)}`);
   // reload the page and see the same matrix
   await page.goto(`${origin}/roles/${editorRoleId}`);
@@ -731,7 +896,7 @@ await step('editor signs in (separate browser session) and sees only what the ro
   await waitRange(new RegExp(`1–${Math.min(25, n)} of ${n}`));
   expect((await page.getByRole('link', { name: 'Users' }).count()) === 0, 'no Users link for editors');
   expect((await page.getByRole('link', { name: 'Roles & permissions' }).count()) === 0, 'no Roles link for editors');
-  const head = (await page.locator('thead th').allInnerTexts()).join('|');
+  const head = (await page.locator('thead th').allInnerTexts()).join('|').toLowerCase();
   expect(!/\bbody\b|\bprice\b|\bmeta\b/.test(head), `unreadable columns shown: ${head}`);
   expect(/title/.test(head) && /views/.test(head), `readable columns missing: ${head}`);
   await shot('15-editor-list', page);
@@ -751,11 +916,11 @@ await step('editor: filter and sort work inside the restriction, a filtered-out 
   const m = inRange.body.meta.total_count;
   expect(m > 0, 'rows in range');
   await waitRange(new RegExp(`1–${m} of ${m}`));
-  // item with views 10 exists but is invisible to this role
+  // Bulk delete can remove any two seeds. Pick a surviving row hidden by this role.
   const t = await adminToken();
-  const hidden = await curl('GET', '/items/articles?filter=' + encodeURIComponent('{"views":{"_eq":20}}'), { token: t });
+  const hidden = await curl('GET', '/items/articles?filter=' + encodeURIComponent('{"views":{"_lt":100}}'), { token: t });
   const hiddenId = hidden.body.data[0]?.id;
-  expect(hiddenId, 'seed row with views 20 exists');
+  expect(hiddenId, 'a seed row below the 100-view access threshold survived bulk deletion');
   await page.goto(`${origin}/content/articles/${hiddenId}`);
   await page.getByRole('alert').first().waitFor();
 });
@@ -809,6 +974,51 @@ await step('editor: deleting a visible row works (delete filter applies)', async
   await page.getByTestId('delete-selected').click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await waitRange(/0 items/);
+});
+
+await step('a writer saves a draft and a separate publisher reviews and approves it', async () => {
+  const token = await adminToken();
+  const row = await curl('POST', '/items/editor_posts', { token, body: { title: 'Live headline' } });
+  const uri = `/items/editor_posts/${row.body.data.id}`;
+  const url = `${origin}/content/editor_posts/${row.body.data.id}`;
+  expect((await curl('POST', uri + '/publish', { token })).status === 200, 'publish initial version');
+  await page.goto(url);
+  await page.getByLabel(/^title/).fill('Writer revision');
+  await page.getByTestId('save-item').click();
+  await page.getByTestId('version-diff').locator('dd').filter({hasText:'Writer revision'}).waitFor();
+  expect(await page.getByRole('button', { name: 'Approve and publish' }).count() === 0, 'writer cannot publish');
+  await adminPage.goto(url);
+  await adminPage.getByRole('button', { name: /Compare versions/ }).click();
+  const diff = adminPage.getByTestId('version-diff');
+  await diff.locator('del').first().waitFor();
+  await diff.locator('ins').first().waitFor();
+  await diff.locator('dd').filter({hasText:'Live headline'}).waitFor();
+  await diff.locator('dd').filter({hasText:'Writer revision'}).waitFor();
+  const theme = adminPage.getByTestId('theme-toggle');
+  const original = await theme.inputValue();
+  const viewport = adminPage.viewportSize();
+  try {
+    for (const mode of ['light', 'dark']) {
+      await theme.selectOption(mode);
+      await shot('editor-review-' + mode, adminPage);
+      await checkAccessibility(adminPage);
+    }
+    await adminPage.setViewportSize({ width: 390, height: 844 });
+    await shot('editor-review-mobile', adminPage);
+    expect(await diff.evaluate(el => {
+      const [before, after] = el.querySelectorAll('dd');
+      return after.getBoundingClientRect().top > before.getBoundingClientRect().bottom &&
+        el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth;
+    }), 'stack published and pending values on mobile without overflow');
+  } finally {
+    await adminPage.setViewportSize(viewport);
+    await theme.selectOption(original);
+  }
+  await adminPage.getByRole('button', { name: 'Approve and publish' }).click();
+  await adminPage.getByRole('dialog').getByRole('button', { name: 'Approve and publish' }).click();
+  await adminPage.getByText('Published.', { exact: true }).waitFor();
+  await diff.waitFor({ state: 'detached' });
+  expect((await curl('GET', uri, { token: await adminToken() })).body.data.title === 'Writer revision', 'approved title live');
 });
 
 await step('editor: admin pages show the notice and the admin API refuses', async () => {
@@ -941,6 +1151,7 @@ for (const p of real.slice(0, 15)) console.log(`  ${p}`);
 console.log(`screenshots: ${shots}`);
 console.log(`${results.filter((r) => r[0] === 'ok').length} passed, ${failures} failed`);
 
+if (real.length) await failureShot(page, join(shots, `FAIL-console.png`));
 await browser.close();
 server.close();
 process.exit(failures > 0 || real.length > 0 ? 1 : 0);

@@ -42,5 +42,5 @@ pub use error::{OmniError, Result};
 pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use model::*;
 pub use service::{Omni, actions};
-pub use vault::Vault;
+pub use vault::{ChannelSecrets, Vault};
 pub use worker::WorkerHandle;
