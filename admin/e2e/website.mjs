@@ -194,6 +194,17 @@ export async function generatorFlow(page, origin) {
     await btn('▷ Test flow').click();
     await btn('About →').click();
     await page.getByRole('heading',{name:'Welcome to About'}).waitFor();
+    const visitor = page.locator('.visit');
+    const originalSize = page.viewportSize();
+    await page.setViewportSize({width:390,height:660});
+    for (const action of ['← Back', 'Start over']) {
+      await visitor.evaluate(el => el.scrollTop = el.scrollHeight);
+      assert.ok(await visitor.evaluate(el => el.scrollTop > 0));
+      await btn(action).click();
+      assert.equal(await visitor.evaluate(el => el.scrollTop), 0, action);
+      await btn('About →').click();
+    }
+    await page.setViewportSize(originalSize);
     await btn('Exit preview').click();
     await btn('Save draft').click();
     await btn('Back to websites').click();

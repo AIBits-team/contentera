@@ -258,7 +258,16 @@ export class Sessions {
       const { info, scope } = await inspect(s, a.viewport);
       if (name === 'studio_inspect') {
         const image = a.screenshot
-          ? (await scope.screenshot({ type: 'jpeg', quality: 72 })).toString('base64')
+          ? (await scope.screenshot({
+              type: 'jpeg',
+              quality: 72,
+              // A full site capture must escape the Studio scroll panes and sticky controls.
+              style: `
+                :is(.visit,.canvas,.wizard .preview):has(.site),
+                :has(:is(.visit,.canvas,.wizard .preview) .site) { overflow: visible !important; }
+                :is(.visit,.canvas) > .tools { visibility: hidden !important; }
+              `
+            })).toString('base64')
           : undefined;
         return { ...summary(s, s.seq), viewport: a.viewport, info, image };
       }
