@@ -42,4 +42,14 @@ A custom endpoint receives a bearer-authenticated POST with application/zip and 
 
 All adapters verify HTTPS by comparing /contentera-release.txt with the selected release digest. A failed check can mean DNS, TLS or cache propagation is pending. Use **Verify HTTPS** again before retrying deployment. An unverified result does not undo provider changes. Keep the marker uncached and preserve previous releases for rollback. Redeploying a release won't restore DNS changes or external state.
 
-Static delivery currently excludes dynamic collection and form widgets. Content Studio MCP can inspect the local public release using studio_deployment_status. Deployment confirmation stays in Studio.
+Content Studio MCP can inspect the local public release using studio_deployment_status. Deployment confirmation stays in Studio.
+
+## Public CMS content
+
+Review fetches data with guest permissions. Collection widgets include up to 100 newest records per binding, with only the configured title, body and category fields. The entire selected set is public, including records outside the first visible page. Search and pagination operate on that set. Keep confidential data out of guest-readable fields. Forms still require a dynamic submission backend.
+
+Exports and staged releases retain reviewed snapshots. For local delivery, opt into refresh in production review. Pages containing CMS lists or articles refresh on the first visit and again on demand after 60 seconds. Concurrent requests share the refresh. If a read fails or the installed runtime differs from the release, delivery serves the reviewed snapshot. Replace the release to remove previously published content, including copies in snapshots.
+
+Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. Uploaded photos are resized within 1920 by 1920 and converted to WebP when smaller. Animated media retains its original format.
+
+Run `pnpm test:render` followed by `pnpm audit:site` from admin with Chrome installed. The audit starts the starter site on a temporary port and checks mobile home and guides pages. These are lab measurements, separate from field performance on real websites.

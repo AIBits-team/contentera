@@ -18,6 +18,7 @@ function validateDomain(domain) {
     'Enter a lowercase hostname without a scheme or path.'
   );
 }
+export const robots='User-agent: *\nAllow: /\n';
 export function publicFiles(release) {
   const out = new Map();
   for (const [path, html] of Object.entries(release.files)) {
@@ -26,6 +27,7 @@ export function publicFiles(release) {
   }
   check(out.has('index.html') && /^studio-[a-f0-9]{64}\.mjs$/.test(release.asset));
   if ([...out.values()].some((s) => s.includes('/' + release.asset))) out.set(release.asset, release.runtime);
+  out.set('robots.txt', robots);
   out.set('contentera-release.txt', release.digest);
   out.set(
     '404.html',
