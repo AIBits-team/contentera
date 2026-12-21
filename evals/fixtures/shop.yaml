@@ -1,7 +1,7 @@
 description: >-
   A small shop. Products in a typed collection, customer reviews in a flex collection and landing
-  pages in a hybrid collection (typed slug and title, flexible layout attributes). Agents can read
-  the flex and hybrid collections but not write their items.
+  pages in a hybrid collection (typed slug and title, flexible layout attributes). Agents read and
+  write all three through the same capabilities.
 collections:
   - name: product
     description: Products for sale.

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     error::{ChangeSetError, Result},
     exec::{Executor, Mode, is_human_admin, static_class},
-    gate::{Event, ItemGate},
+    gate::{Event, ItemGate, Stores},
     model::{Author, AuthorKind, ChangeSet, Proposal, Proposed, Status, StoredOp},
     op::{ChangeOp, OpKind},
     plan::{Decision, PlanReport, decide},
@@ -241,12 +241,15 @@ impl ChangeSetService {
             .execute(&mut *tx)
             .await?;
         let base = store::current_version_conn(&mut tx).await?;
+        let stores = self.gate.stores();
         let outcomes = self
-            .executor(who, None, None, is_undo)
+            .executor(who, None, None, is_undo, stores.as_ref())
             .run(&mut tx, ops, Mode::Trial)
             .await;
-        // Never keep anything from a dry run.
+        // Never keep anything from a dry run (dropping the stores rolls the
+        // flex side back).
         tx.rollback().await?;
+        drop(stores);
         let outcomes = outcomes?;
         let inverses = outcomes.iter().map(|o| o.inverse.clone()).collect();
         let plan = PlanReport::from_ops(base, outcomes.into_iter().map(|o| o.plan).collect());
@@ -259,10 +262,12 @@ impl ChangeSetService {
         approver: Option<&'a Accountability>,
         change_set: Option<Uuid>,
         is_undo: bool,
+        stores: &'a dyn Stores,
     ) -> Executor<'a> {
         Executor {
             schema: &self.schema,
             gate: self.gate.as_ref(),
+            stores,
             who,
             approver,
             change_set,
@@ -496,10 +501,19 @@ impl ChangeSetService {
             sqlx::query("SAVEPOINT contentera_change_replan")
                 .execute(&mut *tx)
                 .await?;
+            // Its own stores, rolled back with the savepoint.
+            let replan_stores = self.gate.stores();
             let outcomes = self
-                .executor(&who, approver, None, set.undo_of.is_some())
+                .executor(
+                    &who,
+                    approver,
+                    None,
+                    set.undo_of.is_some(),
+                    replan_stores.as_ref(),
+                )
                 .run(&mut tx, &ops, Mode::Trial)
                 .await?;
+            drop(replan_stores);
             sqlx::query("ROLLBACK TO SAVEPOINT contentera_change_replan")
                 .execute(&mut *tx)
                 .await?;
@@ -523,8 +537,15 @@ impl ChangeSetService {
             }
         }
 
+        let stores = self.gate.stores();
         let outcomes = match self
-            .executor(&who, approver, Some(id), set.undo_of.is_some())
+            .executor(
+                &who,
+                approver,
+                Some(id),
+                set.undo_of.is_some(),
+                stores.as_ref(),
+            )
             .run(&mut tx, &ops, Mode::Apply)
             .await
         {
@@ -609,13 +630,25 @@ impl ChangeSetService {
                 "undo_of": set.undo_of,
             });
             self.event(&mut tx, &who, id, Event::Apply, summary).await?;
+            // What the flex side must become, in this transaction (ADR-023).
+            stores
+                .prepare(&mut tx)
+                .await
+                .map_err(|e| ChangeSetError::ApplyFailed {
+                    seq: None,
+                    code: e.code,
+                    message: e.message,
+                })?;
             Ok::<_, ChangeSetError>(())
         };
         if let Err(e) = finish.await {
             drop(tx);
             return Err(self.fail(id, decided_by, e).await);
         }
+        // The main commit is the commit point; the flex side follows and is
+        // replayed from the redo rows if its commit is lost.
         tx.commit().await?;
+        stores.finish().await;
         info!(change_set = %id, decided_by = ?decided_by, "change set applied");
         if set.ops.iter().any(|o| o.kind == OpKind::Schema)
             && let Err(e) = self.schema.refresh_if_stale().await

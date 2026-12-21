@@ -228,7 +228,7 @@ impl Enforcer {
                     record_items(&self.audit, &mut tx, w).await?;
                     cx.backend.commit(tx).await?;
                 }
-                Backend::Flex(_) => {
+                Backend::Flex(..) => {
                     crate::idempotency::mark_possible(self.audit.pool()).await?;
                     let mut log = self.audit.pool().begin().await.map_err(db_error)?;
                     record_items(&self.audit, &mut log, w).await?;
@@ -254,6 +254,7 @@ impl Enforcer {
     pub async fn workflow_in(
         &self,
         conn: &mut PgConnection,
+        stores: &dyn Stores,
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
@@ -265,15 +266,8 @@ impl Enforcer {
         if let Target::Filter(f) = &target {
             self.relate(who, &mut cx, collection, Some(f))?;
         }
-        if matches!(cx.backend, Backend::Flex(_) | Backend::Split(..)) {
-            return Err(ApiError::http(
-                StatusCode::NOT_IMPLEMENTED,
-                "not_supported",
-                format!(
-                    "'{collection}' has a flex part; change sets cannot write flex or hybrid collections yet"
-                ),
-            ));
-        }
+        // Flex and hybrid items on the run's flex side (ADR-023).
+        self.in_change_set(&mut cx, collection, stores).await?;
         if !matches!(op, WorkflowOp::Schedule { .. }) {
             return self
                 .workflow_versioned(conn, &cx, who, collection, &target, &op, change_set)

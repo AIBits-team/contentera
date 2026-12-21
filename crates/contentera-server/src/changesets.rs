@@ -4,7 +4,9 @@
 //! Item writes of a change set run through [`Enforcer::write_in`], the same
 //! code as a REST write (scope, field allow-list, presets, post-write row
 //! filter and validation checks), with the author's accountability, inside
-//! the change set's transaction.
+//! the change set's transaction. Items of flex and hybrid collections are
+//! written on the run's flex side ([`ChangeSetSide`]), which commits after
+//! the change set's transaction from redo rows recorded in it (ADR-023).
 
 use std::sync::Arc;
 
@@ -12,7 +14,7 @@ use async_trait::async_trait;
 use axum::{http::StatusCode, response::IntoResponse};
 use contentera_audit::{ActivityRecord, Actor};
 use contentera_auth::{Accountability, Action};
-use contentera_changeset::{ChangeSetError, Event, GateError, ItemGate, ItemWrite};
+use contentera_changeset::{ChangeSetError, Event, GateError, ItemGate, ItemWrite, Stores};
 use contentera_query::{CreateOp, DeleteOp, Operation, Record, Target, UpdateOp};
 use contentera_schema::{ApplyHook, Change, ChangeReport, SchemaSnapshot};
 use serde_json::{Value, json};
@@ -21,7 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::SchemaAudit,
-    enforce::{Enforcer, WorkflowOp, reject_reserved},
+    enforce::{ChangeSetSide, Enforcer, WorkflowOp, reject_reserved},
     error::ApiError,
 };
 
@@ -37,9 +39,14 @@ impl ItemGate for Enforcer {
         self.check_fields(who, collection, action, fields)
     }
 
+    fn stores(&self) -> Arc<dyn Stores> {
+        self.change_set_stores()
+    }
+
     async fn write(
         &self,
         conn: &mut PgConnection,
+        stores: &dyn Stores,
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         write: ItemWrite,
@@ -61,6 +68,7 @@ impl ItemGate for Enforcer {
             return match self
                 .workflow_in(
                     conn,
+                    stores,
                     snapshot,
                     who,
                     &collection,
@@ -106,10 +114,59 @@ impl ItemGate for Enforcer {
             ItemWrite::Publish { .. } => unreachable!("handled above"),
         };
         match self
-            .write_in(conn, snapshot, who, &collection, action, op, change_set)
+            .write_in(
+                conn,
+                stores,
+                snapshot,
+                who,
+                &collection,
+                action,
+                op,
+                change_set,
+            )
             .await
         {
             Ok(out) => Ok(out.rows),
+            Err(e) => Err(gate_error(e).await),
+        }
+    }
+
+    async fn read_item(
+        &self,
+        conn: &mut PgConnection,
+        stores: &dyn Stores,
+        snapshot: Arc<SchemaSnapshot>,
+        collection: &str,
+        key: Uuid,
+        fields: Option<&[String]>,
+    ) -> Result<Option<Record>, GateError> {
+        match self
+            .read_item_in(conn, stores, snapshot, collection, key, fields)
+            .await
+        {
+            Ok(r) => Ok(r),
+            Err(e) => Err(gate_error(e).await),
+        }
+    }
+
+    async fn restore(
+        &self,
+        conn: &mut PgConnection,
+        stores: &dyn Stores,
+        snapshot: Arc<SchemaSnapshot>,
+        who: &Accountability,
+        collection: &str,
+        data: &Record,
+        inserted: bool,
+        change_set: Option<Uuid>,
+    ) -> Result<(), GateError> {
+        match self
+            .restore_in(
+                conn, stores, snapshot, who, collection, data, inserted, change_set,
+            )
+            .await
+        {
+            Ok(()) => Ok(()),
             Err(e) => Err(gate_error(e).await),
         }
     }
@@ -162,6 +219,31 @@ impl ItemGate for Enforcer {
                 code: "internal_error".into(),
                 message: format!("activity log: {e}"),
             })
+    }
+}
+
+#[async_trait]
+impl Stores for ChangeSetSide {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    async fn savepoint(&self, verb: &str, name: &str) -> Result<(), GateError> {
+        match ChangeSetSide::savepoint(self, verb, name).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(gate_error(ApiError::Query(e)).await),
+        }
+    }
+
+    async fn prepare(&self, conn: &mut PgConnection) -> Result<(), GateError> {
+        match ChangeSetSide::prepare(self, conn).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(gate_error(ApiError::Query(e)).await),
+        }
+    }
+
+    async fn finish(&self) {
+        ChangeSetSide::finish(self).await;
     }
 }
 

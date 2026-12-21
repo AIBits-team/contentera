@@ -2,7 +2,7 @@ id: content.flex_ratings_by_author
 description: >-
   Join a flex collection to typed ones by hand: comments point to posts by post_id (the flex
   convention), posts to authors by a typed relation. Grace's post has the best average rating.
-  Read-only; comment writes are not offered to agents.
+  Read-only: the question needs no write.
 layer: L2
 tags: [flex, typed, relations, read]
 fixture: newsroom

@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{ChangeSetError, GateError},
-    gate::{ItemGate, ItemWrite},
+    gate::{ItemGate, ItemWrite, Stores},
     op::{ChangeOp, CollectionPatchJson, FieldPatchJson, RelationPatchJson, SchemaOp},
     plan::{OpPlan, PermissionVerdict, StepPreview},
 };
@@ -101,6 +101,9 @@ impl From<sqlx::Error> for OpFailure {
 pub(crate) struct Executor<'a> {
     pub schema: &'a SchemaService,
     pub gate: &'a dyn ItemGate,
+    /// The stores of this run besides the main transaction (the flex
+    /// database): savepoints are mirrored on them.
+    pub stores: &'a dyn Stores,
     /// The author: every operation runs with this scope, except operations
     /// whose verdict says an approver is needed (see [`Self::approver`]).
     pub who: &'a Accountability,
@@ -180,13 +183,13 @@ impl Executor<'_> {
                 continue;
             }
             if mode == Mode::Trial {
-                savepoint(conn, "SAVEPOINT").await?;
+                self.savepoint(conn, "SAVEPOINT").await?;
             }
             let result = self.exec_one(conn, &snapshot, op, &mut plan).await;
             match result {
                 Ok((inverse, schema_changed)) => {
                     if mode == Mode::Trial {
-                        savepoint(conn, "RELEASE SAVEPOINT").await?;
+                        self.savepoint(conn, "RELEASE SAVEPOINT").await?;
                     }
                     plan.reversible = inverse.is_some();
                     if inverse.is_none() && plan.warnings.is_empty() {
@@ -207,8 +210,8 @@ impl Executor<'_> {
                             message: f.message,
                         });
                     }
-                    savepoint(conn, "ROLLBACK TO SAVEPOINT").await?;
-                    savepoint(conn, "RELEASE SAVEPOINT").await?;
+                    self.savepoint(conn, "ROLLBACK TO SAVEPOINT").await?;
+                    self.savepoint(conn, "RELEASE SAVEPOINT").await?;
                     plan.error = Some(f.to_string());
                     out.push(Outcome {
                         plan,
@@ -329,6 +332,7 @@ impl Executor<'_> {
                     .gate
                     .write(
                         conn,
+                        self.stores,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Create {
@@ -355,13 +359,15 @@ impl Executor<'_> {
                 ..
             } => {
                 let fields: Vec<String> = data.keys().cloned().collect();
-                let before = read_row(conn, snapshot, collection, *key, Some(&fields))
+                let before = self
+                    .read_item(conn, snapshot, collection, *key, Some(&fields))
                     .await?
                     .ok_or_else(|| item_not_found(collection, *key))?;
                 let rows = self
                     .gate
                     .write(
                         conn,
+                        self.stores,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Update {
@@ -391,13 +397,15 @@ impl Executor<'_> {
                 ))
             }
             ChangeOp::ItemDelete { collection, key } => {
-                let before = read_row(conn, snapshot, collection, *key, None)
+                let before = self
+                    .read_item(conn, snapshot, collection, *key, None)
                     .await?
                     .ok_or_else(|| item_not_found(collection, *key))?;
                 let rows = self
                     .gate
                     .write(
                         conn,
+                        self.stores,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Delete {
@@ -420,7 +428,29 @@ impl Executor<'_> {
                 ))
             }
             ChangeOp::ItemRestore { collection, data } => {
-                let id = restore_row(conn, snapshot, collection, data).await?;
+                // Typed rows are inserted here; the gate writes flex and
+                // hybrid items (their flex part is in the other database).
+                // Either way the gate records the restore in the log.
+                let typed = !has_flex_part(snapshot, collection);
+                let id = if typed {
+                    restore_row(conn, snapshot, collection, data).await?
+                } else {
+                    row_id(Some(data)).map_err(|_| {
+                        OpFailure::new("invalid_value", "a restored row needs its 'id'")
+                    })?
+                };
+                self.gate
+                    .restore(
+                        conn,
+                        self.stores,
+                        snapshot.clone(),
+                        self.who,
+                        collection,
+                        data,
+                        typed,
+                        self.change_set,
+                    )
+                    .await?;
                 plan.affected_rows = 1;
                 Ok((
                     Some(vec![ChangeOp::ItemDelete {
@@ -437,20 +467,22 @@ impl Executor<'_> {
             } => {
                 // Publishing an item that is already published applies its
                 // pending draft version (ADR-017), which has no inverse here.
-                let status = read_row(
-                    conn,
-                    snapshot,
-                    collection,
-                    *key,
-                    Some(&["status".to_string()]),
-                )
-                .await?
-                .and_then(|r| r.get("status").and_then(Json::as_str).map(str::to_string));
+                let status = self
+                    .read_item(
+                        conn,
+                        snapshot,
+                        collection,
+                        *key,
+                        Some(&["status".to_string()]),
+                    )
+                    .await?
+                    .and_then(|r| r.get("status").and_then(Json::as_str).map(str::to_string));
                 let publishes_a_draft = !*unpublish && status.as_deref() == Some("published");
                 let rows = self
                     .gate
                     .write(
                         conn,
+                        self.stores,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Publish {
@@ -515,6 +547,34 @@ impl Executor<'_> {
                 ))
             }
         }
+    }
+
+    /// A savepoint statement on the main transaction and the other stores.
+    async fn savepoint(&self, conn: &mut PgConnection, verb: &str) -> Result<(), ChangeSetError> {
+        savepoint(conn, verb).await?;
+        self.stores
+            .savepoint(verb, SAVEPOINT)
+            .await
+            .map_err(|e| ChangeSetError::Internal(format!("savepoint on the flex database: {e}")))
+    }
+
+    /// The before-state of one item (system read, item locked): typed rows
+    /// here, items with a flex part through the gate.
+    async fn read_item(
+        &self,
+        conn: &mut PgConnection,
+        snapshot: &Arc<SchemaSnapshot>,
+        collection: &str,
+        key: Uuid,
+        fields: Option<&[String]>,
+    ) -> Result<Option<Record>, OpFailure> {
+        if !has_flex_part(snapshot, collection) {
+            return read_row(conn, snapshot, collection, key, fields).await;
+        }
+        Ok(self
+            .gate
+            .read_item(conn, self.stores, snapshot.clone(), collection, key, fields)
+            .await?)
     }
 
     async fn exec_schema(
@@ -714,6 +774,13 @@ pub(crate) fn static_class(op: &ChangeOp) -> OpClass {
         ) => OpClass::Rewrite,
         _ => OpClass::Instant,
     }
+}
+
+/// The collection keeps (some of) its items in the flex database.
+fn has_flex_part(snapshot: &SchemaSnapshot, collection: &str) -> bool {
+    snapshot
+        .collection(collection)
+        .is_some_and(CollectionDef::has_flex_part)
 }
 
 async fn savepoint(conn: &mut PgConnection, verb: &str) -> Result<(), ChangeSetError> {
@@ -1075,4 +1142,26 @@ async fn restore_row(
     );
     bind_all(&sql, &binds).execute(&mut *conn).await?;
     Ok(id)
+}
+
+/// [`restore_row`] for the gate: the table part of a hybrid item (given only
+/// its typed fields and system columns), put back by the inverse of a delete.
+pub async fn insert_row(
+    conn: &mut PgConnection,
+    snapshot: &SchemaSnapshot,
+    collection: &str,
+    data: &Record,
+) -> Result<Uuid, GateError> {
+    restore_row(conn, snapshot, collection, data)
+        .await
+        .map_err(|f| GateError {
+            status: match f.code.as_str() {
+                "conflict" => 409,
+                "unknown_collection" => 404,
+                c if c.starts_with("invalid") || c.starts_with("unknown") => 400,
+                _ => 500,
+            },
+            code: f.code,
+            message: f.message,
+        })
 }

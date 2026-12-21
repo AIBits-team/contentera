@@ -243,8 +243,8 @@ pub fn with_collections(snap: &SchemaSnapshot, extra: &BTreeMap<String, bool>) -
 }
 
 /// `snap` with every collection typed and with the workflow: its catalogue
-/// has every capability an item could ever have, also those hidden today
-/// (item writes on flex and hybrid collections).
+/// has every capability an item could ever have (the workflow ones also on
+/// collections without a workflow), so they can be forbidden.
 pub fn unrestricted(snap: &SchemaSnapshot) -> SchemaSnapshot {
     let all = snap.collections.values().cloned().map(|mut c| {
         c.mode = CollectionMode::Typed;
