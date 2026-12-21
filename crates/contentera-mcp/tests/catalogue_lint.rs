@@ -397,27 +397,24 @@ fn derived_capabilities_cover_relations_and_storage_modes() {
     let check = contentera_capability::validate::check;
     assert!(check(schema, &serde_json::json!({"fields": ["title", "author.name", "tags"], "expand": ["author.articles"]})).is_ok());
     assert!(check(schema, &serde_json::json!({"fields": ["colour"]})).is_err());
-    // Flex and hybrid collections: reads only, and they say why.
+    // Flex and hybrid collections: the same reads and writes as typed ones
+    // (change sets write them, ADR-023).
     for c in ["note", "page"] {
         let names: Vec<&str> = specs
             .iter()
             .filter(|s| s.collection.as_deref() == Some(c))
             .map(|s| s.name.as_str())
             .collect();
+        for verb in ["search", "get", "count", "create", "update", "delete"] {
+            assert!(
+                names.contains(&format!("items.{c}.{verb}").as_str()),
+                "{verb}: {names:?}"
+            );
+        }
         assert!(
-            names.contains(&format!("items.{c}.search").as_str()),
-            "{names:?}"
-        );
-        assert!(
-            !names
-                .iter()
-                .any(|n| n.ends_with(".create") || n.ends_with(".update")),
-            "{names:?}"
-        );
-        assert!(
-            get(&format!("items.{c}.search"))
+            !get(&format!("items.{c}.search"))
                 .description
-                .contains("cannot write flex or hybrid")
+                .contains("cannot write")
         );
     }
     // Typed relation writes on the schema.

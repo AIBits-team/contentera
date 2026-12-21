@@ -34,7 +34,18 @@
 //!
 //! A replay locks the item's typed row first, as every write does before it
 //! touches the flex side, so a replay and a new write of the same item are
-//! serialised and a replay never overwrites a newer write.
+//! serialised and a replay never overwrites a newer write. A redo row also
+//! names the flex transaction that wrote it; a replay asks the flex database
+//! whether that one committed after all, and then only deletes the row.
+//!
+//! **Change sets** (ADR-012) use the same model for flex and for hybrid
+//! collections: every flex or hybrid collection of one run shares one side
+//! transaction ([`ChangeSetSide`]), the redo rows of every item it wrote are
+//! recorded in the change set's transaction, which is the commit point, and
+//! the side transaction commits after it. A flex item has no typed row: its
+//! replay locks its flex entity first (a change set writes the entity before
+//! it records the redo row). Direct writes of a flex collection replay its
+//! pending rows before they start, as hybrid writes do.
 
 use std::collections::{BTreeMap, BTreeSet};
 
