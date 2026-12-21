@@ -10,8 +10,45 @@ export async function websiteFlow(page, shot) {
   if (await dismiss.first().isVisible()) await dismiss.first().click();
   await shot('pbBoard');
   await btn('Connect from Article').dragTo(btn('Open Newsletter'));
-  await page.getByLabel('Button or action').fill('Join newsletter');
+  await page.getByLabel('Navigation label').fill('Join newsletter');
   await click('Add connection');
+  const edge = btn('Edit Article → Newsletter: Join newsletter');
+  // The arrow itself is a mouse target: click a point on the curve, clear of its label and cards.
+  const [lineX, lineY] = await page.locator('path.hit').evaluateAll((paths) => {
+    for (const path of paths)
+      for (const t of [0.2, 0.3, 0.7, 0.8]) {
+        const at = path.getPointAtLength(path.getTotalLength() * t).matrixTransform(path.getScreenCTM());
+        if (document.elementFromPoint(at.x, at.y) === path) return [at.x, at.y];
+      }
+    throw Error('No connection line can be clicked');
+  });
+  await page.mouse.click(lineX, lineY);
+  await page.getByRole('dialog', { name: /^Edit connection from/ }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  await edge.press('Enter');
+  await page.getByLabel('Navigation label').fill('Get the newsletter');
+  await click('Update link');
+  // Removal asks first: cancelling keeps the link, accepting drops it.
+  const renamed = btn('Edit Article → Newsletter: Get the newsletter');
+  await renamed.press('Enter');
+  // smoke.mjs accepts every confirm, so answer "Cancel" once from inside the page.
+  await page.evaluate(() => {
+    const real = window.confirm;
+    window.confirm = () => ((window.confirm = real), false);
+  });
+  await click('Remove link');
+  await page.keyboard.press('Escape');
+  // CSS, not getByRole: a closed dialog is already "gone" to roles before Studio unmounts it.
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  await renamed.press('Enter');
+  await click('Remove link');
+  await renamed.waitFor({ state: 'detached' });
+  await click('Undo');
+  await renamed.waitFor();
+  // Undo the rename too: the test flow below follows "Join newsletter".
+  await click('Undo');
+  await edge.waitFor();
   await click('Open Home');
   await click('Phone');
   await page.getByRole('button', { name: 'Desktop', exact: true }).click();
