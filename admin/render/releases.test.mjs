@@ -17,6 +17,22 @@ test('server output shares layout, escapes copy and skips static runtime', () =>
   site.pages[0].blocks[0].kind = 'Contact';
   assert.throws(() => plan(site), /dynamic hosting/);
 });
+test('interactive pages only hydrate their own media and stories', () => {
+  const site = starter();
+  site.pages[4].blocks[0].kind = 'Modal';
+  site.pages[0].blocks[0].image = 'cover';
+  const files = compile(
+    plan(site),
+    {
+      images: { cover: { src: 'only-on-home', alt: 'test' } },
+      stories: [{ title: 'only-in-feed', summary: 'test' }]
+    },
+    'runtime.mjs'
+  );
+  assert.match(files['/thanks'], /contentera-data/);
+  assert.doesNotMatch(files['/thanks'], /only-on-home|only-in-feed/);
+  assert.match(files['/'], /only-on-home/);
+});
 test('private render, publication checks, activation, stale builds, recovery and rollback', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'contentera-tests-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -68,11 +84,20 @@ test('private render, publication checks, activation, stale builds, recovery and
     assert.equal(r.status, 200, JSON.stringify(data).slice(0, 160));
     return data;
   };
+  const plain = await fetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  const zipped = await fetch(url, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(zipped.headers.get('content-encoding'), 'gzip');
+  assert.equal(await zipped.text(), await plain.text());
+  assert.ok(Number(zipped.headers.get('content-length')) < Number(plain.headers.get('content-length')));
+  const tag = plain.headers.get('etag');
+  assert.equal((await fetch(url, { headers: { 'if-none-match': tag } })).status, 304);
   const draft = starter();
   draft.pages[0].blocks[0].heading = 'Private only';
   assert.equal((await send('preview', {}, '')).status, 401);
   assert.equal((await send('review', {}, 'viewer')).status, 403);
   assert.equal((await send('review')).status, 409);
+  draft.pages[4].blocks[0].image = 'not-available-on-other-route';
   const preview = await send('preview', { document: draft, path: '/' }, 'viewer');
   assert.match(preview.headers.get('cache-control'), /no-store/);
   assert.match((await preview.json()).html, /Private only/);
@@ -104,7 +129,7 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.equal((await send('deploy', { active: first.active, digest: review.digest })).status, 409);
   const second = await request('review');
   const activated = await request('deploy', { active: second.active, digest: second.digest });
-  assert.match(await (await fetch(url)).text(), /Next revision/);
+  assert.match(await (await fetch(url, { headers: { 'if-none-match': tag } })).text(), /Next revision/);
   await request('rollback', { release: first.active, active: activated.active });
   const target = new LocalTarget(dir);
   await target.init();

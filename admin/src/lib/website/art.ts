@@ -98,6 +98,8 @@ function landscape(n: number) {
     }
     s += '</g>';
   }
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s + '</svg>');
+  // Sub-pixel precision is sufficient for the 1200 × 460 illustration.
+  const compact = s.replace(/-?\d+\.\d{3,}/g, (value) => Number(value).toFixed(2));
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(compact + '</svg>');
 }
 export const art = [0, 1, 2, 3].map(landscape);
