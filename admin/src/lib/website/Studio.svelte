@@ -5,6 +5,9 @@
   import { library } from '../studio/media';
   import { imageSource } from '../studio/content';
   import Dialog from '../components/kit/Dialog.svelte';
+  import Checks from './Checks.svelte';
+  import Templates from './Templates.svelte';
+  import { insertSection, templatePage, type pageTemplates, type sections } from './templates';
   import Board from './Board.svelte';
   import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
   import Library from './Library.svelte';
@@ -32,9 +35,21 @@
     name,
     close
   }: { initial: Loaded | null; initialSite: Site; name: string; close: () => void } = $props();
+  type Step = { site: Site; r: number; c: number; part: number; pageId: string };
+  let future = $state.raw<Step[]>([]);
+  let auto = $state(true),
+    saving = $state(false),
+    autosaveError = $state(''),
+    savedAt = $state('');
+  let version = $state(0),
+    zoom = $state(100),
+    fit = $state(false),
+    nativeWidth = $state(false),
+    available = $state(0),
+    wide = $state(false);
   let site = $state.raw(untrack(() => initialSite)),
     loaded = $state.raw(untrack(() => initial)),
-    past = $state.raw<{ site: Site; r: number; c: number; part: number; pageId: string }[]>([]);
+    past = $state.raw<Step[]>([]);
   let view = $state<'board' | 'editor' | 'test'>('board'),
     origin = $state<'board' | 'editor'>('board'),
     start = 0;
@@ -44,6 +59,10 @@
     part = $state(0),
     device = $state<Device>('Desktop'),
     drag = $state.raw<number | Kind | Block | number[] | null>(null);
+  const deviceWidth = $derived(
+    device === 'Phone' ? 390 : device === 'Tablet' ? 720 : (site.theme?.width ?? 1280)
+  );
+  const scale = $derived(fit && available ? Math.min(1, available / deviceWidth) : zoom / 100);
   let mode = $state('A'),
     tab = $state('Widgets'),
     selected = $state(false),
@@ -65,7 +84,7 @@
   function showDesign() {
     inspector = true;
     tab = 'Design';
-    panel = matchMedia('(max-width:920px)').matches ? 'style' : '';
+    panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
     settings = false;
   }
   function ask() {
@@ -292,17 +311,90 @@
   const appearance = $derived(current.responsive?.[device] ?? {});
   const dirty = $derived(!loaded || JSON.stringify(site) !== JSON.stringify(loaded.site));
   const pending = $derived(loaded && (!loaded.published || loaded.version > 0));
+  $effect(() => {
+    if (!auto || !loaded || !dirty || saving || busy || dialog || autosaveError || view === 'test') return;
+    const draft = site,
+      original = loaded;
+    const id = setTimeout(async () => {
+      saving = true;
+      try {
+        const saved = await saveSite(draft, name, original);
+        if (JSON.stringify(saved.site) !== JSON.stringify(draft))
+          throw Error('Another revision is available. Reopen the site before saving.');
+        loaded = saved;
+        savedAt = new Date().toLocaleTimeString();
+      } catch (e) {
+        autosaveError = e instanceof Error ? e.message : describeError(e);
+        auto = false;
+      } finally {
+        saving = false;
+      }
+    }, 3500);
+    return () => clearTimeout(id);
+  });
+  function currentStep(): Step {
+    return { site, r, c, part, pageId: page.id };
+  }
+  function addTemplate(item: (typeof sections)[number]) {
+    const parent = layoutRows
+      .slice(0, cell.r + 1)
+      .filter((n) => n.siblings === page.grids)
+      .at(-1)!;
+    const offset = parent.start + parent.size;
+    change((next) => insertSection(next.pages[index], item, parent.index + 1, offset));
+    if (!error) focusPart(offset);
+  }
+  function createTemplate(item: (typeof pageTemplates)[number], title: string, path: string) {
+    change((next) => {
+      const connected = templatePage(item, title, path, next.pages.length, name);
+      next.pages.push(connected);
+      next.pages[index].links.push({ label: title, to: connected.id });
+      connected.links.push({ label: page.name, to: page.id });
+    });
+    if (!error) edit(site.pages.length - 1);
+  }
+  function revisionName(action: string) {
+    switch (action) {
+      case 'item.create':
+        return 'Created';
+      case 'item.update':
+        return 'Edited';
+      case 'item.publish':
+        return 'Published';
+      case 'item.unpublish':
+        return 'Unpublished';
+      default:
+        return action.replace(/^item\./, '').replaceAll('_', ' ');
+    }
+  }
+  function toggleScreen() {
+    if (wide) {
+      wide = false;
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    } else {
+      wide = true;
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }
+  function resizeView(amount: number) {
+    zoom = Math.max(25, Math.min(200, Math.round(scale * 100) + amount));
+    if (fit) nativeWidth = true;
+    fit = false;
+  }
   beforeNavigate((n) => {
-    if (busy || (dirty && !window.confirm('Leave without saving your website changes?'))) n.cancel();
+    if (busy || saving || (dirty && !window.confirm('Leave without saving your website changes?')))
+      n.cancel();
   });
   function exit() {
+    if (saving) return;
     if (!dirty || window.confirm('Discard unsaved changes and return to websites?')) close();
   }
   function apply(next: Site, merge = false) {
     if (busy) return;
     try {
       const checked = parseSite(next);
-      if (!merge) past = [...past.slice(-29), { site, r, c, part, pageId: page.id }];
+      if (!merge || future.length) past = [...past.slice(-29), currentStep()];
+      future = [];
       site = checked;
       normalize();
       error = '';
@@ -326,21 +418,31 @@
     }
     apply(next);
   }
-  function undo() {
-    const prev = past.at(-1);
-    if (prev) {
+  function undo(redo = false) {
+    if (busy || view === 'test') return;
+    const step = (redo ? future : past).at(-1);
+    if (!step) return;
+    if (redo) {
+      past = [...past, currentStep()];
+      future = future.slice(0, -1);
+    } else {
+      future = [...future, currentStep()];
       past = past.slice(0, -1);
-      const restore = page.id === prev.pageId;
-      site = prev.site;
-      selected = settings = false;
-      r = restore ? prev.r : 0;
-      c = restore ? prev.c : 0;
-      part = restore ? prev.part : 0;
-      normalize();
-      custom = deviceWidths(grid);
-      notice = 'Undone';
-      error = '';
     }
+    site = step.site;
+    index = Math.max(
+      0,
+      site.pages.findIndex((p) => p.id === step.pageId)
+    );
+    selected = settings = false;
+    panel = '';
+    r = step.r;
+    c = step.c;
+    part = step.part;
+    normalize();
+    custom = deviceWidths(grid);
+    notice = redo ? 'Redone' : 'Undone';
+    error = '';
   }
   async function task(fn: () => Promise<void>) {
     if (busy) return;
@@ -356,16 +458,19 @@
     }
   }
   function save() {
+    if (saving) return;
     void task(async () => {
       loaded = await saveSite(site, name, loaded);
       site = loaded.site;
+      autosaveError = '';
+      savedAt = '';
       normalize();
       notice = 'Draft saved';
     });
   }
   function publish() {
     void task(async () => {
-      if (!loaded || dirty || !loaded.canPublish) return;
+      if (saving || !loaded || dirty || !loaded.canPublish) return;
       await checkCurrent(loaded);
       await api.transitionItem(collection, loaded.id, 'publish', loaded.version);
       loaded = await loadSite(loaded.id);
@@ -470,15 +575,43 @@
   function showHistory() {
     void task(async () => {
       if (loaded) versions = await snapshots(loaded.id);
+      version = preview = 0;
       dialog = 'history';
     });
   }
 </script>
 
+<svelte:document
+  onfullscreenchange={() => {
+    if (!document.fullscreenElement) wide = false;
+  }}
+/>
 <svelte:window
+  onbeforeunload={(event) => {
+    if (saving || dirty) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }}
   ondragend={() => (drag = null)}
   onkeydown={(e) => {
+    if (dialog || busy || document.querySelector('dialog[open]')) return;
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.key.toLowerCase() === 'z' &&
+      view !== 'test' &&
+      e.target instanceof Element &&
+      !e.target.closest('input,textarea,select,[contenteditable]')
+    ) {
+      e.preventDefault();
+      undo(e.shiftKey);
+      return;
+    }
     if (e.key === 'Escape' && !dialog) {
+      if (wide) {
+        toggleScreen();
+        return;
+      }
       if (panel) panel = '';
       else if (settings) settings = false;
       else selected = false;
@@ -629,9 +762,9 @@
   </div>
 {/snippet}
 
-<div class="studio">
+<div class="studio" class:wideview={wide}>
   <header>
-    <button class="brand" onclick={exit} aria-label="Back to websites">C</button>
+    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites">C</button>
     {#if view === 'editor'}<button
         onclick={() => {
           view = 'board';
@@ -644,7 +777,17 @@
         ← Map
       </button>{/if}
     <b class="name">{view === 'board' ? name : page.name}</b>
-    <small class="wide">{dirty ? 'Unsaved' : pending ? 'Draft saved' : 'Published'}</small>
+    <small class="wide" role="status">
+      {saving
+        ? 'Saving…'
+        : dirty
+          ? 'Unsaved'
+          : pending
+            ? savedAt
+              ? 'Saved ' + savedAt
+              : 'Draft saved'
+            : 'Published'}
+    </small>
     <div class="actions">
       {#if view === 'test'}
         <button
@@ -656,10 +799,23 @@
           Exit preview
         </button>
       {:else}
-        <button disabled={!past.length || busy} onclick={undo} aria-label="Undo">↶</button>
-        {#if loaded}<button class="wide" disabled={busy} onclick={showHistory}>History</button>{/if}
+        <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo">↶</button>
+        <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo">↷</button>
+        {#if loaded}<label class="autosave">
+            <input
+              type="checkbox"
+              disabled={saving || busy}
+              checked={auto}
+              onchange={(e) => {
+                auto = e.currentTarget.checked;
+                autosaveError = '';
+              }}
+            />Autosave
+          </label>{/if}
+        <button disabled={busy} onclick={() => (dialog = 'checks')}>Checks</button>
+        {#if loaded}<button disabled={busy || saving} onclick={showHistory}>History</button>{/if}
         <button disabled={busy} onclick={test}>▷ Test flow</button>
-        {#if dirty}<button class="primary" disabled={busy} onclick={save}>Save draft</button>
+        {#if dirty}<button class="primary" disabled={busy || saving} onclick={save}>Save draft</button>
         {:else if pending}<button
             class="primary"
             disabled={busy}
@@ -676,6 +832,9 @@
       {/if}
     </div>
   </header>
+  {#if autosaveError}<div class="error" role="alert">
+      Autosave paused. {autosaveError} Your changes are still on the canvas.
+    </div>{/if}
   {#if error && !dialog}<div class="error" role="alert">
       {error}<button onclick={() => (error = '')}>Dismiss</button>
     </div>{/if}
@@ -791,11 +950,12 @@
         {/if}
         <div class="canvas">
           <div class="tools">
+            <button onclick={() => (dialog = 'templates')}>Templates</button>
             <button
               aria-label="Pages and layers"
               aria-pressed={layers}
               onclick={() => {
-                if (matchMedia('(max-width:920px)').matches) panel = 'layers';
+                if (wide || matchMedia('(max-width:920px)').matches) panel = 'layers';
                 else layers = !layers;
               }}
             >
@@ -831,39 +991,76 @@
               aria-label="Toggle inspector"
               aria-pressed={inspector}
               onclick={() => {
-                if (matchMedia('(max-width:920px)').matches) panel = 'style';
+                if (wide || matchMedia('(max-width:920px)').matches) panel = 'style';
                 else inspector = !inspector;
               }}
             >
               ☷
             </button>
           </div>
-          <Page
-            theme={site.theme}
-            {page}
-            {index}
-            advanced={mode === 'C'}
-            dragging={drag !== null}
-            active={selected ? part : -1}
-            select={choose}
-            {toolbar}
-            {adjust}
-            pick={(x) => {
-              pick(x);
-              if (!x.count && !x.children.length) {
-                tab = 'Widgets';
-                inspector = true;
-                panel = 'style';
-              }
-            }}
-            start={beginDrag}
-            {drop}
-            target={cell.r + '-' + cell.c}
-            {update}
-            {device}
-            editLink={(i) => connect(index, i)}
-          />
-          <button class="ask" onclick={ask}>✦ Ask AI</button>
+          <div class="viewport" bind:clientWidth={available}>
+            <div
+              class="zoom"
+              style:zoom={scale}
+              style:width={(fit || nativeWidth
+                ? deviceWidth
+                : Math.min(available || deviceWidth, deviceWidth)) + 'px'}
+              style:--inverse={1 / scale}
+            >
+              <Page
+                theme={site.theme}
+                {page}
+                {index}
+                advanced={mode === 'C'}
+                dragging={drag !== null}
+                active={selected ? part : -1}
+                select={choose}
+                {toolbar}
+                {adjust}
+                pick={(x) => {
+                  pick(x);
+                  if (!x.count && !x.children.length) {
+                    tab = 'Widgets';
+                    inspector = true;
+                    panel = 'style';
+                  }
+                }}
+                start={beginDrag}
+                {drop}
+                target={cell.r + '-' + cell.c}
+                {update}
+                {device}
+                editLink={(i) => connect(index, i)}
+              />
+            </div>
+          </div>
+          <div class="dock" class:obscured={settings || drag !== null}>
+            <div class="zoomtools">
+              <button aria-label="Zoom out" disabled={scale <= 0.25} onclick={() => resizeView(-10)}>
+                −
+              </button>
+              <button
+                aria-label="Reset zoom"
+                onclick={() => {
+                  nativeWidth = false;
+                  zoom = 100;
+                  fit = false;
+                }}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+              <button aria-label="Zoom in" disabled={scale >= 2} onclick={() => resizeView(10)}>＋</button>
+              <button aria-pressed={fit} onclick={() => (fit = true)}>Fit</button>
+              <button
+                aria-label={wide ? 'Exit fullscreen' : 'Fullscreen'}
+                title={wide ? 'Exit fullscreen' : 'Fullscreen'}
+                onclick={toggleScreen}
+              >
+                {wide ? '↙' : '⛶'}
+              </button>
+            </div>
+            <button class="ask" onclick={ask}>✦ Ask AI</button>
+          </div>
         </div>
         {#if panel === 'ai'}
           <div class="designer">
@@ -1157,9 +1354,11 @@
       section: 'Add a section',
       image: 'Choose a cover',
       review: 'Review website',
+      checks: 'Website checks',
+      templates: 'Template library',
       history: 'Revision history'
     }[dialog] ?? 'Website'}
-    size={dialog === 'review' ? 'lg' : 'md'}
+    size={['review', 'templates', 'history'].includes(dialog) ? 'lg' : 'md'}
     onclose={() => {
       if (!busy) {
         dialog = '';
@@ -1168,7 +1367,33 @@
     }}
   >
     {#if error}<p role="alert">{error}</p>{/if}
-    {#if dialog === 'share'}
+    {#if dialog === 'templates'}
+      <Templates {site} {index} brand={name} insert={addTemplate} create={createTemplate} />
+    {:else if dialog === 'checks'}
+      <Checks
+        {site}
+        {index}
+        open={(finding) => {
+          dialog = '';
+          edit(finding.page);
+          device = finding.device ?? 'Desktop';
+          focusPart(finding.part);
+          if (finding.target === 'title') openPage(finding.page);
+          else if (finding.target === 'map') {
+            panel = '';
+            view = 'board';
+          } else if (finding.target === 'insert') {
+            inspector = true;
+            tab = 'Widgets';
+            panel = 'style';
+          } else if (finding.target === 'layout') {
+            inspector = true;
+            tab = 'Layout';
+            panel = 'style';
+          } else showDesign();
+        }}
+      />
+    {:else if dialog === 'share'}
       <p>
         Update the {current.kind} on {(current.settings?.shared
           ? sharedPages(current.settings.shared)
@@ -1236,10 +1461,58 @@
             <img src={image.thumbnail} width="92" alt={String(image.filename)} />
           </button>{/if}{:else}<p>No images available.</p>{/each}
     {:else if dialog === 'history'}
-      <p>Restore a snapshot to the canvas. Save and publish separately.</p>
-      {#each versions as rev, k (k)}<button onclick={() => apply(rev.site)}>
-          {rev.action} · {new Date(rev.at).toLocaleString()}
-        </button>{:else}<p>No restorable snapshots available.</p>{/each}
+      {#if versions.length}
+        {@const snapshot = versions[version].site}
+        {@const before = site.pages.findIndex((p) => p.id === snapshot.pages[preview].id)}
+        <label>
+          Revision<select bind:value={version} onchange={() => (preview = 0)}>
+            {#each versions as rev, k (k)}<option value={k}>
+                {revisionName(rev.action)} · {new Date(rev.at).toLocaleString()}
+              </option>{/each}
+          </select>
+        </label>
+        <label>
+          Compare page<select bind:value={preview}>
+            {#each snapshot.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
+          </select>
+        </label>
+        <ul>
+          {#each summary(site, snapshot) as item, k (k)}<li>{item}</li>{:else}<li>
+              Identical to your current site
+            </li>{/each}
+        </ul>
+        <div class="compare">
+          <div>
+            <b>Current canvas</b>{#if before >= 0}<Page
+                theme={site.theme}
+                page={site.pages[before]}
+                index={before}
+              />{:else}<p>Page not present</p>{/if}
+          </div>
+          <div>
+            <b>Selected revision</b><Page
+              theme={snapshot.theme}
+              page={snapshot.pages[preview]}
+              index={preview}
+            />
+          </div>
+        </div>
+        <p>Restoring replaces the entire canvas and pauses autosave. Review it before saving a draft.</p>
+        <button
+          class="primary"
+          onclick={() => {
+            auto = false;
+            apply(snapshot);
+            index = preview;
+            r = c = part = 0;
+            settings = selected = false;
+            panel = '';
+            custom = deviceWidths(grid);
+          }}
+        >
+          Restore to canvas
+        </button>
+      {:else}<p>No restorable snapshots available.</p>{/if}
     {:else if dialog === 'review' && loaded}
       <p>
         Publishing replaces all pages and routes together. The public role needs read access to this published
@@ -1315,6 +1588,7 @@
     visibility: hidden !important;
   }
   .floating {
+    zoom: var(--inverse, 1);
     position: fixed;
     z-index: 9;
     color: var(--text);
@@ -1740,6 +2014,96 @@
     }
     .compare {
       display: block;
+    }
+  }
+
+  .viewport {
+    min-width: 0;
+  }
+  .zoom {
+    margin: auto;
+  }
+  .dock {
+    position: sticky;
+    left: 0;
+    bottom: 12px;
+    z-index: 8;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    margin-top: 20px;
+    pointer-events: none;
+  }
+  .dock.obscured {
+    visibility: hidden;
+  }
+  .dock .ask {
+    position: static;
+    margin: 0;
+    pointer-events: auto;
+  }
+  .zoomtools {
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    border: 1px solid var(--border);
+    pointer-events: auto;
+  }
+  .zoomtools button {
+    font-size: 13px;
+    border: none;
+    padding: 7px;
+  }
+  .zoomtools button[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+  .autosave {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .wideview .work {
+    display: block;
+  }
+  .wideview .work aside {
+    display: none;
+  }
+  .wideview .work aside.open {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(320px, 95vw);
+    z-index: 18;
+  }
+  .wideview .work .inspector.open {
+    left: auto;
+    right: 0;
+  }
+  .wideview .mobile {
+    display: inline-block;
+  }
+  header,
+  .actions {
+    flex-wrap: wrap;
+  }
+  @media (max-width: 920px) {
+    .actions {
+      gap: 3px;
+    }
+    .autosave {
+      font-size: 11px;
+    }
+    .dock .ask {
+      font-size: 12px;
+      padding: 8px;
+    }
+    .zoomtools button {
+      padding: 5px;
     }
   }
 </style>

@@ -24,6 +24,7 @@
     adjust,
     advanced = false,
     dragging = false,
+    fragment = false,
     toolbar
   }: {
     theme?: Theme;
@@ -43,6 +44,7 @@
     adjust?: (r: number, widths: number[]) => void;
     advanced?: boolean;
     dragging?: boolean;
+    fragment?: boolean;
     toolbar?: Snippet;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
@@ -84,6 +86,9 @@
       ? '#173930'
       : '#ffffff';
   }
+  const titleIndex = $derived(
+    page.blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image')
+  );
   const owned = $derived(page.blocks.map((b) => b.action));
   let over = $state('');
   function zone(node: HTMLElement, data: { cell: Cell; at?: number; key: string }) {
@@ -139,7 +144,10 @@
     const parent = button.closest<HTMLElement>('.grid')!;
     const { gap } = layout[r].grid;
     const spans = columns(r) ?? layout[r].grid.spans;
-    const step = (parent.clientWidth + gap) / 12;
+    const step =
+      (parent.getBoundingClientRect().width +
+        (gap * parent.getBoundingClientRect().width) / parent.offsetWidth) /
+      12;
     const initial = e.clientX;
     button.setPointerCapture(e.pointerId);
     button.onpointermove = (move) => {
@@ -194,7 +202,9 @@
   class:clean={!!select && !advanced}
   class:dragging
 >
-  {#if !page.blocks.some((b) => b.kind === 'Header')}<div class="mast"><span></span>{page.name}</div>{/if}
+  {#if !fragment && !page.blocks.some((b) => b.kind === 'Header')}<div class="mast">
+      <span></span>{page.name}
+    </div>{/if}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
       resizing?.r === r ? resizing.widths : (columns(r) ?? layout[r].grid.spans)}
     <div class="grid" style:--gap={layout[r].grid.gap + 'px'}>
@@ -318,7 +328,9 @@
                         use:edit={{ i, key: 'text', value: b.text }}
                       ></div>{/if}
                   {:else}
-                    <svelte:element this={i === 0 ? 'h1' : 'h2'} class="heading">{b.heading}</svelte:element>
+                    <svelte:element this={i === titleIndex ? 'h1' : 'h2'} class="heading">
+                      {b.heading}
+                    </svelte:element>
                     {#if b.text && b.kind !== 'Heading'}<p class="copy">{b.text}</p>{/if}
                   {/if}
                 {/if}{#if b.kind === 'Articles'}
