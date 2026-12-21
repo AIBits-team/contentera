@@ -71,7 +71,7 @@ fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
     }
 }
 
-/// The node's router for its role (ADR-027): every route for `all`; the
+/// The node's router for its role (ADR-028): every route for `all`; the
 /// role's own routes plus `/health`, `/ready` and `/metrics` for the others.
 /// A route a role does not serve answers `404`, like an unknown one.
 pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {

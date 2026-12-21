@@ -2,7 +2,7 @@
 //! nodes share and that does not belong in PostgreSQL: the daily agent
 //! budgets of ADR-015, counted with one atomic script per call
 //! (`CONTENTERA_VALKEY_URL`, ADR-025), and the login throttle, the revoked
-//! sessions and the permission change broadcast of ADR-027
+//! sessions and the permission change broadcast of ADR-028
 //! ([`crate::cluster`]).
 //!
 //! Without a URL nothing here runs and budgets stay in PostgreSQL

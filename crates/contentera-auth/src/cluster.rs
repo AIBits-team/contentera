@@ -1,4 +1,4 @@
-//! Hooks for state that several nodes share (ADR-027). The auth service works
+//! Hooks for state that several nodes share (ADR-028). The auth service works
 //! alone on one node; a cluster plugs in a cluster-wide login limiter
 //! ([`crate::LoginLimiter`]), a cache of revoked sessions and a broadcast of
 //! permission changes. The server implements them with Valkey.

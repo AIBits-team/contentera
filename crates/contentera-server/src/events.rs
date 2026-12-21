@@ -1,4 +1,4 @@
-//! Change events on NATS JetStream (ADR-027).
+//! Change events on NATS JetStream (ADR-028).
 //!
 //! Every item write and schema change appends to the activity log inside its
 //! own transaction; once events are on, a trigger copies each item and schema

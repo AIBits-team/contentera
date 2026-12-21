@@ -1,4 +1,4 @@
-//! Auth state shared by the nodes through Valkey (ADR-027), plugged into
+//! Auth state shared by the nodes through Valkey (ADR-028), plugged into
 //! [`contentera_auth::AuthService`] when `CONTENTERA_VALKEY_URL` is set:
 //!
 //! * [`ValkeyLoginThrottle`]: the failed-login throttle of every node counts

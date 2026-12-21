@@ -1,4 +1,4 @@
--- ochna-audit: the change event outbox (ADR-027).
+-- ochna-audit: the change event outbox (ADR-028).
 --
 -- Every item write and schema change appends to the activity log inside its
 -- own transaction. Once change events are turned on (a node configured with

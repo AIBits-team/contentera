@@ -34,7 +34,7 @@ pub struct AuthService {
     pub(crate) passwords: PasswordService,
     pub(crate) limiter: Arc<dyn LoginLimiter>,
     pub(crate) policy: PolicyEngine,
-    /// Revoked sessions shared by the nodes (ADR-027); `None`: access tokens
+    /// Revoked sessions shared by the nodes (ADR-028); `None`: access tokens
     /// stay valid until they expire.
     pub(crate) revocations: Option<Arc<dyn RevocationCache>>,
     /// Tells the other nodes about permission changes besides `NOTIFY`.

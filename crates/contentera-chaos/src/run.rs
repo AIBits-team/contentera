@@ -52,7 +52,7 @@ pub struct Config {
     /// How the load's retrying client repeats a write whose outcome it does
     /// not know.
     pub retries: load::Retries,
-    /// Split deployment (ADR-027): the three load nodes run as `api`, next to
+    /// Split deployment (ADR-028): the three load nodes run as `api`, next to
     /// a `worker` and two `scheduler` nodes that must stay ready through the
     /// faults; at the end the scheduler leader is killed and the standby
     /// must take over.

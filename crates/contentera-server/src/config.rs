@@ -88,7 +88,7 @@ impl SchedulerOptions {
     }
 }
 
-/// What a node serves and runs (ADR-004, ADR-025, ADR-027): `CONTENTERA_ROLE`
+/// What a node serves and runs (ADR-004, ADR-025, ADR-028): `CONTENTERA_ROLE`
 /// or `--role`. Every role embeds the whole engine; a role only decides which
 /// routes are reachable and which background jobs run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -353,7 +353,7 @@ pub struct ServerOptions {
     /// Valkey (or Redis) for state shared by several nodes: agent budgets
     /// (`CONTENTERA_VALKEY_URL`). `None`: budgets are counted in PostgreSQL.
     pub valkey: Option<crate::valkey::ValkeySettings>,
-    /// NATS JetStream for the change events (`CONTENTERA_NATS_URL`, ADR-027).
+    /// NATS JetStream for the change events (`CONTENTERA_NATS_URL`, ADR-028).
     /// `None`: no events are written or published.
     pub nats: Option<crate::events::NatsSettings>,
 }

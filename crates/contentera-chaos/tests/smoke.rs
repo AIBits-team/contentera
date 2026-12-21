@@ -28,7 +28,7 @@ async fn every_fault_of_the_gate_once_with_no_violation() {
     assert!(report.passed(), "chaos run failed (seed {seed}):\n{text}");
 }
 
-/// The same smoke run in split mode (ADR-027): three `api` nodes under load
+/// The same smoke run in split mode (ADR-028): three `api` nodes under load
 /// and faults, a `worker` and two `scheduler` nodes beside them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "starts PostgreSQL and six server processes; run on demand: see docs/resilience.md"]

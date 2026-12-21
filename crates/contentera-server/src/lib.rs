@@ -255,7 +255,7 @@ impl Node {
             .await
             .map_err(auth_err)?;
         // Valkey shares the login throttle, the revoked sessions and the
-        // permission change announcements between the nodes (ADR-027).
+        // permission change announcements between the nodes (ADR-028).
         let policy_announcements = match &valkey {
             Some(v) => {
                 auth = auth
@@ -288,7 +288,7 @@ impl Node {
                 None => tracing::debug!("users exist, administrator bootstrap skipped"),
             }
         }
-        // Each background job runs on the roles that own it (ADR-027): an
+        // Each background job runs on the roles that own it (ADR-028): an
         // `api`, `agent` or `mcp` node serves calls and nothing else.
         let outbox_retention = opts
             .nats
@@ -328,7 +328,7 @@ impl Node {
             service = service.with_flex_hook(flex.clone());
         }
         let sync = sync::spawn(service.clone(), sync_cfg);
-        // Change events (ADR-027): every node with NATS turns the outbox
+        // Change events (ADR-028): every node with NATS turns the outbox
         // trigger on and listens to schema events; the `all` and `worker`
         // nodes compete for the relay.
         let events = match &opts.nats {

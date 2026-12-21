@@ -7,7 +7,7 @@
 //! clears the key; keys that have been quiet for `reset_after` are forgotten.
 //!
 //! In-memory means a limit per node, not per cluster. The server replaces it
-//! with a Valkey-backed limiter when Valkey is configured (ADR-027), so the
+//! with a Valkey-backed limiter when Valkey is configured (ADR-028), so the
 //! limit holds across nodes.
 
 use std::{
