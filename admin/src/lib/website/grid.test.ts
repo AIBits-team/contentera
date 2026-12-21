@@ -35,6 +35,18 @@ it.each([
   s.pages[0].grids.push(row([a, b]));
   expect(() => parseSite(s)).toThrow();
 });
+it('preserves device widths on resize and clears them when the column count changes', () => {
+  const s = starter();
+  const g = row([6, 6]);
+  s.pages[0].grids.push(g);
+  g.Tablet = [7, 5];
+  g.Phone = [12, 12];
+  resize(g, [3, 9]);
+  expect(parseSite(s).pages[0].grids.at(-1)).toEqual(g);
+  resize(g, [12]);
+  expect(g.Phone).toBeUndefined();
+  expect(g.Tablet).toBeUndefined();
+});
 it('rejects orphan widgets and invalid actions', () => {
   const s = starter();
   s.pages[0].grids.pop();

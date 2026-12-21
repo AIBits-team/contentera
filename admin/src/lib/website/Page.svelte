@@ -22,6 +22,8 @@
     drop,
     start,
     adjust,
+    advanced = false,
+    dragging = false,
     toolbar
   }: {
     theme?: Theme;
@@ -39,6 +41,8 @@
     drop?: (cell: Cell, at?: number) => void;
     start?: (e: DragEvent, i: number) => void;
     adjust?: (r: number, widths: number[]) => void;
+    advanced?: boolean;
+    dragging?: boolean;
     toolbar?: Snippet;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
@@ -83,16 +87,20 @@
   const owned = $derived(page.blocks.map((b) => b.action));
   let over = $state('');
   function zone(node: HTMLElement, data: { cell: Cell; at?: number; key: string }) {
+    function below(e: DragEvent) {
+      const rect = node.getBoundingClientRect();
+      return node.tagName === 'SECTION' && data.at !== undefined && e.clientY > rect.top + rect.height / 2;
+    }
     function hover(e: DragEvent) {
       if (!drop) return;
       e.preventDefault();
       e.stopPropagation();
-      over = data.key;
+      over = below(e) ? 'after' + data.key : data.key;
     }
     function finish(e: DragEvent) {
       hover(e);
       over = '';
-      drop?.(data.cell, data.at);
+      drop?.(data.cell, below(e) ? data.at! + 1 : data.at);
     }
     function leave() {
       over = '';
@@ -122,10 +130,15 @@
   }
   const layout = $derived(rows(page.grids));
   let resizing = $state<{ r: number; widths: number[] } | null>(null);
+  function columns(r: number) {
+    const g = layout[r].grid;
+    return device === 'Phone' || device === 'Tablet' ? g[device] : g.spans;
+  }
   function handle(e: PointerEvent, r: number, c: number) {
     const button = e.currentTarget as HTMLButtonElement;
     const parent = button.closest<HTMLElement>('.grid')!;
-    const { spans, gap } = layout[r].grid;
+    const { gap } = layout[r].grid;
+    const spans = columns(r) ?? layout[r].grid.spans;
     const step = (parent.clientWidth + gap) / 12;
     const initial = e.clientX;
     button.setPointerCapture(e.pointerId);
@@ -178,10 +191,12 @@
   class:phone={device === 'Phone'}
   class:tablet={device === 'Tablet'}
   class:editing={!!select}
+  class:clean={!!select && !advanced}
+  class:dragging
 >
   {#if !page.blocks.some((b) => b.kind === 'Header')}<div class="mast"><span></span>{page.name}</div>{/if}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
-      resizing?.r === r ? resizing.widths : layout[r].grid.spans}
+      resizing?.r === r ? resizing.widths : (columns(r) ?? layout[r].grid.spans)}
     <div class="grid" style:--gap={layout[r].grid.gap + 'px'}>
       {#each group as cell, c (c)}
         {@const key = r + '-' + c}
@@ -190,7 +205,13 @@
           class:chosen={key === target}
           class:over={over === key}
           style:--span={widths[c]}
-          style:--mid={group.length === 1 ? 8 : 4}
+          style:--mid={device === 'Tablet' && resizing?.r === r
+            ? widths[c]
+            : (layout[r].grid.Tablet?.[c] ?? (group.length === 1 ? 12 : 6))}
+          style:--narrow={device === 'Phone' && resizing?.r === r
+            ? widths[c]
+            : (layout[r].grid.Phone?.[c] ?? 12)}
+          class:filled={!!cell.count || !!cell.children.length}
           use:zone={{ cell, key }}
         >
           {#if pick}<button class="slot" onclick={() => pick?.(cell)}>
@@ -198,7 +219,7 @@
                 ? ''
                 : '+ Add widget'}
             </button>{/if}
-          {#if adjust && device === 'Desktop' && c < group.length - 1}
+          {#if adjust && columns(r) && widths[c] !== 12 && c < group.length - 1}
             <button
               class="grip"
               aria-label={'Resize grid ' + (r + 1) + ' columns ' + (c + 1) + ' and ' + (c + 2)}
@@ -225,6 +246,32 @@
               class:active={active === i}
               use:zone={{ cell, at: i, key: 'b' + i }}
               class:before={over === 'b' + i}
+              class:after={over === 'afterb' + i}
+              class:styled={!!b.responsive}
+              style:--desktop-space={b.responsive?.Desktop?.space !== undefined
+                ? b.responsive.Desktop.space + 'px'
+                : undefined}
+              style:--desktop-align={b.responsive?.Desktop?.align}
+              style:--desktop-size={b.responsive?.Desktop?.size !== undefined
+                ? b.responsive.Desktop.size + 'px'
+                : undefined}
+              style:--desktop-ink={b.responsive?.Desktop?.ink}
+              style:--tablet-space={b.responsive?.Tablet?.space !== undefined
+                ? b.responsive.Tablet.space + 'px'
+                : undefined}
+              style:--tablet-align={b.responsive?.Tablet?.align}
+              style:--tablet-size={b.responsive?.Tablet?.size !== undefined
+                ? b.responsive.Tablet.size + 'px'
+                : undefined}
+              style:--tablet-ink={b.responsive?.Tablet?.ink}
+              style:--phone-space={b.responsive?.Phone?.space !== undefined
+                ? b.responsive.Phone.space + 'px'
+                : undefined}
+              style:--phone-align={b.responsive?.Phone?.align}
+              style:--phone-size={b.responsive?.Phone?.size !== undefined
+                ? b.responsive.Phone.size + 'px'
+                : undefined}
+              style:--phone-ink={b.responsive?.Phone?.ink}
               class:hero={b.kind === 'Hero'}
               style:background={bg(b)}
               style:--focus={(b.settings?.focus ?? 50) + '%'}
@@ -435,20 +482,20 @@
     max-width: 720px;
   }
   .tablet .grid {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
   }
   .tablet .cell {
     grid-column: span var(--mid);
   }
   .phone .grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
   }
   .phone .cell {
-    grid-column: span 4;
+    grid-column: span var(--narrow);
   }
   @container (max-width:900px) {
     .site:not(.editing) .grid {
-      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-columns: repeat(12, minmax(0, 1fr));
     }
     .site:not(.editing) .cell {
       grid-column: span var(--mid);
@@ -456,10 +503,10 @@
   }
   @container (max-width:560px) {
     .site:not(.editing) .grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(12, minmax(0, 1fr));
     }
     .site:not(.editing) .cell {
-      grid-column: span 4;
+      grid-column: span var(--narrow);
     }
   }
   .site.editing {
@@ -609,5 +656,157 @@
     .stories img {
       height: 160px;
     }
+  }
+
+  .clean .cell {
+    outline: none;
+    padding: 0;
+  }
+  .clean .cell:not(.filled) > .grip {
+    top: 12px;
+  }
+  .clean .cell:has(> .grid) > .slot {
+    pointer-events: auto;
+  }
+  .clean .cell:has(> .grid) > .slot:hover {
+    opacity: 1;
+  }
+  .editing section.active .selector {
+    opacity: 1;
+  }
+  .clean .selector {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .clean .cell.chosen:not(.filled) > .slot {
+    background: #5b44cb;
+    color: white;
+  }
+  .clean .filled > .slot,
+  .clean .filled > .end {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .clean:not(.dragging) .filled > .slot:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .clean .end {
+    display: none;
+  }
+  .clean.dragging .cell {
+    outline: 1px dashed #8270fe;
+  }
+  .clean.dragging .cell.over {
+    outline: 3px solid #7762e3;
+    background: #e7e4ff;
+  }
+  .clean.dragging .selector {
+    pointer-events: none;
+  }
+  .clean .cell:not(.filled) {
+    min-height: 52px;
+    justify-content: center;
+  }
+  .clean .cell:not(.filled) > .slot {
+    width: 100%;
+    min-height: 48px;
+    border: 1px dashed #a29adf;
+  }
+  .clean section {
+    padding-top: 0;
+  }
+  .clean section:not(:hover):not(:focus-within):not(.active) .selector {
+    opacity: 0;
+  }
+  .clean .cell:not(:hover):not(:focus-within) > .grip {
+    opacity: 0.32;
+  }
+  .editing section:hover {
+    outline: 2px solid #9180ff;
+    outline-offset: -2px;
+  }
+  .editing section.before {
+    box-shadow: inset 0 5px #6955ea;
+  }
+  .editing section.after {
+    box-shadow: inset 0 -5px #6955ea;
+  }
+  .editing section:is(.before, .after)::after {
+    content: 'Insert here';
+    position: absolute;
+    left: 40%;
+    color: white;
+    background: #5944ce;
+    font: 12px system-ui;
+    padding: 4px 8px;
+    border-radius: 6px;
+    z-index: 4;
+    pointer-events: none;
+  }
+  .before::after {
+    top: 0;
+  }
+  .after::after {
+    bottom: 0;
+  }
+  .site.tablet {
+    max-width: 720px;
+  }
+  .site {
+    container-name: website;
+  }
+  .styled {
+    --sz: var(--desktop-size);
+    --pad: var(--desktop-space);
+    --alignment: var(--desktop-align);
+    --ink: var(--desktop-ink);
+  }
+  .tablet .styled {
+    --sz: var(--tablet-size);
+    --pad: var(--tablet-space);
+    --alignment: var(--tablet-align);
+    --ink: var(--tablet-ink);
+  }
+  .phone .styled {
+    --sz: var(--phone-size);
+    --pad: var(--phone-space);
+    --alignment: var(--phone-align);
+    --ink: var(--phone-ink);
+  }
+  @container website (max-width:900px) {
+    .site:not(.editing) .styled {
+      --sz: var(--tablet-size);
+      --pad: var(--tablet-space);
+      --alignment: var(--tablet-align);
+      --ink: var(--tablet-ink);
+    }
+  }
+  @container website (max-width:560px) {
+    .site:not(.editing) .styled {
+      --sz: var(--phone-size);
+      --pad: var(--phone-space);
+      --alignment: var(--phone-align);
+      --ink: var(--phone-ink);
+    }
+  }
+  .styled {
+    margin-top: var(--pad, 0);
+  }
+  .styled .inside {
+    text-align: var(--alignment, inherit);
+    color: var(--ink, inherit);
+  }
+  .site .styled .heading {
+    font-size: var(--sz, calc(clamp(25px, 4cqw, 52px) * var(--scale, 1)));
+  }
+  .site .styled.hero .heading {
+    font-size: var(--sz, clamp(34px, 5.8cqw, 78px));
+  }
+  .site .styled .cta {
+    font-size: var(--sz, 14px);
   }
 </style>

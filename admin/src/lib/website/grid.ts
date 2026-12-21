@@ -1,5 +1,12 @@
 import type { Block, WebPage } from './site';
-export type Grid = { spans: number[]; counts: number[]; gap: number; children?: Grid[][] };
+export type Grid = {
+  Tablet?: number[];
+  Phone?: number[];
+  spans: number[];
+  counts: number[];
+  gap: number;
+  children?: Grid[][];
+};
 export function valid(spans: number[]) {
   return (
     spans.length > 0 &&
@@ -39,6 +46,17 @@ export function parseGrids(raw: unknown, size: number): Grid[] {
         total += n;
       }
       const grid: Grid = { spans: [...g.spans], counts: [...g.counts], gap: g.gap };
+      for (const device of ['Tablet', 'Phone'] as const) {
+        const widths = g[device];
+        if (widths === undefined) continue;
+        if (
+          !Array.isArray(widths) ||
+          widths.length !== grid.spans.length ||
+          (!valid(widths) && !widths.every((n) => n === 12))
+        )
+          throw Error('Invalid responsive grid.');
+        grid[device] = [...widths];
+      }
       if (g.children !== undefined) {
         if (!Array.isArray(g.children) || g.children.length !== g.counts.length)
           throw Error('Invalid nested grid.');
@@ -112,6 +130,10 @@ export function resize(g: Grid, spans: number[]) {
   const counts = spans.map((_, i) => g.counts[i] ?? 0);
   counts[counts.length - 1] += g.counts.slice(spans.length).reduce((a, b) => a + b, 0);
   g.counts = counts;
+  if (g.spans.length !== spans.length) {
+    delete g.Tablet;
+    delete g.Phone;
+  }
   g.spans = spans;
 }
 export function remove(p: WebPage, i: number) {
