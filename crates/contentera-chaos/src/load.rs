@@ -339,7 +339,7 @@ impl Ctx {
         t_ms: u64,
         started: Instant,
     ) -> Res<String> {
-        let api = &self.shared.api;
+        let api = self.shared.load_api();
         let stats = &self.shared.retry;
         let key_name = key;
         let key = (retry && self.retries == Retries::Keyed).then_some(key);
@@ -411,6 +411,11 @@ impl Ctx {
         error: bool,
         started: Instant,
     ) {
+        let node = if self.shared.load_via.is_some() {
+            crate::state::VIA_GATEWAY
+        } else {
+            node
+        };
         self.shared.sample(Sample {
             t_ms,
             node,
@@ -444,7 +449,7 @@ impl Ctx {
 async fn run_job(cx: Arc<Ctx>, job: Job, node: usize, proto: Proto) {
     let started = Instant::now();
     let t_ms = cx.shared.now_ms();
-    let api = &cx.shared.api;
+    let api = cx.shared.load_api();
     match job {
         Job::Create { slot, n, retry } => {
             let (coll, tok) = {
@@ -676,7 +681,7 @@ pub async fn run(
         inflight: inflight.clone(),
         retries,
     });
-    let nodes = shared.api.addrs.len();
+    let nodes = shared.load_api().addrs.len();
     let mut tick = tokio::time::interval(Duration::from_micros(1_000_000 / rps.max(1)));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut counter = 0u64;
@@ -694,7 +699,7 @@ pub async fn run(
         tokio::spawn(run_job(cx.clone(), job, node, proto));
     }
     // Drain: every request has a timeout, so this ends.
-    let deadline = Instant::now() + shared.api.timeout + Duration::from_secs(10);
+    let deadline = Instant::now() + shared.load_api().timeout + Duration::from_secs(10);
     while inflight.load(Ordering::Relaxed) > 0 && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

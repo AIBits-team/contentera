@@ -49,8 +49,15 @@ pub struct RetryStats {
     pub hung_up: AtomicU64,
 }
 
+/// The node label of a load sample sent through the gateway: which node
+/// served it is the gateway's business, so it counts against every window.
+pub const VIA_GATEWAY: usize = 1000;
+
 pub struct Shared {
+    /// Direct access to every node (setup, schema changes, verification).
     pub api: Api,
+    /// With `--gateway`, the load goes through it instead of to random nodes.
+    pub load_via: Option<Api>,
     pub retry: RetryStats,
     pub ledger: Ledger,
     pub t0: Instant,
@@ -67,6 +74,7 @@ impl Shared {
     pub fn new(api: Api) -> Self {
         Shared {
             api,
+            load_via: None,
             retry: RetryStats::default(),
             ledger: Ledger::default(),
             t0: Instant::now(),
@@ -75,6 +83,11 @@ impl Shared {
             violations: Mutex::new(Vec::new()),
             samples: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Where the load goes: the gateway, or the nodes themselves.
+    pub fn load_api(&self) -> &Api {
+        self.load_via.as_ref().unwrap_or(&self.api)
     }
 
     pub fn now_ms(&self) -> u64 {

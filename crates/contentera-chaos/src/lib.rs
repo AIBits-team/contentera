@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod cluster;
+pub mod gateway;
 pub mod http;
 pub mod ledger;
 pub mod load;

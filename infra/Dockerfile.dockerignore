@@ -4,6 +4,8 @@
 !Cargo.toml
 !Cargo.lock
 !crates/
+# every workspace crate, contentera-gateway included, comes with crates/
+!crates/contentera-gateway/
 !conformance/
 !evals/Cargo.toml
 !evals/src/

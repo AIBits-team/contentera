@@ -24,6 +24,10 @@ contentera-chaos: chaos test of three contentera-server processes (docs/resilien
   --split          split deployment: the three load nodes run as `api` next to a `worker` and two
                     `scheduler` nodes, which must stay ready; at the end the scheduler leader is
                     killed and the standby must take over
+  --gateway         the load goes through a contentera-gateway in front of the three load nodes
+                    (ADR-029) instead of to random nodes; its availability counts in every window
+  --gateway-bin P   contentera-gateway binary (default: cargo build -p contentera-gateway; or
+                    CONTENTERA_GATEWAY_BIN)
   --unkeyed-retries negative control: the retrying client repeats writes without an Idempotency-Key
                     (the run must then fail with duplicate_row / applied_twice)
 ";
@@ -82,6 +86,11 @@ fn main() -> ExitCode {
             "--hold" => cfg.hold = Some(Duration::from_secs(val().parse().unwrap_or(3))),
             "--rps" => cfg.rps = val().parse().unwrap_or(80),
             "--split" => cfg.split = true,
+            "--gateway" => cfg.gateway = true,
+            "--gateway-bin" => {
+                cfg.gateway = true;
+                cfg.gateway_bin = Some(PathBuf::from(val()));
+            }
             "--workdir" => cfg.workdir = Some(PathBuf::from(val())),
             "--keep" => cfg.keep = true,
             "--unkeyed-retries" => cfg.retries = contentera_chaos::load::Retries::Unkeyed,
@@ -119,11 +128,12 @@ fn main() -> ExitCode {
         "full"
     };
     let cmd = format!(
-        "cargo run -p contentera-chaos -- --seed {} --duration {} --profile {profile_name} --freeze {}{}",
+        "cargo run -p contentera-chaos -- --seed {} --duration {} --profile {profile_name} --freeze {}{}{}",
         cfg.seed,
         cfg.duration.as_secs(),
         cfg.freeze.as_secs(),
-        if cfg.split { " --split" } else { "" }
+        if cfg.split { " --split" } else { "" },
+        if cfg.gateway { " --gateway" } else { "" }
     );
 
     let rt = tokio::runtime::Builder::new_multi_thread()

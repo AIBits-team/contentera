@@ -41,7 +41,8 @@ FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
-# Workspace members must exist for cargo to load the workspace, even though only contentera-server is built.
+# Workspace members must exist for cargo to load the workspace, even though only contentera-server and
+# contentera-gateway are built. crates/ includes crates/contentera-gateway.
 COPY conformance/ conformance/
 COPY evals/Cargo.toml evals/Cargo.toml
 COPY evals/src/ evals/src/
@@ -49,8 +50,9 @@ ARG CONTENTERA_RELEASE_VERSION
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/app/target \
-    cargo build --release --locked -p contentera-server \
-    && cp target/release/contentera-server /contentera-server
+    cargo build --release --locked -p contentera-server -p contentera-gateway \
+    && cp target/release/contentera-server /contentera-server \
+    && cp target/release/contentera-gateway /contentera-gateway
 
 # ---------------------------------------------------------------------------
 # 2. Runtime
@@ -65,6 +67,9 @@ RUN apt-get update \
         --no-create-home --shell /usr/sbin/nologin contentera
 
 COPY --from=builder /contentera-server /usr/local/bin/contentera-server
+# The gateway in front of split roles (ADR-029); run it with
+# `--entrypoint /usr/local/bin/contentera-gateway` (or the `gateway` target below).
+COPY --from=builder /contentera-gateway /usr/local/bin/contentera-gateway
 
 # Inside a container the server must listen on all interfaces (its default is 127.0.0.1:8080).
 COPY --from=admin /admin/build/ /opt/contentera/admin/
@@ -77,3 +82,15 @@ USER 10001:10001
 HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 \
     CMD ["sh", "-c", "curl -fsS http://127.0.0.1:${CONTENTERA_BIND##*:}/health"]
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/contentera-server"]
+
+# ---------------------------------------------------------------------------
+# 3. Gateway (optional target: docker build --target gateway)
+# ---------------------------------------------------------------------------
+FROM runtime AS gateway
+ENV CONTENTERA_GATEWAY_LISTEN=0.0.0.0:8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
+    CMD ["curl", "-fsS", "http://127.0.0.1:8080/health"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/contentera-gateway"]
+
+# The server image stays the default target.
+FROM runtime
