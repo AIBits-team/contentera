@@ -279,4 +279,7 @@
   .review { display:grid; gap:12px; min-width:0 }
   .versions { margin-block:8px; min-width:0 }
   section:focus { scroll-margin-block:90px; outline:2px solid var(--accent) }
+.workspace section.card {border:1px solid var(--border-soft);border-radius:20px;padding:22px}
+.workspace .status strong {background:var(--selected);color:var(--accent);border:0;border-radius:18px;text-transform:capitalize;padding:5px 12px}
+.workspace .timing {padding:16px;background:var(--surface-2);border-radius:14px}
 </style>

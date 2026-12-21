@@ -406,6 +406,12 @@ await step('data model page and the collection builder still work behind auth', 
   await page.getByRole('link', { name: 'Data model' }).click();
   await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByTestId('collection').first().waitFor();
+  const lookup = page.getByLabel('Find a collection or field');
+  await lookup.fill('missing-search-term');
+  await page.getByText('No matching collections.', { exact: false }).waitFor();
+  await lookup.fill('ARTICLES');
+  await page.getByTestId('collection').filter({ hasText: /articles/i }).first().waitFor();
+  await lookup.clear();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('notes');

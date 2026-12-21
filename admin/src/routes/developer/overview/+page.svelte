@@ -186,6 +186,9 @@
       {/if}
     </section>
   </div>
+  <nav aria-label="Developer shortcuts">
+    <a href="/agents">Agent settings</a><a href="/developer/mcp">MCP connections</a><a href="/developer/evals">Evaluation reports</a>
+  </nav>
 {/if}
 
 <style>
@@ -211,4 +214,9 @@
     .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .overview > section { grid-column:1/-1; }
   }
+nav {display:flex;gap:10px;flex-wrap:wrap;margin-block:20px}
+nav a {background:var(--surface);color:var(--accent);border-radius:24px;padding:9px 15px;text-decoration:none;font-weight:600}
+.overview section {border:1px solid var(--border-soft);border-radius:20px;box-shadow:var(--shadow);padding:22px}
+.tiles section:first-child {background:linear-gradient(125deg,var(--surface),var(--selected))}
+.tiles section strong:not(.empty) {color:var(--accent);letter-spacing:-.04em}
 </style>

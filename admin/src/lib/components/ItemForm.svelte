@@ -194,6 +194,11 @@
   </div>
   <div class="page-grid">
   <div class="paper">
+    <div class="paper-head">
+      <strong>{collection.name.replaceAll('_',' ')}</strong>
+      {#if item?.status && collection.workflow==='draft_publish'}<span>{item.status}</span>{/if}
+      {#if studioEnabled && words>0}<small>{Math.ceil(words/220)} min read</small>{/if}
+    </div>
   {#if fields.length === 0 && relations.length === 0}
     <p class="muted">This collection has no fields yet.</p>
   {/if}
@@ -374,4 +379,12 @@
     color: var(--danger-fg);
     border-color: var(--danger-fg);
   }
+.paper-head {display:flex;align-items:center;gap:12px;color:var(--text-muted);font-size:var(--text-sm);margin-bottom:22px;flex-wrap:wrap}
+.paper-head strong,.paper-head span {text-transform:capitalize;overflow-wrap:anywhere}
+.paper-head span {color:var(--accent);background:var(--selected);padding:4px 12px;border-radius:99px}
+.paper-head small {margin-left:auto}
+form .toolbar {background:var(--surface);padding:10px 14px;border-radius:18px;border:1px solid var(--border-soft);box-shadow:var(--shadow);margin-bottom:16px}
+form .toolbar button.primary {border-radius:99px}
+form .paper {border-color:var(--border-soft);border-radius:22px}
+form .state {margin-left:auto}
 </style>

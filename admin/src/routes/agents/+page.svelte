@@ -29,6 +29,7 @@
     publish: 'edits and publishes'
   };
 
+  let search = $state('');
   let agents = $state<Agent[]>([]);
   let users = $state<User[]>([]);
   let roles = $state<Role[]>([]);
@@ -362,7 +363,9 @@
     <p class="muted" role="status">Loading agents…</p>
   {:else}
     <section class="card roster">
-      <h2>{t('Agents')}</h2>
+      <div class="roster-head"><h2>{t('Agents')} · {agents.length}</h2>
+        <input type="search" bind:value={search} aria-label="Search agents" placeholder="Search agents…"/>
+      </div>
       <p class="muted">{t('Daily usage resets at 00:00 UTC. Near budget starts at 80% of any limit.')}</p>
     <div class="table-wrap" role="region" aria-label={t('Agent budgets and actions')}>
       <table class="data" data-testid="agents-table">
@@ -371,7 +374,7 @@
           <tr><th>{t('Agent')}</th><th>{t('Cap role')}</th><th>{t('Autonomy')}</th><th>{t('Tokens today')}</th><th>{t('Runs / calls')}</th><th>{t('Status')}</th><th><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
-          {#each agents as a (a.id)}
+          {#each agents.filter(a=>a.name.toLowerCase().includes(search.trim().toLowerCase())) as a (a.id)}
             {@const state = budgetState(a)}
             <tr data-testid="agent-row">
               <td>
@@ -409,7 +412,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="empty">{t('No agents yet.')}</td></tr>
+            <tr><td colspan="7" class="empty">{search.trim()?'No matching agents.':t('No agents yet.')}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -613,4 +616,9 @@
     color: var(--text-muted);
     padding: var(--space-5);
   }
+.roster-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.roster-head input {width:min(100%,22rem);border-radius:14px}
+.card.roster {border-color:var(--border-soft);padding:22px;border-radius:20px}
+.roster table.data td {padding-block:18px}
+.roster td:first-child strong {color:var(--accent)}
 </style>

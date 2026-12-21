@@ -286,7 +286,7 @@
   <title>{name} · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title={displayName}>
+<PageHeader title={displayName} description={articles?'Open a title to edit, or use Quick view to read without leaving the list.':''}>
   {#snippet actions()}
     {#if collection}
       <a class="button primary" href="/content/{name}/new" data-testid="new-item">{articles ? '+ New article' : '+ New entry'}</a>
@@ -708,4 +708,13 @@
     flex-wrap: wrap;
     margin-top: var(--space-3);
   }
+.statuses {border:0;gap:6px;margin-bottom:14px}
+.statuses button {border:0;border-radius:24px;background:var(--surface)}
+.statuses button[aria-pressed=true] {color:white;background:var(--primary-blue)}
+.toolbar[role=search] {background:var(--surface);border:1px solid var(--border-soft);padding:14px;border-radius:18px}
+.browse.table-wrap {border-color:var(--border-soft)}
+.browse table.data th {background:var(--surface);color:var(--text-muted)}
+.browse table.data tr:hover td {background:var(--selected)}
+.story svg {border-radius:50%;height:40px}
+.browse .row-actions a {background:var(--selected);color:var(--accent);border-radius:24px;padding:7px 14px;text-decoration:none}
 </style>
