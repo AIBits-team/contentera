@@ -204,7 +204,7 @@ const ghost = `ghost-${Date.now()}@example.com`;
 await step('anonymous visit is redirected to the login page, keeping the target', async () => {
   await page.goto(`${origin}/content`);
   await page.waitForURL(/\/login\?next=/);
-  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
+  await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
   await shot('01-login');
   await checkAccessibility(page);
 });

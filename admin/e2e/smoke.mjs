@@ -108,7 +108,15 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.goto(`${origin}/content/articles?page=2`);
   await page.waitForURL(/\/login\?next=/);
   expect(decodeURIComponent(search()).includes('/content/articles?page=2'), `next param lost: ${page.url()}`);
-  await page.getByRole('heading', { name: 'Sign in to Contentera' }).waitFor();
+  await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+  await page.getByRole('button', { name: 'Show AI Assistant' }).click();
+  await page.getByText('A quieter Kyoto').waitFor();
+  await page.getByRole('button', { name: 'Show Content Manager' }).click();
+  await page.getByText('Hidden gardens').waitFor();
+  await page.getByRole('button', { name: 'Show Website Studio' }).click();
+  await page.getByRole('button', { name: 'Show password' }).click();
+  expect(await page.locator('#login-password').getAttribute('type') === 'text', 'password visible');
+  await page.getByRole('button', { name: 'Hide password' }).click();
   await shot('01-login');
   await checkAccessibility(page);
 });
