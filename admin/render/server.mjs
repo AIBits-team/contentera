@@ -1,3 +1,5 @@
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -30,8 +32,15 @@ async function get(path, authorization) {
     );
   return r.status === 204 ? null : (await r.json()).data;
 }
-async function build(doc) {
+async function build(doc, previewPath) {
   const tree = plan(doc);
+  if (previewPath !== undefined) {
+    const page = tree.pages.find((p) => p.props.page.path === previewPath);
+    if (!page) fail(404, 'Page unavailable.');
+    tree.pages = [page];
+    tree.images = [...page.media];
+    tree.articles = page.stories;
+  }
   const data = { images: Object.create(null), stories: [] };
   let size = 0;
   for (const id of tree.images) {
@@ -63,6 +72,45 @@ const hosting = new Hosting(
 );
 const policy =
   "default-src 'none'; img-src data:; media-src https:; style-src 'unsafe-inline'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// Keys are immutable release objects. Old variants become collectible on activation.
+const variants = new WeakMap();
+const compress = promisify(gzip);
+function acceptsGzip(value = '') {
+  const tokens = value
+    .toLowerCase()
+    .split(',')
+    .map((item) => item.trim().split(/\s*;\s*/));
+  const choice = tokens.find(([name]) => name === 'gzip') ?? tokens.find(([name]) => name === '*');
+  return !!choice && (choice.length === 1 || (/^q=/.test(choice[1]) && Number(choice[1].slice(2)) > 0));
+}
+async function serve(req, res, owner, path, body, js) {
+  let pages = variants.get(owner);
+  if (!pages) {
+    pages = new Map();
+    variants.set(owner, pages);
+  }
+  let entry = pages.get(path);
+  if (!entry) {
+    entry = { tag: 'W/"' + hash(body) + '"' };
+    pages.set(path, entry);
+  }
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('ETag', entry.tag);
+  if (js) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  const tags = req.headers['if-none-match']?.split(',').map((tag) => tag.trim().replace(/^W\//, ''));
+  if (tags?.includes('*') || tags?.includes(entry.tag.slice(2))) {
+    res.writeHead(304);
+    return res.end();
+  }
+  let payload = body;
+  if (acceptsGzip(req.headers['accept-encoding'])) {
+    entry.gzip ??= compress(body, { level: 6 });
+    payload = await entry.gzip;
+    res.setHeader('Content-Encoding', 'gzip');
+  }
+  res.setHeader('Content-Length', Buffer.byteLength(payload));
+  res.end(req.method === 'HEAD' ? undefined : payload);
+}
 export const live = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -81,7 +129,7 @@ export const live = createServer(async (req, res) => {
     if (!body) fail(404, 'Page not found');
     res.setHeader('Content-Type', js ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     res.setHeader('X-Contentera-Release', release?.id ?? 'sample');
-    res.end(body);
+    await serve(req, res, release ?? sample, path, body, js);
   } catch (e) {
     res.writeHead(e.status || 500);
     res.end(e.status ? e.message : 'Unavailable');
@@ -115,10 +163,8 @@ async function manage(req) {
   if (!item?.document) fail(403, 'Website access required.');
   // Private render responses have no URL, cache entry or persistent snapshot.
   if (req.url === '/preview') {
-    const tree = plan(document);
-    const page = tree.pages.find((p) => p.props.page.path === path);
-    if (!page) fail(404, 'Page unavailable.');
-    const result = await build(document);
+    if (typeof path !== 'string') fail(400, 'Choose a page.');
+    const result = await build(document, path);
     return { html: result.files[path], warnings: result.warnings };
   }
   if (!user.admin) fail(403, 'Only an administrator can manage the local live slot.');

@@ -24,17 +24,23 @@ export function plan(input) {
   const images = new Set();
   let articles = false;
   const pages = site.pages.map((page, index) => {
+    const media = new Set();
+    let stories = false;
     let interactive = false;
     const nodes = page.blocks.map((block, i) => {
       const spec = registry.get(block.kind);
       if (!spec || spec.dynamic) throw Error(block.kind + ' needs dynamic hosting.');
       interactive ||= spec.interactive;
-      articles ||= block.kind === 'Articles';
+      stories ||= block.kind === 'Articles';
       for (const id of [block.image, ...(block.settings?.entries ?? []).map((e) => e.image)])
-        if (id) images.add(id);
+        if (id) {
+          images.add(id);
+          media.add(id);
+        }
       return { key: block.nodeId ?? page.id + ':' + i, kind: block.kind, group: spec.group };
     });
-    return { props: { page, index, theme: site.theme }, interactive, nodes };
+    articles ||= stories;
+    return { props: { page, index, theme: site.theme }, interactive, nodes, media, stories };
   });
   return {
     pages,
@@ -53,10 +59,19 @@ export function compile(tree, data, runtime) {
   let bytes = 0;
   useSnapshot(data);
   try {
-    for (const { props, interactive } of tree.pages) {
+    for (const { props, interactive, media, stories } of tree.pages) {
       const { head, body } = render(Page, { props: { ...props, href: (id) => paths[id] } });
       const title = props.page.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-      const state = interactive ? JSON.stringify({ props, paths, data }).replaceAll('<', '\\u003c') : '';
+      const state = interactive
+        ? JSON.stringify({
+            props,
+            paths,
+            data: {
+              images: Object.fromEntries([...media].map((id) => [id, data.images[id]])),
+              stories: stories ? data.stories : []
+            }
+          }).replaceAll('<', '\\u003c')
+        : '';
       const html =
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
         title +
