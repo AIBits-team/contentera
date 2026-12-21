@@ -38,10 +38,11 @@ test('private render, publication checks, activation, stale builds, recovery and
   t.after(() => rm(dir, { recursive: true, force: true }));
   const site = starter(),
     item = { status: 'draft', document: site, updated_at: '1' };
+  let story = 'Original CMS story';
   const api = createServer((req, res) => {
     if (req.url.startsWith('/items/articles?')) {
       assert.equal(req.headers.authorization, undefined);
-      return res.end('{"data":[]}');
+      return res.end(JSON.stringify({ data: [{ title: story, summary: 'Public only' }] }));
     }
     const admin = req.headers.authorization === 'Bearer admin';
     if (!admin && req.headers.authorization !== 'Bearer viewer') {
@@ -84,6 +85,7 @@ test('private render, publication checks, activation, stale builds, recovery and
     assert.equal(r.status, 200, JSON.stringify(data).slice(0, 160));
     return data;
   };
+  assert.match(await (await fetch(url + '/robots.txt')).text(), /User-agent: \*/);
   const plain = await fetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } });
   assert.equal(plain.headers.get('content-encoding'), null);
   const zipped = await fetch(url, { headers: { 'accept-encoding': 'gzip' } });
@@ -135,6 +137,13 @@ test('private render, publication checks, activation, stale builds, recovery and
   await target.init();
   assert.equal(target.current.files['/'], review.files['/']);
   assert.equal(await (await fetch(url + '/guides')).text(), review.files['/guides']);
+  const dynamic = await request('review');
+  await request('deploy-live', { active: dynamic.active, digest: dynamic.digest });
+  story = 'Updated CMS story';
+  const refreshed = await fetch(url);
+  assert.equal(refreshed.headers.get('x-contentera-content'), 'refreshed');
+  assert.match(await refreshed.text(), /Updated CMS story/);
+  assert.match(dynamic.files['/'], /Original CMS story/);
 });
 
 import { unzipSync } from 'fflate';
@@ -150,6 +159,7 @@ test('portable archives preserve routes, include only required assets and valida
   };
   const archive = unzipSync(bundle(release));
   assert.equal(Buffer.from(archive['guide/trails/index.html']).toString(), 'Trail');
+  assert.ok(archive['robots.txt']);
   assert.equal(archive[asset], undefined);
   release.files['/'] = '/' + asset;
   for (const provider of ['docker', 'workers', 'pages']) {
@@ -205,4 +215,53 @@ test('operator targets stage files, isolate credentials and verify a release ove
     await verify(target, 'abc', async () => new Response('abc'));
     await assert.rejects(verify(target, 'abc', async () => new Response('stale')));
   }
+});
+
+import { ByteCache, loadFeeds, refresher, optimize } from './content.mjs';
+import sharp from 'sharp';
+test('CMS lists project guest fields and render searchable static results', async () => {
+  const site = starter();
+  site.pages[4].blocks[0].kind = 'Collection list';
+  site.pages[4].blocks[0].settings = {
+    source: 'tours',
+    titleField: 'label',
+    bodyField: 'details',
+    filterField: 'town',
+    match: 'Kyoto'
+  };
+  const tree = plan(site);
+  const tables = await loadFeeds(tree, async (path, token) => {
+    assert.equal(token, undefined);
+    assert.match(path, /^\/items\/tours\?/);
+    assert.equal(new URL(path, 'http://fixture').searchParams.get('fields'), 'label,details,town');
+    return [{ label: 'Kyoto gardens', details: 'First tour', town: 'Kyoto', private: 'excluded' }];
+  });
+  const pages = compile(tree, { images: {}, stories: [], tables }, 'runtime.mjs');
+  assert.match(pages['/thanks'], /Kyoto gardens/);
+  assert.doesNotMatch(pages['/thanks'], /excluded/);
+  assert.doesNotMatch(pages['/'], /Kyoto gardens/);
+});
+test('coalesces refreshes and falls back on errors, with bounded page cache', async () => {
+  const cache = new ByteCache(6);
+  cache.set('a', '1234');
+  cache.set('b', '5678');
+  assert.equal(cache.get('a'), undefined);
+  let n = 0;
+  const read = refresher(async () => {
+    n++;
+    throw Error('offline');
+  });
+  const release = {};
+  assert.deepEqual(await Promise.all([read(release, '/'), read(release, '/')]), [null, null]);
+  assert.equal(n, 1);
+});
+test('large photos get smaller WebP output and preserve aspect ratio', async () => {
+  const source = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer();
+  const result = await optimize('data:image/png;base64,' + source.toString('base64'));
+  assert.match(result, /^data:image\/webp/);
+  const meta = await sharp(Buffer.from(result.split(',')[1], 'base64')).metadata();
+  assert.equal(meta.width, 1920);
+  assert.equal(meta.height, 960);
 });

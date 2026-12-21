@@ -364,7 +364,9 @@
                   {:then items}
                     <div class="stories">
                       {#each items as a, k (k)}<article>
-                          <img src={art[(k + 1) % 4]} alt="" /><strong>{a.title}</strong>
+                          <img loading="lazy" decoding="async" src={art[(k + 1) % 4]} alt="" /><strong>
+                            {a.title}
+                          </strong>
                           <p>{a.summary}</p>
                         </article>{:else}<p>No public articles yet.</p>{/each}
                     </div>

@@ -20,9 +20,11 @@ RUN VITE_CONTENTERA_URL=/api pnpm build
 FROM admin AS render-build
 RUN node render/builder.mjs
 
+RUN mkdir /sharp && cp package.json pnpm-lock.yaml /sharp/ && cd /sharp && pnpm install --prod --frozen-lockfile --ignore-scripts
 FROM node:22-bookworm-slim AS delivery
 WORKDIR /app
 RUN mkdir /releases && chown node:node /releases
+COPY --from=render-build /sharp/node_modules ./node_modules
 COPY --from=render-build /admin/build-render ./build-render
 COPY admin/render ./render
 COPY admin/package.json ./

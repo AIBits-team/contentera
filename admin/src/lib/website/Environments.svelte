@@ -24,6 +24,7 @@
     history: { id: string; at: string }[];
   };
   type Build = { files: Record<string, string>; warnings: string[]; digest: string; active: string };
+  let liveFeeds = $state(false);
   let mode = $state(untrack(() => initial)),
     pos = $state(untrack(() => index)),
     device = $state('Fit'),
@@ -138,7 +139,7 @@
       } else {
         history = await call<History>(action, {
           release: chosen,
-          active: ['stage', 'deploy'].includes(action) ? build?.active : history?.active,
+          active: ['stage', 'deploy', 'deploy-live'].includes(action) ? build?.active : history?.active,
           digest: build?.digest
         });
         if (action !== 'history') {
@@ -204,7 +205,11 @@
         <button onclick={() => (build = null)}>Back</button>
         {#if build.digest}<button disabled={busy} onclick={() => act('stage')}>
             Save for external hosting
-          </button><button class="primary" disabled={busy} onclick={() => act('deploy')}>
+          </button><button
+            class="primary"
+            disabled={busy}
+            onclick={() => act(liveFeeds ? 'deploy-live' : 'deploy')}
+          >
             Replace local live site
           </button>{/if}
       {:else if local}
@@ -226,7 +231,10 @@
           : 'Private HTML · Only this tab can view this snapshot.'} Scripts are disabled here. Use the route selector
         to navigate.
       </p>
-      {#if build.digest}<Hosting review {history} {busy} action={hosting} />{/if}
+      {#if build.digest}<label>
+          <input type="checkbox" bind:checked={liveFeeds} /> Refresh public CMS lists on port 8082 every minute
+          on request. Exports stay frozen. Each binding includes up to 100 public records.
+        </label><Hosting review {history} {busy} action={hosting} />{/if}
       {#if build.warnings.length}<details>
           <summary>
             {build.warnings.length} checks to review

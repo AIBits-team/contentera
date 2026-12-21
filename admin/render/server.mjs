@@ -1,3 +1,5 @@
+import { ByteCache, keyOf, optimize, loadFeeds, refresher } from './content.mjs';
+const pageCache = new ByteCache(24000000);
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
@@ -5,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { plan, compile, starter } from '../build-render/compiler.js';
 import { LocalTarget } from './target.mjs';
-import { bundle, Hosting } from './hosting.mjs';
+import { bundle, Hosting, robots } from './hosting.mjs';
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
 const hash = (s) => createHash('sha256').update(s).digest('hex');
@@ -41,7 +43,7 @@ async function build(doc, previewPath) {
     tree.images = [...page.media];
     tree.articles = page.stories;
   }
-  const data = { images: Object.create(null), stories: [] };
+  const data = { images: Object.create(null), stories: [], tables: await loadFeeds(tree, get) };
   let size = 0;
   for (const id of tree.images) {
     const item = await get('/items/studio_media/' + id);
@@ -49,7 +51,7 @@ async function build(doc, previewPath) {
       fail(422, 'Invalid library image.');
     size += item.picture.length;
     if (size > 12000000) fail(422, 'Media exceeds 12 MB.');
-    data.images[id] = { src: item.picture, alt: String(item.alt ?? '') };
+    data.images[id] = { src: await optimize(item.picture), alt: String(item.alt ?? '') };
   }
   if (tree.articles) {
     const rows = await get('/items/articles?limit=3&sort=-created_at&fields=title,summary');
@@ -58,9 +60,27 @@ async function build(doc, previewPath) {
       summary: String(r.summary ?? '').slice(0, 320)
     }));
   }
-  const files = compile(tree, data, asset);
+  const files = Object.create(null);
+  let total = 0;
+  for (const p of tree.pages) {
+    const path = p.props.page.path;
+    const key = keyOf([
+      asset,
+      p.props,
+      tree.paths,
+      [...p.media].map((id) => data.images[id]),
+      p.stories ? data.stories : null,
+      p.bindings.map((b) => data.tables[JSON.stringify(b)])
+    ]);
+    const cached = previewPath === undefined && !p.nodes.some((n) => n.kind === 'Countdown');
+    files[path] = (cached && pageCache.get(key)) || compile({ ...tree, pages: [p] }, data, asset)[path];
+    total += Buffer.byteLength(files[path]);
+    if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
+    if (cached) pageCache.set(key, files[path]);
+  }
   return { files, warnings: tree.warnings, digest: hash(JSON.stringify(files) + asset) };
 }
+const refresh = refresher(build);
 const demo = starter();
 demo.pages[0].blocks[0].text =
   'Contentera sample site · Deploy a published website from Studio to replace this example.';
@@ -90,8 +110,9 @@ async function serve(req, res, owner, path, body, js) {
     variants.set(owner, pages);
   }
   let entry = pages.get(path);
+  if (entry?.source !== body) entry = null;
   if (!entry) {
-    entry = { tag: 'W/"' + hash(body) + '"' };
+    entry = { source: body, tag: 'W/"' + hash(body) + '"' };
     pages.set(path, entry);
   }
   res.setHeader('Vary', 'Accept-Encoding');
@@ -119,14 +140,23 @@ export const live = createServer(async (req, res) => {
   try {
     if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
     const path = req.url.split('?')[0];
+    if (path === '/robots.txt') {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.end(robots);
+    }
     const release = target.current;
     const js = path === '/' + (release?.asset ?? asset);
-    const body = js
+    let body = js
       ? (release?.runtime ?? runtime)
       : Object.hasOwn(release?.files ?? sample, path)
         ? (release?.files ?? sample)[path]
         : null;
     if (!body) fail(404, 'Page not found');
+    if (!js && release?.refreshPaths?.includes(path) && release.asset === asset) {
+      const updated = await refresh(release, path);
+      res.setHeader('X-Contentera-Content', updated ? 'refreshed' : 'snapshot');
+      if (updated) body = updated;
+    }
     res.setHeader('Content-Type', js ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     res.setHeader('X-Contentera-Release', release?.id ?? 'sample');
     await serve(req, res, release ?? sample, path, body, js);
@@ -199,7 +229,7 @@ async function manage(req) {
   }
   const review = reviews.get(key);
   if (
-    !['/deploy', '/stage', '/export'].includes(req.url) ||
+    !['/deploy', '/deploy-live', '/stage', '/export'].includes(req.url) ||
     !review ||
     review.expires < Date.now() ||
     review.stamp !== stamp ||
@@ -208,8 +238,21 @@ async function manage(req) {
   )
     fail(409, 'Review expired or content changed. Review the build again.');
   if (req.url === '/export') return bundle({ files: review.result.files, asset, runtime, digest }, options);
+  const live = req.url === '/deploy-live';
+  const refreshPaths = live
+    ? plan(item.document)
+        .pages.filter((p) => p.stories || p.bindings.length)
+        .map((p) => p.props.page.path)
+    : [];
   await target.activate(
-    { site: id, files: review.result.files, asset, runtime, digest },
+    {
+      site: id,
+      files: review.result.files,
+      asset,
+      runtime,
+      digest,
+      ...(live ? { document: item.document, refreshPaths } : {})
+    },
     active,
     req.url === '/stage'
   );
