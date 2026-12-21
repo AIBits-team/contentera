@@ -729,7 +729,7 @@ impl Enforcer {
                 .await
                 .map_err(db_error)?;
         } else {
-            split.lock_entities(&[key]).await.map_err(ApiError::Query)?;
+            split.lock_only(&[key]).await.map_err(ApiError::Query)?;
         }
         let mut op = ReadOp::new(collection);
         op.filter = Some(Filter::from_json(&json!({ "id": key.to_string() }))?);

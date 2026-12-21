@@ -245,8 +245,8 @@ async fn an_agent_with_only_the_discovery_tools_models_fills_and_reads_content()
     assert_eq!(p["applied"], false, "{p}");
     assert_eq!(p["decision"]["outcome"], "needs_approval", "{p}");
 
-    // 6. A flex collection gets the same reads. Change sets cannot write
-    // flex collections yet, so it has no write capabilities until they can.
+    // 6. A flex collection gets the same reads and writes (change sets
+    // write its items on the flex database, ADR-023).
     let (s, b) = env
         .admin
         .post(
@@ -263,17 +263,29 @@ async fn an_agent_with_only_the_discovery_tools_models_fills_and_reads_content()
         .post("/items/note", json!({"title": "Hello flex", "stars": 4}))
         .await;
     assert_eq!(s, StatusCode::CREATED, "{b}");
+    let note = b["data"]["id"].as_str().unwrap().to_string();
     let hits = find(&claude, json!({"collection": "note"})).await;
     assert_eq!(
         hits,
         [
             "items.note.count",
+            "items.note.create",
+            "items.note.delete",
             "items.note.get",
+            "items.note.restore_version",
             "items.note.search",
+            "items.note.update",
             "items.note.versions"
         ],
         "{hits:?}"
     );
+    let p = invoke(
+        &claude,
+        "items.note.update",
+        json!({"id": note, "data": {"stars": 5}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
     let s = invoke(
         &claude,
         "items.note.search",
@@ -292,7 +304,7 @@ async fn an_agent_with_only_the_discovery_tools_models_fills_and_reads_content()
         .await;
     assert_eq!(st, StatusCode::OK, "{b}");
     let entries = b["data"].as_array().unwrap();
-    assert_eq!(entries.len(), 11, "{b}");
+    assert_eq!(entries.len(), 12, "{b}");
     let create = entries
         .iter()
         .find(|e| {
@@ -806,7 +818,8 @@ async fn relations_are_typed_writable_filterable_and_expandable() {
     let e = invoke_fails(&claude, "items.post.search", json!({"expand": ["editor"]})).await;
     assert_eq!(e["status"], 400, "{e}");
 
-    // Hybrid collections: reads only, and the capability says why.
+    // Hybrid collections: the same reads and writes, through change sets
+    // whose flex part commits after the main transaction (ADR-023).
     let (s, b) = env
         .admin
         .post(
@@ -822,9 +835,16 @@ async fn relations_are_typed_writable_filterable_and_expandable() {
         .post("/items/product", json!({"title": "Mug", "color": "red"}))
         .await;
     assert_eq!(s, StatusCode::CREATED, "{b}");
+    let mug = b["data"]["id"].as_str().unwrap().to_string();
     let hits = find(&claude, json!({"collection": "product"})).await;
-    assert!(hits.iter().any(|h| h == "items.product.search"), "{hits:?}");
-    assert!(!hits.iter().any(|h| h.ends_with(".create")), "{hits:?}");
+    for c in [
+        "items.product.search",
+        "items.product.create",
+        "items.product.update",
+        "items.product.delete",
+    ] {
+        assert!(hits.iter().any(|h| h == c), "{c} in {hits:?}");
+    }
     let s = invoke(
         &claude,
         "items.product.search",
@@ -832,6 +852,46 @@ async fn relations_are_typed_writable_filterable_and_expandable() {
     )
     .await;
     assert_eq!(s["items"][0]["title"], "Mug", "{s}");
+    // A write of both parts, applied at level `edit` as a change set.
+    let p = invoke(
+        &claude,
+        "items.product.create",
+        json!({"data": {"title": "Bowl", "color": "blue"}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    assert_eq!(p["change_set"]["status"], "applied", "{p}");
+    assert_eq!(p["change_set"]["ops"][0]["kind"], "item_create", "{p}");
+    let p = invoke(
+        &claude,
+        "items.product.update",
+        json!({"id": mug, "data": {"color": "green"}}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    let set = p["change_set"]["id"].as_str().unwrap().to_string();
+    let (_, b) = env
+        .admin
+        .get(&list_uri("product", &json!({"title": "Bowl"}), ""))
+        .await;
+    assert_eq!(b["data"][0]["color"], "blue", "{b}");
+    let doc: Option<Value> =
+        sqlx::query_scalar("SELECT doc FROM flex_entities WHERE id = $1::uuid")
+            .bind(&mug)
+            .fetch_optional(&env.flex_pool().await)
+            .await
+            .unwrap();
+    assert_eq!(doc.unwrap()["color"], "green", "the flex part is committed");
+    // The write is in the activity log once, with its change set.
+    let pool = env.db.pool(2).await;
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ochna_activity WHERE change_set_id = $1::uuid AND action = 'item.update'",
+    )
+    .bind(&set)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
     let d = ok(
         &claude,
         "describe_collection",
@@ -839,13 +899,7 @@ async fn relations_are_typed_writable_filterable_and_expandable() {
     )
     .await;
     assert_eq!(d["mode"], "hybrid", "{d}");
-    assert!(
-        d["agent_writes"]
-            .as_str()
-            .unwrap()
-            .contains("cannot write flex or hybrid"),
-        "{d}"
-    );
+    assert!(d.get("agent_writes").is_none(), "{d}");
     env.cleanup().await;
 }
 

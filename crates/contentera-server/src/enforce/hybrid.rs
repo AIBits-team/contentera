@@ -266,6 +266,15 @@ impl Split {
         Ok(())
     }
 
+    /// Lock the flex entities `ids` on the side transaction; returns those
+    /// that exist.
+    pub async fn lock_only(&self, ids: &[Uuid]) -> Result<Vec<Uuid>, QueryError> {
+        let mut g = self.side().await?;
+        self.flex
+            .lock_entities(g.conn(), &self.collection, ids)
+            .await
+    }
+
     /// Lock the flex entities `ids` (flex collections with versions) and
     /// return their ids and statuses (no status: `published`, as the
     /// workflow's visibility reads it).
