@@ -6,13 +6,13 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use contentera_core::{Error, Value};
 use contentera_schema::{
     ApplyOptions, Change, ChangeReport, CollectionDef, CollectionMode, CollectionPatch, FieldDef,
-    FieldPatch, FieldStorage, FieldType, FlexSettings, OnDelete, RelationDef, RelationPatch,
-    SchemaService, SchemaSnapshot, WorkflowMode,
+    FieldPatch, FieldStorage, FieldType, FlexSettings, IndexDef, OnDelete, RelationDef,
+    RelationPatch, SchemaService, SchemaSnapshot, WorkflowMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -41,6 +41,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/schema/collections/{name}/relations/{relation}",
             patch(update_relation).delete(drop_relation),
+        )
+        .route("/schema/collections/{name}/indexes", post(add_index))
+        .route(
+            "/schema/collections/{name}/indexes/{index}",
+            delete(drop_index),
         )
 }
 
@@ -147,6 +152,9 @@ struct CreateCollectionBody {
     /// Typed relations (ADR-019); typed collections only.
     #[serde(default)]
     relations: Vec<RelationDef>,
+    /// Declared indexes (ADR-027); typed and hybrid collections.
+    #[serde(default)]
+    indexes: Vec<IndexDef>,
     #[serde(default)]
     confirm: bool,
 }
@@ -201,6 +209,7 @@ async fn create_collection(
     def.agent_hint = body.agent_hint;
     def.workflow = body.workflow;
     def.relations = body.relations;
+    def.indexes = body.indexes;
     let report = st
         .schema
         .apply_with(Change::CreateCollection(def), opts, &st.schema_audit(&who))
@@ -365,6 +374,8 @@ struct PatchFieldBody {
     /// Hybrid collections: `typed` promotes a flex field to a column
     /// (ADR-023), a `rewrite` change on its own.
     storage: Option<FieldStorage>,
+    /// Keep (`true`) or drop (`false`) an index on the field (ADR-027).
+    indexed: Option<bool>,
     #[serde(default)]
     confirm: bool,
 }
@@ -389,6 +400,7 @@ async fn update_field(
         description: body.description,
         agent_hint: body.agent_hint,
         storage: body.storage,
+        indexed: body.indexed,
     };
     let report = st
         .schema
@@ -528,6 +540,65 @@ async fn drop_relation(
             Change::DropRelation {
                 collection: name,
                 relation,
+            },
+            opts,
+            &st.schema_audit(&who),
+        )
+        .await?;
+    Ok(respond(&st.schema, report, StatusCode::OK))
+}
+
+/// `POST .../indexes` takes an index definition plus an optional `confirm`
+/// (ADR-027). On an existing table the index is built concurrently, so the
+/// table stays readable and writable; it is a `rewrite` change.
+async fn add_index(
+    Admin(who): Admin,
+    State(st): State<AppState>,
+    Path(name): Path<String>,
+    ApiQuery(q): ApiQuery<FlagsQuery>,
+    ApiJson(mut body): ApiJson<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Response, ApiError> {
+    let confirm_in_body = match body.remove("confirm") {
+        None => false,
+        Some(serde_json::Value::Bool(b)) => b,
+        Some(_) => return Err(Error::validation("'confirm' must be a boolean").into()),
+    };
+    let index: IndexDef = serde_json::from_value(serde_json::Value::Object(body))
+        .map_err(|e| Error::validation(e.to_string()))?;
+    let opts = ApplyOptions {
+        dry_run: q.dry_run,
+        confirm: q.confirm || confirm_in_body,
+    };
+    let report = st
+        .schema
+        .apply_with(
+            Change::AddIndex {
+                collection: name,
+                index,
+            },
+            opts,
+            &st.schema_audit(&who),
+        )
+        .await?;
+    Ok(respond(&st.schema, report, StatusCode::CREATED))
+}
+
+async fn drop_index(
+    Admin(who): Admin,
+    State(st): State<AppState>,
+    Path((name, index)): Path<(String, String)>,
+    ApiQuery(q): ApiQuery<FlagsQuery>,
+) -> Result<Response, ApiError> {
+    let opts = ApplyOptions {
+        dry_run: q.dry_run,
+        confirm: q.confirm,
+    };
+    let report = st
+        .schema
+        .apply_with(
+            Change::DropIndex {
+                collection: name,
+                index,
             },
             opts,
             &st.schema_audit(&who),

@@ -5,7 +5,17 @@ import { performance } from 'node:perf_hooks';
 const mode = process.argv[2];
 assert.ok(['smoke', 'full'].includes(mode), 'Use bash bench/run.sh [smoke|full]');
 const seconds = mode === 'smoke' ? 7.5 : 60;
-const rows = mode === 'smoke' ? 1000 : 10000;
+// BENCH_ROWS: posts to seed instead of the mode's default (for example 1000000
+// to measure the list on a large table).
+const rows = Number(process.env.BENCH_ROWS ?? (mode === 'smoke' ? 1000 : 10000));
+assert.ok(Number.isInteger(rows) && rows >= 500 && rows % 500 === 0, 'BENCH_ROWS: a multiple of 500');
+// BENCH_INDEX=1: after seeding, declare the index that serves the list's sort
+// (ADR-027): score descending, then the id tie-breaker.
+const declareIndex = process.env.BENCH_INDEX === '1';
+// BENCH_RATE: also run the list at this fixed rate (open loop, latency from
+// the scheduled send time) and report it as list_at_rate.
+const rate = Number(process.env.BENCH_RATE ?? 0);
+assert.ok(Number.isFinite(rate) && rate >= 0 && rate <= 5000, 'BENCH_RATE: 0 to 5000 requests/s');
 const concurrency = Number(process.env.BENCH_CONCURRENCY ?? 8);
 assert.ok(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 64);
 const origin = 'http://' + process.env.CONTENTERA_BIND;
@@ -44,12 +54,62 @@ async function seed() {
   });
   const authors = await request('/items/author',
     Array.from({ length: 50 }, (_, i) => ({ name: 'Author ' + i })));
-  for (let offset = 0; offset < rows; offset += 500) {
-    await request('/items/post', Array.from({ length: 500 }, (_, i) => ({
-      title: 'Post ' + (offset + i), score: (offset + i) % 100,
-      author_id: authors[i % authors.length].id,
-    })));
+  // Four batches at a time: a large seed takes minutes instead of an hour.
+  let next = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (next < rows) {
+      const offset = next;
+      next += 500;
+      await request('/items/post', Array.from({ length: 500 }, (_, i) => ({
+        title: 'Post ' + (offset + i), score: (offset + i) % 100,
+        author_id: authors[i % authors.length].id,
+      })));
+    }
+  }));
+}
+
+async function indexScore() {
+  const before = performance.now();
+  const response = await fetch(origin + '/schema/collections/post/indexes', {
+    method: 'POST', headers,
+    body: JSON.stringify({ name: 'by_score', fields: ['-score'], confirm: true }),
+  });
+  const result = await response.json();
+  if (response.status !== 201) {
+    throw new Error(`index HTTP ${response.status}: ${JSON.stringify(result).slice(0, 500)}`);
   }
+  return { name: 'by_score', fields: ['-score'], build_ms: round(performance.now() - before) };
+}
+
+// Open loop: one request every 1/rate s whatever the answers, so a server
+// that falls behind shows it in the latency (no coordinated omission).
+// Failed requests are counted, not fatal.
+async function atRate(operation) {
+  const samples = [];
+  let errors = 0;
+  let firstError;
+  const pending = [];
+  const start = performance.now();
+  const end = start + seconds * 1000;
+  for (let n = 0; ; n++) {
+    const due = start + (n * 1000) / rate;
+    if (due >= end) break;
+    const wait = due - performance.now();
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    pending.push(operation(n).then(
+      () => samples.push(performance.now() - due),
+      e => { errors++; firstError ??= String(e.message ?? e).slice(0, 300); },
+    ));
+  }
+  await Promise.all(pending);
+  const elapsed = (performance.now() - start) / 1000;
+  samples.sort((a, b) => a - b);
+  const percentile = p => samples.length ? round(samples[Math.ceil(samples.length * p / 100) - 1]) : null;
+  return {
+    rate, requests: samples.length, errors, first_error: firstError, elapsed_s: round(elapsed),
+    rps: round(samples.length / elapsed),
+    p50_ms: percentile(50), p95_ms: percentile(95), p99_ms: percentile(99),
+  };
 }
 
 const filter = JSON.stringify({ score: { _gte: 80 } });
@@ -122,12 +182,17 @@ async function measure(operation) {
   };
 }
 
+const seedStart = performance.now();
 await seed();
 const report = {
   commit: process.env.BENCH_COMMIT, mode, concurrency, rows, seconds_per_workload: seconds,
   platform: platform(), arch: arch(), cpus: availableParallelism(), node: process.version,
-  postgres: 16, workloads: {},
+  postgres: 16, seed_s: round((performance.now() - seedStart) / 1000), workloads: {},
 };
+if (declareIndex) {
+  report.index = await indexScore();
+  console.error('index built in', report.index.build_ms, 'ms');
+}
 for (const operation of [list, graphql, write, mixed]) {
   const warmUntil = performance.now() + 2000;
   let warmIndex = 0;
@@ -139,5 +204,10 @@ for (const operation of [list, graphql, write, mixed]) {
   const result = await measure(operation);
   report.workloads[operation.name] = result;
   console.error(operation.name, result.rps, 'req/s, p95', result.p95_ms, 'ms');
+}
+if (rate > 0) {
+  const result = await atRate(list);
+  report.workloads.list_at_rate = result;
+  console.error('list_at_rate', result.rps, 'req/s, p95', result.p95_ms, 'ms, errors', result.errors);
 }
 console.log(JSON.stringify(report, null, 2));

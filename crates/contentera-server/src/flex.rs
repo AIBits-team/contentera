@@ -346,6 +346,9 @@ async fn mirror(
         Change::AddRelation { .. }
         | Change::UpdateRelation { .. }
         | Change::DropRelation { .. } => {}
+        // Declared indexes are on the table part of a hybrid collection
+        // (ADR-027); the flex part indexes every attribute by itself.
+        Change::AddIndex { .. } | Change::DropIndex { .. } => {}
         Change::DropField { collection, field } => {
             if !is_flex_field(old, field) {
                 return Ok(());

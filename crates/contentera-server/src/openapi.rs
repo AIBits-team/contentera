@@ -204,7 +204,7 @@ fn item_paths(c: &CollectionDef, paths: &mut Map<String, Value>) {
         fields_param,
         expand_param,
         { "name": "filter", "in": "query", "description": "filter expression (URL encoded JSON)", "schema": { "type": "string" } },
-        { "name": "sort", "in": "query", "description": "comma separated, leading `-` = descending", "schema": { "type": "string" } },
+        { "name": "sort", "in": "query", "description": "comma separated, leading `-` = descending; ties are always ordered by `id` ascending, so a declared index that serves the sort ends with `id` ascending (see /schema/collections/{name}/indexes)", "schema": { "type": "string" } },
         { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 1000, "default": 100 } },
         { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } },
         { "name": "meta", "in": "query", "description": "`total_count` adds meta.total_count", "schema": { "type": "string" } },
@@ -676,8 +676,56 @@ fn audit_paths(paths: &mut Map<String, Value>) {
     );
 }
 
+/// The declared index routes (ADR-027). The other `/schema` routes are
+/// described in the API documentation.
+fn index_paths(paths: &mut Map<String, Value>) {
+    let name = json!({ "name": "name", "in": "path", "required": true, "schema": { "type": "string" }, "description": "the collection" });
+    let flags = [
+        json!({ "name": "dry_run", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "plan only" }),
+        json!({ "name": "confirm", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "run a rewrite step (building an index on an existing table is one)" }),
+    ];
+    let change_ok = |description: &str| json!({ "description": description, "content": json_content(schema_ref("SchemaChange")) });
+    paths.insert(
+        "/schema/collections/{name}/indexes".into(),
+        json!({ "post": {
+            "operationId": "addIndex",
+            "summary": "Declare an index on a typed or hybrid collection (administrators). On an existing table it is built with CREATE INDEX CONCURRENTLY, so reads and writes go on, and it is a rewrite change that needs confirm",
+            "tags": ["schema"],
+            "parameters": [name, flags[0], flags[1]],
+            "requestBody": { "required": true, "content": json_content(json!({
+                "allOf": [schema_ref("IndexDef")],
+                "properties": { "confirm": { "type": "boolean" } },
+            })) },
+            "responses": {
+                "200": change_ok("dry run"),
+                "201": change_ok("built and recorded"),
+                "403": error_response("administrators only"),
+                "404": error_response("unknown collection"),
+                "409": error_response("confirmation_required (nothing built), an index of that name exists, or migration_failed (a unique index over duplicates; nothing declared)"),
+                "422": error_response("invalid index (unknown or flex field, text or json field, a flex collection)"),
+                "503": error_response("schema_busy: another schema change holds the lock"),
+            },
+        } }),
+    );
+    paths.insert(
+        "/schema/collections/{name}/indexes/{index}".into(),
+        json!({ "delete": {
+            "operationId": "dropIndex",
+            "summary": "Drop a declared index (administrators; instant)",
+            "tags": ["schema"],
+            "parameters": [name, { "name": "index", "in": "path", "required": true, "schema": { "type": "string" } }, flags[0]],
+            "responses": {
+                "200": change_ok("dropped (or the dry run)"),
+                "403": error_response("administrators only"),
+                "404": error_response("unknown collection or index"),
+            },
+        } }),
+    );
+}
+
 fn fixed_paths(paths: &mut Map<String, Value>) {
     audit_paths(paths);
+    index_paths(paths);
     let token_pair_ok = json!({ "description": "tokens", "content": json_content(json!({
         "type": "object",
         "properties": { "data": schema_ref("TokenPair") },
@@ -1201,6 +1249,48 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
         }),
     );
     schemas.insert(
+        "IndexDef".into(),
+        json!({
+            "type": "object",
+            "description": "A declared index (ADR-027). Lists sort by the requested fields and then by id ascending; a non-unique index gets id ascending as its last column, so an index whose fields match a list's sort serves it without sorting.",
+            "properties": {
+                "id": { "type": "string", "format": "uuid", "readOnly": true },
+                "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                "fields": { "type": "array", "minItems": 1, "maxItems": 8,
+                    "items": { "type": "string", "description": "a typed field or created_at, updated_at, id; a leading `-` is descending" } },
+                "unique": { "type": "boolean", "default": false },
+            },
+            "required": ["name", "fields"],
+        }),
+    );
+    schemas.insert(
+        "SchemaChange".into(),
+        json!({
+            "type": "object",
+            "description": "What a schema change did or would do.",
+            "properties": {
+                "node_id": { "type": "string" },
+                "applied": { "type": "boolean" },
+                "dry_run": { "type": "boolean" },
+                "confirmation_required": { "type": "boolean" },
+                "version": { "type": "integer" },
+                "class": { "type": "string", "enum": ["instant", "rewrite", "destructive"] },
+                "operations": { "type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": { "type": "string" },
+                        "class": { "type": "string" },
+                        "description": { "type": "string" },
+                        "sql": { "type": "array", "items": { "type": "string" } },
+                        "concurrently": { "type": "boolean", "description": "built before the registry transaction, without blocking writes" },
+                    },
+                } },
+                "collection": { "type": ["object", "null"] },
+            },
+            "required": ["applied", "dry_run", "confirmation_required", "version", "class", "operations"],
+        }),
+    );
+    schemas.insert(
         "Error".into(),
         json!({
             "type": "object",
@@ -1260,10 +1350,10 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
         "ChangeOp".into(),
         json!({
             "type": "object",
-            "description": "One operation. kind: schema (with action create_collection | drop_collection | add_field | update_field | drop_field and the body of the matching /schema endpoint), item_create {collection, data, draft?}, item_update {collection, key, data, draft?}, item_delete {collection, key}, item_restore {collection, data} (administrators), permission {role, permissions}, publish {collection, key, unpublish?}, plugin_install {package}, plugin_remove {name, installation}.",
+            "description": "One operation. kind: schema (with action create_collection | update_collection | drop_collection | add_field | update_field | drop_field | add_relation | update_relation | drop_relation | add_index | drop_index and the body of the matching /schema endpoint; add_index carries {collection, index} and is built inside the change set's transaction), item_create {collection, data, draft?}, item_update {collection, key, data, draft?}, item_delete {collection, key}, item_restore {collection, data} (administrators), permission {role, permissions}, publish {collection, key, unpublish?}, plugin_install {package}, plugin_remove {name, installation}.",
             "properties": {
                 "kind": { "type": "string", "enum": ["schema", "item_create", "item_update", "item_delete", "item_restore", "permission", "publish", "plugin_install", "plugin_remove"] },
-                "action": { "type": "string", "enum": ["create_collection", "drop_collection", "add_field", "update_field", "drop_field"] },
+                "action": { "type": "string", "enum": ["create_collection", "update_collection", "drop_collection", "add_field", "update_field", "drop_field", "add_relation", "update_relation", "drop_relation", "add_index", "drop_index"] },
                 "collection": { "type": "string" },
                 "key": { "type": "string", "format": "uuid" },
                 "data": { "type": "object" },
@@ -1515,6 +1605,8 @@ mod tests {
             "/users/me",
             "/change-sets",
             "/change-sets/{id}/approve",
+            "/schema/collections/{name}/indexes",
+            "/schema/collections/{name}/indexes/{index}",
         ] {
             assert!(doc["paths"][p].is_object(), "{p}");
         }

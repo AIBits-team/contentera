@@ -159,6 +159,10 @@ pub struct FieldDef {
     /// Serialised only when it is `flex`.
     #[serde(default, skip_serializing_if = "FieldStorage::is_typed")]
     pub storage: FieldStorage,
+    /// Keep an index on the field (ADR-027): `(field ASC, id ASC)`, which
+    /// serves filters on the field and `sort=field`. Serialised only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub indexed: bool,
 }
 
 impl FieldDef {
@@ -173,7 +177,14 @@ impl FieldDef {
             description: None,
             agent_hint: None,
             storage: FieldStorage::Typed,
+            indexed: false,
         }
+    }
+
+    /// Keep an index on the field (see [`FieldDef::indexed`]).
+    pub fn indexed(mut self) -> Self {
+        self.indexed = true;
+        self
     }
 
     /// Store the field in the flex part of a hybrid collection.

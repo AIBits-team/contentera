@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     field::{FieldDef, FieldStorage},
     ident,
+    index::IndexDef,
     relation::RelationDef,
 };
 
@@ -148,6 +149,9 @@ pub struct CollectionDef {
     /// Typed relations declared on this collection (ADR-019). Serialised as
     /// `relations` only when there is at least one.
     pub relations: Vec<RelationDef>,
+    /// Named indexes (ADR-027). Serialised as `indexes` only when there is
+    /// at least one.
+    pub indexes: Vec<IndexDef>,
 }
 
 impl Serialize for CollectionDef {
@@ -158,7 +162,8 @@ impl Serialize for CollectionDef {
             + usize::from(self.description.is_some())
             + usize::from(self.agent_hint.is_some())
             + usize::from(workflow)
-            + usize::from(!self.relations.is_empty());
+            + usize::from(!self.relations.is_empty())
+            + usize::from(!self.indexes.is_empty());
         let mut st = s.serialize_struct("CollectionDef", len)?;
         st.serialize_field("id", &self.id)?;
         st.serialize_field("name", &self.name)?;
@@ -180,6 +185,9 @@ impl Serialize for CollectionDef {
         if !self.relations.is_empty() {
             st.serialize_field("relations", &self.relations)?;
         }
+        if !self.indexes.is_empty() {
+            st.serialize_field("indexes", &self.indexes)?;
+        }
         st.end()
     }
 }
@@ -196,7 +204,18 @@ impl CollectionDef {
             workflow: WorkflowMode::None,
             fields,
             relations: Vec::new(),
+            indexes: Vec::new(),
         }
+    }
+
+    /// Declare an index (builder).
+    pub fn with_index(mut self, index: IndexDef) -> Self {
+        self.indexes.push(index);
+        self
+    }
+
+    pub fn index(&self, name: &str) -> Option<&IndexDef> {
+        self.indexes.iter().find(|i| i.name == name)
     }
 
     /// Opt the collection into `draft_publish`, adding the workflow fields
@@ -389,6 +408,7 @@ impl CollectionDef {
         }
         crate::workflow::validate(self)?;
         crate::relation::validate_own(self)?;
+        crate::index::validate(self)?;
         Ok(())
     }
 
@@ -462,6 +482,11 @@ impl CollectionDef {
         for r in &mut self.relations {
             if r.id.is_nil() {
                 r.id = Uuid::new_v4();
+            }
+        }
+        for i in &mut self.indexes {
+            if i.id.is_nil() {
+                i.id = Uuid::new_v4();
             }
         }
     }

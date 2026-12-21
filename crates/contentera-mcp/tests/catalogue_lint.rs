@@ -425,6 +425,8 @@ fn derived_capabilities_cover_relations_and_storage_modes() {
         "schema.relation.add",
         "schema.relation.update",
         "schema.relation.drop",
+        "schema.index.add",
+        "schema.index.drop",
     ] {
         get(n);
     }

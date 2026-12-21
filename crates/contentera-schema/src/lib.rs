@@ -6,6 +6,7 @@ pub mod annotation;
 pub mod ddl;
 pub mod field;
 pub mod ident;
+pub mod index;
 pub mod model;
 pub mod planner;
 pub mod relation;
@@ -15,6 +16,7 @@ pub mod sync;
 pub mod workflow;
 
 pub use field::{FieldDef, FieldStorage, FieldType};
+pub use index::{IndexDef, IndexKey};
 pub use model::{
     CollectionDef, CollectionMode, DEFAULT_FLEX_MAX_ATTRIBUTES, FLEX_MAX_ATTRIBUTES_LIMIT,
     FlexSettings, SchemaHandle, SchemaSnapshot, WorkflowMode,
