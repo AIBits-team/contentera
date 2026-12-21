@@ -325,6 +325,7 @@ jobs:
       - run: pnpm run check
       - run: pnpm run lint
       - run: pnpm run test
+      - run: pnpm run test:render
       - run: pnpm run build
       - uses: actions/upload-artifact@v4
         with:
@@ -398,7 +399,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Boot packaged admin, API and PostgreSQL
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          target: delivery
+          push: false
+          load: true
+          tags: contentera-delivery:latest
+          cache-from: type=gha
+
+      - name: Boot packaged admin, API, delivery and PostgreSQL
         run: docker compose -f infra/docker-compose.yml --profile app up -d --no-build --wait
       - uses: pnpm/action-setup@v4
         with:

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { starter, parseSite, section, unreachable, summary } from './site';
+import { editableSite, starter, parseSite, section, unreachable, summary } from './site';
 import { design } from './visual';
 import { propose } from './assistant';
 import type { ModelAdapter } from '../agent/runner';
@@ -163,4 +163,16 @@ it.each(['Widget', 'Section', 'Page', 'Website'])('limits AI design edits to %s'
   if (target === 'Widget') expect(next.pages[0].blocks.slice(1)).toEqual(p.blocks.slice(1));
   if (target !== 'Website') expect(next.pages.slice(1)).toEqual(s.pages.slice(1));
   else expect(next.theme?.accent).toBe('#5046ce');
+});
+
+it('keeps widget keys across edits and rekeys duplicates', () => {
+  const site = editableSite(starter());
+  const blocks = site.pages[0].blocks;
+  const id = blocks[0].nodeId;
+  blocks[0].heading = 'New heading';
+  expect(editableSite(site).pages[0].blocks[0].nodeId).toBe(id);
+  blocks[1] = { ...blocks[0] };
+  const saved = editableSite(site);
+  expect(saved.version).toBe(7);
+  expect(saved.pages[0].blocks[1].nodeId).not.toBe(id);
 });
