@@ -1,6 +1,8 @@
 export const devices = ['Desktop', 'Tablet', 'Phone'] as const;
 export type Device = (typeof devices)[number];
 export type Appearance = {
+  width?: number;
+  padding?: number[];
   size?: number;
   space?: number;
   align?: 'left' | 'center' | 'right';
@@ -18,6 +20,20 @@ export function parseResponsive(value: unknown): Responsive | undefined {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw Error('Invalid widget styles.');
     const { size, space, ink, align } = entry;
     const style: Appearance = {};
+    if (entry.width !== undefined) {
+      if (!Number.isInteger(entry.width) || entry.width < 10 || entry.width > 100)
+        throw Error('Choose 10–100% width.');
+      style.width = entry.width;
+    }
+    if (entry.padding !== undefined) {
+      if (
+        !Array.isArray(entry.padding) ||
+        entry.padding.length !== 4 ||
+        !entry.padding.every((v) => Number.isInteger(v) && v >= 0 && v <= 160)
+      )
+        throw Error('Choose four padding values from 0–160.');
+      style.padding = [...entry.padding];
+    }
     if (size !== undefined) {
       if (!Number.isInteger(size) || size < 10 || size > 112) throw Error('Use 10–112 px for text.');
       style.size = size;

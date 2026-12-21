@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { themes } from './visual';
   import { defaults, fonts, ranges, contrast, type Theme } from './catalog';
   let { value, save }: { value?: Theme; save: (v?: Theme) => void } = $props();
   const t = $derived(value ?? defaults);
@@ -15,6 +16,14 @@
 
 <h3>Site theme</h3>
 <p>Applies to all pages.</p>
+{#each Object.entries(themes) as [name, preset] (name)}<button
+    style:background={preset.paper}
+    style:color={preset.ink}
+    style:border-color={preset.accent}
+    onclick={() => save({ ...preset })}
+  >
+    {name}
+  </button>{/each}
 {#each colors as key (key)}
   <label>
     {{ accent: 'Accent', paper: 'Background', ink: 'Text' }[key]}<input
