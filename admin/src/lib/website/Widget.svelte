@@ -72,7 +72,13 @@
     </div>
   {:else if kind === 'Breadcrumbs'}
     <nav aria-label="Breadcrumbs">
-      {#if href}<a href={href(page.id).split('/').slice(0, 3).join('/') + '/'}>Home</a>{:else}Home{/if} / {page.name}
+      {#if href}<a
+          href={href(page.id).startsWith('/sites/')
+            ? href(page.id).split('/').slice(0, 3).join('/') + '/'
+            : '/'}
+        >
+          Home
+        </a>{:else}Home{/if} / {page.name}
     </nav>
   {:else if kind === 'Logo' || kind === 'Author'}
     <div class="signature">

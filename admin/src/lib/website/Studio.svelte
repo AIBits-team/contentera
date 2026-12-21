@@ -5,6 +5,8 @@
   import { library } from '../studio/media';
   import { imageSource } from '../studio/content';
   import Dialog from '../components/kit/Dialog.svelte';
+  import Environments from './Environments.svelte';
+  let environment = $state('');
   import Checks from './Checks.svelte';
   import Templates from './Templates.svelte';
   import { insertSection, templatePage, type pageTemplates, type sections } from './templates';
@@ -22,6 +24,7 @@
     collection,
     summary,
     parseSite,
+    editableSite,
     makePage,
     kinds,
     section,
@@ -315,7 +318,18 @@
   const dirty = $derived(!loaded || JSON.stringify(site) !== JSON.stringify(loaded.site));
   const pending = $derived(loaded && (!loaded.published || loaded.version > 0));
   $effect(() => {
-    if (!auto || !loaded || !dirty || saving || busy || dialog || autosaveError || view === 'test') return;
+    if (
+      environment ||
+      !auto ||
+      !loaded ||
+      !dirty ||
+      saving ||
+      busy ||
+      dialog ||
+      autosaveError ||
+      view === 'test'
+    )
+      return;
     const draft = site,
       original = loaded;
     const id = setTimeout(async () => {
@@ -395,7 +409,7 @@
   function apply(next: Site, merge = false) {
     if (busy) return;
     try {
-      const checked = parseSite(next);
+      const checked = editableSite(next);
       if (!merge || future.length) past = [...past.slice(-29), currentStep()];
       future = [];
       site = checked;
@@ -846,6 +860,18 @@
           </label>{/if}
         <button disabled={busy} onclick={() => (dialog = 'checks')}>Checks</button>
         {#if loaded}<button disabled={busy || saving} onclick={showHistory}>History</button>{/if}
+        {#if loaded}<button
+            disabled={busy || saving}
+            onclick={() => {
+              auto = false;
+              environment = 'Preview';
+            }}
+          >
+            Preview
+          </button>
+          <button disabled={busy || saving} onclick={() => (environment = 'Live site')}>
+            Live site
+          </button>{/if}
         <button disabled={busy} onclick={test}>▷ Test flow</button>
         {#if dirty}<button class="primary" disabled={busy || saving} onclick={save}>Save draft</button>
         {:else if pending}<button
@@ -1415,6 +1441,13 @@
     {/if}
   </div>
 </div>
+{#if environment && loaded}<Environments
+    {loaded}
+    {site}
+    {index}
+    initial={environment}
+    close={() => (environment = '')}
+  />{/if}
 {#if dialog}
   <Dialog
     open

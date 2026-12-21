@@ -255,6 +255,7 @@
                 use:zone={{ cell, at: i, key: 'b' + i }}
               ></div>{/if}
             <section
+              data-node={b.nodeId}
               class:active={active === i}
               use:zone={{ cell, at: i, key: 'b' + i }}
               class:before={over === 'b' + i}

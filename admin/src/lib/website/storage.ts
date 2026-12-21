@@ -1,5 +1,5 @@
 import { api, type Item } from '../api';
-import { collection, parseSite, type Site } from './site';
+import { collection, editableSite, parseSite, type Site } from './site';
 export async function loadSite(id: string) {
   const current = await api.getItem(collection, id);
   const draft = await api.draftInfo(collection, id);
@@ -23,7 +23,7 @@ export async function checkCurrent(loaded: Loaded) {
     throw new Error('Someone else updated this site. Reopen it before continuing.');
 }
 export async function saveSite(site: Site, name: string, loaded: Loaded | null) {
-  const document = parseSite(site);
+  const document = editableSite(site);
   let item: Item;
   if (loaded) {
     await checkCurrent(loaded);
@@ -32,9 +32,13 @@ export async function saveSite(site: Site, name: string, loaded: Loaded | null) 
   return loadSite(item.id);
 }
 export async function snapshots(id: string) {
-  const { body } = await api.request('GET', '/items/' + collection + '/' + encodeURIComponent(id) + '/revisions', {
-    query: { limit: '20' }
-  });
+  const { body } = await api.request(
+    'GET',
+    '/items/' + collection + '/' + encodeURIComponent(id) + '/revisions',
+    {
+      query: { limit: '20' }
+    }
+  );
   const revisions = (body as { data: { id: number; action: string; at: string; data: Item | null }[] }).data;
   return revisions.flatMap((row) => {
     try {

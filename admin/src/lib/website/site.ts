@@ -17,6 +17,7 @@ export const schema: CreateCollectionInput = {
 export const kinds = Object.values(groups).flat();
 export type Kind = (typeof kinds)[number];
 export type Block = {
+  nodeId?: string;
   kind: Kind;
   heading: string;
   text: string;
@@ -39,7 +40,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6;
+  version: 2 | 3 | 4 | 5 | 6 | 7;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -119,7 +120,11 @@ export function parseBlock(raw: unknown): Block {
   const action = record(raw).action;
   const responsive = parseResponsive(record(raw).responsive);
   const typography = parseType(record(raw).typography);
+  const nodeId = record(raw).nodeId;
+  if (nodeId !== undefined)
+    check(typeof nodeId === 'string' && /^[a-z0-9_-]{1,90}$/i.test(nodeId), 'Invalid widget identifier.');
   const extra = {
+    ...(typeof nodeId === 'string' ? { nodeId } : {}),
     ...(typography ? { typography } : {}),
     ...(responsive ? { responsive } : {}),
     ...(record(raw).settings === undefined ? {} : { settings: options(record(raw).settings) })
@@ -139,7 +144,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 3 ||
       site.version === 4 ||
       site.version === 5 ||
-      site.version === 6,
+      site.version === 6 ||
+      site.version === 7,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -226,11 +232,23 @@ export function parseSite(raw: unknown): Site {
     )
   )
     result.version = 6;
+  if (pages.some((p) => p.blocks.some((b) => b.nodeId))) result.version = 7;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
   );
   return result;
+}
+// Upgrade on edit/save only. Reordered blocks keep their identity and copies get fresh IDs.
+export function editableSite(input: Site): Site {
+  const site = parseSite(input);
+  const seen = new Set<string>();
+  for (const page of site.pages)
+    for (const block of page.blocks) {
+      if (!block.nodeId || seen.has(block.nodeId)) block.nodeId = crypto.randomUUID();
+      seen.add(block.nodeId);
+    }
+  return parseSite(site);
 }
 export function unreachable(site: Site) {
   const seen = new Set<string>();

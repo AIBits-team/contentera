@@ -14,6 +14,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:render": "node render/builder.mjs && node --test render/releases.test.mjs",
     "test:watch": "vitest",
     "build:mock": "VITE_CONTENTERA_MOCK=1 vite build",
     "smoke": "CONTENTERA_BUILD_DIR=build-mock VITE_CONTENTERA_MOCK=1 vite build && node e2e/smoke.mjs",

@@ -17,6 +17,18 @@ RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
 COPY admin/ ./
 RUN VITE_CONTENTERA_URL=/api pnpm build
 
+FROM admin AS render-build
+RUN node render/builder.mjs
+
+FROM node:22-bookworm-slim AS delivery
+WORKDIR /app
+RUN mkdir /releases && chown node:node /releases
+COPY --from=render-build /admin/build-render ./build-render
+COPY admin/render ./render
+COPY admin/package.json ./
+USER node
+CMD ["node","render/server.mjs"]
+
 FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./

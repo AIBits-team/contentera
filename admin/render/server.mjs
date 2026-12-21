@@ -1,0 +1,186 @@
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { plan, compile, starter } from '../build-render/compiler.js';
+import { LocalTarget } from './target.mjs';
+const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
+const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
+const hash = (s) => createHash('sha256').update(s).digest('hex');
+const asset = 'studio-' + hash(runtime) + '.mjs';
+const cms = process.env.CMS_URL || 'http://contentera:8080';
+const origins = new Set(
+  (process.env.STUDIO_ORIGINS || 'http://localhost:8081,http://127.0.0.1:8081').split(',')
+);
+function fail(status, message) {
+  throw Object.assign(Error(message), { status });
+}
+async function get(path, authorization) {
+  const r = await fetch(cms + path, {
+    headers: authorization ? { authorization } : {},
+    redirect: 'error',
+    signal: AbortSignal.timeout(7000)
+  });
+  if (!r.ok)
+    fail(
+      authorization ? 403 : 422,
+      authorization
+        ? 'Sign in and check website permissions.'
+        : 'Public content unavailable. Check guest read permissions.'
+    );
+  return r.status === 204 ? null : (await r.json()).data;
+}
+async function build(doc) {
+  const tree = plan(doc);
+  const data = { images: Object.create(null), stories: [] };
+  let size = 0;
+  for (const id of tree.images) {
+    const item = await get('/items/studio_media/' + id);
+    if (!/^data:image\/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(item.picture))
+      fail(422, 'Invalid library image.');
+    size += item.picture.length;
+    if (size > 12000000) fail(422, 'Media exceeds 12 MB.');
+    data.images[id] = { src: item.picture, alt: String(item.alt ?? '') };
+  }
+  if (tree.articles) {
+    const rows = await get('/items/articles?limit=3&sort=-created_at&fields=title,summary');
+    data.stories = rows.map((r) => ({
+      title: String(r.title ?? ''),
+      summary: String(r.summary ?? '').slice(0, 320)
+    }));
+  }
+  const files = compile(tree, data, asset);
+  return { files, warnings: tree.warnings, digest: hash(JSON.stringify(files) + asset) };
+}
+const demo = starter();
+demo.pages[0].blocks[0].text =
+  'Contentera sample site · Deploy a published website from Studio to replace this example.';
+const sample = compile(plan(demo), { images: {}, stories: [] }, asset);
+await target.init();
+const policy =
+  "default-src 'none'; img-src data:; media-src https:; style-src 'unsafe-inline'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const live = createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', policy);
+  res.setHeader('Cache-Control', 'no-cache');
+  try {
+    if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
+    const path = req.url.split('?')[0];
+    const release = target.current;
+    const js = path === '/' + (release?.asset ?? asset);
+    const body = js
+      ? (release?.runtime ?? runtime)
+      : Object.hasOwn(release?.files ?? sample, path)
+        ? (release?.files ?? sample)[path]
+        : null;
+    if (!body) fail(404, 'Page not found');
+    res.setHeader('Content-Type', js ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8');
+    res.setHeader('X-Contentera-Release', release?.id ?? 'sample');
+    res.end(body);
+  } catch (e) {
+    res.writeHead(e.status || 500);
+    res.end(e.status ? e.message : 'Unavailable');
+  }
+}).listen(Number(process.env.LIVE_PORT ?? 8082));
+
+// Recheck the CMS revision on activation but ship exactly the bytes reviewed,
+// including time-sensitive widgets. Keep only a bounded set of short-lived approvals.
+const reviews = new Map();
+let jobs = 0;
+async function manage(req) {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) fail(401, 'Sign in required.');
+  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json')
+    fail(400, 'Expected JSON.');
+  const user = await get('/users/me', auth);
+  if (!user?.id || (!user.app_access && !user.admin)) fail(403, 'Studio access required.');
+  let bytes = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 900000) fail(413, 'Snapshot too large.');
+    chunks.push(chunk);
+  }
+  const { id, document, digest, active, release, path } = JSON.parse(Buffer.concat(chunks).toString());
+  if (!/^[a-zA-Z0-9_-]{1,90}$/.test(id) || typeof id !== 'string') fail(400, 'Save the site first.');
+  const endpoint = '/items/studio_sites/' + id;
+  const item = await get(endpoint, auth);
+  if (!item?.document) fail(403, 'Website access required.');
+  // Private render responses have no URL, cache entry or persistent snapshot.
+  if (req.url === '/preview') {
+    const tree = plan(document);
+    const page = tree.pages.find((p) => p.props.page.path === path);
+    if (!page) fail(404, 'Page unavailable.');
+    const result = await build(document);
+    return { html: result.files[path], warnings: result.warnings };
+  }
+  if (!user.admin) fail(403, 'Only an administrator can manage the local live slot.');
+  await get(endpoint + '/publish', auth);
+  const history = () => ({
+    active: target.current?.id ?? 'sample',
+    history: target.history.filter((r) => r.site === id)
+  });
+  if (req.url === '/history') return history();
+  if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');
+  if (req.url === '/rollback') {
+    await target.rollback(id, release, active);
+    return history();
+  }
+  const key = user.id + ':' + id;
+  const stamp = hash(JSON.stringify([item.updated_at, item.document]));
+  if (req.url === '/review') {
+    const result = await build(item.document);
+    const active = history().active;
+    reviews.delete(key);
+    if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
+    reviews.set(key, { result, active, stamp, expires: Date.now() + 600000 });
+    return { ...result, active };
+  }
+  const review = reviews.get(key);
+  if (
+    req.url !== '/deploy' ||
+    !review ||
+    review.expires < Date.now() ||
+    review.stamp !== stamp ||
+    review.active !== active ||
+    review.result.digest !== digest
+  )
+    fail(409, 'Review expired or content changed. Review the build again.');
+  await target.activate({ site: id, files: review.result.files, asset, runtime, digest }, active);
+  reviews.delete(key);
+  return history();
+}
+export const control = createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Vary', 'Origin');
+  if (!origins.has(req.headers.origin)) {
+    res.writeHead(403);
+    return res.end('{}');
+  }
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'POST');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    return res.end();
+  }
+  if (jobs >= 3) {
+    res.writeHead(429);
+    return res.end('{}');
+  }
+  jobs++;
+  try {
+    res.end(JSON.stringify(await manage(req)));
+  } catch (e) {
+    res.writeHead(e.status || 422);
+    res.end(
+      JSON.stringify({
+        error: e.status ? e.message : 'Build failed. Check widget compatibility, site data and public assets.'
+      })
+    );
+  } finally {
+    jobs--;
+  }
+}).listen(Number(process.env.CONTROL_PORT ?? 8083));
