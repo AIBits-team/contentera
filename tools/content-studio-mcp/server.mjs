@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { Sessions } from './session.mjs';
-import { DriverError } from './browser.mjs';
+import { DriverError, inspectLive } from './browser.mjs';
 const sessions = new Sessions();
 const server = new McpServer(
   { name: 'content-studio', title: 'Content Studio MCP', version: '0.1.0' },
@@ -22,7 +22,8 @@ const view = { ...run, viewport: z.enum(['desktop', 'tablet', 'phone']).default(
 function tool(name, description, inputSchema) {
   server.registerTool(name, { description, inputSchema }, async (args) => {
     try {
-      const { image, ...result } = await sessions.call(name, args);
+      const { image, ...result } =
+        name === 'studio_deployment_status' ? await inspectLive(args) : await sessions.call(name, args);
       const content = [{ type: 'text', text: JSON.stringify(result) }];
       if (image) content.push({ type: 'image', mimeType: 'image/jpeg', data: image });
       return { content, structuredContent: result };
@@ -35,6 +36,19 @@ function tool(name, description, inputSchema) {
     }
   });
 }
+tool(
+  'studio_deployment_status',
+  'Inspect the public local release and optional screenshot without credentials or scripts. Compare with studio_inspect before asking an administrator to deploy or restore a release.',
+  {
+    path: z
+      .string()
+      .max(180)
+      .regex(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/)
+      .default('/'),
+    viewport: view.viewport,
+    screenshot: z.boolean().default(false)
+  }
+);
 tool('studio_preflight', 'Check the local Studio login and model configuration. No generation.', {});
 tool(
   'studio_start',

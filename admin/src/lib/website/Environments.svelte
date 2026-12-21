@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, REFRESH_KEY } from '../api';
   import { collection, parseSite, type Site } from './site';
+  import Hosting from './Hosting.svelte';
   import Page from './Page.svelte';
   import type { Loaded } from './storage';
   let {
@@ -11,7 +12,17 @@
     close,
     initial
   }: { site: Site; loaded: Loaded; index: number; close: () => void; initial: string } = $props();
-  type History = { active: string; history: { id: string; at: string }[] };
+  type History = {
+    targets: {
+      name: string;
+      provider: string;
+      domain: string;
+      revision: string;
+      events: { id: string; state: string; at: string; release: string }[];
+    }[];
+    active: string;
+    history: { id: string; at: string }[];
+  };
   type Build = { files: Record<string, string>; warnings: string[]; digest: string; active: string };
   let mode = $state(untrack(() => initial)),
     pos = $state(untrack(() => index)),
@@ -75,9 +86,38 @@
       cache: 'no-store',
       signal: controller.signal
     });
+    if (r.ok && action === 'export') return (await r.blob()) as T;
     const data = await r.json();
     if (!r.ok) throw Error(data.error || 'Delivery unavailable.');
     return data;
+  }
+  async function hosting(kind: string, release: string, options: object) {
+    if (busy) return;
+    busy = true;
+    error = notice = '';
+    try {
+      if (kind === 'external') {
+        history = await call<History>('external', { release, options });
+        notice = 'Check the target history for verification status.';
+      } else {
+        const zip = await call<Blob>('export', {
+          release,
+          options,
+          digest: build?.digest,
+          active: build?.active
+        });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(zip);
+        a.download = 'contentera-' + (release || build?.digest || 'site').slice(0, 12) + '.zip';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Hosting failed.';
+      if (kind === 'external') history = await call<History>('history').catch(() => history);
+    } finally {
+      busy = false;
+    }
   }
   async function act(action: string) {
     if (busy) return;
@@ -98,11 +138,14 @@
       } else {
         history = await call<History>(action, {
           release: chosen,
-          active: action === 'deploy' ? build?.active : history?.active,
+          active: ['stage', 'deploy'].includes(action) ? build?.active : history?.active,
           digest: build?.digest
         });
         if (action !== 'history') {
-          notice = 'Live release updated.';
+          notice =
+            action === 'stage'
+              ? 'Release saved. Choose a destination under External hosting & export.'
+              : 'Live release updated.';
           build = null;
           chosen = '';
         }
@@ -159,7 +202,9 @@
           {#each Object.keys(build.files) as path (path)}<option>{path}</option>{/each}
         </select>
         <button onclick={() => (build = null)}>Back</button>
-        {#if build.digest}<button class="primary" disabled={busy} onclick={() => act('deploy')}>
+        {#if build.digest}<button disabled={busy} onclick={() => act('stage')}>
+            Save for external hosting
+          </button><button class="primary" disabled={busy} onclick={() => act('deploy')}>
             Replace local live site
           </button>{/if}
       {:else if local}
@@ -177,10 +222,11 @@
     {#if build}
       <p>
         {build.digest
-          ? 'Production preview · Confirming replaces the site on port 8082.'
+          ? 'Production preview · Saving an external release leaves port 8082 unchanged.'
           : 'Private HTML · Only this tab can view this snapshot.'} Scripts are disabled here. Use the route selector
         to navigate.
       </p>
+      {#if build.digest}<Hosting review {history} {busy} action={hosting} />{/if}
       {#if build.warnings.length}<details>
           <summary>
             {build.warnings.length} checks to review
@@ -199,6 +245,7 @@
       </p>
       {#if !loaded.published}<p>Save your draft and publish through Review first.</p>{/if}
       {#if history}
+        <Hosting {history} {busy} action={hosting} />
         <h3>Active release · {history.active.slice(0, 8)}</h3>
         {#each history.history as item (item.id)}
           <div class="tools">

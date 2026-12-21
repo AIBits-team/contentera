@@ -29,6 +29,12 @@ COPY admin/package.json ./
 USER node
 CMD ["node","render/server.mjs"]
 
+# Optional image for the trusted Cloudflare deployment runner.
+FROM delivery AS cloudflare
+USER root
+RUN npm install -g wrangler@4.54.0 --omit=dev --no-audit --no-fund
+USER node
+
 FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./

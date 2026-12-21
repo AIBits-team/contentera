@@ -80,6 +80,23 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.doesNotMatch(await (await fetch(url)).text(), /Private only/);
   item.status = 'published';
   const review = await request('review');
+  assert.equal(
+    (await send('export', { active: review.active, digest: review.digest }, 'viewer')).status,
+    403
+  );
+  const zip = await send('export', { active: review.active, digest: review.digest });
+  assert.equal(zip.headers.get('content-type'), 'application/zip');
+  const entries = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+  assert.equal(Buffer.from(entries['index.html']).toString(), review.files['/']);
+  assert.equal((await fetch(url)).headers.get('x-contentera-release'), 'sample');
+  const staged = await request('stage', { active: review.active, digest: review.digest });
+  assert.equal(staged.active, 'sample');
+  const reboot = new LocalTarget(dir);
+  await reboot.init();
+  assert.equal(reboot.current, null);
+  const saved = await send('export', { release: staged.history[0].id });
+  assert.equal(saved.status, 200);
+  await request('review');
   const first = await request('deploy', { active: review.active, digest: review.digest, document: draft });
   assert.equal(await (await fetch(url)).text(), review.files['/']);
   assert.equal((await send('deploy', { active: 'sample', digest: review.digest })).status, 409);
@@ -93,4 +110,74 @@ test('private render, publication checks, activation, stale builds, recovery and
   await target.init();
   assert.equal(target.current.files['/'], review.files['/']);
   assert.equal(await (await fetch(url + '/guides')).text(), review.files['/guides']);
+});
+
+import { unzipSync } from 'fflate';
+import { readFile } from 'node:fs/promises';
+import { configured, bundle, push, verify } from './hosting.mjs';
+test('portable archives preserve routes, include only required assets and validate domains', () => {
+  const asset = 'studio-' + 'a'.repeat(64) + '.mjs';
+  const release = {
+    asset,
+    files: { '/': 'Home', '/guide/trails': 'Trail' },
+    digest: 'fixture',
+    runtime: 'runtime'
+  };
+  const archive = unzipSync(bundle(release));
+  assert.equal(Buffer.from(archive['guide/trails/index.html']).toString(), 'Trail');
+  assert.equal(archive[asset], undefined);
+  release.files['/'] = '/' + asset;
+  for (const provider of ['docker', 'workers', 'pages']) {
+    const files = unzipSync(bundle(release, { provider, domain: 'example.org', project: 'demo' }));
+    assert.ok(files['public/' + asset]);
+    if (provider === 'workers')
+      assert.ok(JSON.parse(Buffer.from(files['wrangler.json'])).routes[0].custom_domain);
+    if (provider === 'docker') assert.match(Buffer.from(files.Caddyfile).toString(), /example.org/);
+  }
+  assert.throws(() => bundle(release, { provider: 'docker', domain: 'bad\nexample.org' }));
+  assert.throws(() => bundle({ ...release, files: { '/../escape': 'x' } }));
+});
+test('operator targets stage files, isolate credentials and verify a release over HTTPS', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'cre-hosting-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const release = {
+    asset: 'studio-' + 'b'.repeat(64) + '.mjs',
+    files: { '/': 'Verified' },
+    runtime: '',
+    digest: 'abc'
+  };
+  const config = {
+    name: 'example',
+    site: 'site',
+    project: 'demo',
+    account: 'a'.repeat(32),
+    domain: 'example.org'
+  };
+  for (const provider of ['workers', 'pages', 'custom', 'vps']) {
+    const [target] = configured([{ ...config, provider, endpoint: 'https://example.org/upload' }]);
+    let called = false;
+    await push(target, release, {
+      root,
+      secret: async () => 'fixture',
+      command: async (cmd, args, options) => {
+        assert.equal(cmd, 'wrangler');
+        assert.equal(options.env.CLOUDFLARE_API_TOKEN, 'fixture');
+        assert.equal(args[0], provider === 'workers' ? 'deploy' : 'pages');
+        assert.equal(await readFile(join(options.cwd, 'public/index.html'), 'utf8'), 'Verified');
+        called = true;
+      },
+      request: async (url, opts) => {
+        assert.equal(opts.redirect, 'error');
+        assert.equal(url, target.endpoint);
+        assert.ok(unzipSync(opts.body)['index.html']);
+        called = true;
+        return { ok: true };
+      }
+    });
+    if (provider === 'vps')
+      assert.equal(await readFile(join(root, 'example/current/index.html'), 'utf8'), 'Verified');
+    else assert.ok(called);
+    await verify(target, 'abc', async () => new Response('abc'));
+    await assert.rejects(verify(target, 'abc', async () => new Response('stale')));
+  }
 });

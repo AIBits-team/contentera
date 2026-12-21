@@ -18,9 +18,11 @@ test('stdio discovery and validation', async (t) => {
   const client = await connect();
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 11);
   for (const tool of tools) assert.match(tool.name, /^studio_/);
   for (const [name, args] of [
+    ['studio_deployment_status', { path: '//example.org' }],
+    ['studio_deployment_status', { path: '/../admin' }],
     ['studio_start', { brief: ' ', operationId: 'bad' }],
     ['studio_control', { action: 'publish' }],
     ['studio_status', { runId: '4a8a2ca1-1c5e-4c53-a94f-95705e265aa1' }]
