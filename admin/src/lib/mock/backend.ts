@@ -13,6 +13,8 @@
  *  - `simulateRemoteChange()` bumps the schema version; `expireAccessTokens()` makes every
  *    access token expire so the refresh path can be tried
  */
+import { MockMonitoring, activity } from './monitoring.ts';
+import type { NewRule, RangeName } from '../monitoring.ts';
 import type { Detail, Delivery } from '../omni';
 import {
   APPROVAL_LEVELS,
@@ -111,6 +113,7 @@ interface MockState {
   version: number;
   nodeId: string;
   requests: number;
+  monitoring: MockMonitoring;
   calls: { at: string; summary: { capability: string; outcome: string; duration_ms: number } }[];
   collections: Collection[];
   items: Record<string, Item[]>;
@@ -175,7 +178,7 @@ function freshState(opts: MockOptions = {}): MockState {
   const created = '2026-01-01T09:00:00.000Z';
   const next: MockState = {
     version: 1,
-    nodeId: 'mock-node-1', requests: 0, calls: [],
+    nodeId: 'mock-node-1', requests: 0, calls: [], monitoring: new MockMonitoring(),
     collections: seed.collections,
     items: seed.items,
     drafts: new Map(), revisions: new Map(), revisionId: 0,
@@ -2233,6 +2236,26 @@ function readBody(init?: RequestInit): unknown {
   }
 }
 
+function monitoring(method: string, path: string, query: URLSearchParams, body: unknown): Response {
+  const m = state.monitoring;
+  const range = (query.get('range') ?? '24h') as RangeName;
+  if (!['1h', '24h', '7d'].includes(range)) return fail(400, 'invalid_request', 'range must be 1h, 24h or 7d');
+  if (method === 'GET' && path === '/monitoring/health') return data(200, m.health(range, state.calls));
+  if (method === 'GET' && path === '/monitoring/metrics') return data(200, m.metrics(range, query.get('area')));
+  if (method === 'GET' && path === '/monitoring/logs') return json(200, m.logs(query));
+  if (path === '/monitoring/alerts') {
+    if (method === 'GET') return data(200, { rules: m.rules, events: m.events() });
+    if (method === 'POST') return data(201, m.addRule(bodyObject(body) as unknown as NewRule, uuid(), fail));
+  }
+  const rule = m.rules.find((r) => path === `/monitoring/alerts/${r.id}`);
+  if (rule && method === 'PATCH') return data(200, Object.assign(rule, bodyObject(body)));
+  if (rule && method === 'DELETE') {
+    m.rules = m.rules.filter((r) => r !== rule);
+    return noContent();
+  }
+  return fail(404, 'not_found', 'not found');
+}
+
 function handle(method: string, url: URL, init?: RequestInit): Response {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const query = url.searchParams;
@@ -2259,9 +2282,21 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
     if (query.get('action') === 'capability.invoke') {
       return data(200, state.calls.filter((c) => c.at >= since && c.at < until));
     }
+    if (query.get('action') === null) {
+      const kind = query.get('actor_kind');
+      const offset = Number(query.get('offset') ?? 0);
+      return data(200, activity(state.calls)
+        .filter((a) => a.at >= since && a.at < until && (!kind || a.actor.kind === kind))
+        .slice(offset, offset + Number(query.get('limit') ?? 100)));
+    }
     const count = state.engine.list(callerOf(p), { limit: Infinity }).filter((s) =>
       s.author.kind === 'agent' && s.created_at >= since && s.created_at < until).length;
     return data(200, [], { total_count: count });
+  }
+
+  if (path.startsWith('/monitoring/')) {
+    requireAdmin(p);
+    return monitoring(method, path, query, body);
   }
 
   if (path.startsWith('/omni/')) {

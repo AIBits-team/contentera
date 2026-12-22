@@ -44,7 +44,7 @@ export function portalForPath(path: string): Portal {
   return 'user';
 }
 
-export type NavIconName = 'home' | 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book' | 'calendar' | 'chart' | 'screen';
+export type NavIconName = 'home' | 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book' | 'calendar' | 'chart' | 'screen' | 'pulse' | 'list';
 
 export interface NavLink {
   href: string;
@@ -83,6 +83,14 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
 
 export const DEVELOPER_GROUPS: NavGroup[] = [
   { title: '', links: [{ href: DEVELOPER_HOME, label: 'Overview', icon: 'doc' }] },
+  {
+    title: 'Monitoring',
+    links: [
+      { href: '/developer/health', label: 'Health', icon: 'pulse' },
+      { href: '/developer/logs', label: 'Logs', icon: 'list' },
+      { href: '/developer/metrics', label: 'Metrics', icon: 'chart' }
+    ]
+  },
   {
     title: 'Build',
     links: [
