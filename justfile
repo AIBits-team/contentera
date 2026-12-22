@@ -20,11 +20,11 @@ default:
 dev-up:
     {{compose}} up -d --wait
 
-# Also start NATS and Valkey (profile `bus`; the server does not use them yet).
+# Also start NATS and Valkey (profile `bus`; set CONTENTERA_VALKEY_URL and CONTENTERA_NATS_URL to use them).
 dev-up-bus:
     {{compose}} --profile bus up -d --wait
 
-# Build the server image and run it with postgres (profile `app`) on http://127.0.0.1:8080.
+# Build the server image and run it with postgres and Valkey (profile `app`) on http://127.0.0.1:8080.
 dev-up-app:
     {{compose}} --profile app up -d --build --wait
 
