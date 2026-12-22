@@ -81,7 +81,7 @@ export async function websiteFlow(page, shot) {
   await click('Pages and layers');
   await page.locator('.work .pages').waitFor({state:'hidden'});
   await click('Pages and layers');
-  await page.locator('.canvas .selector').first().click();
+  await btn(/^Hero · /).first().click();
   await click('Phone');
   await page.locator('.tabs').getByRole('button',{name:'Design',exact:true}).click();
   const size=page.getByLabel('Heading size (px)');
@@ -101,6 +101,23 @@ export async function websiteFlow(page, shot) {
 
   await click('Theme');
   await page.getByLabel('Heading font').selectOption('Verdana');
+  await page.getByLabel('Body font').selectOption('Inter');
+  await click('Layout');
+  await click('Dark');
+  await page.locator('.canvas .band').nth(1).evaluate((el) => {
+    if (getComputedStyle(el).color === getComputedStyle(el.nextElementSibling).color)
+      throw Error('The dark section keeps dark text');
+  });
+  await btn(/^Hero · /).first().click();
+  await click('⚙ Settings');
+  await page.getByLabel('Opens').first().selectOption('email');
+  await page.getByText('Enter an email address.').waitFor();
+  await page.locator('.options input[type=email]').fill('hello@example.com');
+  await page.locator('.options input[type=email]').press('Tab');
+  await page.getByText('Enter an email address.').waitFor({ state: 'detached' });
+  await click('Use page links');
+  await click('Done');
+  await click('Reset section style');
   await click('Widgets');
   const category = page.getByLabel('Widget category');
   await category.selectOption('Marketing');
@@ -121,7 +138,7 @@ export async function websiteFlow(page, shot) {
   await page.getByText('Choose a response collection in Settings.').waitFor();
   await click('Undo');
   await click('Header');
-  await click('Header · 2');
+  await click('Header · 3');
   await click('⚙ Settings');
   await click('Share across pages');
   await click('Apply shared component');
@@ -130,7 +147,7 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   await click('Undo');
   await click('Signup');
-  await click('Signup · 2');
+  await click('Signup · 3');
   await click('⚙ Settings');
   await page.getByLabel('Response collection').selectOption({label:'articles'});
   await click('Done');
@@ -141,7 +158,7 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   await click('Undo');
   await click('Collection list');
-  await click('Collection list · 2');
+  await click('Collection list · 3');
   await click('⚙ Settings');
   await page.getByLabel('Title field').waitFor();
   await click('Done');
@@ -159,32 +176,32 @@ export async function websiteFlow(page, shot) {
   await click('Layout');
   await page.getByLabel('Column widths').fill('3 6 3');
   await click('Add grid');
-  await btn('Heading').dragTo(page.locator('.grid .cell').nth(2));
+  await btn('Heading').dragTo(page.locator('.grid .cell').nth(3));
   await click('⚙ Settings');
   await page.locator('.options input').first().fill('A new day');
   await click('Done');
   await mode.selectOption('C');
-  await click('Heading · 2');
+  await click('Heading · 3');
   assert.equal(await btn('Copy').count(), 0);
   await mode.selectOption('B');
-  await click('Heading · 2');
+  await click('Heading · 3');
   await page.locator('.options').waitFor();
   await shot('lwSettings');
   await page.keyboard.press('Escape');
   await mode.selectOption('A');
-  await btn('Heading · 2').dragTo(page.locator('.grid .cell').nth(3));
-  await page.locator('.grid .cell').nth(3).getByText('A new day').waitFor();
-  await click('Move section 2 up');
+  await btn('Heading · 3').dragTo(page.locator('.grid .cell').nth(4));
+  await page.locator('.grid .cell').nth(4).getByText('A new day').waitFor();
+  await click('Move section 3 up');
   await click('Undo');
   await click('Layout');
   await click('Move grid up');
   await click('Undo');
-  await click('Heading · 2');
+  await click('Heading · 3');
   await click('⚙ Settings');
   await page.getByLabel('Template name').fill('Story heading');
   await click('Save to library');
   await click('Layout');
-  await btn('6 / 6').dragTo(page.locator('.grid .cell').nth(2));
+  await btn('6 / 6').dragTo(page.locator('.grid .cell').nth(3));
   const nested = page.locator('.grid .grid');
   const grip = nested.locator('.grip');
   await grip.press('ArrowRight');
@@ -205,10 +222,10 @@ export async function websiteFlow(page, shot) {
   await btn('Story heading').dragTo(nested.locator('.cell').first());
   await nested.getByText('A new day').waitFor();
   await shot('lwNested');
-  await page.getByRole('textbox', { name: 'Heading 1' }).fill('Spring in Kyoto');
-  await click('Move section 2 up');
+  await page.getByRole('textbox', { name: 'Heading 2' }).fill('Spring in Kyoto');
+  await click('Move section 3 up');
   await click('Undo');
-  await page.locator('.canvas .selector').first().click();
+  await btn(/^Hero · /).first().click();
   await click('Phone');
   await page.locator('.tabs').getByRole('button',{name:'Design'}).click();
   await size.fill('29');
@@ -216,7 +233,7 @@ export async function websiteFlow(page, shot) {
   await click('Desktop');
   await click('← Map');
   await click('▷ Test flow');
-  for (const label of ['Explore guides', 'Read article', 'Join newsletter', 'Continue']) await click(label + ' →');
+  for (const label of ['Explore guides', 'Read article', 'Join newsletter', 'Continue']) await page.locator('.visit').getByRole('button', { name: label, exact: true }).first().click();
   await page.getByRole('heading', { name: 'Thank you', exact: true }).waitFor();
   await click('Exit preview');
   await click('Save draft');
@@ -234,12 +251,12 @@ export async function websiteFlow(page, shot) {
   await click('Phone');
   assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'29px');
   await click('Desktop');
-  assert.equal(await page.getByRole('textbox', { name: 'Heading 1' }).innerText(), 'Spring in Kyoto');
-  await page.getByRole('textbox', { name: 'Heading 1' }).fill('Changed draft');
+  assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
+  await page.getByRole('textbox', { name: 'Heading 2' }).fill('Changed draft');
   await page.getByText(/^Saved \d/).waitFor({timeout:10000});
   await page.getByLabel('Autosave').uncheck();
   await click('Undo');
-  assert.equal(await page.getByRole('textbox', { name: 'Heading 1' }).innerText(), 'Spring in Kyoto');
+  assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
   await click('Redo');
   await click('Review');
   await page.getByRole('dialog').getByText('Changed draft', { exact: true }).waitFor();
@@ -287,7 +304,7 @@ export async function generatorFlow(page, origin) {
     await page.getByRole('textbox',{name:'Heading 2',exact:true}).fill('A hand-edited headline');
     await btn('← Map').click();
     await btn('▷ Test flow').click();
-    await btn('About →').click();
+    await page.locator('.visit').getByRole('button',{name:'About',exact:true}).first().click();
     await page.getByRole('heading',{name:'Welcome to About'}).waitFor();
     const visitor = page.locator('.visit');
     const originalSize = page.viewportSize();
@@ -297,7 +314,7 @@ export async function generatorFlow(page, origin) {
       assert.ok(await visitor.evaluate(el => el.scrollTop > 0));
       await btn(action).click();
       assert.equal(await visitor.evaluate(el => el.scrollTop), 0, action);
-      await btn('About →').click();
+      await page.locator('.visit').getByRole('button',{name:'About',exact:true}).first().click();
     }
     await page.setViewportSize(originalSize);
     await btn('Exit preview').click();
