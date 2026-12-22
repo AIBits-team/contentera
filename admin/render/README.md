@@ -17,11 +17,12 @@ On the trusted Docker host, set CONTENTERA_HOSTING_DIR to an absolute path outsi
   {"name":"kyoto-workers","provider":"workers","site":"SITE_ID","domain":"travel.example.org","account":"0123456789abcdef0123456789abcdef","project":"kyoto"},
   {"name":"kyoto-pages","provider":"pages","site":"SITE_ID","domain":"guides.example.org","account":"0123456789abcdef0123456789abcdef","project":"guides","branch":"main"},
   {"name":"kyoto-vps","provider":"vps","site":"SITE_ID","domain":"walks.example.org"},
+  {"name":"kyoto-remote","provider":"remote","site":"SITE_ID","domain":"www.example.org","aliases":["example.org"],"endpoint":"https://deploy.example.org"},
   {"name":"kyoto-custom","provider":"custom","site":"SITE_ID","domain":"trips.example.org","endpoint":"https://publisher.example.org/upload"}
 ]
 ```
 
-For each Workers, Pages or custom destination, mount a dedicated scoped bearer token as tokens/NAME where NAME is the target name. Keep secrets out of targets.json, source control, website JSON and exported files. The operator controls all endpoints. Changing configuration requires recreating delivery.
+For each Workers, Pages, remote or custom destination, mount a dedicated scoped bearer token as tokens/NAME where NAME is the target name. Keep secrets out of targets.json, source control, website JSON and exported files. The operator controls all endpoints. Changing configuration requires recreating delivery.
 
 ```sh
 docker compose -f infra/docker-compose.yml -f infra/hosting.yml --profile app up -d --build --no-deps delivery
@@ -46,6 +47,32 @@ walks.example.org {
     file_server
 }
 ```
+
+### A website on another server
+
+The `remote` provider sends the whole website to a server of yours that runs `render/remote`: Caddy for HTTPS and a small receiver. One server can host many websites. Nothing is compiled there, because it uses the stock `caddy:2-alpine` and `node:22-bookworm-slim` images.
+
+1. Point three kinds of DNS records at the server: a deploy address such as `deploy.example.org`, the website's main address, and any other address that should forward to it. Open ports 80 and 443. No other service can use them.
+2. Make the package. It contains a new random key, so treat it as a secret and delete it after setup.
+
+   ```sh
+   docker compose -f infra/docker-compose.yml --profile app exec -T delivery \
+     node render/remote/package.mjs deploy.example.org SITE_ID www.example.org example.org > remote.zip
+   ```
+
+3. Copy the `server` folder to the server and run `docker compose up -d` in it. If your umask is stricter than 022, first run `chmod 644 Caddyfile compose.yaml receiver.mjs`, because the containers read them as another user.
+4. On the CMS host, add the entry from `cms/targets.json` to your targets.json and copy `cms/tokens/NAME` into the tokens directory, readable by UID 1000. Recreate delivery with the command above.
+5. Save a release for external hosting, select this destination and deploy.
+
+For another website on the same server, add a target with the same endpoint and a copy of the same token file under the new target's name. An address stays with the first website that uses it. A website can move to a new main address, and its old address keeps working when it is listed in `aliases`.
+
+- The new version is stored completely before visitors see it. A failed upload changes nothing.
+- The server keeps the 10 newest versions. Deploying one of them again only switches it on, without an upload.
+- The first visit to an address requests its certificate. The receiver allows this only for connected addresses.
+- Websites stay online while the CMS is stopped. CMS lists stay as they were at the last deploy.
+- The key can replace every website on that server. To change it, edit `.env` on the server, run `docker compose up -d`, and update the token files.
+- Back up the `websites` volume, or deploy the releases again after a loss.
+- On a host that ends HTTPS itself, run only the receiver on port 8080. The host must pass the original `Host` header. Keep port 8081 private. This setup is not tested yet.
 
 A custom endpoint receives a bearer-authenticated POST with application/zip and X-Contentera-Release. It must serve the ZIP at the domain root and return 2xx. Redirects are rejected. Keep the endpoint on infrastructure controlled by the operator.
 

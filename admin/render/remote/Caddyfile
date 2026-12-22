@@ -1,0 +1,19 @@
+{
+	on_demand_tls {
+		ask http://receiver:8081/
+	}
+}
+
+# Contentera sends finished websites here.
+{$DEPLOY_HOST} {
+	reverse_proxy receiver:8080
+}
+
+# Every connected website. The first visit gets the certificate.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy receiver:8080
+}
