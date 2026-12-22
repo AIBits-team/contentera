@@ -59,7 +59,7 @@ export class EngineError extends Error {
   }
 }
 
-const CLASS_RANK: Record<PlanClass, number> = { instant: 0, rewrite: 1, destructive: 2, code: 3 };
+const CLASS_RANK: Record<PlanClass, number> = { instant: 0, rewrite: 1, destructive: 2, security: 3, code: 4 };
 const LEVEL_RANK: Record<ApprovalLevel, number> = { none: 0, instant: 1, rewrite: 2, destructive: 3 };
 const worst = (a: PlanClass, b: PlanClass): PlanClass => (CLASS_RANK[a] >= CLASS_RANK[b] ? a : b);
 const covers = (level: ApprovalLevel, risk: PlanClass) => level !== 'none' && LEVEL_RANK[level] >= CLASS_RANK[risk] + 1;

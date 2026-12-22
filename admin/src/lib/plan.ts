@@ -32,8 +32,16 @@ const META: Record<PlanClass, ClassMeta> = {
     class: 'code',
     label: 'Code',
     tone: 'danger',
-    severity: 3,
+    severity: 4,
     description: 'Changes executable plugin code. Review the component and permissions before approval.',
+    requiresConfirm: true
+  },
+  security: {
+    class: 'security',
+    label: 'Security',
+    tone: 'danger',
+    severity: 3,
+    description: 'Changes roles, agents or sign-in settings. Always needs an administrator.',
     requiresConfirm: true
   },
   destructive: {
@@ -78,7 +86,7 @@ export function worstClass(plan: readonly PlanStep[]): PlanClass {
 }
 
 export function countByClass(plan: readonly PlanStep[]): Record<PlanClass, number> {
-  const counts: Record<PlanClass, number> = { instant: 0, rewrite: 0, destructive: 0, code: 0 };
+  const counts: Record<PlanClass, number> = { instant: 0, rewrite: 0, destructive: 0, security: 0, code: 0 };
   for (const s of plan) counts[classMeta(s.class).class] += 1;
   return counts;
 }
@@ -87,7 +95,7 @@ export function countByClass(plan: readonly PlanStep[]): Record<PlanClass, numbe
 export function summarizePlan(plan: readonly PlanStep[]): string {
   if (plan.length === 0) return 'No changes';
   const counts = countByClass(plan);
-  const parts = (['instant', 'rewrite', 'destructive', 'code'] as const)
+  const parts = (['instant', 'rewrite', 'destructive', 'security', 'code'] as const)
     .filter((c) => counts[c] > 0)
     .map((c) => `${counts[c]} ${c}`);
   return `${plan.length} ${plan.length === 1 ? 'step' : 'steps'}: ${parts.join(', ')}`;

@@ -121,6 +121,27 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await checkAccessibility(page);
 });
 
+await step('a script that is not part of the app does not run', async () => {
+  const known = problems.length;
+  const ran = await page.evaluate(() => {
+    const script = document.createElement('script');
+    script.textContent = 'window.injected = true';
+    document.body.append(script);
+    document.body.insertAdjacentHTML('beforeend', '<img src="data:," onerror="window.injected = true">');
+    const image = document.body.lastElementChild;
+    return new Promise((done) =>
+      setTimeout(() => {
+        script.remove();
+        image.remove();
+        done(window.injected === true);
+      }, 300)
+    );
+  });
+  expect(!ran, 'an injected script ran');
+  const refused = problems.splice(known).filter((p) => p.includes('Content Security Policy'));
+  expect(refused.length === 2, `refusals reported: ${refused.length}`);
+});
+
 await step('wrong password shows an error and clears the password', async () => {
   await page.getByLabel('Email').fill('admin@example.com');
   await page.getByLabel('Password').fill('wrong');

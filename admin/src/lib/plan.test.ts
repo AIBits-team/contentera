@@ -56,7 +56,7 @@ describe('plan helpers', () => {
 
   it('counts and summarises', () => {
     const plan = [s('instant'), s('instant'), s('destructive')];
-    expect(countByClass(plan)).toEqual({ instant: 2, rewrite: 0, destructive: 1, code: 0 });
+    expect(countByClass(plan)).toEqual({ instant: 2, rewrite: 0, destructive: 1, security: 0, code: 0 });
     expect(summarizePlan(plan)).toBe('3 steps: 2 instant, 1 destructive');
     expect(summarizePlan([s('rewrite')])).toBe('1 step: 1 rewrite');
   });

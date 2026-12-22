@@ -18,7 +18,7 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 export const FIELD_STORAGES = ['typed', 'flex'] as const;
 export type FieldStorage = (typeof FIELD_STORAGES)[number];
 
-export const PLAN_CLASSES = ['instant', 'rewrite', 'destructive', 'code'] as const;
+export const PLAN_CLASSES = ['instant', 'rewrite', 'destructive', 'security', 'code'] as const;
 
 /** How the items of a collection are stored (ADR-001, ADR-008, ADR-023). */
 export const COLLECTION_MODES = ['typed', 'flex', 'hybrid'] as const;
