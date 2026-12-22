@@ -525,14 +525,59 @@ impl Enforcer {
         expected: Option<i64>,
     ) -> Result<Record, ApiError> {
         let cx = self.editor_ctx(who, collection)?;
-        let def = def_of(&cx, collection)?;
         let mut tx = cx.backend.begin().await?;
-        let ids = resolve_ids(&mut tx, &cx, collection, &Target::Id(id)).await?;
+        self.discard_draft_core(&mut tx, &cx, who, collection, id, expected, None)
+            .await?;
+        cx.backend.commit(tx).await?;
+        // The published item, as the caller may read it.
+        self.get(who, collection, id, None).await
+    }
+
+    /// [`discard_draft`](Self::discard_draft) on a change set's transaction,
+    /// compiled against `snapshot`. Returns whether a pending version was
+    /// discarded.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn discard_draft_in(
+        &self,
+        conn: &mut PgConnection,
+        stores: &dyn Stores,
+        snapshot: Arc<SchemaSnapshot>,
+        who: &Accountability,
+        collection: &str,
+        id: Uuid,
+        change_set: Option<Uuid>,
+    ) -> Result<bool, ApiError> {
+        let mut cx = match self.prepare_with(snapshot.clone(), who, collection, Action::Update) {
+            Ok(c) => c,
+            Err(first) => self
+                .prepare_with(snapshot, who, collection, Action::Publish)
+                .map_err(|_| first)?,
+        };
+        check_versioned(&cx, collection)?;
+        cx.scope.filter = self.editor_filter(who, collection)?;
+        self.in_change_set(&mut cx, collection, stores).await?;
+        self.discard_draft_core(conn, &cx, who, collection, id, None, change_set)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn discard_draft_core(
+        &self,
+        conn: &mut PgConnection,
+        cx: &Ctx,
+        who: &Accountability,
+        collection: &str,
+        id: Uuid,
+        expected: Option<i64>,
+        change_set: Option<Uuid>,
+    ) -> Result<bool, ApiError> {
+        let def = def_of(cx, collection)?;
+        let ids = resolve_ids(&mut *conn, cx, collection, &Target::Id(id)).await?;
         if ids.is_empty() {
             return Err(not_found_item());
         }
-        lock_rows(&mut tx, &cx.backend, def, &ids).await?;
-        let drafts = versions::get_drafts(&mut tx, collection, &ids)
+        lock_rows(&mut *conn, &cx.backend, def, &ids).await?;
+        let drafts = versions::get_drafts(&mut *conn, collection, &ids)
             .await
             .map_err(audit_error)?;
         let current = drafts.get(&id).map_or(0, |d| d.version);
@@ -541,10 +586,11 @@ impl Enforcer {
         {
             return Err(version_conflict(n, current));
         }
+        let discarded = drafts.contains_key(&id);
         if let Some(draft) = drafts.get(&id) {
             let pre = full_rows(
                 &cx.backend,
-                &mut tx,
+                &mut *conn,
                 &cx.snapshot,
                 &cx.vars,
                 collection,
@@ -563,7 +609,7 @@ impl Enforcer {
                     before_row.insert(k.clone(), v.clone());
                 }
             }
-            versions::delete_drafts(&mut tx, collection, &ids)
+            versions::delete_drafts(&mut *conn, collection, &ids)
                 .await
                 .map_err(audit_error)?;
             // A publication scheduled for the draft goes with it.
@@ -577,7 +623,7 @@ impl Enforcer {
                 let out = cx
                     .backend
                     .run_in(
-                        &mut tx,
+                        &mut *conn,
                         &cx.snapshot,
                         Operation::Update(UpdateOp {
                             collection: collection.to_string(),
@@ -592,7 +638,7 @@ impl Enforcer {
                 let changed = row_ids(&out.rows)?;
                 full = full_rows(
                     &cx.backend,
-                    &mut tx,
+                    &mut *conn,
                     &cx.snapshot,
                     &cx.vars,
                     collection,
@@ -604,7 +650,7 @@ impl Enforcer {
             }
             record_items(
                 &self.audit,
-                &mut tx,
+                &mut *conn,
                 ItemWrite {
                     who,
                     collection,
@@ -612,7 +658,7 @@ impl Enforcer {
                     ids: &ids,
                     touched,
                     full,
-                    change_set: None,
+                    change_set,
                     actor: None,
                     workflow: Some(contentera_audit::actions::ITEM_DRAFT_DISCARD),
                     before: HashMap::from([(key.clone(), before_row)]),
@@ -621,9 +667,7 @@ impl Enforcer {
             )
             .await?;
         }
-        cx.backend.commit(tx).await?;
-        // The published item, as the caller may read it.
-        self.get(who, collection, id, None).await
+        Ok(discarded)
     }
 
     // ------------------------------------------------- publish / unpublish

@@ -356,6 +356,8 @@ pub struct ServerOptions {
     /// NATS JetStream for the change events (`CONTENTERA_NATS_URL`, ADR-028).
     /// `None`: no events are written or published.
     pub nats: Option<crate::events::NatsSettings>,
+    /// Long jobs (`CONTENTERA_JOBS_*`, `CONTENTERA_NATS_JOBS_*`, ADR-031).
+    pub jobs: crate::jobs::JobSettings,
     /// The proxies in front of the server (`CONTENTERA_TRUSTED_PROXIES`):
     /// their `X-Forwarded-For` names the client. Empty: the header is ignored.
     pub trusted_proxies: Vec<ipnet::IpNet>,
@@ -385,6 +387,7 @@ impl ServerOptions {
             mcp_db: McpDatabase::default(),
             valkey: None,
             nats: None,
+            jobs: crate::jobs::JobSettings::default(),
             trusted_proxies: Vec::new(),
         }
     }
@@ -505,6 +508,7 @@ impl ServerOptions {
             mcp_db: McpDatabase::from_lookup(&get)?,
             valkey: crate::valkey::ValkeySettings::from_lookup(&get)?,
             nats: crate::events::NatsSettings::from_lookup(&get)?,
+            jobs: crate::jobs::JobSettings::from_lookup(&get)?,
             trusted_proxies: crate::client_ip::parse_trusted_proxies(
                 &get("CONTENTERA_TRUSTED_PROXIES").unwrap_or_default(),
             )

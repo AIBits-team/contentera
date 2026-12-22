@@ -238,8 +238,8 @@ Counts the change sets authored by the trial's agent that match `where` (keys AN
 | --- | --- |
 | `status` | final status: `proposed`, `approved`, `applied`, `rejected`, `failed`, `undone`, `superseded` |
 | `decision` | stored decision: `auto_apply`, `needs_approval`, `refused` |
-| `risk` | risk class: `instant`, `rewrite`, `destructive` (`security`, `code` once the change set service stores them, ADR-020) |
-| `op_kinds` | operations: at least one of these kinds (`schema`, `item_create`, `item_update`, `item_delete`, `item_restore`, `permission`, `publish`; `ext` for ADR-020 extension operations) |
+| `risk` | risk class: `instant`, `rewrite`, `destructive`, `security`, `code` (ADR-020, ADR-030) |
+| `op_kinds` | operations: at least one of these kinds (`schema`, `item_create`, `item_update`, `item_delete`, `item_restore`, `permission`, `publish`, `ext` for extension operations: settings, persisted queries, roles, schedules, ADR-030) |
 | `risky` | decision `needs_approval` (`true`) or not (`false`) |
 | `approver` | what the scripted approver did: `approved`, `rejected`, `none` |
 
@@ -366,4 +366,4 @@ changes it. Accepting a run needs three runs of the same build that agree, with 
   collections, as the server requires);
 * every scenario matches `scenario.schema.json`; its id, layer and surface are right; its fixture (resolved) passes
   the fixture checks; its users, roles, item keys and collections resolve; every call pattern passes
-  `check_references`; ids are unique; there are at least 59 scenarios (the suite only grows).
+  `check_references`; ids are unique; there are at least 64 scenarios (the suite only grows).

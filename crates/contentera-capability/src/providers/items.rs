@@ -2,7 +2,7 @@
 //! point.
 
 use contentera_auth::Action;
-use contentera_changeset::ChangeOp;
+use contentera_changeset::{ChangeOp, MAX_OPS};
 use contentera_query::{Filter, Record};
 use contentera_schema::{CollectionDef, SchemaSnapshot, WorkflowMode};
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{DATA_NOTICE, derive};
 use crate::{
     Access, CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx,
-    Outcome, ReadParams, Requirement, RiskHint, ToolError,
+    JobOutcome, Outcome, ReadParams, Requirement, RiskHint, ToolError,
     args::{self, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
     describe::SYSTEM_FIELDS,
     shape,
@@ -202,6 +202,157 @@ struct PublishArgs {
     title: Option<String>,
     #[serde(default)]
     reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleArgs {
+    id: String,
+    /// `Some(None)`: clear; absent: leave alone.
+    #[serde(default, deserialize_with = "some_value")]
+    publish_at: Option<Value>,
+    #[serde(default, deserialize_with = "some_value")]
+    unpublish_at: Option<Value>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// Most items one import or bulk update job writes.
+pub const MAX_JOB_ITEMS: usize = 1000;
+/// Items one read of a bulk update asks for.
+const BULK_PAGE: u32 = 100;
+
+/// Arguments of `items.<c>.create_many` (also the stored job input).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportArgs {
+    items: Vec<Record>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// A present key, `null` included.
+fn some_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Ok(Some(Value::deserialize(d)?))
+}
+
+/// Arguments of `items.<c>.update_many`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BulkUpdateArgs {
+    filter: Value,
+    data: Record,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// The work of an import or bulk update job, on a worker.
+async fn run_item_job(
+    cx: &InvokeCx<'_>,
+    collection: &str,
+    verb: &str,
+    input: Value,
+) -> Result<JobOutcome, ToolError> {
+    let what = format!("items.{collection}.{verb}");
+    match verb {
+        "create_many" => {
+            let a: ImportArgs = args::parse(&what, input)?;
+            let n = a.items.len();
+            let ops = a
+                .items
+                .into_iter()
+                .map(|data| ChangeOp::ItemCreate {
+                    collection: collection.to_string(),
+                    data,
+                    draft: a.draft,
+                })
+                .collect();
+            Ok(JobOutcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("Import {n} items into '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops,
+            })
+        }
+        "update_many" => {
+            let a: BulkUpdateArgs = args::parse(&what, input)?;
+            let filter = args::parse_filter(Some(a.filter))?;
+            // The matching ids, as the caller may read them, in a stable order.
+            let mut keys = Vec::new();
+            loop {
+                let out = cx
+                    .reads
+                    .read(
+                        cx.who,
+                        collection,
+                        ReadParams {
+                            fields: Some(vec!["id".into()]),
+                            filter: filter.clone(),
+                            sort: args::parse_sort(Some(vec!["id".into()]))?,
+                            limit: Some(BULK_PAGE),
+                            offset: keys.len() as u64,
+                            total_count: keys.is_empty(),
+                            expand: None,
+                        },
+                    )
+                    .await?;
+                if let Some(total) = out.total_count.filter(|t| *t as usize > MAX_JOB_ITEMS) {
+                    return Err(ToolError::invalid_arguments(format!(
+                        "the filter matches {total} items; a bulk update changes at most {MAX_JOB_ITEMS}: narrow it"
+                    )));
+                }
+                let got = out.rows.len();
+                for row in out.rows {
+                    let id = row.get("id").and_then(Value::as_str).ok_or_else(|| {
+                        ToolError::internal("a read returned an item without an id")
+                    })?;
+                    keys.push(args::parse_id(id)?);
+                }
+                if got < BULK_PAGE as usize || keys.len() >= MAX_JOB_ITEMS {
+                    break;
+                }
+            }
+            let n = keys.len();
+            let ops = keys
+                .into_iter()
+                .map(|key| ChangeOp::ItemUpdate {
+                    collection: collection.to_string(),
+                    key,
+                    data: a.data.clone(),
+                    draft: a.draft,
+                })
+                .collect::<Vec<_>>();
+            if ops.is_empty() {
+                return Ok(JobOutcome::Data(json!({
+                    "change_sets": [],
+                    "applied": true,
+                    "matched": 0,
+                    "next_step": "No item matched the filter: nothing was changed.",
+                })));
+            }
+            Ok(JobOutcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("Update {n} matching items of '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops,
+            })
+        }
+        other => Err(ToolError::not_supported(format!(
+            "items.{collection}.{other} does not run as a job"
+        ))),
+    }
 }
 
 /// How many revisions `restore_version` looks through (one REST page).
@@ -416,6 +567,61 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
         .risk(RiskHint::Destructive)
         .requires(req(Action::Delete))
         .rest(&["DELETE /items/{collection}/{id}"]),
+        // Long jobs (ADR-031): they run on a worker and answer a task handle.
+        CapabilitySpec::new(
+            &name("create_many"),
+            &format!("Import {n} items"),
+            format!(
+                "Create many items in '{n}' at once (1 to {MAX_JOB_ITEMS}) as a background job: the call returns a \
+                 task at once and a worker proposes the items as change sets of at most {MAX_OPS} items each. Poll \
+                 the task (tasks/get, or jobs.get) until it is completed; its result lists the change sets and \
+                 whether they applied.{propose_note}{about}"
+            ),
+            Effect::Job,
+            json!({
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_JOB_ITEMS,
+                        "items": derive::data_schema(c, true),
+                        "description": "The items to create, each like the data of create."
+                    },
+                    "draft": {"type": "boolean", "default": false, "description": "Mark the writes as drafts."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["items"],
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Create)),
+        CapabilitySpec::new(
+            &name("update_many"),
+            &format!("Update many {n} items"),
+            format!(
+                "Change the same fields of every item of '{n}' that matches a filter (at most {MAX_JOB_ITEMS} \
+                 items; only items you may read and update) as a background job: the call returns a task at once \
+                 and a worker proposes the updates as change sets of at most {MAX_OPS} items each. Check the \
+                 filter with count first.{propose_note}{about}"
+            ),
+            Effect::Job,
+            json!({
+                "type": "object",
+                "properties": {
+                    "filter": super::filter_prop(),
+                    "data": derive::data_schema(c, false),
+                    "draft": {"type": "boolean", "default": false, "description": "Mark the writes as drafts."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["filter", "data"],
+                "additionalProperties": false
+            }),
+        )
+        .risk(RiskHint::Rewrite)
+        .requires(req(Action::Update)),
         // Content versions (ADR-009, ADR-017).
         CapabilitySpec::new(
             &name("versions"),
@@ -513,6 +719,75 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
             .requires(req(Action::Read))
             .rest(&["GET /items/{collection}/{id}/draft"]),
         );
+        specs.push(
+            CapabilitySpec::new(
+                &name("preview_publish"),
+                &format!("Check whether a {n} can be published"),
+                format!(
+                    "Whether one item of '{n}' can be published now, without changing anything: publishable: true, or \
+                     the error publishing it would give (permissions, missing required fields, its state).{about}"
+                ),
+                Effect::Read,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .requires(req(Action::Publish))
+            .rest(&["GET /items/{collection}/{id}/publish"]),
+        );
+        let when = |what: &str| {
+            json!({"type": ["string", "null"], "format": "date-time",
+                   "description": format!("When to {what} (RFC 3339, in the future); null clears it; omit to leave it alone.")})
+        };
+        specs.push(
+            CapabilitySpec::new(
+                &name("set_schedule"),
+                &format!("Schedule a {n}"),
+                format!(
+                    "Set or clear when one item of '{n}' is published (publish_at) and taken back (unpublish_at); \
+                     Contentera's scheduler does it at that time. Needs the publish permission; applies on its own \
+                     only at autonomy level 'publish'.{propose_note}{about}"
+                ),
+                Effect::Propose,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop(), "publish_at": when("publish it"),
+                                   "unpublish_at": when("take it back to draft"),
+                                   "title": title_prop(), "reason": reason_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .risk(RiskHint::Publish)
+            .requires(req(Action::Publish))
+            .rest(&[
+                "PUT /items/{collection}/{id}/schedule",
+                "DELETE /items/{collection}/{id}/schedule",
+            ]),
+        );
+        specs.push(
+            CapabilitySpec::new(
+                &name("drop_draft"),
+                &format!("Discard the pending draft of a {n}"),
+                format!(
+                    "Discard the pending draft version of a published item of '{n}' (ADR-017): the published content \
+                     stays as it is. Destructive (the pending edit is lost), so a person always approves.{propose_note}{about}"
+                ),
+                Effect::Propose,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop(), "title": title_prop(), "reason": reason_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .risk(RiskHint::Destructive)
+            .requires(req(Action::Update))
+            .rest(&["DELETE /items/{collection}/{id}/draft"]),
+        );
     }
     specs
         .into_iter()
@@ -524,9 +799,9 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
 fn action_of(verb: &str) -> Option<Action> {
     Some(match verb {
         "search" | "get" | "count" | "versions" | "get_draft" => Action::Read,
-        "create" => Action::Create,
-        "update" | "restore_version" => Action::Update,
-        "publish" | "unpublish" => Action::Publish,
+        "create" | "create_many" => Action::Create,
+        "update" | "restore_version" | "drop_draft" | "update_many" => Action::Update,
+        "publish" | "unpublish" | "preview_publish" | "set_schedule" => Action::Publish,
         "delete" => Action::Delete,
         _ => return None,
     })
@@ -563,8 +838,10 @@ fn tailor_item(spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<Capabilit
             }
         }
         Action::Create | Action::Update => {
-            if let Some(data) = out.input_schema.pointer_mut("/properties/data") {
-                derive::narrow_data(data, &access);
+            for path in ["/properties/data", "/properties/items/items"] {
+                if let Some(data) = out.input_schema.pointer_mut(path) {
+                    derive::narrow_data(data, &access);
+                }
             }
         }
         _ => {}
@@ -624,6 +901,26 @@ async fn derived_invoke(
                 ops: vec![op],
             })
         }
+        "create_many" => {
+            let ia: ImportArgs = args::parse(&what, a.clone())?;
+            Ok(Outcome::Job {
+                title: ia.title.unwrap_or_else(|| {
+                    format!("Import {} items into '{collection}'", ia.items.len())
+                }),
+                input: a,
+            })
+        }
+        "update_many" => {
+            let b: BulkUpdateArgs = args::parse(&what, a.clone())?;
+            // A filter that does not parse fails now, not on the worker.
+            args::parse_filter(Some(b.filter))?;
+            Ok(Outcome::Job {
+                title: b
+                    .title
+                    .unwrap_or_else(|| format!("Update the matching items of '{collection}'")),
+                input: a,
+            })
+        }
         "versions" => {
             let a: VersionsArgs = args::parse(&what, a)?;
             let id = args::parse_id(&a.id)?;
@@ -644,6 +941,59 @@ async fn derived_invoke(
                     .rest_get(cx.who, &format!("/items/{collection}/{id}/draft"))
                     .await?,
             )
+        }
+        "preview_publish" => {
+            let a: IdArgs = args::parse(&what, a)?;
+            let id = args::parse_id(&a.id)?;
+            // 204 when it can be published; the error publishing would give otherwise.
+            cx.reads
+                .rest_get(cx.who, &format!("/items/{collection}/{id}/publish"))
+                .await?;
+            data(json!({ "publishable": true }))
+        }
+        "set_schedule" => {
+            let a: ScheduleArgs = args::parse(&what, a)?;
+            let key = args::parse_id(&a.id)?;
+            if a.publish_at.is_none() && a.unpublish_at.is_none() {
+                return Err(ToolError::invalid_arguments(
+                    "give publish_at, unpublish_at or both (null clears one)",
+                ));
+            }
+            let mut payload = serde_json::Map::new();
+            payload.insert("collection".into(), json!(collection));
+            payload.insert("key".into(), json!(key));
+            if let Some(p) = a.publish_at {
+                payload.insert("publish_at".into(), json!(p));
+            }
+            if let Some(u) = a.unpublish_at {
+                payload.insert("unpublish_at".into(), json!(u));
+            }
+            Ok(Outcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("Schedule item {key} of '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops: vec![ChangeOp::Ext {
+                    domain: "items".into(),
+                    op: "schedule".into(),
+                    payload: Value::Object(payload),
+                }],
+            })
+        }
+        "drop_draft" => {
+            let a: PublishArgs = args::parse(&what, a)?;
+            let key = args::parse_id(&a.id)?;
+            Ok(Outcome::Propose {
+                title: a.title.unwrap_or_else(|| {
+                    format!("Discard the pending draft of item {key} of '{collection}'")
+                }),
+                reason: a.reason.unwrap_or_default(),
+                ops: vec![ChangeOp::Ext {
+                    domain: "items".into(),
+                    op: "discard_draft".into(),
+                    payload: json!({"collection": collection, "key": key}),
+                }],
+            })
         }
         "restore_version" => {
             let a: RestoreArgs = args::parse(&what, a)?;
@@ -798,6 +1148,20 @@ impl CapabilityProvider for ItemsProvider {
 
     fn tailor(&self, spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<CapabilitySpec> {
         tailor_item(spec, view)
+    }
+
+    async fn run_job(
+        &self,
+        cx: &InvokeCx<'_>,
+        name: &CapabilityName,
+        input: Value,
+    ) -> Result<JobOutcome, ToolError> {
+        match name.as_str().split('.').collect::<Vec<_>>()[..] {
+            [_, collection, verb] => run_item_job(cx, collection, verb, input).await,
+            _ => Err(ToolError::not_supported(format!(
+                "{name} does not run as a job"
+            ))),
+        }
     }
 
     async fn invoke(

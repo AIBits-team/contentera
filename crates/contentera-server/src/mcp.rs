@@ -29,7 +29,9 @@ use contentera_auth::{Accountability, Action, AuthService, Budget, CapabilitySco
 use contentera_changeset::{
     ChangeOp, ChangeSet, ChangeSetService, Decision, ListFilter, PlanReport, Proposal, Status,
 };
-use contentera_mcp::capability::{Access, CapabilityRegistry, InvokeRecord, toolsets};
+use contentera_mcp::capability::{
+    Access, CapabilityRegistry, InvokeRecord, JobRequest, JobState, toolsets,
+};
 use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, Reads, ToolError};
 use contentera_query::Output;
 use contentera_schema::{SchemaService, SchemaSnapshot};
@@ -57,6 +59,8 @@ pub struct ServerBackend {
     auth: AuthService,
     audit: AuditService,
     budgets: crate::budget::Budgets,
+    /// Long jobs (`None` in setups without them: jobs are `not_supported`).
+    jobs: Option<Arc<crate::jobs::Jobs>>,
 }
 
 impl ServerBackend {
@@ -76,6 +80,7 @@ impl ServerBackend {
             auth,
             audit,
             budgets: crate::budget::Budgets::postgres(),
+            jobs: None,
         }
     }
 }
@@ -85,6 +90,47 @@ impl ServerBackend {
     pub fn with_budgets(mut self, budgets: crate::budget::Budgets) -> Self {
         self.budgets = budgets;
         self
+    }
+
+    /// Store and follow long jobs here (ADR-031).
+    pub fn with_jobs(mut self, jobs: Arc<crate::jobs::Jobs>) -> Self {
+        self.jobs = Some(jobs);
+        self
+    }
+
+    fn jobs(&self) -> Result<&crate::jobs::Jobs, ToolError> {
+        self.jobs
+            .as_deref()
+            .ok_or_else(|| ToolError::not_supported("this server does not run jobs"))
+    }
+
+    /// A job `who` may follow: the one who started it (the agent itself for
+    /// an agent); for a person also the jobs of their agents, and every job
+    /// for an administrator. An agent sees its own jobs only, whatever its
+    /// role. Others get `not_found`, as for an id that does not exist.
+    async fn visible_job(
+        &self,
+        who: &Accountability,
+        id: Uuid,
+    ) -> Result<crate::jobs::JobRow, ToolError> {
+        let not_found = || ToolError::not_found(format!("job {id} not found"));
+        if who.is_anonymous() {
+            return Err(not_found());
+        }
+        let job = match self.jobs()?.get(id).await {
+            Ok(Some(j)) => j,
+            Ok(None) => return Err(not_found()),
+            Err(e) => return Err(tool_error(ApiError::from(e)).await),
+        };
+        let person = who.agent_id.is_none();
+        if job.owner_id == job_owner(who)
+            || (person
+                && (who.is_effective_admin() || job.author.on_behalf_of == Some(who.user_id)))
+        {
+            Ok(job)
+        } else {
+            Err(not_found())
+        }
     }
 
     /// Answer [`Reads::rest_get`] with these REST routes.
@@ -165,6 +211,30 @@ fn change_set_view(set: &ChangeSet) -> Value {
             "class": o.class,
             "summary": o.payload.summary(),
         })).collect::<Vec<_>>(),
+    })
+}
+
+/// Who owns a job `who` starts: the agent for an agent, else the user.
+fn job_owner(who: &Accountability) -> Uuid {
+    who.agent_id.unwrap_or(who.user_id)
+}
+
+/// [`tool_error`] for the job runner.
+pub(crate) async fn tool_error_of(e: ApiError) -> ToolError {
+    tool_error(e).await
+}
+
+/// The result shown for a proposal (by `propose`, or for a job).
+fn proposed_view(p: &contentera_changeset::Proposed) -> Value {
+    json!({
+        "id": p.change_set.id,
+        "status": p.change_set.status,
+        "risk": p.plan.risk,
+        "applied": p.applied,
+        "decision": p.decision,
+        "next_step": next_step(&p.change_set, Some(&p.decision), p.applied),
+        "plan": plan_preview(&p.plan),
+        "change_set": change_set_view(&p.change_set),
     })
 }
 
@@ -307,6 +377,10 @@ impl Reads for ServerBackend {
         }
     }
 
+    async fn get_job(&self, who: &Accountability, id: Uuid) -> Result<JobState, ToolError> {
+        Ok(self.visible_job(who, id).await?.state())
+    }
+
     async fn get_change_set(&self, who: &Accountability, id: Uuid) -> Result<Value, ToolError> {
         let set = match self.changesets.get(id).await {
             Ok(s) => s,
@@ -437,16 +511,68 @@ impl Backend for ServerBackend {
             Ok(p) => p,
             Err(e) => return Err(changeset_error(e).await),
         };
-        Ok(json!({
-            "id": p.change_set.id,
-            "status": p.change_set.status,
-            "risk": p.plan.risk,
-            "applied": p.applied,
-            "decision": p.decision,
-            "next_step": next_step(&p.change_set, Some(&p.decision), p.applied),
-            "plan": plan_preview(&p.plan),
-            "change_set": change_set_view(&p.change_set),
-        }))
+        Ok(proposed_view(&p))
+    }
+
+    async fn start_job(
+        &self,
+        who: &Accountability,
+        job: JobRequest,
+    ) -> Result<JobState, ToolError> {
+        if who.is_anonymous() {
+            return Err(ToolError::new(
+                401,
+                "unauthenticated",
+                "starting a job needs a credential",
+            ));
+        }
+        let jobs = self.jobs()?;
+        // A job proposes its changes later, on a worker: its proposal budget
+        // is counted once, now, whatever happens to it.
+        if let Err(e) = crate::budget::consume(
+            &self.budgets,
+            &self.auth,
+            &self.audit,
+            who,
+            Budget::Proposals,
+        )
+        .await
+        {
+            return Err(tool_error(e).await);
+        }
+        let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
+        match jobs.create(&author, job_owner(who), job).await {
+            Ok(row) => Ok(row.state()),
+            Err(e) => Err(tool_error(ApiError::from(e)).await),
+        }
+    }
+
+    async fn cancel_job(&self, who: &Accountability, id: Uuid) -> Result<JobState, ToolError> {
+        self.visible_job(who, id).await?;
+        match self.jobs()?.cancel(id).await {
+            Ok(Some(row)) => Ok(row.state()),
+            Ok(None) => Err(ToolError::not_found(format!("job {id} not found"))),
+            Err(e) => Err(tool_error(ApiError::from(e)).await),
+        }
+    }
+
+    async fn propose_for_job(
+        &self,
+        who: &Accountability,
+        id: Uuid,
+        title: String,
+        reason: String,
+        ops: Vec<ChangeOp>,
+    ) -> Result<Value, ToolError> {
+        let author = crate::routes::change_sets::author_of(who, &axum::http::HeaderMap::new());
+        match self
+            .changesets
+            .propose_with_id(id, Proposal { title, reason, ops }, author)
+            .await
+        {
+            Ok(p) => Ok(proposed_view(&p)),
+            Err(e) => Err(changeset_error(e).await),
+        }
     }
 
     /// An agent's capability scope, read fresh on every call so that a
@@ -492,12 +618,9 @@ impl Backend for ServerBackend {
     }
 }
 
-/// The routes, or nothing when MCP is disabled.
-pub fn routes(state: &AppState) -> Router<AppState> {
-    let options = state.mcp.as_ref().clone();
-    if !options.enabled {
-        return Router::new();
-    }
+/// The capability registry of a node, over its enforcement point: what
+/// `/mcp` serves and what a worker runs jobs with.
+pub fn registry(state: &AppState) -> Arc<CapabilityRegistry> {
     let backend = Arc::new(
         ServerBackend::new(
             state.enforcer(),
@@ -507,12 +630,24 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             state.audit.clone(),
         )
         .with_budgets(state.budgets.clone())
+        .with_jobs(state.jobs.clone())
         .with_rest(crate::routes::rest_only(state.clone()))
         .with_state(state.clone()),
     );
-    let registry = Arc::new(CapabilityRegistry::with_core(backend, options.limits()));
+    Arc::new(CapabilityRegistry::with_core(backend, state.mcp.limits()))
+}
+
+/// The routes, or nothing when MCP is disabled.
+pub fn routes(state: &AppState) -> Router<AppState> {
+    let options = state.mcp.as_ref().clone();
+    if !options.enabled {
+        return Router::new();
+    }
+    let registry = registry(state);
     drop_catalogues_on_schema_change(state, &registry);
-    let handler = contentera_mcp::ContenteraMcp::with_registry(registry.clone(), options);
+    let feed = change_feed(state, options.listen_recheck_secs);
+    let handler =
+        contentera_mcp::ContenteraMcp::with_registry(registry.clone(), options).with_feed(feed);
     let mut router =
         Router::new().route_service("/mcp", contentera_mcp::service_for(handler.clone()));
     // Toolsets (ADR-020): the same server, with chosen capabilities as tools.
@@ -560,6 +695,48 @@ fn drop_catalogues_on_schema_change(state: &AppState, registry: &Arc<CapabilityR
     });
 }
 
+/// What `subscriptions/listen` streams are fed from (ADR-031): a counter
+/// bumped on every newer schema snapshot (whichever path brought it: a local
+/// change, `NOTIFY`, the poll, the freshness lease or a NATS schema event), on
+/// every permission change this node sees (its policy version, reloaded on
+/// `NOTIFY` and Valkey announcements), and every `recheck_secs` for changed
+/// capability scopes; and the node's drain signal. The task ends when the
+/// routes are dropped.
+fn change_feed(state: &AppState, recheck_secs: u64) -> contentera_mcp::ChangeFeed {
+    let (tx, rx) = tokio::sync::watch::channel(0u64);
+    let mut schema = state.schema.handle().subscribe();
+    let auth = state.auth.clone();
+    tokio::spawn(async move {
+        let mut policy = auth.policy().snapshot().version;
+        let mut poll = tokio::time::interval(std::time::Duration::from_secs(1));
+        let mut recheck =
+            tokio::time::interval(std::time::Duration::from_secs(recheck_secs.max(1)));
+        recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let changed = tokio::select! {
+                r = schema.changed() => {
+                    if r.is_err() {
+                        return;
+                    }
+                    true
+                }
+                _ = poll.tick() => {
+                    let now = auth.policy().snapshot().version;
+                    std::mem::replace(&mut policy, now) != now
+                }
+                _ = recheck.tick() => true,
+            };
+            if tx.is_closed() {
+                return;
+            }
+            if changed {
+                tx.send_modify(|n| *n = n.wrapping_add(1));
+            }
+        }
+    });
+    contentera_mcp::ChangeFeed::new(rx, state.closing.subscribe())
+}
+
 /// A 401 with a `WWW-Authenticate: Bearer` challenge, which MCP clients use
 /// to tell the user that a token is needed.
 fn challenge(e: ApiError) -> Response {
@@ -581,7 +758,11 @@ async fn mcp_auth(State(st): State<AppState>, req: Request, next: Next) -> Respo
         Ok(w) => w,
         Err(e) => return challenge(e),
     };
-    if who.is_anonymous() && !st.mcp.allow_anonymous {
+    if who.is_anonymous()
+        && !st
+            .setting_bool(contentera_core::settings::AUTH_MCP_ANONYMOUS)
+            .await
+    {
         return challenge(ApiError::Unauthenticated);
     }
     parts.extensions.insert(who);

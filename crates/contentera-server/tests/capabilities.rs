@@ -270,11 +270,13 @@ async fn an_agent_with_only_the_discovery_tools_models_fills_and_reads_content()
         [
             "items.note.count",
             "items.note.create",
+            "items.note.create_many",
             "items.note.delete",
             "items.note.get",
             "items.note.restore_version",
             "items.note.search",
             "items.note.update",
+            "items.note.update_many",
             "items.note.versions"
         ],
         "{hits:?}"

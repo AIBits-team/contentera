@@ -19,7 +19,8 @@ use crate::{
     workflow,
 };
 
-/// How disruptive a migration step is. Ordered: `Instant < Rewrite < Destructive < Code`.
+/// How disruptive a migration step is. Ordered: `Instant < Rewrite <
+/// Destructive < Security < Code`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OpClass {
@@ -31,6 +32,10 @@ pub enum OpClass {
     Rewrite,
     /// Loses data: drop column / drop table.
     Destructive,
+    /// Changes who may do what or how callers authenticate: roles, users,
+    /// agents, auth settings (ADR-020). Never delegated: an administrator
+    /// who is a person approves it at every autonomy level.
+    Security,
     /// Executable plugin installation or removal. Never delegated.
     Code,
 }
@@ -41,6 +46,7 @@ impl OpClass {
             OpClass::Instant => "instant",
             OpClass::Rewrite => "rewrite",
             OpClass::Destructive => "destructive",
+            OpClass::Security => "security",
             OpClass::Code => "code",
         }
     }

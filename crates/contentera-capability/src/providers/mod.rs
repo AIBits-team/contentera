@@ -3,12 +3,16 @@
 pub mod change_sets;
 pub mod derive;
 pub mod items;
+pub mod jobs;
+pub mod mesh;
 pub mod rest;
 pub mod roles;
 pub mod schema;
+pub mod settings;
 
 pub use change_sets::ChangeSetsProvider;
 pub use items::ItemsProvider;
+pub use jobs::JobsProvider;
 pub use schema::SchemaProvider;
 
 use std::sync::Arc;
@@ -24,6 +28,11 @@ pub fn core() -> Vec<Arc<dyn CapabilityProvider>> {
         Arc::new(ItemsProvider),
         Arc::new(ChangeSetsProvider),
         Arc::new(roles::RolesProvider),
+        Arc::new(settings::SettingsProvider),
+        Arc::new(settings::READS),
+        Arc::new(mesh::MeshProvider),
+        Arc::new(mesh::READS),
+        Arc::new(JobsProvider),
     ];
     out.extend(
         rest::ALL

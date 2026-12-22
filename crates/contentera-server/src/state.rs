@@ -15,6 +15,30 @@ use crate::{enforce::Enforcer, flex::FlexRuntime, openapi::OpenApiCache};
 /// Default of `CONTENTERA_REQUEST_TIMEOUT_SECS`.
 pub const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The change set service of a node: item writes through `gate`, and the
+/// extension operations of the API layer (settings, persisted queries).
+fn changesets(
+    schema: &SchemaService,
+    auth: &AuthService,
+    gate: Enforcer,
+    settings: &Arc<crate::settings::Settings>,
+    audit: &AuditService,
+) -> ChangeSetService {
+    let handlers = contentera_changeset::OpHandlers::new()
+        .with(Arc::new(crate::settings::SettingsOps {
+            settings: settings.clone(),
+            audit: audit.clone(),
+        }))
+        .with(Arc::new(crate::persisted::GraphqlOps {
+            audit: audit.clone(),
+        }))
+        .with(Arc::new(crate::ext_ops::RolesOps { auth: auth.clone() }))
+        .with(Arc::new(crate::ext_ops::ItemsOps {
+            enforcer: gate.clone(),
+        }));
+    ChangeSetService::new(schema.clone(), auth.clone(), Arc::new(gate)).with_handlers(handlers)
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub schema: SchemaService,
@@ -47,6 +71,13 @@ pub struct AppState {
     pub events: Option<Arc<crate::events::Events>>,
     /// `/metrics` counters.
     pub metrics: Arc<crate::metrics::Metrics>,
+    /// Runtime settings of the API layer and auth (ADR-030).
+    pub settings: Arc<crate::settings::Settings>,
+    /// Long jobs (ADR-031).
+    pub jobs: Arc<crate::jobs::Jobs>,
+    /// Turns true when the node starts to drain: `subscriptions/listen`
+    /// streams end so their clients re-subscribe on another node.
+    pub(crate) closing: Arc<tokio::sync::watch::Sender<bool>>,
     /// The proxies believed about the client's address (`X-Forwarded-For`).
     pub trusted_proxies: Arc<[ipnet::IpNet]>,
     /// Set when the node starts to drain before it stops: `/ready` answers
@@ -62,15 +93,26 @@ impl AppState {
             None,
             GraphqlOptions::default(),
         );
-        let changesets = ChangeSetService::new(
-            schema.clone(),
-            auth.clone(),
-            Arc::new(Enforcer::new(schema.clone(), auth.clone())),
+        let settings = Arc::new(crate::settings::Settings::new(schema.pool().clone()));
+        let audit = AuditService::new(schema.pool().clone());
+        let changesets = changesets(
+            &schema,
+            &auth,
+            Enforcer::new(schema.clone(), auth.clone()),
+            &settings,
+            &audit,
         );
+        let jobs = Arc::new(crate::jobs::Jobs::new(
+            schema.pool().clone(),
+            crate::jobs::JobSettings::default(),
+            schema.node_id().to_string(),
+            None,
+        ));
         AppState {
+            settings,
             reviews: Default::default(),
             changesets,
-            audit: AuditService::new(schema.pool().clone()),
+            audit,
             schema,
             auth,
             openapi: Arc::new(OpenApiCache::default()),
@@ -86,6 +128,8 @@ impl AppState {
             role: crate::config::ServiceRole::All,
             events: None,
             metrics: Arc::new(crate::metrics::Metrics::default()),
+            jobs,
+            closing: Arc::new(tokio::sync::watch::Sender::new(false)),
             trusted_proxies: Arc::from([]),
             draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -119,6 +163,13 @@ impl AppState {
     pub fn start_draining(&self) {
         self.draining
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.closing.send_replace(true);
+    }
+
+    /// Run long jobs with these settings (and this NATS connection).
+    pub fn with_jobs(mut self, jobs: Arc<crate::jobs::Jobs>) -> Self {
+        self.jobs = jobs;
+        self
     }
 
     pub fn is_draining(&self) -> bool {
@@ -130,13 +181,13 @@ impl AppState {
         self.flex = flex;
         // Change sets refuse flex collections; with the store known they say
         // so (`not_supported`) instead of `flex_unavailable`.
-        self.changesets = ChangeSetService::new(
-            self.schema.clone(),
-            self.auth.clone(),
-            Arc::new(
-                Enforcer::new(self.schema.clone(), self.auth.clone())
-                    .with_flex(self.flex.as_ref().map(|f| f.store().clone())),
-            ),
+        self.changesets = changesets(
+            &self.schema,
+            &self.auth,
+            Enforcer::new(self.schema.clone(), self.auth.clone())
+                .with_flex(self.flex.as_ref().map(|f| f.store().clone())),
+            &self.settings,
+            &self.audit,
         );
         // The GraphQL backend has its own enforcer: rebuild it around the store.
         let options = self.graphql.options().clone();

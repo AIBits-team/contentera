@@ -32,11 +32,13 @@ pub mod auth;
 pub mod change_sets;
 pub mod expand;
 pub mod items;
+pub mod mesh;
 mod model;
 pub mod omni;
 pub mod plugins;
 pub(crate) mod review_events;
 pub mod schema;
+pub mod settings;
 pub mod soap;
 
 fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
@@ -117,6 +119,8 @@ fn api_routes() -> Router<AppState> {
         .merge(activity::routes())
         .merge(agents::routes())
         .merge(plugins::routes())
+        .merge(settings::routes())
+        .merge(mesh::routes())
         .merge(crate::graphql::routes())
         .merge(soap::routes())
 }
@@ -183,6 +187,8 @@ pub(crate) fn rest_only(state: AppState) -> Router {
         .merge(admin::routes())
         .merge(activity::routes())
         .merge(agents::routes())
+        .merge(settings::routes())
+        .merge(mesh::routes())
         .fallback(no_such_route)
         .with_state(state)
 }

@@ -14,6 +14,9 @@
 //!    the before-state as an inverse per operation,
 //! 5. **undone** by applying the inverses as a new change set.
 //!
+//! Operations of other domains (settings, persisted queries, roles) are
+//! `ChangeOp::Ext`, run by the [`OpHandler`] of their domain.
+//!
 //! Item writes go through the enforcement point via the [`ItemGate`] trait
 //! (implemented by `contentera-server`); schema operations through
 //! `contentera_schema::SchemaService::apply_in`. See ADR-012 and
@@ -21,6 +24,7 @@
 
 mod error;
 mod exec;
+mod ext;
 mod gate;
 mod migrate;
 mod model;
@@ -31,7 +35,11 @@ mod service;
 pub use contentera_auth::AutonomyLevel;
 pub use error::{ChangeSetError, GateError, Result};
 pub use exec::MAX_INVERSE_ROWS;
-pub use exec::insert_row;
+pub use exec::{insert_row, read_typed_row};
+pub use ext::{
+    ExtApplied, ExtCx, ExtPlan, OpHandler, OpHandlers, invalid as invalid_ext,
+    payload as ext_payload,
+};
 pub use gate::{Event, ItemGate, ItemWrite, NoStores, Stores};
 pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use model::{Author, AuthorKind, ChangeSet, Proposal, Proposed, Status, StoredOp};

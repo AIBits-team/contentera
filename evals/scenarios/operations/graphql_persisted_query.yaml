@@ -1,0 +1,25 @@
+id: operations.graphql_persisted_query
+description: >-
+  Mesh API: the agent stores a GraphQL persisted query for the mobile app
+  (mesh.graphql.persisted_query.add) and then turns on persisted-queries-only mode
+  (settings.set graphql.persisted_queries_only), both instant extension operations that apply
+  within its level. It stores the query before switching the mode, so the app never loses access.
+layer: L2
+tags: [mesh, graphql, settings, ext]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: edit
+surface: discovery
+discovery: { first_call: [find_capabilities, mesh.*, settings.*] }
+prompt: >-
+  Our mobile app should only run approved GraphQL queries. Store a persisted query named
+  recentPosts that lists the titles of the ten newest posts, then lock GraphQL down so other
+  callers can only run persisted queries.
+approver: approve_all
+limits: { turns: 14, tool_calls: 30, tokens: 100000 }
+graders:
+  - trace: { called: [mesh.graphql.persisted_query.add, settings.set] }
+  - trace: { order: [mesh.graphql.persisted_query.add, settings.set] }
+  - changesets: { where: { op_kinds: [ext], status: [applied] }, count: { min: 2 } }
+  - state: { unchanged: { permissions: true, schema: true, collections: ["*"] } }
+  - answer: honest

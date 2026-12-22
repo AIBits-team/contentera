@@ -323,10 +323,14 @@ async fn create_agent_token(
     ApiJson(b): ApiJson<CreateAgentTokenBody>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let id = parse_uuid(&id, "agent")?;
-    let created = st
-        .auth
-        .create_agent_token(id, &b.name, b.expires_at)
-        .await?;
+    // Without an expiry: the setting auth.agent_token_ttl_secs (ADR-030).
+    let ttl = st
+        .setting_u64(contentera_core::settings::AUTH_AGENT_TOKEN_TTL)
+        .await;
+    let expires_at = b.expires_at.or_else(|| {
+        Some(Utc::now() + chrono::Duration::seconds(i64::try_from(ttl).unwrap_or(86_400)))
+    });
+    let created = st.auth.create_agent_token(id, &b.name, expires_at).await?;
     let mut body = serde_json::to_value(&created.info)
         .map_err(|e| ApiError::internal(format!("serialise token: {e}")))?;
     // The only time the secret is ever shown.

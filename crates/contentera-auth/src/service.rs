@@ -144,6 +144,12 @@ impl AuthService {
         &self.policy
     }
 
+    /// Lifetime of an agent token created without an expiry, as configured
+    /// (`CONTENTERA_AGENT_TOKEN_TTL_SECS`).
+    pub fn agent_token_ttl(&self) -> std::time::Duration {
+        self.cfg.agent_token_ttl
+    }
+
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
@@ -151,103 +157,24 @@ impl AuthService {
     // ------------------------------------------------------------------ roles
 
     pub async fn create_role(&self, new: NewRole) -> Result<Role> {
-        let name = validate_role_name(&new.name)?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO ochna_roles (name, description, admin_access, app_access, \
-             approve_change_sets) VALUES ($1, $2, $3, $4, $5) RETURNING {ROLE_COLUMNS}"
-        )))
-        .bind(&name)
-        .bind(new.description.trim())
-        .bind(new.admin_access)
-        .bind(new.app_access)
-        .bind(new.approve_change_sets.as_str())
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| {
-            if unique_violation(&e).is_some() {
-                AuthError::RoleExists
-            } else {
-                e.into()
-            }
-        })?;
-        Role::from_row(&row)
+        let mut conn = self.pool.acquire().await?;
+        create_role_in(&mut conn, None, new).await
     }
 
     pub async fn update_role(&self, id: Uuid, upd: RoleUpdate) -> Result<Role> {
-        let name = upd.name.as_deref().map(validate_role_name).transpose()?;
         let mut tx = self.pool.begin().await?;
-        let current = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {ROLE_COLUMNS} FROM ochna_roles WHERE id = $1 FOR UPDATE"
-        )))
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AuthError::NotFound("role"))?;
-        let current = Role::from_row(&current)?;
-        if current.is_system {
-            if name.as_ref().is_some_and(|n| *n != current.name) {
-                return Err(AuthError::invalid("the built-in role cannot be renamed"));
-            }
-            if upd.admin_access == Some(false) {
-                return Err(AuthError::invalid(
-                    "the built-in role must keep administrator access",
-                ));
-            }
-        }
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE ochna_roles SET name = COALESCE($2, name), \
-             description = COALESCE($3, description), \
-             admin_access = COALESCE($4, admin_access), \
-             app_access = COALESCE($5, app_access), \
-             approve_change_sets = COALESCE($6, approve_change_sets), updated_at = now() \
-             WHERE id = $1 RETURNING {ROLE_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(name)
-        .bind(upd.description.as_deref().map(str::trim))
-        .bind(upd.admin_access)
-        .bind(upd.app_access)
-        .bind(upd.approve_change_sets.map(|l| l.as_str()))
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| {
-            if unique_violation(&e).is_some() {
-                AuthError::RoleExists
-            } else {
-                e.into()
-            }
-        })?;
+        let role = update_role_in(&mut tx, id, upd).await?;
         tx.commit().await?;
-        Role::from_row(&row)
+        Ok(role)
     }
 
     /// Delete a role. Fails with `RoleInUse` while any user has it (enforced by
     /// the foreign key, so there is no check-then-delete race) and for the
     /// built-in role. Its permissions are deleted with it.
     pub async fn delete_role(&self, id: Uuid) -> Result<()> {
-        let res = sqlx::query("DELETE FROM ochna_roles WHERE id = $1 AND NOT is_system")
-            .bind(id)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| {
-                if is_fk_violation(&e) {
-                    AuthError::RoleInUse
-                } else {
-                    e.into()
-                }
-            })?;
-        if res.rows_affected() == 0 {
-            // Either missing or built-in.
-            let is_system: Option<bool> =
-                sqlx::query_scalar("SELECT is_system FROM ochna_roles WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(&self.pool)
-                    .await?;
-            return match is_system {
-                None => Err(AuthError::NotFound("role")),
-                Some(_) => Err(AuthError::RoleInUse),
-            };
-        }
+        let mut tx = self.pool.begin().await?;
+        delete_role_in(&mut tx, id).await?;
+        tx.commit().await?;
         self.policy_changed().await?;
         Ok(())
     }
@@ -582,6 +509,134 @@ pub(crate) fn validate_permission(mut p: PermissionInput) -> Result<PermissionIn
         }
     }
     Ok(p)
+}
+
+/// Create a role on `conn` (with this id, or a new one). Nothing is reloaded:
+/// a role without permissions changes no one's rights until users get it.
+pub async fn create_role_in(
+    conn: &mut PgConnection,
+    id: Option<Uuid>,
+    new: NewRole,
+) -> Result<Role> {
+    let name = validate_role_name(&new.name)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO ochna_roles (id, name, description, admin_access, app_access, \
+         approve_change_sets) VALUES (COALESCE($6, gen_random_uuid()), $1, $2, $3, $4, $5) \
+         RETURNING {ROLE_COLUMNS}"
+    )))
+    .bind(&name)
+    .bind(new.description.trim())
+    .bind(new.admin_access)
+    .bind(new.app_access)
+    .bind(new.approve_change_sets.as_str())
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| {
+        if unique_violation(&e).is_some() {
+            AuthError::RoleExists
+        } else {
+            e.into()
+        }
+    })?;
+    Role::from_row(&row)
+}
+
+/// One stored role on `conn`, locked for the rest of the transaction.
+pub async fn role_for_update_in(conn: &mut PgConnection, id: Uuid) -> Result<Option<Role>> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {ROLE_COLUMNS} FROM ochna_roles WHERE id = $1 FOR UPDATE"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .as_ref()
+    .map(Role::from_row)
+    .transpose()
+}
+
+/// Change a role on `conn` (the caller reloads the policy after its commit).
+pub async fn update_role_in(conn: &mut PgConnection, id: Uuid, upd: RoleUpdate) -> Result<Role> {
+    let name = upd.name.as_deref().map(validate_role_name).transpose()?;
+    let current = role_for_update_in(conn, id)
+        .await?
+        .ok_or(AuthError::NotFound("role"))?;
+    if current.is_system {
+        if name.as_ref().is_some_and(|n| *n != current.name) {
+            return Err(AuthError::invalid("the built-in role cannot be renamed"));
+        }
+        if upd.admin_access == Some(false) {
+            return Err(AuthError::invalid(
+                "the built-in role must keep administrator access",
+            ));
+        }
+    }
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE ochna_roles SET name = COALESCE($2, name), \
+         description = COALESCE($3, description), \
+         admin_access = COALESCE($4, admin_access), \
+         app_access = COALESCE($5, app_access), \
+         approve_change_sets = COALESCE($6, approve_change_sets), updated_at = now() \
+         WHERE id = $1 RETURNING {ROLE_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(name)
+    .bind(upd.description.as_deref().map(str::trim))
+    .bind(upd.admin_access)
+    .bind(upd.app_access)
+    .bind(upd.approve_change_sets.map(|l| l.as_str()))
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| {
+        if unique_violation(&e).is_some() {
+            AuthError::RoleExists
+        } else {
+            e.into()
+        }
+    })?;
+    Role::from_row(&row)
+}
+
+/// Delete a role on `conn` (see [`AuthService::delete_role`]; the caller
+/// reloads the policy after its commit).
+pub async fn delete_role_in(conn: &mut PgConnection, id: Uuid) -> Result<()> {
+    // A savepoint, so a refused delete leaves the caller's transaction usable.
+    sqlx::query("SAVEPOINT ochna_delete_role")
+        .execute(&mut *conn)
+        .await?;
+    let res = sqlx::query("DELETE FROM ochna_roles WHERE id = $1 AND NOT is_system")
+        .bind(id)
+        .execute(&mut *conn)
+        .await;
+    let res = match res {
+        Ok(r) => r,
+        Err(e) => {
+            sqlx::query("ROLLBACK TO SAVEPOINT ochna_delete_role")
+                .execute(&mut *conn)
+                .await?;
+            return Err(if is_fk_violation(&e) {
+                AuthError::RoleInUse
+            } else {
+                e.into()
+            });
+        }
+    };
+    sqlx::query("RELEASE SAVEPOINT ochna_delete_role")
+        .execute(&mut *conn)
+        .await?;
+    if res.rows_affected() == 0 {
+        // Either missing or built-in.
+        let is_system: Option<bool> =
+            sqlx::query_scalar("SELECT is_system FROM ochna_roles WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        return match is_system {
+            None => Err(AuthError::NotFound("role")),
+            Some(_) => Err(AuthError::RoleInUse),
+        };
+    }
+    Ok(())
 }
 
 /// Replace the permissions of a role (`None` = Public) on `conn`, inside the

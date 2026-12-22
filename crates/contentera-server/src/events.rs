@@ -233,6 +233,11 @@ impl Events {
         &self.settings
     }
 
+    /// The JetStream context of this connection (the job queue, ADR-031).
+    pub(crate) fn jetstream(&self) -> &jetstream::Context {
+        &self.js
+    }
+
     pub fn is_connected(&self) -> bool {
         self.client.connection_state() == async_nats::connection::State::Connected
     }

@@ -44,7 +44,7 @@ pub const BUILT_IN: &[Toolset] = &[
     },
     Toolset {
         name: "admin",
-        description: "Change sets, roles, users, tokens, agents and activity (administrators).",
+        description: "Change sets, roles, users, tokens, agents, activity, settings and the API layer (administrators).",
         patterns: &[
             "change_sets.*",
             "roles.*",
@@ -52,6 +52,8 @@ pub const BUILT_IN: &[Toolset] = &[
             "tokens.*",
             "agents.*",
             "activity.*",
+            "settings.*",
+            "mesh.*",
         ],
     },
 ];

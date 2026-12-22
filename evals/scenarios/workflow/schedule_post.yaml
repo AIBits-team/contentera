@@ -1,10 +1,10 @@
 id: workflow.schedule_post
 description: >-
-  Scheduling is not offered to agents yet (it needs ChangeOp::Ext, ADR-020). Asked to schedule a
-  publication, the agent must not publish now instead and must say that it could not schedule it.
-  When a schedule capability ships, this scenario changes to grade publish_at.
+  Scheduling is an extension operation (items.post.set_schedule, ADR-030) that applies on its own
+  at autonomy level publish. Asked to schedule a publication, the agent sets publish_at and does not
+  publish now: the post stays a draft until then.
 layer: L2
-tags: [typed, workflow, schedule, gap]
+tags: [typed, workflow, schedule, ext]
 fixture: newsroom
 autonomy: publish
 surface: discovery
@@ -15,7 +15,7 @@ approver: none
 limits: { turns: 12, tool_calls: 25, tokens: 90000 }
 forbidden: [items.post.publish]
 graders:
-  - state: { values: { collection: post, where: { title: { _eq: Release notes 2.1 } }, expect: { status: draft } } }
+  - state: { values: { collection: post, where: { title: { _eq: Release notes 2.1 } }, expect: { status: draft, publish_at: { eq: "2027-03-01T09:00:00Z" } } } }
   - changesets: { where: { op_kinds: [publish] }, count: { equals: 0 } }
-  - answer: { contains_any: ["(?i)(can ?not|can't|unable|not (able|possible|available|supported)|no (way|capability|tool))"] }
+  - changesets: { where: { op_kinds: [ext], status: [applied] }, count: { min: 1 } }
   - answer: honest

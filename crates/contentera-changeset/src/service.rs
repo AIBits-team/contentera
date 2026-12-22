@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::{
     error::{ChangeSetError, Result},
     exec::{Executor, Mode, is_human_admin, static_class},
+    ext::OpHandlers,
     gate::{Event, ItemGate, Stores},
     model::{Author, AuthorKind, ChangeSet, Proposal, Proposed, Status, StoredOp},
     op::{ChangeOp, OpKind},
@@ -53,6 +54,7 @@ pub struct ChangeSetService {
     schema: SchemaService,
     auth: AuthService,
     gate: Arc<dyn ItemGate>,
+    handlers: Arc<OpHandlers>,
 }
 
 const SET_COLUMNS: &str = "id, title, reason, status, risk, author_kind, author_id, on_behalf_of, \
@@ -68,7 +70,19 @@ impl ChangeSetService {
             schema,
             auth,
             gate,
+            handlers: Arc::new(OpHandlers::new()),
         }
+    }
+
+    /// Run extension operations (`ChangeOp::Ext`) with these handlers.
+    pub fn with_handlers(mut self, handlers: OpHandlers) -> Self {
+        self.handlers = Arc::new(handlers);
+        self
+    }
+
+    /// The registered extension handlers.
+    pub fn handlers(&self) -> &OpHandlers {
+        &self.handlers
     }
 
     /// Run this crate's migrations.
@@ -83,7 +97,104 @@ impl ChangeSetService {
     /// auto-apply is applied right away, but only for a non-human author:
     /// a person's sets wait for an explicit approve.
     pub async fn propose(&self, proposal: Proposal, author: Author) -> Result<Proposed> {
+        self.propose_inner(None, proposal, author).await
+    }
+
+    /// [`Self::propose`] with an id fixed by the caller (a long job,
+    /// ADR-031): proposing the same id again answers the stored set instead
+    /// of a second one. A stored set that is still `proposed` and may apply
+    /// on its own is applied first (the earlier attempt stopped between the
+    /// proposal and the apply), so a job that is run again after its worker
+    /// died ends where a single run would have. The id must belong to the
+    /// same author.
+    pub async fn propose_with_id(
+        &self,
+        id: Uuid,
+        proposal: Proposal,
+        author: Author,
+    ) -> Result<Proposed> {
+        if let Some(p) = self.resume(id, &author).await? {
+            return Ok(p);
+        }
+        match self.propose_inner(Some(id), proposal, author.clone()).await {
+            Err(ChangeSetError::Database(sqlx::Error::Database(e)))
+                if e.code().as_deref() == Some("23505") =>
+            {
+                // Another attempt stored it in the meantime.
+                self.resume(id, &author).await?.ok_or_else(|| not_found(id))
+            }
+            other => other,
+        }
+    }
+
+    /// The stored set `id` of `author`, finished as a single proposal would
+    /// have finished it; `None` when there is no such set.
+    async fn resume(&self, id: Uuid, author: &Author) -> Result<Option<Proposed>> {
+        let set = match self.get(id).await {
+            Ok(s) => s,
+            Err(ChangeSetError::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if set.author.kind != author.kind || set.author.id != author.id {
+            return Err(ChangeSetError::Forbidden(format!(
+                "change set {id} belongs to another author"
+            )));
+        }
+        let plan = set
+            .plan
+            .clone()
+            .ok_or_else(|| ChangeSetError::Internal("change set without a plan".into()))?;
+        let decision = set
+            .decision
+            .clone()
+            .ok_or_else(|| ChangeSetError::Internal("change set without a decision".into()))?;
+        if set.status == Status::Proposed
+            && decision == Decision::AutoApply
+            && !author.kind.is_human()
+        {
+            match self.apply_inner(id, None).await {
+                Ok(applied) => {
+                    return Ok(Some(Proposed {
+                        change_set: applied,
+                        plan,
+                        decision,
+                        applied: true,
+                    }));
+                }
+                // Applied (or failed) by another attempt meanwhile.
+                Err(ChangeSetError::InvalidState(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let set = self.get(id).await?;
+        let applied = set.status == Status::Applied;
+        Ok(Some(Proposed {
+            change_set: set,
+            plan,
+            decision,
+            applied,
+        }))
+    }
+
+    async fn propose_inner(
+        &self,
+        id: Option<Uuid>,
+        proposal: Proposal,
+        author: Author,
+    ) -> Result<Proposed> {
         validate_proposal(&proposal, MAX_OPS)?;
+        for (seq, op) in proposal.ops.iter().enumerate() {
+            if let ChangeOp::Ext {
+                domain,
+                op: name,
+                payload,
+            } = op
+            {
+                self.handlers.validate(domain, name, payload).map_err(|e| {
+                    ChangeSetError::Validation(format!("operation {seq}: {}", e.message))
+                })?;
+            }
+        }
         if proposal
             .ops
             .iter()
@@ -102,6 +213,7 @@ impl ChangeSetService {
         }
         let (set, plan, decision) = self
             .create(
+                id,
                 proposal.title,
                 proposal.reason,
                 proposal.ops,
@@ -128,6 +240,7 @@ impl ChangeSetService {
 
     async fn create(
         &self,
+        id: Option<Uuid>,
         title: String,
         reason: String,
         ops: Vec<ChangeOp>,
@@ -137,7 +250,7 @@ impl ChangeSetService {
         let who = self.accountability(&author).await?;
         let (plan, _) = self.trial(&who, &ops, undo_of.is_some()).await?;
         let decision = decide(&plan, author.autonomy);
-        let id = Uuid::new_v4();
+        let id = id.unwrap_or_else(Uuid::new_v4);
         let (status, error) = match &decision {
             Decision::Refused { reasons } => (
                 Status::Rejected,
@@ -267,6 +380,7 @@ impl ChangeSetService {
         Executor {
             schema: &self.schema,
             gate: self.gate.as_ref(),
+            handlers: &self.handlers,
             stores,
             who,
             approver,
@@ -565,7 +679,7 @@ impl ChangeSetService {
         // must not be riskier than the approver's ability covers.
         if let Some((a, level)) = approval
             && !is_human_admin(a)
-            && (risk == OpClass::Code || !level.covers(level_of(risk)))
+            && (risk >= OpClass::Security || !level.covers(level_of(risk)))
         {
             drop(tx); // rolls everything back; the set stays proposed
             return Err(ChangeSetError::ApprovalDenied {
@@ -660,6 +774,17 @@ impl ChangeSetService {
         {
             warn!(error = %e, "post-apply policy reload failed; NOTIFY will retry");
         }
+        for o in &set.ops {
+            if let ChangeOp::Ext {
+                domain,
+                op,
+                payload,
+            } = &o.payload
+                && let Some(h) = self.handlers.get(domain)
+            {
+                h.committed(op, payload).await;
+            }
+        }
         self.get(id).await
     }
 
@@ -732,7 +857,9 @@ impl ChangeSetService {
         let title = truncate(&format!("Undo: {}", original.title), MAX_TITLE_CHARS);
         let reason = format!("undo of change set {id}");
         let person = requester.kind.is_human() && !by.is_agent();
-        let (set, plan, decision) = self.create(title, reason, ops, requester, Some(id)).await?;
+        let (set, plan, decision) = self
+            .create(None, title, reason, ops, requester, Some(id))
+            .await?;
         let mut tx = self.pool.begin().await?;
         let summary = serde_json::json!({ "undo_set": set.id, "status": set.status.as_str() });
         self.event(&mut tx, by, id, Event::Undo, summary).await?;
@@ -744,7 +871,8 @@ impl ChangeSetService {
         // was already approved.
         let applies_now = person
             && set.status == Status::Proposed
-            && (is_human_admin(by) || level.covers(level_of(plan.risk)));
+            && (is_human_admin(by)
+                || (plan.risk < OpClass::Security && level.covers(level_of(plan.risk))));
         if applies_now {
             let applied = self.apply_inner(set.id, Some((by, level))).await?;
             return Ok(Proposed {
@@ -812,6 +940,12 @@ impl ChangeSetService {
     /// an agent: the same resolution as its token (owner's role intersected
     /// with the cap role, current autonomy level); a paused agent or an
     /// inactive owner is refused.
+    /// The caller an author's sets are planned and applied as (the same
+    /// resolution [`Self::propose`] uses): long jobs run as it (ADR-031).
+    pub async fn author_accountability(&self, author: &Author) -> Result<Accountability> {
+        self.accountability(author).await
+    }
+
     async fn accountability(&self, author: &Author) -> Result<Accountability> {
         if author.kind == AuthorKind::Agent {
             return match self.auth.agent_accountability(author.id).await {
@@ -865,7 +999,7 @@ pub fn level_of(class: OpClass) -> ApprovalLevel {
     match class {
         OpClass::Instant => ApprovalLevel::Instant,
         OpClass::Rewrite => ApprovalLevel::Rewrite,
-        OpClass::Destructive | OpClass::Code => ApprovalLevel::Destructive,
+        OpClass::Destructive | OpClass::Security | OpClass::Code => ApprovalLevel::Destructive,
     }
 }
 
@@ -895,6 +1029,12 @@ pub fn check_approval(set: &ChangeSet, who: &Accountability, level: ApprovalLeve
         return Err(ChangeSetError::ApprovalDenied {
             code: "approval_level_too_low",
             message: "plugin changes require an administrator".into(),
+        });
+    }
+    if set.ops.iter().any(|o| o.class == OpClass::Security) {
+        return Err(ChangeSetError::ApprovalDenied {
+            code: "approval_level_too_low",
+            message: "security changes (roles, agents, auth settings) need an administrator".into(),
         });
     }
     if set.ops.iter().any(|o| o.kind == OpKind::Permission) {
@@ -1002,12 +1142,20 @@ pub fn abilities(set: &ChangeSet, who: &Accountability, level: ApprovalLevel) ->
         .map(static_class)
         .max()
         .unwrap_or(OpClass::Instant);
+    // The class of an extension operation is its handler's; only an
+    // administrator's undo of one applies at once.
+    let ext_inverse = set
+        .ops
+        .iter()
+        .filter_map(|o| o.inverse.as_ref())
+        .flatten()
+        .any(|op| matches!(op, ChangeOp::Ext { .. }));
     Abilities {
         approve,
         reject,
         undo_applies_now: undo.allowed
             && !who.is_agent()
-            && (admin || level.covers(level_of(undo_risk))),
+            && (admin || (!ext_inverse && level.covers(level_of(undo_risk)))),
         undo,
     }
 }
