@@ -123,7 +123,7 @@
     <Alert tone="warn">{t('Request channel read access to select destinations.')}</Alert>
   {/if}
   {#if tab === 'channels' && (access.channels || access.create_channels)}
-    <Channels {access} {channels} refresh={load} />
+    <Channels {access} {channels} storedSecrets={status?.stored_secrets ?? false} refresh={load} />
   {:else if tab === 'compose' && access.channels && (access.create_posts || editing)}
     {#key editing?.id}
       <Compose {channels} {editing} {submitted} {source} />

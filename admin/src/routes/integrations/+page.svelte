@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError, describeError, isMock } from '#lib/api/index.ts';
   import { exportTemplate, importTemplate, templateLimit } from '#lib/integration-templates.ts';
-  import { defaults, payload, responsePath, sources, type Channel, type Draft, type OmniAccess } from '#lib/integrations.ts';
+  import { credential, defaults, payload, responsePath, sources, type Channel, type Draft, type OmniAccess } from '#lib/integrations.ts';
 
   let access = $state<OmniAccess>();
   let channels = $state<Channel[]>([]);
@@ -19,6 +19,7 @@
   let endpoint = $state('');
   let bearer = $state(true);
   let token = $state('');
+  let stored = $state(false);
   let rows = $state(defaults());
   let idPath = $state('data.id');
   let urlPath = $state('data.url');
@@ -48,6 +49,7 @@
     clearFeedback();
     name = endpoint = token = '';
     bearer = true;
+    stored = false;
     rows = defaults();
     idPath = 'data.id';
     urlPath = 'data.url';
@@ -99,7 +101,7 @@
       throw new Error('Use an approved HTTPS URL without credentials, query or fragment.');
     }
     if (!name.trim()) throw new Error('Enter a channel name.');
-    if (bearer && !token.trim()) throw new Error('Enter the bearer token.');
+    if (bearer && !token.trim()) throw new Error(stored ? 'Enter the secret name.' : 'Enter the bearer token.');
     const response: Record<string,string> = { external_id: responsePath(idPath) };
     if (urlPath.trim()) response.url = responsePath(urlPath);
     return {
@@ -107,7 +109,7 @@
       config: { endpoint: url.href, method: 'POST',
         authentication: bearer ? {type:'bearer', credential:'access_token'} : {type:'none'},
         payload: payload(rows), response },
-      credentials: bearer ? { access_token: token.trim() } : {}
+      credentials: bearer ? { access_token: credential(token, stored) } : {}
     };
   }
 
@@ -184,7 +186,16 @@
                 <option value="bearer">Bearer token</option><option value="none">None</option>
               </select></label>
               {#if bearer}
-                <label>Access token<input type="password" required autocomplete="new-password" placeholder="Stored encrypted" bind:value={token} /></label>
+                {#if access?.stored_secrets}
+                  <label>Token from<select value={stored ? 'stored' : 'typed'} onchange={(e) => { stored = e.currentTarget.value === 'stored'; token = ''; }}>
+                    <option value="typed">Type it here</option><option value="stored">Secret Manager</option>
+                  </select></label>
+                {/if}
+                {#if stored}
+                  <label>Secret name<input required placeholder="integrations/news" bind:value={token} /></label>
+                {:else}
+                  <label>Access token<input type="password" required autocomplete="new-password" placeholder="Stored encrypted" bind:value={token} /></label>
+                {/if}
               {/if}
             </div>
           </section>

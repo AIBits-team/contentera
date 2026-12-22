@@ -5,7 +5,7 @@ export type Access = {
   channels: boolean; create_channels: boolean; update_channels: boolean;
   posts: boolean; create_posts: boolean; publish: boolean;
 };
-export type Status = { access: Access; channels_needing_attention: number; custom_http: boolean };
+export type Status = { access: Access; channels_needing_attention: number; custom_http: boolean; stored_secrets?: boolean };
 export type Adapter = { kind: string; max_text: number; max_caption: number; can_delete: boolean };
 export type Channel = {
   adapter?: Adapter;

@@ -48,6 +48,34 @@ impl Vault {
         audit(db, None, Some(id), Some(rev), "channel.use", "ok").await?;
         Ok(value)
     }
+
+    async fn read_bound(&self, path: &str, consumer: &str, to: &str) -> Result<Option<String>> {
+        let mut db = self.pool.acquire().await?;
+        let found: Option<(Uuid, i64, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT s.id,s.revision,v.sealed,v.wrapped_key FROM vault.bindings b
+             JOIN vault.secrets s ON s.id=b.secret_id
+             JOIN vault.versions v ON v.secret_id=s.id AND v.revision=s.revision
+             WHERE s.namespace||'/'||s.name=$1 AND s.namespace<>'system' AND s.enabled
+               AND b.consumer=$2 AND b.destination=$3",
+        )
+        .bind(path)
+        .bind(consumer)
+        .bind(to)
+        .fetch_optional(&mut *db)
+        .await?;
+        let target = Some((consumer, to));
+        let Some((id, rev, sealed, wrapped)) = found else {
+            audit_target(&mut db, None, None, None, "secret.use", "denied", target).await?;
+            return Ok(None);
+        };
+        let ctx = self.context(id, path, rev);
+        let plain = crypto::decrypt(&self.key, &ctx, &sealed, &wrapped)?;
+        let value = std::str::from_utf8(&plain).map_err(|_| Fault::Unavailable)?;
+        // Record the use before handing out the value.
+        let (id, rev) = (Some(id), Some(rev));
+        audit_target(&mut db, None, id, rev, "secret.use", "ok", target).await?;
+        Ok(Some(value.to_owned()))
+    }
 }
 
 #[async_trait::async_trait]
@@ -65,5 +93,16 @@ impl ChannelSecrets for Vault {
         self.read_channel(&mut db, channel, rev)
             .await
             .map_err(unavailable)
+    }
+
+    async fn bound_secret(
+        &self,
+        path: &str,
+        consumer: &str,
+        destination: &str,
+    ) -> contentera_omni::Result<Option<String>> {
+        self.read_bound(path, consumer, destination)
+            .await
+            .map_err(|_| OmniError::Vault("stored secret unavailable".into()))
     }
 }

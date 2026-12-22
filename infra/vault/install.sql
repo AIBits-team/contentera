@@ -40,6 +40,7 @@ CREATE TABLE vault.events (
  outcome text NOT NULL
 );
 \ir key-versions.sql
+\ir bindings.sql
 GRANT USAGE ON SCHEMA vault TO :"runtime";
 GRANT SELECT, UPDATE(marker) ON vault.settings TO :"runtime";
 GRANT SELECT ON vault.grants TO :"runtime";

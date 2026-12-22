@@ -3,16 +3,27 @@
   import AdminOnly from '#lib/components/AdminOnly.svelte';
   import { Button, PageHeader } from '#lib/components/kit/index.ts';
   import { api } from '#lib/api/index.ts';
+  import { platforms } from '#lib/omni.ts';
   import { t } from '#lib/overview.ts';
 
-  type Row = { path: string; revision: number; enabled: boolean; editable: boolean };
+  type Row = { path: string; revision: number; enabled: boolean; editable: boolean; bindable: boolean };
+  type Binding = { consumer: string; destination: string };
   type Version = { revision: number; created_at: string };
   let rows = $state<Row[]>([]);
   let history = $state<Version[]>([]);
+  let bindings = $state<Binding[]>([]);
+  let consumer = $state('omni.telegram');
   let selected = $state<Row | null>(null);
   let busy = $state(false);
   let ready = $state(false);
   let message = $state('');
+
+  // The channel kinds that can use a secret, with the setting that names their destination.
+  const consumers = [
+    ...platforms.map((p) => ({ id: 'omni.' + p.kind, name: p.name, field: p.choices ? undefined : p.field })),
+    { id: 'omni.custom_http', name: t('Custom HTTP'), field: t('Endpoint URL') }
+  ];
+  const target = $derived(consumers.find((c) => c.id === consumer)?.field);
 
   async function request<T>(body: object): Promise<T> {
     const token = api.tokens.access;
@@ -46,6 +57,7 @@
   async function refresh() {
     selected = null;
     history = [];
+    bindings = [];
     ready = false;
     rows = await request<Row[]>({ action: 'list' });
     ready = true;
@@ -65,6 +77,17 @@
     });
   }
 
+  function allow(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const destination = new FormData(form).get('destination') ?? 'account';
+    void run(async () => {
+      bindings = await request<Binding[]>({ action: 'bind', path: selected?.path, consumer, destination });
+      form.reset();
+      message = t('Use allowed.');
+    });
+  }
+
   onMount(() => { void run(refresh); });
 </script>
 
@@ -81,6 +104,7 @@
         <span>v{row.revision} · {row.enabled ? t('Active') : t('Disabled')}</span>
         <Button size="sm" disabled={busy} onclick={() => run(async () => {
           const versions = await request<Version[]>({ action: 'history', path: row.path });
+          bindings = await request<Binding[]>({ action: 'bindings', path: row.path });
           selected = row;
           history = versions;
         })}>{t('Manage')}</Button>
@@ -91,7 +115,7 @@
     {#key selected}
       <h2>{selected?.path ?? t('Create secret')}</h2>
       {#if selected}
-        <Button disabled={busy} onclick={() => { selected = null; history = []; }}>{t('Back to create')}</Button>
+        <Button disabled={busy} onclick={() => { selected = null; history = []; bindings = []; }}>{t('Back to create')}</Button>
         <h3>{t('Stored versions')}</h3>
         {#each history as version (version.revision)}
           <div class="entry">
@@ -108,6 +132,35 @@
             {/if}
           </div>
         {/each}
+        <h3>{t('Allowed uses')}</h3>
+        <p>{t('Only these channels can use the secret, and only for this destination.')}</p>
+        {#each bindings as use (use.consumer + ' ' + use.destination)}
+          <div class="entry">
+            <strong>{consumers.find((c) => c.id === use.consumer)?.name ?? use.consumer} · {use.destination}</strong>
+            {#if selected.bindable}
+              <Button size="sm" disabled={busy} onclick={() => {
+                const row = selected;
+                if (row && window.confirm(t('Stop this use? Channels that rely on it stop publishing.'))) void run(async () => {
+                  bindings = await request<Binding[]>({ action: 'unbind', path: row.path, consumer: use.consumer, destination: use.destination });
+                  message = t('Use removed.');
+                });
+              }}>{t('Remove')}</Button>
+            {/if}
+          </div>
+        {:else}
+          <p>{t('Nothing can use this secret yet.')}</p>
+        {/each}
+        {#if selected.bindable}
+          <form onsubmit={allow}>
+            <label>{t('Channel type')}
+              <select bind:value={consumer}>
+                {#each consumers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+              </select>
+            </label>
+            {#if target}<label>{target}<input name="destination" required /></label>{/if}
+            <Button type="submit" disabled={busy}>{t('Allow use')}</Button>
+          </form>
+        {/if}
       {/if}
       {#if !selected || selected.editable}
         <form onsubmit={submit} autocomplete="off">

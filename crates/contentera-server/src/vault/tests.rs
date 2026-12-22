@@ -63,6 +63,8 @@ async fn namespace_and_revision_guards() {
         expected,
         value: Some("fixture".into()),
         source: None,
+        consumer: None,
+        destination: None,
     };
     assert!(matches!(
         vault.command(actor, set(0)).await,
@@ -122,4 +124,87 @@ async fn namespace_and_revision_guards() {
         vault.command(actor, set(3)).await,
         Err(Fault::Denied)
     ));
+}
+
+#[tokio::test]
+#[ignore = "requires disposable vault and owner connection, see infra/vault/README.md"]
+async fn a_bound_secret_is_readable_only_for_its_destination() {
+    use contentera_omni::ChannelSecrets;
+    let owner = PgPool::connect(&env::var("SM_TEST_VAULT_OWNER_URL").unwrap())
+        .await
+        .unwrap();
+    let vault = Vault::load().await.unwrap();
+    let actor = Uuid::new_v4();
+    let path = format!("test/b{}", actor.simple());
+    let run = |action: &str, expected, value: Option<&str>, to: Option<&str>| {
+        let cmd = Command {
+            action: action.into(),
+            path: path.clone(),
+            expected,
+            value: value.map(Into::into),
+            source: None,
+            consumer: to.map(|_| "omni.custom_http".into()),
+            destination: to.map(Into::into),
+        };
+        vault.command(actor, cmd)
+    };
+    let hook = "https://hooks.example/in";
+    let read = |to: &'static str| vault.bound_secret(&path, "omni.custom_http", to);
+    sqlx::query(
+        "INSERT INTO vault.grants(actor,namespace,can_write,expires_at)
+         VALUES($1,'test',true,now()+interval '5 minutes')",
+    )
+    .bind(actor)
+    .execute(&owner)
+    .await
+    .unwrap();
+    run("set", 0, Some("one"), None).await.unwrap();
+    assert_eq!(read(hook).await.unwrap(), None);
+    // Writing a value does not include choosing where it goes, or the reverse.
+    let denied = run("bind", 0, None, Some(hook)).await;
+    assert!(matches!(denied, Err(Fault::Denied)));
+    sqlx::query("UPDATE vault.grants SET can_bind=true,can_write=false WHERE actor=$1")
+        .bind(actor)
+        .execute(&owner)
+        .await
+        .unwrap();
+    let denied = run("set", 1, Some("x"), None).await;
+    assert!(matches!(denied, Err(Fault::Denied)));
+    let invalid = run("bind", 0, None, Some("not a url")).await;
+    assert!(matches!(invalid, Err(Fault::Invalid)));
+
+    let list = run("bind", 0, None, Some("https://HOOKS.example:443/in"))
+        .await
+        .unwrap();
+    assert_eq!(list[0]["destination"], hook);
+    assert_eq!(run("bindings", 0, None, None).await.unwrap(), list);
+    // Binding twice changes nothing.
+    assert_eq!(run("bind", 0, None, Some(hook)).await.unwrap(), list);
+    assert_eq!(read(hook).await.unwrap().as_deref(), Some("one"));
+    assert_eq!(read("https://hooks.example/other").await.unwrap(), None);
+
+    sqlx::query("UPDATE vault.grants SET can_write=true WHERE actor=$1")
+        .bind(actor)
+        .execute(&owner)
+        .await
+        .unwrap();
+    run("set", 1, Some("two"), None).await.unwrap();
+    assert_eq!(read(hook).await.unwrap().as_deref(), Some("two"));
+    run("disable", 2, None, None).await.unwrap();
+    assert_eq!(read(hook).await.unwrap(), None);
+    run("set", 3, Some("three"), None).await.unwrap();
+    assert_eq!(run("unbind", 0, None, Some(hook)).await.unwrap(), json!([]));
+    assert_eq!(read(hook).await.unwrap(), None);
+    let gone = run("unbind", 0, None, Some(hook)).await;
+    assert!(matches!(gone, Err(Fault::Conflict)));
+
+    let uses: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT e.outcome,e.destination FROM vault.events e JOIN vault.secrets s ON s.id=e.secret_id
+         WHERE s.namespace||'/'||s.name=$1 AND e.action='secret.use' ORDER BY e.at",
+    )
+    .bind(&path)
+    .fetch_all(&owner)
+    .await
+    .unwrap();
+    assert_eq!(uses, vec![("ok".into(), Some(hook.into())); 2]);
 }

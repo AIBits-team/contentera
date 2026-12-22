@@ -13,8 +13,13 @@ contentera secrets history NAMESPACE/NAME
 contentera secrets set NAMESPACE/NAME --if-version N < private-file
 contentera secrets restore NAMESPACE/NAME SOURCE --if-version N
 contentera secrets disable NAMESPACE/NAME --if-version N
+contentera secrets bindings NAMESPACE/NAME
+contentera secrets bind NAMESPACE/NAME CONSUMER DESTINATION
+contentera secrets unbind NAMESPACE/NAME CONSUMER DESTINATION
 contentera secrets rotate-root --dry-run|--apply --from-version N (offline maintenance)
 Online commands require CONTENTERA_SESSION_FILE containing a fresh admin access JWT.
+CONSUMER is omni.KIND (for example omni.telegram). DESTINATION is that channel's chat, page,
+instance or endpoint, or the word account where the token alone decides it.
 Use revision 0 for creation. CONTENTERA_ADMIN_PORT defaults to 8081.";
 
 pub fn execute(args: &[String]) -> Result<()> {
@@ -42,7 +47,12 @@ pub fn execute(args: &[String]) -> Result<()> {
     }
     let mut body = match args {
         [action] if action == "list" => json!({"action":"list"}),
-        [action, path] if action == "history" => json!({"action":action,"path":path}),
+        [action, path] if matches!(action.as_str(), "history" | "bindings") => {
+            json!({"action":action,"path":path})
+        }
+        [action, path, consumer, destination] if matches!(action.as_str(), "bind" | "unbind") => {
+            json!({"action":action,"path":path,"consumer":consumer,"destination":destination})
+        }
         [action, path, flag, n]
             if matches!(action.as_str(), "set" | "disable") && flag == "--if-version" =>
         {

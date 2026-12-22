@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { defaults, payload, responsePath } from './integrations';
+import { credential, defaults, payload, responsePath } from './integrations';
 
 it('keeps typed media and fixed strings in nested previews and builds whole placeholders', () => {
   const rows = defaults();
@@ -29,4 +29,12 @@ it('rejects partial templates and invalid response paths', () => {
   expect(responsePath('items.0.id')).toBe('$.items.0.id');
   expect(responsePath('$.id')).toBe('$.id');
   expect(() => responsePath('data[*].id')).toThrow();
+});
+
+it('sends a stored secret by name and refuses anything that is not a name', () => {
+  expect(credential(' abc ', false)).toBe('abc');
+  expect(credential(' integrations/news ', true)).toEqual({ secret_ref: 'integrations/news' });
+  for (const bad of ['', 'news', 'Integrations/news', 'a/b/c']) {
+    expect(() => credential(bad, true)).toThrow();
+  }
 });
