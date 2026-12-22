@@ -34,10 +34,21 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Restore', exact: true }).last().click();
   await row.getByText('v4 · Active').waitFor();
+  // Needs can_bind on the test namespace.
+  await row.getByRole('button').click();
+  await page.getByText('Nothing can use this secret yet.').waitFor();
+  await page.getByLabel('Channel type').selectOption('omni.custom_http');
+  await page.getByLabel('Endpoint URL').fill('https://HOOKS.example/in');
+  await page.getByRole('button', { name: 'Allow use' }).click();
+  const use = page.locator('.entry').filter({ hasText: 'Custom HTTP · https://hooks.example/in' });
+  await use.waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await use.getByRole('button', { name: 'Remove' }).click();
+  await page.getByText('Nothing can use this secret yet.').waitFor();
   assert(!await page.evaluate(value =>
     [document.body.innerText, JSON.stringify(localStorage), JSON.stringify(sessionStorage)]
       .some(text => text.includes(value)), marker));
-  console.log('Secret creation, replacement, history and disable passed');
+  console.log('Secret creation, replacement, history, disable and allowed uses passed');
 } finally {
   await browser.close();
 }

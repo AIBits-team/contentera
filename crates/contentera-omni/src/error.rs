@@ -28,6 +28,10 @@ pub enum OmniError {
     /// The vault is not usable (wrong or missing key).
     #[error("{0}")]
     Vault(String),
+    /// A stored secret is missing, disabled or not approved for this
+    /// destination. The message does not say which.
+    #[error("{0}")]
+    SecretNotBound(String),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("activity log: {0}")]
@@ -54,6 +58,7 @@ impl OmniError {
             OmniError::Credentials(_) => "credentials_rejected",
             OmniError::Platform(_) => "platform_unavailable",
             OmniError::Vault(_) => "vault_error",
+            OmniError::SecretNotBound(_) => "secret_not_bound",
             OmniError::Database(_) | OmniError::Audit(_) | OmniError::Internal(_) => {
                 "internal_error"
             }

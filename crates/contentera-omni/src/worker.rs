@@ -311,7 +311,8 @@ impl Omni {
         .ok_or(OmniError::NotFound("channel"))?;
         let kind =
             Kind::parse(&kind).ok_or_else(|| OmniError::Internal("unknown channel kind".into()))?;
-        let creds = self.vault.load(channel_id, &sealed).await?;
+        let stored = self.vault.load(channel_id, &sealed).await?;
+        let creds = self.usable(kind, &config, &stored).await?;
         let retry = config["retry_unknown_outcome"].as_bool().unwrap_or(false);
         Ok((self.adapters.build(kind, &config, &creds)?, retry))
     }

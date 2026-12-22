@@ -59,7 +59,9 @@ pub fn omni_error(e: OmniError) -> ApiError {
         OmniError::NotFound(_) => StatusCode::NOT_FOUND,
         OmniError::Conflict(_) => StatusCode::CONFLICT,
         OmniError::Forbidden(_) => StatusCode::FORBIDDEN,
-        OmniError::Credentials(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        OmniError::Credentials(_) | OmniError::SecretNotBound(_) => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
         OmniError::Platform(_) => StatusCode::BAD_GATEWAY,
         OmniError::Vault(_)
         | OmniError::Database(_)
@@ -136,6 +138,7 @@ async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<
         "enabled": true,
         "worker": st.omni_worker,
         "custom_http": !engine.config().custom_endpoints.is_empty(),
+        "stored_secrets": engine.stored_secrets(),
         "deliveries": s.deliveries,
         "channels_needing_attention": s.channels_needing_attention,
         "access": {

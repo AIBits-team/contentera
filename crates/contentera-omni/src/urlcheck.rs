@@ -44,6 +44,15 @@ pub fn parse_public_url(raw: &str, allow_insecure: bool) -> Result<Url, String> 
     Ok(url)
 }
 
+/// `scheme://host[:port]` of a checked URL.
+pub(crate) fn origin(url: &Url) -> String {
+    let mut origin = format!("{}://{}", url.scheme(), url.host_str().unwrap_or_default());
+    if let Some(p) = url.port() {
+        origin.push_str(&format!(":{p}"));
+    }
+    origin
+}
+
 pub(crate) fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {

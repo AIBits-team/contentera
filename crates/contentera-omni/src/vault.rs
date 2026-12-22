@@ -37,6 +37,15 @@ struct KeyEntry {
 pub trait ChannelSecrets: Send + Sync {
     async fn store_channel(&self, channel: Uuid, value: &Value) -> Result<i64>;
     async fn load_channel(&self, channel: Uuid, revision: i64) -> Result<Value>;
+    /// The current value of an operator's secret, only when it is enabled and
+    /// bound to exactly this consumer and destination. `None` covers every
+    /// other case, so callers cannot tell a missing secret from an unbound one.
+    async fn bound_secret(
+        &self,
+        path: &str,
+        consumer: &str,
+        destination: &str,
+    ) -> Result<Option<String>>;
 }
 
 /// The primary key plus any previous keys that may still decrypt old rows.
@@ -148,6 +157,27 @@ impl Vault {
             .ok_or_else(invalid)?
             .load_channel(id, rev)
             .await
+    }
+
+    /// See [`ChannelSecrets::bound_secret`].
+    pub(crate) async fn bound(
+        &self,
+        path: &str,
+        consumer: &str,
+        destination: &str,
+    ) -> Result<String> {
+        let store = self.channels.as_ref().ok_or_else(|| {
+            OmniError::invalid("stored secrets need the Secret Manager (CONTENTERA_VAULT_OMNI)")
+        })?;
+        store
+            .bound_secret(path, consumer, destination)
+            .await?
+            .ok_or_else(|| {
+                OmniError::SecretNotBound(
+                    "the stored secret is not available for this channel kind and destination"
+                        .into(),
+                )
+            })
     }
 
     /// Identifier of the primary key (safe to show).

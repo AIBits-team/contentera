@@ -58,13 +58,24 @@ export interface Channel {
   status: string;
   config: { authentication: { type: 'none' } | { type: 'bearer'; credential: string }; endpoint: string; payload: RecordTree; response: Record<string,string> };
 }
+/** A credential value, or the name of a secret in the Secret Manager. */
+export type Credential = string | { secret_ref: string };
+export function credential(input: string, stored: boolean): Credential {
+  const value = input.trim();
+  if (!stored) return value;
+  if (!/^[a-z][a-z0-9_-]{0,47}\/[a-z][a-z0-9_-]{0,47}$/.test(value)) {
+    throw new Error('Enter a secret name such as integrations/news.');
+  }
+  return { secret_ref: value };
+}
 export interface OmniAccess {
   custom_http: boolean;
+  stored_secrets?: boolean;
   access: { channels: boolean; create_channels: boolean; update_channels: boolean };
 }
 export interface Draft {
   kind: 'custom_http';
   name: string;
   config: Channel['config'] & { method: 'POST' };
-  credentials: Record<string,string>;
+  credentials: Record<string, Credential>;
 }

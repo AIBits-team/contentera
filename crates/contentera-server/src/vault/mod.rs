@@ -71,14 +71,30 @@ async fn audit(
     action: &str,
     outcome: &str,
 ) -> Result<()> {
+    audit_target(db, actor, id, version, action, outcome, None).await
+}
+
+/// `target` is the (consumer, destination) of a binding or of a use.
+async fn audit_target(
+    db: &mut PgConnection,
+    actor: Option<Uuid>,
+    id: Option<Uuid>,
+    version: Option<i64>,
+    action: &str,
+    outcome: &str,
+    target: Option<(&str, &str)>,
+) -> Result<()> {
     sqlx::query(
-        "INSERT INTO vault.events(actor,secret_id,revision,action,outcome) VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO vault.events(actor,secret_id,revision,action,outcome,consumer,destination)
+         VALUES($1,$2,$3,$4,$5,$6,$7)",
     )
     .bind(actor)
     .bind(id)
     .bind(version)
     .bind(action)
     .bind(outcome)
+    .bind(target.map(|t| t.0))
+    .bind(target.map(|t| t.1))
     .execute(db)
     .await?;
     Ok(())
@@ -115,6 +131,14 @@ impl Vault {
                     .trim(),
             )
             .await?;
+        if sqlx::query("SELECT can_bind FROM vault.grants, vault.bindings LIMIT 0")
+            .execute(&pool)
+            .await
+            .is_err()
+        {
+            tracing::error!("vault schema unavailable or outdated, see infra/vault/README.md");
+            return Err(Fault::Unavailable);
+        }
         let mut tx = pool.begin().await?;
         let (deployment, marker, generation): (Uuid, Option<Vec<u8>>, i64) =
             sqlx::query_as("SELECT deployment,marker,key_version FROM vault.settings FOR UPDATE")
@@ -234,11 +258,12 @@ impl Vault {
         self.fence(&mut tx).await?;
         let mut id = None;
         let mut version = None;
+        let mut target = None;
         let action = cmd.action;
         let result = if action == "list" {
             let rows: Vec<Value> = sqlx::query_scalar(
                 "SELECT jsonb_build_object('path',s.namespace||'/'||s.name,'revision',s.revision,
-                      'enabled',s.enabled,'editable',g.can_write)
+                      'enabled',s.enabled,'editable',g.can_write,'bindable',g.can_bind)
                  FROM vault.secrets s JOIN vault.grants g USING(namespace)
                  WHERE g.actor=$1 AND g.expires_at>now() AND s.namespace<>'system' ORDER BY s.namespace,s.name",
             )
@@ -260,8 +285,8 @@ impl Vault {
             if ns == "system" || !valid(ns) || !valid(name) {
                 return Err(Fault::Invalid);
             }
-            let write = sqlx::query_scalar::<_, bool>(
-                "SELECT can_write FROM vault.grants
+            let (write, bind): (bool, bool) = sqlx::query_as(
+                "SELECT can_write,can_bind FROM vault.grants
                  WHERE actor=$1 AND namespace=$2 AND expires_at>now()",
             )
             .bind(actor)
@@ -269,7 +294,14 @@ impl Vault {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(Fault::Denied)?;
-            if action != "history" && !write {
+            // Choosing where a value goes is a separate right: with both, one
+            // person could send a value they cannot read to themselves.
+            let allowed = match action.as_str() {
+                "history" | "bindings" => true,
+                "bind" | "unbind" => bind,
+                _ => write,
+            };
+            if !allowed {
                 return Err(Fault::Denied);
             }
             if action == "set" && cmd.expected == 0 {
@@ -296,6 +328,40 @@ impl Vault {
                 .fetch_all(&mut *tx)
                 .await?;
                 Value::Array(rows)
+            } else if action == "bindings" {
+                bindings(&mut tx, sid).await?
+            } else if action == "bind" || action == "unbind" {
+                let consumer = cmd.consumer.ok_or(Fault::Invalid)?;
+                let raw = cmd.destination.ok_or(Fault::Invalid)?;
+                let to = contentera_omni::canonical_destination(&consumer, &raw)
+                    .map_err(|_| Fault::Invalid)?;
+                if action == "bind" {
+                    sqlx::query(
+                        "INSERT INTO vault.bindings(secret_id,consumer,destination,created_by)
+                         VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+                    )
+                    .bind(sid)
+                    .bind(&consumer)
+                    .bind(&to)
+                    .bind(actor)
+                    .execute(&mut *tx)
+                    .await?;
+                } else {
+                    let gone = sqlx::query(
+                        "DELETE FROM vault.bindings
+                         WHERE secret_id=$1 AND consumer=$2 AND destination=$3",
+                    )
+                    .bind(sid)
+                    .bind(&consumer)
+                    .bind(&to)
+                    .execute(&mut *tx)
+                    .await?;
+                    if gone.rows_affected() != 1 {
+                        return Err(Fault::Conflict);
+                    }
+                }
+                target = Some((consumer, to));
+                bindings(&mut tx, sid).await?
             } else {
                 if cmd.expected != rev {
                     return Err(Fault::Conflict);
@@ -334,10 +400,23 @@ impl Vault {
                 json!({"revision":next})
             }
         };
-        audit(&mut tx, Some(actor), id, version, &action, "ok").await?;
+        let target = target.as_ref().map(|(c, d)| (c.as_str(), d.as_str()));
+        audit_target(&mut tx, Some(actor), id, version, &action, "ok", target).await?;
         tx.commit().await?;
         Ok(result)
     }
+}
+
+async fn bindings(db: &mut PgConnection, secret: Uuid) -> Result<Value> {
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('consumer',consumer,'destination',destination,
+              'created_by',created_by,'created_at',created_at)
+         FROM vault.bindings WHERE secret_id=$1 ORDER BY consumer,destination",
+    )
+    .bind(secret)
+    .fetch_all(db)
+    .await?;
+    Ok(Value::Array(rows))
 }
 
 fn valid(s: &str) -> bool {
@@ -357,6 +436,8 @@ struct Command {
     expected: i64,
     value: Option<String>,
     source: Option<i64>,
+    consumer: Option<String>,
+    destination: Option<String>,
 }
 
 type Shared = (Arc<Vault>, AuthService);
@@ -377,7 +458,7 @@ async fn handle(
         let cmd: Command = serde_json::from_slice(&body).map_err(|_| Fault::Invalid)?;
         if !matches!(
             cmd.action.as_str(),
-            "list" | "history" | "set" | "disable" | "restore"
+            "list" | "history" | "bindings" | "set" | "disable" | "restore" | "bind" | "unbind"
         ) {
             return Err(Fault::Invalid);
         }

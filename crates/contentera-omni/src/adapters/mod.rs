@@ -7,7 +7,7 @@ use crate::{
     config::OmniConfig,
     error::{OmniError, Result},
     http::Http,
-    urlcheck::parse_public_url,
+    urlcheck::{origin, parse_public_url},
 };
 
 mod custom;
@@ -122,11 +122,7 @@ impl Adapters {
                 let raw = text_field(config, "instance_url", "config.instance_url")?;
                 let url = parse_public_url(raw, self.cfg.allow_insecure_urls)
                     .map_err(|e| OmniError::invalid(format!("config.instance_url {e}")))?;
-                let mut origin =
-                    format!("{}://{}", url.scheme(), url.host_str().unwrap_or_default());
-                if let Some(p) = url.port() {
-                    origin.push_str(&format!(":{p}"));
-                }
+                let origin = origin(&url);
                 let visibility = match config.get("visibility") {
                     None => "public",
                     Some(Value::String(v))

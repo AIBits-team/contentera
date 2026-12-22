@@ -1,8 +1,12 @@
 # Secret Manager preview
 
-This feature is opt-in. Use a disposable installation for evaluation. The packaged Admin UI and Rust CLI can manage encrypted values and view metadata. Only trusted application code can use plaintext. Omni is the first application consumer. Arbitrary operator-created secrets have no automatic application bindings. Nothing here injects values into environment variables, templates, AI tools or plugins.
+This feature is opt-in. Use a disposable installation for evaluation. The packaged Admin UI and Rust CLI can manage encrypted values and view metadata. Only trusted application code can use plaintext. Omni is the first application consumer. An operator-created secret can be used only after someone [allows that use](#allow-a-channel-to-use-a-secret). Nothing here injects values into environment variables, templates, AI tools or plugins.
 
-**Existing vaults** require the [one-time generation migration](rotation.md#upgrade-an-existing-sm1-installation) before starting this build.
+**Existing vaults** need these scripts, once each and in this order, before starting this build: the [generation migration](rotation.md#upgrade-an-existing-sm1-installation) if the vault predates root key rotation, then the bindings migration. The server refuses to start on an older vault. Stop all nodes first; older nodes cannot use channels that name a stored secret.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --single-transaction -v runtime=vault_runtime -d service=vault_owner -f infra/vault/bindings.sql
+```
 
 ## Provision a separate database
 
@@ -24,7 +28,7 @@ Run a full node with a stable JWT signing secret, secure mode and a packaged adm
    ```
 
 4. Start the server. The initial start binds a new empty vault to that key. An existing vault with a missing or incorrect key cannot be opened. Never regenerate the key when restarting. Configure each replica with the same key, vault database and CMS identity database.
-5. Grant a current human administrator access to a namespace. As vault owner, replace the example UUID with the real CMS user ID. Leave `can_write` false for metadata-only access. Remove the row to revoke the grant.
+5. Grant a current human administrator access to a namespace. As vault owner, replace the example UUID with the real CMS user ID. Leave `can_write` false for metadata-only access. `can_bind` (false by default) lets the person decide which channels may use a secret; see below before granting it. Remove the row to revoke the grant.
 
    ```sql
    INSERT INTO vault.grants(actor, namespace, can_write, expires_at)
@@ -48,6 +52,42 @@ contentera secrets disable integrations/mail --if-version 2
 contentera secrets restore integrations/mail 1 --if-version 3
 ```
 
+## Allow a channel to use a secret
+
+This needs the [Omni cutover](#optional-omni-cutover). A secret can be used by one kind of channel at one destination, and each such use must be allowed first:
+
+```sh
+contentera secrets bind integrations/news omni.telegram -1001234
+contentera secrets bindings integrations/news
+contentera secrets unbind integrations/news omni.telegram -1001234
+```
+
+The same controls are under **Allowed uses** in Developer → Secrets. The destination is what the channel's config names:
+
+| Consumer | Destination |
+| --- | --- |
+| `omni.telegram` | chat ID |
+| `omni.facebook` | page ID |
+| `omni.mastodon` | instance URL |
+| `omni.linkedin`, `omni.zalo` | member URN, recipient user ID |
+| `omni.custom_http` | the exact endpoint URL |
+| `omni.x`, `omni.youtube`, `omni.tiktok` | the word `account`: the token itself decides the account |
+
+Then connect the channel with the secret's name instead of a token. In the admin choose **Token from: Secret Manager**; over the API send a reference:
+
+```json
+{ "kind": "telegram", "name": "News", "config": { "chat_id": "-1001234" },
+  "credentials": { "bot_token": { "secret_ref": "integrations/news" } } }
+```
+
+- The channel stores the name. The value is read for every platform call, so a replaced secret is used from the next call on. If the platform had already refused the old value, validate the channel to activate it again.
+- After a secret is disabled or a use is removed, deliveries wait and are tried again every five minutes, up to the normal maximum age. Nothing is sent meanwhile.
+- A missing, disabled or not allowed secret gives the same answer (`secret_not_bound`), so someone who edits channels cannot find out which secrets exist.
+- Each use is recorded in `vault.events` with its consumer and destination, refused ones too.
+- **Give `can_bind` and `can_write` to different people where you can.** Whoever may allow a use decides where the value is sent, for example to a Mastodon instance they run.
+
+## Revisions and access
+
 A stale revision returns 409. Refresh the list before deciding whether to retry. The private management handler accepts authenticated requests on the packaged admin listener only. It verifies identity and grants, not the calling executable. No client operation returns plaintext. Successful changes and their audit records commit together. Inspect `vault.events` through a separately restricted auditor account. Keep an independent protected audit copy for production use.
 
 ## Optional Omni cutover
@@ -63,8 +103,8 @@ A stale revision returns 409. Refresh the list before deciding whether to retry.
 
 Run `cargo test -p contentera-server --bin contentera-server` for envelope tests. The database tests write fixtures. Use dedicated test databases and the two vault file variables above. Set `SM_TEST_DATABASE_URL` to an empty test CMS database and `SM_TEST_VAULT_OWNER_URL` to the test vault owner connection. Run the same test command with `-- --include-ignored`.
 
-For a disposable running server, grant the test administrator write access to the `test` namespace. Set the test-only admin email, password and port in `CONTENTERA_ADMIN_EMAIL`, `CONTENTERA_ADMIN_PASSWORD` and `CONTENTERA_ADMIN_PORT`. Run `node admin/e2e/secrets.mjs` with Chrome and the admin dependencies installed.
+For a disposable running server, grant the test administrator `can_write` and `can_bind` on the `test` namespace. Set the test-only admin email, password and port in `CONTENTERA_ADMIN_EMAIL`, `CONTENTERA_ADMIN_PASSWORD` and `CONTENTERA_ADMIN_PORT`. Run `node admin/e2e/secrets.mjs` with Chrome and the admin dependencies installed.
 
 ## Limits
 
-Use the [offline rotation workflow](rotation.md) to rewrap data keys before switching root keys. Changing the file without rewrapping will make the vault unavailable. Managed key providers, scoped approval for human reveal, automatic orphan cleanup and audit forwarding are outside this preview. A compromised vault process or an operator controlling both the key and database can access secrets.
+Use the [offline rotation workflow](rotation.md) to rewrap data keys before switching root keys. Changing the file without rewrapping will make the vault unavailable. Only Omni channels can use stored secrets today. Managed key providers, scoped approval for human reveal, automatic orphan cleanup and audit forwarding are outside this preview. A compromised vault process or an operator controlling both the key and database can access secrets.

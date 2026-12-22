@@ -64,7 +64,7 @@ pub(super) fn omni_paths(paths: &mut Map<String, Value>) {
             "get": { "operationId": "omniListChannels", "summary": "Connected channels (never their credentials)",
                 "tags": t("omni"), "responses": resp(vec![("200", list("channels"))]) },
             "post": { "operationId": "omniCreateChannel",
-                "summary": "Connect a channel: kind (telegram | facebook | mastodon | linkedin | zalo | x | youtube | tiktok | custom_http), name, config, credentials (checked against the platform, stored encrypted, never returned)",
+                "summary": "Connect a channel: kind (telegram | facebook | mastodon | linkedin | zalo | x | youtube | tiktok | custom_http), name, config, credentials (checked against the platform, stored encrypted, never returned; a credential may be {\"secret_ref\": \"namespace/name\"} to use a stored secret bound to this kind and destination)",
                 "tags": t("omni"), "requestBody": body("kind, name, config, credentials, rate_per_minute?, burst?"),
                 "responses": resp(vec![("201", ok("the channel")), bad(), conflict()]) },
         }),

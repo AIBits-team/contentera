@@ -2,12 +2,14 @@
   import { Alert, Badge, Button, EmptyState } from '#lib/components/kit/index.ts';
   import { describeError } from '#lib/api/index.ts';
   import { omni, platforms, type Channel, type Access } from '#lib/omni.ts';
+  import { credential } from '#lib/integrations.ts';
   import { t } from '#lib/overview.ts';
-  let { channels, access, refresh }: { channels: Channel[]; access: Access; refresh: () => Promise<void> } = $props();
+  let { channels, access, storedSecrets, refresh }: { channels: Channel[]; access: Access; storedSecrets: boolean; refresh: () => Promise<void> } = $props();
   let kind = $state('telegram');
   let name = $state('');
   let target = $state('');
   let token = $state('');
+  let stored = $state(false);
   let replace = $state<Channel>();
   let busy = $state(false);
   let error = $state('');
@@ -17,6 +19,7 @@
   function reset(channel?: Channel) {
     replace = channel;
     kind = channel?.kind ?? 'telegram';
+    stored = false;
     token = name = target = error = notice = '';
   }
   async function save(channel?: Channel, action = 'connect') {
@@ -28,7 +31,7 @@
       if (action === 'validate') await omni(path + '/validate', 'POST');
       else if (action === 'toggle') await omni(path, 'PATCH', { status: channel?.status === 'active' ? 'disabled' : 'active' });
       else {
-        const credentials = { [platform.token ?? 'access_token']: token.trim() };
+        const credentials = { [platform.token ?? 'access_token']: credential(token, stored) };
         token = '';
         if (channel) await omni(path, 'PATCH', { credentials });
         else {
@@ -69,7 +72,19 @@
         </label>
       {/if}
     {/if}
-    <label>{t('Access token')}<input required type="password" autocomplete="new-password" bind:value={token} /></label>
+    {#if storedSecrets}
+      <label>{t('Token from')}
+        <select value={stored ? 'stored' : 'typed'} onchange={e => { stored = e.currentTarget.value === 'stored'; token = ''; }}>
+          <option value="typed">{t('Type it here')}</option>
+          <option value="stored">{t('Secret Manager')}</option>
+        </select>
+      </label>
+    {/if}
+    {#if stored}
+      <label>{t('Secret name')}<input required placeholder="integrations/news" bind:value={token} /></label>
+    {:else}
+      <label>{t('Access token')}<input required type="password" autocomplete="new-password" bind:value={token} /></label>
+    {/if}
     <div class="actions">
       <Button type="submit" variant="primary" {busy}>{replace ? t('Save token') : t('Connect channel')}</Button>
       {#if replace}<Button onclick={() => reset()}>{t('Cancel')}</Button>

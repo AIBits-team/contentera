@@ -16,6 +16,7 @@ use crate::{
     error::{OmniError, Result},
     http::truncate,
     model::*,
+    secret_ref::canonical_destination,
     vault::Vault,
 };
 
@@ -119,6 +120,11 @@ impl Omni {
                 })
             })
             .collect()
+    }
+
+    /// Whether credentials may name secrets of the Secret Manager.
+    pub fn stored_secrets(&self) -> bool {
+        self.vault.managed()
     }
 
     pub fn config(&self) -> &OmniConfig {
@@ -291,6 +297,17 @@ impl Omni {
         Ok((rate, burst))
     }
 
+    /// The credentials to call the platform with: references to stored secrets
+    /// replaced by their values. Never store or return the result.
+    pub(crate) async fn usable(
+        &self,
+        kind: Kind,
+        config: &Value,
+        credentials: &Value,
+    ) -> Result<Value> {
+        crate::secret_ref::resolve(&self.vault, &self.adapters, kind, config, credentials).await
+    }
+
     /// Validate with the platform; returns the account label and the extra
     /// config the platform told us.
     async fn check_with_platform(
@@ -312,7 +329,10 @@ impl Omni {
         if draft.kind != Kind::CustomHttp.as_str() {
             return Err(OmniError::invalid("expected custom_http"));
         }
-        self.check_with_platform(Kind::CustomHttp, &draft.config, &draft.credentials)
+        let creds = self
+            .usable(Kind::CustomHttp, &draft.config, &draft.credentials)
+            .await?;
+        self.check_with_platform(Kind::CustomHttp, &draft.config, &creds)
             .await?;
         Ok(())
     }
@@ -331,12 +351,9 @@ impl Omni {
         } else {
             new.config.clone()
         };
-        let mut config = self
-            .adapters
-            .normalize(kind, &config_in, &new.credentials)?;
-        let (label, learned) = self
-            .check_with_platform(kind, &config, &new.credentials)
-            .await?;
+        let creds = self.usable(kind, &config_in, &new.credentials).await?;
+        let mut config = self.adapters.normalize(kind, &config_in, &creds)?;
+        let (label, learned) = self.check_with_platform(kind, &config, &creds).await?;
         for (k, v) in learned {
             if config.get(&k).is_none() {
                 config[k] = v;
@@ -376,6 +393,7 @@ impl Omni {
         Ok(row)
     }
 
+    /// The stored credentials: may hold references, see [`Self::usable`].
     async fn channel_secret(&self, id: Uuid) -> Result<(Kind, Value, Value)> {
         let (kind, config, sealed): (String, Value, String) = sqlx::query_as(
             "SELECT kind, config, credentials FROM ochna_omni_channels WHERE id = $1",
@@ -440,13 +458,25 @@ impl Omni {
         };
         let mut label = current.account_label.clone();
         if patch.config.is_some() || patch.credentials.is_some() {
-            config = self.adapters.normalize(kind, &config, &creds)?;
+            // The stored token would go to the new host: ask for it again, so
+            // that editing a channel does not reveal it.
+            let host = |c: &Value| c["instance_url"].as_str().map(str::to_owned);
+            if patch.credentials.is_none()
+                && host(&config).and_then(|u| canonical_destination("omni.mastodon", &u).ok())
+                    != host(&old_config)
+            {
+                return Err(OmniError::invalid(
+                    "supply the credentials again to change the instance",
+                ));
+            }
+            let usable = self.usable(kind, &config, &creds).await?;
+            config = self.adapters.normalize(kind, &config, &usable)?;
             if kind == Kind::CustomHttp && config != old_config {
                 return Err(OmniError::invalid(
                     "custom channel mappings and destination are immutable; create a new channel",
                 ));
             }
-            let (l, learned) = self.check_with_platform(kind, &config, &creds).await?;
+            let (l, learned) = self.check_with_platform(kind, &config, &usable).await?;
             label = Some(l);
             for (k, v) in learned {
                 if patch.config.as_ref().and_then(|c| c.get(&k)).is_none() {
@@ -519,6 +549,7 @@ impl Omni {
     /// Check the stored credentials against the platform now.
     pub async fn validate_channel(&self, id: Uuid) -> Result<ChannelRecord> {
         let (kind, config, creds) = self.channel_secret(id).await?;
+        let creds = self.usable(kind, &config, &creds).await?;
         let adapter = self.adapters.build(kind, &config, &creds)?;
         match adapter.validate_credentials().await {
             Ok(info) => Ok(sqlx::query_as(AssertSqlSafe(format!(
@@ -1242,6 +1273,7 @@ impl Omni {
             .clone()
             .ok_or_else(|| OmniError::Internal("sent without an id".into()))?;
         let (kind, config, creds) = self.channel_secret(d.channel_id).await?;
+        let creds = self.usable(kind, &config, &creds).await?;
         let adapter = self.adapters.build(kind, &config, &creds)?;
         if !adapter.capabilities().can_delete {
             return Err(OmniError::conflict(
