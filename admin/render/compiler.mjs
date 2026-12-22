@@ -19,7 +19,16 @@ const registry = new Map(
         group,
         interactive: feeds.includes(kind) || ['Modal', 'Tabs', 'Carousel', 'Countdown'].includes(kind),
         // These need only the small site script.
-        light: ['YouTube', 'Flash banner'].includes(kind),
+        light: [
+          'YouTube',
+          'Vimeo',
+          'Map',
+          'Flash banner',
+          'Popup',
+          'Floating button',
+          'Section menu',
+          'Before and after'
+        ].includes(kind),
         dynamic: forms.includes(kind)
       }
     ])
@@ -73,9 +82,14 @@ export function plan(input) {
       const spec = registry.get(block.kind);
       if (!spec || spec.dynamic) throw Error(block.kind + ' needs dynamic hosting.');
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
+      const o = block.settings ?? {};
       const slides = block.kind === 'Carousel' && modern(site.theme);
       interactive ||= spec.interactive && !slides;
-      light ||= !!block.motions || !!block.show || spec.light || slides || (block.kind === 'Video' && !!block.settings?.autoplay);
+      light ||=
+        [block.motions, block.show, o.slides, o.marquee, o.zoom].some(Boolean) ||
+        spec.light ||
+        slides ||
+        (block.kind === 'Video' && !!o.autoplay);
       stories ||= block.kind === 'Articles';
       for (const id of [block.image, ...(block.settings?.entries ?? []).map((e) => e.image)])
         if (id) {

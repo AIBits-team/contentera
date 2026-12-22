@@ -26,7 +26,17 @@
     'Flash banner': '▬ ×',
     Pricing: '$  $$',
     Consent: '☑',
-    Modal: '⧉'
+    Modal: '⧉',
+    Vimeo: '▶ V',
+    Audio: '♪ ───',
+    Map: '⌖',
+    'Before and after': '◧ ◨',
+    'Comparison table': '✓  ✕',
+    Team: '◉ ◉ ◉',
+    Timeline: '•─•─•',
+    Popup: '⧉ ×',
+    'Floating button': '▂ ◖●◗',
+    'Section menu': '§ § §'
   };
 </script>
 

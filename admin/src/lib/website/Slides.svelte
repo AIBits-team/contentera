@@ -5,8 +5,9 @@
   let {
     block,
     media,
-    editing = false
-  }: { block: Block; media: Snippet<[string, string, number]>; editing?: boolean } = $props();
+    editing = false,
+    quotes = false
+  }: { block: Block; media: Snippet<[string, string, number]>; editing?: boolean; quotes?: boolean } = $props();
   const o = $derived(block.settings ?? {});
   const items = $derived(o.entries ?? []);
 </script>
@@ -30,9 +31,9 @@
     <ul data-track tabindex="0" aria-label={block.heading + ' slides'}>
       {#each items as slide, i (i)}
         <li>
-          {@render media(slide.image, slide.label, i)}
+          {#if quotes}<blockquote>“{slide.detail}”</blockquote>{:else}{@render media(slide.image, slide.label, i)}{/if}
           {#if slide.label}<strong>{slide.label}</strong>{/if}
-          {#if slide.detail}<p>{slide.detail}</p>{/if}
+          {#if slide.detail && !quotes}<p>{slide.detail}</p>{/if}
           {#if slide.url}<a href={slide.url}>Explore {slide.label} →</a>{/if}
         </li>
       {/each}
@@ -84,6 +85,10 @@
     display: block;
     margin: 0 0 6px;
     font: var(--weight) 1.25em/1.25 var(--display);
+  }
+  blockquote {
+    margin: 0 0 20px;
+    font: 500 1.3em/1.45 var(--display);
   }
   li p {
     margin: 0;

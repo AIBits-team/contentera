@@ -10,6 +10,12 @@
   import Slides from './Slides.svelte';
   import { playback } from './behaviors';
   import { cover } from './video';
+  import CompareTable from './CompareTable.svelte';
+  import BeforeAfter from './BeforeAfter.svelte';
+  import Popup from './Popup.svelte';
+  import SectionMenu from './SectionMenu.svelte';
+  import Viewer from './Viewer.svelte';
+  import { float, marquee, zoom } from './behaviors';
   import DataWidget from './DataWidget.svelte';
   let {
     block,
@@ -34,6 +40,12 @@
   let step = $state(0),
     now = $state(Date.now()),
     dialog = $state<HTMLDialogElement>();
+  const gallery = $derived(kind === 'Gallery' && !!o.zoom);
+  const moving = $derived(kind === 'Logo strip' && !!o.marquee);
+  /** Behaviors run for visitors. While editing, clicks select the widget. */
+  function visit(node: HTMLElement, run?: (node: HTMLElement) => { destroy(): void }) {
+    return run && !editLink ? run(node) : undefined;
+  }
   const active = $derived(Math.min(step, Math.max(0, items.length - 1)));
   $effect(() => {
     if (kind !== 'Countdown' || !o.deadline) return;
@@ -67,7 +79,18 @@
     </video>{/key}
 {/snippet}
 {#snippet media(id: string, alt: string, i: number)}
-  {#if id}{#await picture(id)}<small>Loading…</small>{:then img}<img
+  {#if id}{#await picture(id)}<small>Loading…</small>{:then img}{#if gallery && !editLink}<a
+          class="full"
+          href={img.src}
+          data-full={alt}
+          aria-label={'Enlarge ' + (alt || img.alt || 'picture ' + (i + 1))}
+        >
+          {@render photo(img, alt)}
+        </a>{:else}{@render photo(img, alt)}{/if}{:catch}<small>Image unavailable</small>{/await}
+  {:else if fresh}<div class="picture"><Art n={i} label={alt} /></div>
+  {:else}<img src={art[i % 4]} {alt} />{/if}
+{/snippet}
+{#snippet photo(img: { src: string; alt: string; srcset?: string }, alt: string)}<img
         src={img.src}
         srcset={img.srcset}
         sizes={img.srcset &&
@@ -80,10 +103,7 @@
               : '(max-width:700px) 100vw, 50vw')}
         loading={img.srcset ? 'lazy' : undefined}
         alt={alt || img.alt}
-      />{:catch}<small>Image unavailable</small>{/await}
-  {:else if fresh}<div class="picture"><Art n={i} label={alt} /></div>
-  {:else}<img src={art[i % 4]} {alt} />{/if}
-{/snippet}
+      />{/snippet}
 <div class={'widget' + (fresh ? ' fresh is-' + kind.toLowerCase().replaceAll(' ', '-') : '')} style:--focus={(o.focus ?? 50) + '%'}>
   {#if kind === 'HTML and CSS'}<iframe
       title={block.heading}
@@ -151,7 +171,21 @@
     {/each}
   {:else if kind === 'Flash banner'}
     <Promo {block} {page} {href} {follow} {editLink} />
-  {:else if kind === 'YouTube'}
+  {:else if kind === 'Popup'}
+    <Popup {block} {page} {href} {follow} {editLink} />
+  {:else if kind === 'Section menu'}
+    <SectionMenu {block} {page} {href} editing={!!editLink} />
+  {:else if kind === 'Floating button'}
+    {#if editLink}<small>Stays in the corner of the screen. Buttons can call, write or open a page.</small>{/if}
+    {#key !!editLink}<div class="float" role="region" aria-label={block.heading} data-float use:visit={float}>
+        <Buttons {block} {page} {href} {follow} {editLink} />
+      </div>{/key}
+  {:else if kind === 'Audio'}
+    <h2>{block.heading}</h2>
+    {#if block.text}<p>{block.text}</p>{/if}
+    {#if o.url}{#key o.url}<audio controls preload="none" src={o.url} aria-label={block.heading}></audio>{/key}
+    {:else if editLink}<p>Add an HTTPS audio address in Settings.</p>{/if}
+  {:else if kind === 'YouTube' || kind === 'Vimeo' || kind === 'Map'}
     <h2>{block.heading}</h2>
     <Player {block} editing={!!editLink} />
     {#if block.text}<p class="after">{block.text}</p>{/if}
@@ -208,8 +242,38 @@
           </button>{/each}
       </div>
       <p>{items[active]?.detail ?? ''}</p>
-    {:else if fresh && kind === 'Carousel'}
-      {#if items.length}<Slides {block} {media} editing={!!editLink} />{/if}
+    {:else if (fresh && kind === 'Carousel') || (kind === 'Testimonials' && o.slides)}
+      {#if items.length}<Slides {block} {media} editing={!!editLink} quotes={kind === 'Testimonials'} />{/if}
+    {:else if kind === 'Comparison table'}<CompareTable {block} />
+    {:else if kind === 'Before and after'}<BeforeAfter {block} {media} />
+    {:else if kind === 'Timeline'}
+      <ol data-cards class="moments">
+        {#each items as item, i (i)}
+          {@const [title, ...rest] = item.detail.split('\n')}
+          <li>
+            <span>{item.label}</span>
+            {#if title}<strong>{title}</strong>{/if}
+            {#if rest.length}<p>{rest.join('\n')}</p>{/if}
+            {#if item.url}<a href={item.url}>More about {title || item.label} →</a>{/if}
+          </li>
+        {/each}
+      </ol>
+    {:else if moving}
+      {#key JSON.stringify(o) + !!editLink}<div class="marquee" data-marquee use:visit={marquee}>
+          <div class="window">
+          <ul data-strip>
+            {#each items as item, i (i)}<li>
+                {#if item.image}{@render media(item.image, item.label, i)}{:else}<strong>{item.label}</strong>{/if}
+              </li>{/each}
+          </ul>
+          </div>
+          <button data-pause aria-label="Stop the strip" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
+              <path class="on" d="M9 6v12M15 6v12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path class="off" d="M8 5v14l11-7z" fill="currentColor" />
+            </svg>
+          </button>
+        </div>{/key}
     {:else if kind === 'Carousel' && items.length}
       {@const slide = items[active]}
       {@render media(slide.image, slide.label, active)}
@@ -228,24 +292,32 @@
       </div>
       <p>{slide.detail}</p>
     {:else}
+      {#key gallery + JSON.stringify(gallery ? items : 0)}<div class="holder" data-gallery={gallery ? '' : undefined} use:visit={gallery ? zoom : undefined}>
       <div data-cards class="cards" class:stack={o.layout === 'Stack'}>
         {#each items as item, i (i)}
-          <div class:tile={kind !== 'Gallery' && kind !== 'Logo strip'}>
-            {#if kind === 'Gallery' || item.image}{@render media(item.image, item.label, i)}{/if}
+          <div class:tile={!['Gallery', 'Logo strip', 'Team'].includes(kind)} class:picked={kind === 'Pricing' && o.pick === i}>
+            {#if kind === 'Pricing' && o.pick === i}<span class="tag">{o.tag || 'Most popular'}</span>{/if}
+            {#if kind === 'Gallery' || kind === 'Team' || item.image}{@render media(item.image, item.label, i)}{/if}
             {#if kind === 'Testimonials'}<blockquote>“{item.detail}”</blockquote>
               <b>{item.label}</b>
             {:else}<strong>{item.label}</strong>
-              {#if fresh && kind === 'Pricing'}
+              {#if kind === 'Team'}
+                {@const [role, ...about] = item.detail.split('\n')}
+                <div class="role">{role}</div>
+                {#if about.length}<p>{about.join('\n')}</p>{/if}
+              {:else if fresh && kind === 'Pricing'}
                 {@const [price, ...points] = item.detail.split('\n').filter((l) => l.trim())}
                 <div class="price">{price ?? ''}</div>
                 {#if points.length}<ul>
                     {#each points as point, k (k)}<li>{point.replace(/^[-•]\s*/, '')}</li>{/each}
                   </ul>{/if}
               {:else}<div>{item.detail}</div>{/if}{/if}
-            {#if item.url}<a href={item.url}>Explore {item.label} →</a>{/if}
+            {#if item.url}<a href={item.url}>{kind === 'Team' ? 'Meet' : kind === 'Pricing' && o.pick !== undefined ? 'Choose' : 'Explore'} {item.label} →</a>{/if}
           </div>
         {/each}
       </div>
+      {#if gallery && !editLink}<Viewer label={block.heading} />{/if}
+      </div>{/key}
     {/if}
   {/if}
 </div>
@@ -386,6 +458,174 @@
   dialog::backdrop {
     background: #10132388;
   }
+  .holder {
+    display: contents;
+  }
+  a.full {
+    display: block;
+    cursor: zoom-in;
+  }
+  audio {
+    display: block;
+    width: 100%;
+    margin-top: 20px;
+  }
+  .moments {
+    list-style: none;
+    margin: 28px 0 0;
+    padding: 0;
+  }
+  .moments li {
+    position: relative;
+    padding: 0 0 32px 32px;
+    border-left: 2px solid var(--line, #80808055);
+  }
+  .moments li:last-child {
+    border-color: transparent;
+    padding-bottom: 0;
+  }
+  .moments li::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 5px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--brand);
+  }
+  .moments span {
+    font-weight: 600;
+  }
+  .moments strong {
+    margin: 4px 0 6px;
+  }
+  .moments p,
+  .is-team p {
+    margin: 0;
+    color: var(--muted, inherit);
+  }
+  .role {
+    font-weight: 600;
+  }
+  .cards > div:has(> .role) > :global(:is(img, .picture)) {
+    width: 120px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+  }
+  .picked {
+    position: relative;
+    outline: 2px solid var(--brand);
+  }
+  .tag {
+    align-self: flex-start;
+    display: inline-block;
+    margin-bottom: 14px;
+    padding: 4px 12px;
+    border-radius: 99px;
+    background: var(--brand);
+    color: var(--onbrand);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .marquee {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 48px;
+    margin-top: 20px;
+  }
+  .marquee ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .marquee li {
+    flex: none;
+    padding-right: clamp(28px, 5cqw, 72px);
+  }
+  .marquee li strong {
+    margin: 0;
+    white-space: nowrap;
+  }
+  .marquee li :global(img) {
+    width: auto;
+    max-width: 180px;
+    height: 48px;
+    aspect-ratio: auto;
+    object-fit: contain;
+    margin: 0;
+    border-radius: 0;
+  }
+  .window {
+    flex: 1;
+    min-width: 0;
+  }
+  .marquee:global([data-moving]) .window {
+    overflow: hidden;
+  }
+  .marquee:global([data-moving]) ul {
+    flex-wrap: nowrap;
+    width: max-content;
+    animation: strip var(--time) linear infinite;
+  }
+  .marquee:global(:is([data-stopped], :hover, :focus-within)) ul {
+    animation-play-state: paused;
+  }
+  .marquee button[data-pause] {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--paper);
+    color: var(--ink-base);
+    border: 1px solid;
+  }
+  .marquee button[data-pause][hidden],
+  .off,
+  .marquee:global([data-stopped]) .on {
+    display: none;
+  }
+  .marquee:global([data-stopped]) .off {
+    display: block;
+  }
+  @keyframes strip {
+    to {
+      translate: -50%;
+    }
+  }
+  .float:popover-open {
+    position: fixed;
+    inset: auto max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+    color: inherit;
+  }
+  .float :global(.actions) {
+    margin: 0;
+  }
+  .float:popover-open :global(.actions > *) {
+    box-shadow: 0 6px 24px #00000047;
+  }
+  .float:popover-open :global(.outline) {
+    background: var(--paper);
+    color: var(--ink-base);
+  }
+  :global(body:has(.float:popover-open)) {
+    padding-bottom: 80px;
+  }
   @container (max-width:520px) {
     .mobile {
       display: block;
@@ -442,7 +682,7 @@
     gap: clamp(18px, 2.4cqw, 32px);
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   }
-  .fresh h2 ~ .cards,
+  .fresh .holder > .cards,
   .fresh h2 ~ details:first-of-type,
   .fresh h2 ~ .line,
   .fresh h2 ~ .picture {

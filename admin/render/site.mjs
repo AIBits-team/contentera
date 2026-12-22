@@ -1,8 +1,8 @@
 import { begin, early } from '../src/lib/website/animate';
-import { calm, start } from '../src/lib/website/behaviors';
+import { banners, calm, start } from '../src/lib/website/behaviors';
 const { dataset } = document.documentElement;
 // A page can load this at a flash banner, a condition or the first animation, before the page is complete.
-start(document);
+banners(document);
 early(document);
 // Animated elements further down wait unseen instead of flashing first.
 if (!calm()) dataset.starting = '';

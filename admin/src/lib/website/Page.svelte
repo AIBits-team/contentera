@@ -184,6 +184,8 @@
       return band(grid, page.blocks.slice(start, start + size));
     })
   );
+  /** A section menu needs addresses for the parts of the page and stays in view. */
+  const guided = $derived(page.blocks.some((b) => b.kind === 'Section menu'));
   const hasNav = $derived(page.blocks.some((b) => nav.includes(b.kind)));
   /** Hero styles belong to the new design. Earlier websites keep one style. */
   const hero = (b: Block) => (fresh && b.kind === 'Hero' ? (b.settings?.variant ?? 'split') : '');
@@ -240,6 +242,7 @@
   style:--width={t.width + 'px'}
   style:background={t.paper}
   style:color={t.ink}
+  class:guided
   class:moving={live && page.blocks.some((b) => b.motions)}
   class:phone={device === 'Phone'}
   class:tablet={device === 'Tablet'}
@@ -311,7 +314,7 @@
               data-show={live && b.show ? JSON.stringify(b.show) : undefined}
               data-enter={live && waiting(b) ? '' : undefined}
               use:perform={b}
-              id={href && fresh ? b.nodeId : undefined}
+              id={href && (fresh || guided) ? b.nodeId : undefined}
               class:tinted={fresh && !!b.settings?.override}
               class:active={active === i}
               use:zone={{ cell, at: i, key: 'b' + i }}
@@ -1180,6 +1183,18 @@
     position: sticky;
     top: 0;
     z-index: 6;
+  }
+  .fresh:not(.editing) .band:has(:global(.parts)) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    border-bottom: 1px solid var(--line);
+  }
+  .fresh.guided:not(.editing) > .band:has(:global(.promo.stick)) {
+    position: static;
+  }
+  .guided section {
+    scroll-margin-top: 76px;
   }
   .fresh .compact + .cover {
     aspect-ratio: 3/2;

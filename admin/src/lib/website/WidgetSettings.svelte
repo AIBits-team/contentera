@@ -14,15 +14,18 @@
     type Options,
     type Entry
   } from './catalog';
-  import { youtubeVideo } from './video';
-  import type { Block } from './site';
+  import { vimeoVideo, youtubeVideo } from './video';
+  import { menuParts } from './menu';
+  import type { Block, WebPage } from './site';
   let {
     block,
+    page,
     save,
     media,
     fresh = false
   }: {
     block: Block;
+    page: WebPage;
     save: (b: Block) => void;
     media: (i: number) => void;
     fresh?: boolean;
@@ -34,9 +37,20 @@
     cover: 'Text over a full-width picture'
   };
   const shapes = { '16:9': 'Wide (16:9)', '4:3': 'Classic (4:3)', '1:1': 'Square (1:1)', '9:16': 'Upright (9:16)' };
+  const lines = (s: string) => s.split('\n').map((v) => v.trim());
+  /** What the details mean, for widgets that read them line by line. */
+  const details: Partial<Record<Block['kind'], string>> = {
+    Pricing: 'Price, then one benefit per line',
+    Team: 'Role, then a few words',
+    Timeline: 'Title, then what happened',
+    'Comparison table': 'One value per column, one per line. Yes and no become symbols.',
+    'Before and after': 'Picture description'
+  };
   const k = $derived(block.kind),
     o = $derived(block.settings ?? {}),
     items = $derived(o.entries ?? []);
+  /** Always exactly two pictures. */
+  const pair = $derived(k === 'Before and after');
   const schema = $derived(feeds.includes(k) || forms.includes(k) ? api.getSchema().catch(() => null) : null);
   function patch(delta: Options) {
     save({ ...block, settings: { ...o, ...delta } });
@@ -51,7 +65,7 @@
   }
 </script>
 
-{#snippet toggle(key: 'autoplay' | 'loop' | 'countdown' | 'dismiss' | 'stick', label: string)}
+{#snippet toggle(key: 'autoplay' | 'loop' | 'countdown' | 'dismiss' | 'stick' | 'slides' | 'marquee' | 'zoom', label: string)}
   <label class="check">
     <input
       type="checkbox"
@@ -62,7 +76,7 @@
 {/snippet}
 {#snippet shape()}
   <label>
-    Video shape<select
+    {k === 'Map' ? 'Map shape' : 'Video shape'}<select
       value={o.ratio ?? '16:9'}
       onchange={(e) => patch({ ratio: e.currentTarget.value as Options['ratio'] })}
     >
@@ -79,6 +93,21 @@
         patch({ [key]: e.currentTarget.value ? new Date(e.currentTarget.value).toISOString() : undefined })}
     />
   </label>
+{/snippet}
+{#snippet comeback()}
+  <label>
+      After closing, show it again<select
+        value={o.again ?? 7}
+        onchange={(e) => patch({ again: +e.currentTarget.value })}
+      >
+        <option value={0}>On the next visit</option>
+        <option value={1}>After 1 day</option>
+        <option value={7}>After 7 days</option>
+        <option value={30}>After 30 days</option>
+        <option value={365}>After 1 year</option>
+      </select>
+    </label>
+    <small>A changed message shows again to everyone.</small>
 {/snippet}
 {#if nav.includes(k)}<small>Uses this page’s storyboard links. Manage them under Page actions.</small>{/if}
 {#if k === 'Rich text'}<small>Use **bold**, start a heading with ## or a list item with -.</small>{/if}
@@ -122,8 +151,46 @@
     </label>
     <small>Visitors can pause it. It stays still for people who prefer less motion.</small>{/if}
 {/if}
+{#if k === 'Testimonials'}{@render toggle('slides', 'Show one after another as slides')}{/if}
+{#if k === 'Logo strip'}
+  {@render toggle('marquee', 'Move the logos')}
+  {#if o.marquee}<small>Visitors can stop it. It stays still for people who prefer less motion.</small>{/if}
+{/if}
+{#if k === 'Gallery'}
+  {@render toggle('zoom', 'Open pictures full screen')}
+  {#if o.zoom}<small>Works for entries with a picture from your library.</small>{/if}
+{/if}
+{#if k === 'Pricing'}
+  <label>
+    Highlighted plan<select
+      value={o.pick ?? ''}
+      onchange={(e) => patch({ pick: e.currentTarget.value === '' ? undefined : +e.currentTarget.value })}
+    >
+      <option value="">None</option>
+      {#each items as item, i (i)}<option value={i}>{item.label || 'Plan ' + (i + 1)}</option>{/each}
+    </select>
+  </label>
+  {#if o.pick !== undefined}<label>
+      Words on it<input
+        maxlength="40"
+        placeholder="Most popular"
+        value={o.tag ?? ''}
+        onchange={(e) => patch({ tag: e.currentTarget.value.trim() || undefined })}
+      />
+    </label>{/if}
+{/if}
+{#if k === 'Comparison table'}<label>
+    Columns, one per line<textarea
+      rows="3"
+      value={(o.heads ?? []).join('\n')}
+      onchange={(e) => {
+        const heads = lines(e.currentTarget.value).filter(Boolean).slice(0, 5);
+        if (heads.length) patch({ heads: heads.map((h) => h.slice(0, 60)) });
+        e.currentTarget.value = (o.heads ?? []).join('\n');
+      }}></textarea>
+  </label>{/if}
 {#if repeatable.includes(k)}
-  {#if !(k === 'Carousel' && fresh)}<label>
+  {#if !(k === 'Carousel' && fresh) && !['Comparison table', 'Timeline', 'Before and after'].includes(k)}<label>
       Layout<select value={o.layout ?? 'Grid'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
         <option>Grid</option><option>Stack</option>
       </select>
@@ -139,19 +206,19 @@
         />
       </label>
       <label>
-        Details<textarea
+        {details[k] ?? 'Details'}<textarea
           maxlength="2000"
           value={item.detail}
           onchange={(e) => edit(i, { detail: e.currentTarget.value })}></textarea>
       </label>
-      {#if !['Tabs', 'FAQ', 'Accordion'].includes(k) && (k !== 'Carousel' || fresh)}<label>
+      {#if !['Tabs', 'FAQ', 'Accordion', 'Comparison table', 'Before and after'].includes(k) && (k !== 'Carousel' || fresh)}<label>
           Link (HTTPS)<input
             type="url"
             value={item.url}
             onchange={(e) => edit(i, { url: e.currentTarget.value })}
           />
         </label>{/if}
-      {#if !['Tabs', 'FAQ', 'Accordion', 'Social links'].includes(k)}
+      {#if !['Tabs', 'FAQ', 'Accordion', 'Social links', 'Comparison table', 'Timeline'].includes(k)}
         <button onclick={() => media(i)}>Choose image</button>{#if item.image}<button
             onclick={() => edit(i, { image: '' })}
           >
@@ -161,12 +228,12 @@
       <button disabled={i === items.length - 1} aria-label="Move entry down" onclick={() => move(i, i + 1)}>
         <Icon name="chevron-down" size={16} />
       </button>
-      <button onclick={() => patch({ entries: items.filter((_, j) => j !== i) })}>Remove entry</button>
+      {#if !pair}<button onclick={() => patch({ entries: items.filter((_, j) => j !== i) })}>Remove entry</button>{/if}
     </details>
   {/each}
-  <button disabled={items.length >= 24} onclick={() => patch({ entries: [...items, entry()] })}>
-    Add entry
-  </button>
+  {#if !pair}<button disabled={items.length >= 24} onclick={() => patch({ entries: [...items, entry()] })}>
+      Add entry
+    </button>{/if}
 {/if}
 {#if ['Image', 'Hero', 'Logo', 'Author', 'Card', 'Carousel', 'Gallery'].includes(k)}
   {#if !['Gallery', 'Carousel'].includes(k)}<label>
@@ -220,6 +287,69 @@
     no cookies before that.
   </small>
 {/if}
+{#if k === 'Vimeo'}
+  <label>
+    Vimeo address<input
+      type="url"
+      placeholder="https://vimeo.com/"
+      value={o.url ?? ''}
+      onchange={(e) => patch({ url: e.currentTarget.value })}
+    />
+  </label>
+  {#if o.url && !vimeoVideo(o.url)}<p role="alert">Use the address of one Vimeo video.</p>{/if}
+  {@render shape()}
+  <small>Visitors see the cover first. Vimeo loads after they press play.</small>
+{/if}
+{#if k === 'Audio'}<label>
+    Audio file (HTTPS)<input type="url" value={o.url ?? ''} onchange={(e) => patch({ url: e.currentTarget.value })} />
+  </label>{/if}
+{#if k === 'Map'}
+  <label>
+    Map link or coordinates<input
+      placeholder="35.0116, 135.7681"
+      value={o.place ?? ''}
+      onchange={(e) => patch({ place: e.currentTarget.value.trim() || undefined })}
+    />
+  </label>
+  {@render shape()}
+  <small>
+    Paste a full Google Maps or OpenStreetMap link. Short links do not contain the place. The map loads from
+    OpenStreetMap after visitors press Show map.
+  </small>
+{/if}
+{#if k === 'Section menu'}
+  <small>With the new design it stays at the top while people scroll, and a flash banner on the page scrolls away.</small>
+  <fieldset>
+    <legend>Sections in the menu</legend>
+    {#each menuParts(page) as part (part.nodeId)}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={!o.omit?.includes(part.nodeId!)}
+          onchange={(e) => {
+            const rest = (o.omit ?? []).filter((id) => id !== part.nodeId);
+            patch({ omit: e.currentTarget.checked ? rest : [...rest, part.nodeId!] });
+          }}
+        />{part.heading}
+      </label>
+    {:else}<small>Add sections with a heading first.</small>{/each}
+  </fieldset>
+{/if}
+{#if k === 'Popup'}
+  <label>
+    Opens after (seconds)<input
+      type="number"
+      min="3"
+      max="120"
+      value={o.wait ?? 8}
+      onchange={(e) => patch({ wait: Math.min(120, Math.max(3, Math.round(+e.currentTarget.value) || 8)) })}
+    />
+  </label>
+  {@render time('from', 'Starts (your local time)')}
+  {@render time('until', 'Ends (your local time)')}
+  {@render comeback()}
+  <small>Choose who sees it under Animation, Show only if.</small>
+{/if}
 {#if k === 'Flash banner'}
   <strong>When it shows</strong>
   {@render time('from', 'Starts (your local time)')}
@@ -241,19 +371,7 @@
     {/each}
   </fieldset>
   {@render toggle('dismiss', 'Visitors can close it')}
-  {#if o.dismiss}<label>
-      After closing, show it again<select
-        value={o.again ?? 7}
-        onchange={(e) => patch({ again: +e.currentTarget.value })}
-      >
-        <option value={0}>On the next visit</option>
-        <option value={1}>After 1 day</option>
-        <option value={7}>After 7 days</option>
-        <option value={30}>After 30 days</option>
-        <option value={365}>After 1 year</option>
-      </select>
-    </label>
-    <small>A changed message shows again to everyone.</small>{/if}
+  {#if o.dismiss}{@render comeback()}{/if}
   {#if fresh}{@render toggle('stick', 'Keep it at the top while scrolling')}{/if}
 {/if}
 {#if k === 'Countdown'}<label>
