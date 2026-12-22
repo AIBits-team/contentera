@@ -351,7 +351,7 @@ impl CapabilityRegistry {
                     self.host
                         .start_job(who, job)
                         .await
-                        .map(|t| (Invoked::Task(t), None))
+                        .map(|t| (Invoked::Task(Box::new(t)), None))
                 }
             }
             Err(e) => Err(e),
@@ -467,7 +467,7 @@ pub enum Invoked {
     /// A result (data, or the outcome of a proposal).
     Data(Value),
     /// A job was started; the work happens on a worker.
-    Task(JobState),
+    Task(Box<JobState>),
 }
 
 impl Invoked {
