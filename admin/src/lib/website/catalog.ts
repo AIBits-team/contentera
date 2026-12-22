@@ -12,9 +12,10 @@ export const groups = {
     'Button',
     'Button group'
   ],
-  Media: ['Image', 'Gallery', 'Carousel', 'Video', 'Caption'],
+  Media: ['Image', 'Gallery', 'Carousel', 'Video', 'YouTube', 'Caption'],
   Marketing: [
     'Hero',
+    'Flash banner',
     'Features',
     'Logo strip',
     'Testimonials',
@@ -121,7 +122,48 @@ export type Options = {
   shared?: string;
   revision?: number;
   override?: boolean;
+  variant?: (typeof heroes)[number];
+  shade?: number;
+  columns?: number;
+  autoplay?: boolean;
+  every?: number;
+  loop?: boolean;
+  ratio?: (typeof ratios)[number];
+  from?: string;
+  until?: string;
+  countdown?: boolean;
+  dismiss?: boolean;
+  again?: number;
+  stick?: boolean;
+  hide?: (typeof screens)[number][];
 };
+export const heroes = ['split', 'reverse', 'center', 'cover'] as const;
+export const ratios = ['16:9', '4:3', '1:1', '9:16'] as const;
+export const screens = ['Phone', 'Tablet', 'Desktop'] as const;
+/** Days until a closed message returns. 0 means the next visit. */
+export const returns = [0, 1, 7, 30, 365] as const;
+/** Settings that editors before document version 10 would drop on save. */
+const recent = [
+  'variant',
+  'shade',
+  'columns',
+  'autoplay',
+  'every',
+  'loop',
+  'ratio',
+  'from',
+  'until',
+  'countdown',
+  'dismiss',
+  'again',
+  'stick',
+  'hide'
+] as const satisfies (keyof Options)[];
+export function isRecent(block: { kind: string; settings?: Options }) {
+  return (
+    ['YouTube', 'Flash banner'].includes(block.kind) || recent.some((k) => block.settings?.[k] !== undefined)
+  );
+}
 export function entry(label = 'New item', detail = ''): Entry {
   return { label, detail, url: '', image: '' };
 }
@@ -178,6 +220,7 @@ export function initial(kind: string): Options | undefined {
       success: 'Thank you. Your response was received.'
     };
   if (kind === 'Spacer') return { size: 32 };
+  if (kind === 'Flash banner') return { dismiss: true };
   return undefined;
 }
 function object(v: unknown) {
@@ -226,6 +269,15 @@ export function contrast(a: string, b: string) {
     y = lum(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
+function oneOf<T extends string | number>(v: unknown, choices: readonly T[], message: string): T {
+  if (!choices.includes(v as T)) throw Error(message);
+  return v as T;
+}
+function moment(v: unknown, message: string) {
+  const date = string(v, 40);
+  if (date && !Number.isFinite(Date.parse(date))) throw Error(message);
+  return date;
+}
 function https(v: unknown) {
   const url = string(v ?? '', 2048).trim();
   if (url && (!/^https:\/\//i.test(url) || !URL.canParse(url))) throw Error('Enter a full HTTPS address.');
@@ -258,14 +310,31 @@ export function options(raw: unknown): Options {
   if (d.revision !== undefined) out.revision = integer(d.revision, 1, 100000);
   if (d.override === true) out.override = true;
   if (d.deadline !== undefined) {
-    const date = string(d.deadline, 40);
-    if (date && !Number.isFinite(Date.parse(date))) throw Error('Choose an end date.');
-    out.deadline = date;
+    out.deadline = moment(d.deadline, 'Choose an end date.');
   }
   if (d.layout !== undefined) {
     if (!['Grid', 'Stack', 'Wide', 'Contain'].includes(String(d.layout)))
       throw Error('Invalid widget style.');
     out.layout = string(d.layout, 12);
+  }
+  if (d.variant !== undefined) out.variant = oneOf(d.variant, heroes, 'Choose a banner style.');
+  if (d.ratio !== undefined) out.ratio = oneOf(d.ratio, ratios, 'Choose a video shape.');
+  if (d.again !== undefined) out.again = oneOf(d.again, returns, 'Choose when the message returns.');
+  // White text stays readable on any photo from 55% upwards.
+  if (d.shade !== undefined) out.shade = integer(d.shade, 55, 95);
+  if (d.columns !== undefined) out.columns = integer(d.columns, 1, 3);
+  if (d.every !== undefined) out.every = integer(d.every, 3, 15);
+  for (const key of ['autoplay', 'loop', 'countdown', 'dismiss', 'stick'] as const)
+    if (d[key] === true) out[key] = true;
+  for (const key of ['from', 'until'] as const)
+    if (d[key]) out[key] = moment(d[key], 'Choose a valid date.');
+  if (out.from && out.until && Date.parse(out.until) <= Date.parse(out.from))
+    throw Error('Choose an end date after the start date.');
+  if (d.hide !== undefined) {
+    if (!Array.isArray(d.hide)) throw Error('Choose screens to hide this on.');
+    const hide = screens.filter((s) => (d.hide as unknown[]).includes(s));
+    if (hide.length === screens.length) throw Error('Keep this visible on at least one screen size.');
+    if (hide.length) out.hide = hide;
   }
   return out;
 }

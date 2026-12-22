@@ -36,7 +36,7 @@ walks.example.org {
     root * /srv/contentera/sites/kyoto-vps/current
     encode gzip zstd
     try_files {path} {path}/index.html
-    @assets path /img-* /icon-* /font-* /studio-*
+    @assets path_regexp ^/(img|icon|font|site|studio)-[a-f0-9]+\.[a-z0-9]+$
     header @assets Cache-Control "public, max-age=31536000, immutable"
     handle_errors {
         header Cache-Control no-cache
@@ -71,6 +71,14 @@ Set these in Website Studio under **Theme → Search and sharing**. Each page ge
 Unknown addresses show a page with the website's own header, footer and theme. Create a page with the path `/404` to replace it.
 
 Run `pnpm test:render` followed by `pnpm audit:site` from admin with Chrome installed. The audit starts the starter site on a temporary port and checks mobile home and guides pages. These are lab measurements, separate from field performance on real websites.
+
+## Slides, players and flash banners
+
+Pages with a carousel (new design), a YouTube video, an autoplaying video or a flash banner load `site-*.js`, about 2 KB compressed, instead of the full Studio runtime. Without scripts, slides still scroll, the YouTube cover links to YouTube, videos keep their controls and banners follow the dates known at build time.
+
+YouTube is contacted only after a visitor presses play, through youtube-nocookie.com. If your own server sends a Content Security Policy, allow `frame-src https://www.youtube-nocookie.com`. Local delivery already does.
+
+Flash banner dates are checked in the browser, so a banner starts and ends on time without a new release. A closed banner is remembered in the visitor's browser storage. The text of a scheduled banner is part of the public page before it starts, so keep secrets out of it.
 
 ## Fonts
 

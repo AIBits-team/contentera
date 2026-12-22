@@ -10,6 +10,9 @@ import { fontAssets } from './fonts.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
+const small = await readFile(new URL('../build-render/site.js', import.meta.url), 'utf8');
+const smallName = named('site', small, 'js');
+const smallFile = { [smallName]: Buffer.from(small).toString('base64') };
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
 const fontDir = new URL('../build-render/fonts/', import.meta.url);
@@ -65,7 +68,7 @@ async function build(doc, previewPath) {
     tree.missing = null;
   }
   const data = { images: Object.create(null), stories: [], tables: await loadFeeds(tree, get) };
-  const found = { ...drawn };
+  const found = { ...drawn, ...smallFile };
   const use = ({ files, ...rest }) => {
     Object.assign(found, files);
     return rest;
@@ -106,6 +109,7 @@ async function build(doc, previewPath) {
     const path = p.props.page.path;
     const key = keyOf([
       asset,
+      smallName,
       p.props,
       tree.seo,
       data.icon,
@@ -115,16 +119,17 @@ async function build(doc, previewPath) {
       p.stories ? data.stories : null,
       p.bindings.map((b) => data.tables[JSON.stringify(b)])
     ]);
-    const cached = previewPath === undefined && !p.nodes.some((n) => n.kind === 'Countdown');
+    const cached = previewPath === undefined && !p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind));
     files[path] =
-      (cached && pageCache.get(key)) || linked(compile({ ...tree, pages: [p] }, data, asset, faces)[path]);
+      (cached && pageCache.get(key)) ||
+      linked(compile({ ...tree, pages: [p] }, data, asset, faces, smallName)[path]);
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
     if (cached) pageCache.set(key, files[path]);
   }
   const extras = {};
   if (tree.missing) {
-    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, faces));
+    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, faces, smallName));
     // A page the owner made at /404 replaces the built-in one.
     Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
   }
@@ -165,7 +170,7 @@ const hosting = new Hosting(
   process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
 );
 const policy =
-  "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // Keys are immutable release objects. Old variants become collectible on activation.
 const variants = new WeakMap();
 const compress = promisify(gzip);
@@ -230,8 +235,8 @@ export const live = createServer(async (req, res) => {
       const bytes = Buffer.from(file, 'base64');
       const type = name.split('.').pop();
       res.setHeader('Content-Type', types[type]);
-      // Drawings are text, so they compress well. The other files are compressed already.
-      if (type === 'svg') return await serve(req, res, release ?? sample, path, bytes.toString(), true);
+      // Drawings and scripts are text, so they compress well. The other files are compressed already.
+      if (['svg', 'js'].includes(type)) return await serve(req, res, release ?? sample, path, bytes.toString(), true);
       res.setHeader('Content-Length', bytes.length);
       // The name is a digest of the file, so it never changes.
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

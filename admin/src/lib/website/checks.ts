@@ -47,6 +47,8 @@ export function diagnose(site: Site) {
           'Check the media library description or add alternative text here if the image is informative.',
           i
         );
+      if (['Video', 'YouTube'].includes(b.kind) && !b.settings?.url)
+        add('Accessibility', 'Add a video address, or remove this empty player.', i);
       if (b.kind === 'Button' && b.action === undefined && !b.buttons?.length)
         add('Accessibility', 'Choose a destination for this button.', i);
       for (const device of devices) {

@@ -106,7 +106,12 @@ const bars = ['Header', 'Menu', 'Logo', 'Breadcrumbs'];
 export function band(grid: Grid, blocks: Block[]): Band {
   const kinds = blocks.map((b) => b.kind as string);
   const only = (...allowed: string[]) => kinds.length > 0 && kinds.every((k) => allowed.includes(k));
-  const auto: Band = only(...bars)
+  const covered = blocks.length === 1 && blocks[0].kind === 'Hero' && blocks[0].settings?.variant === 'cover';
+  const auto: Band = covered
+    ? { tone: 'surface', space: 'none', full: true }
+    : only('Flash banner')
+      ? { tone: 'accent', space: 'none' }
+      : only(...bars)
     ? { tone: 'paper', space: 'none' }
     : only('Footer', 'Social links')
       ? { tone: 'surface', space: 'small' }

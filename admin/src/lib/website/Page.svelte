@@ -94,6 +94,8 @@
   const titleIndex = $derived(
     page.blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image')
   );
+  // The first large picture near the top decides how fast a page feels, so it never waits.
+  const firstPicture = $derived(page.blocks.slice(0, 4).findIndex((b) => b.kind === 'Hero' || b.kind === 'Image'));
   const owned = $derived(page.blocks.map((b) => b.action));
   let over = $state('');
   function zone(node: HTMLElement, data: { cell: Cell; at?: number; key: string }) {
@@ -179,6 +181,13 @@
     })
   );
   const hasNav = $derived(page.blocks.some((b) => nav.includes(b.kind)));
+  /** Hero styles belong to the new design. Earlier websites keep one style. */
+  const hero = (b: Block) => (fresh && b.kind === 'Hero' ? (b.settings?.variant ?? 'split') : '');
+  function surface(b: Block) {
+    if (hero(b) === 'cover') return paint(palette(t, { image: 'cover' }));
+    if (!fresh) return 'background:' + bg(b) + ';color:' + (theme && bg(b) === t.paper ? t.ink : ink(bg(b)));
+    return b.settings?.override ? paint(palette(t, { tone: 'custom', color: b.color })) : undefined;
+  }
   function bg(b: Block) {
     return theme && !b.settings?.override && b.color === '#ffffff' ? t.paper : b.color;
   }
@@ -322,13 +331,12 @@
                 : undefined}
               style:--phone-ink={b.responsive?.Phone?.ink}
               class:hero={b.kind === 'Hero'}
-              style:background={fresh ? undefined : bg(b)}
-              style={fresh && b.settings?.override
-                ? paint(palette(t, { tone: 'custom', color: b.color }))
-                : undefined}
+              class:reverse={hero(b) === 'reverse'}
+              class:center={hero(b) === 'center'}
+              class:poster={hero(b) === 'cover'}
+              style={surface(b)}
               style:--focus={(b.settings?.focus ?? 50) + '%'}
               style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
-              style:color={fresh ? undefined : theme && bg(b) === t.paper ? t.ink : ink(bg(b))}
             >
               {#if active === i && toolbar}{@render toolbar()}{/if}
               <div class="inside" class:compact={b.kind === 'Image'}>
@@ -433,13 +441,16 @@
                       class="cover"
                       src={img.src}
                       srcset={img.srcset}
-                      sizes={img.srcset && (b.kind === 'Hero' ? '(max-width:700px) 100vw, 50vw' : '100vw')}
-                      loading={img.srcset && i > 1 ? 'lazy' : undefined}
-                      fetchpriority={img.srcset && i < 2 ? 'high' : undefined}
+                      sizes={img.srcset && (b.kind === 'Hero' && !['center', 'cover'].includes(hero(b))
+                        ? '(max-width:700px) 100vw, 50vw'
+                        : '100vw')}
+                      loading={img.srcset && i !== firstPicture ? 'lazy' : undefined}
+                      fetchpriority={img.srcset && i === firstPicture ? 'high' : undefined}
                       alt={b.settings?.alt || img.alt}
                     />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
                 {:else if fresh}<div class="cover"><Art n={index + i} label={b.settings?.alt} /></div>
                 {:else}<img class="cover" src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
+                {#if hero(b) === 'cover'}<div class="veil" style:opacity={(b.settings?.shade ?? 55) / 100}></div>{/if}
               {/if}
             </section>
           {/each}
@@ -1071,6 +1082,77 @@
     border-radius: var(--round);
     overflow: hidden;
   }
+  .fresh .reverse .inside {
+    order: 2;
+  }
+  .fresh .center {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    --alignment: center;
+  }
+  .fresh .center .inside {
+    text-align: center;
+  }
+  .fresh .center .copy {
+    margin-inline: auto;
+    max-width: 56ch;
+  }
+  .fresh .center .cover {
+    aspect-ratio: 21/9;
+  }
+  .fresh .poster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    min-height: clamp(440px, 46cqw, 720px);
+    overflow: hidden;
+    background: #000 !important;
+  }
+  .fresh .poster .inside {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: calc(var(--width) + 2 * var(--edge));
+    margin-inline: auto;
+    padding: var(--inner, clamp(56px, 9cqw, 120px) var(--edge));
+  }
+  .fresh .poster .cover,
+  .veil {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    border-radius: 0;
+  }
+  .veil {
+    background: #000;
+  }
+  /* A banner that is over, closed or meant for another screen leaves no gap. */
+  .site:not(.editing) section:has(:global(.promo:is([hidden], [data-closed]))) {
+    display: none;
+  }
+  @container website (max-width:560px) {
+    .site:not(.editing) section:has(:global(.promo.no-phone)) {
+      display: none;
+    }
+  }
+  @container website (min-width:560.02px) and (max-width:900px) {
+    .site:not(.editing) section:has(:global(.promo.no-tablet)) {
+      display: none;
+    }
+  }
+  @container website (min-width:900.02px) {
+    .site:not(.editing) section:has(:global(.promo.no-desktop)) {
+      display: none;
+    }
+  }
+  .fresh:not(.editing) > .band:has(:global(.promo.stick)) {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+  }
   .fresh .compact + .cover {
     aspect-ratio: 3/2;
   }
@@ -1125,6 +1207,18 @@
     .fresh .hero .inside,
     .fresh .inside {
       padding: var(--inner, 0);
+    }
+    .fresh .reverse {
+      flex-direction: column-reverse;
+    }
+    .fresh .poster {
+      justify-content: center;
+    }
+    .fresh .poster .inside {
+      padding: var(--inner, 64px var(--edge));
+    }
+    .fresh .center .cover {
+      aspect-ratio: 4/3;
     }
     .fresh .cover {
       height: auto;
