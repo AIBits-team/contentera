@@ -109,6 +109,8 @@ export function band(grid: Grid, blocks: Block[]): Band {
   const covered = blocks.length === 1 && blocks[0].kind === 'Hero' && blocks[0].settings?.variant === 'cover';
   const auto: Band = covered
     ? { tone: 'surface', space: 'none', full: true }
+    : only('Popup', 'Floating button', 'Section menu')
+      ? { tone: 'paper', space: 'none' }
     : only('Flash banner')
       ? { tone: 'accent', space: 'none' }
       : only(...bars)

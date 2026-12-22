@@ -1,5 +1,6 @@
+import { parsePlace } from './places';
 export const groups = {
-  Navigation: ['Header', 'Logo', 'Menu', 'Breadcrumbs', 'Footer', 'Social links'],
+  Navigation: ['Header', 'Logo', 'Menu', 'Breadcrumbs', 'Section menu', 'Footer', 'Social links'],
   Basics: [
     'Heading',
     'Text',
@@ -12,7 +13,7 @@ export const groups = {
     'Button',
     'Button group'
   ],
-  Media: ['Image', 'Gallery', 'Carousel', 'Video', 'YouTube', 'Caption'],
+  Media: ['Image', 'Gallery', 'Carousel', 'Video', 'YouTube', 'Vimeo', 'Audio', 'Before and after', 'Map', 'Caption'],
   Marketing: [
     'Hero',
     'Flash banner',
@@ -21,9 +22,14 @@ export const groups = {
     'Testimonials',
     'Stats',
     'Pricing',
+    'Comparison table',
+    'Team',
+    'Timeline',
     'FAQ',
     'Call to action',
-    'Newsletter'
+    'Newsletter',
+    'Popup',
+    'Floating button'
   ],
   Content: [
     'Articles',
@@ -50,6 +56,10 @@ export const repeatable = [
   'Testimonials',
   'Stats',
   'Pricing',
+  'Comparison table',
+  'Team',
+  'Timeline',
+  'Before and after',
   'FAQ',
   'Tabs',
   'Accordion'
@@ -136,6 +146,19 @@ export type Options = {
   again?: number;
   stick?: boolean;
   hide?: (typeof screens)[number][];
+  /** Column titles of a comparison table. */
+  heads?: string[];
+  /** The highlighted plan, and the words on it. */
+  pick?: number;
+  tag?: string;
+  slides?: boolean;
+  marquee?: boolean;
+  zoom?: boolean;
+  /** Seconds before a popup opens. */
+  wait?: number;
+  place?: string;
+  /** Widgets that a section menu leaves out. */
+  omit?: string[];
 };
 export const heroes = ['split', 'reverse', 'center', 'cover'] as const;
 export const ratios = ['16:9', '4:3', '1:1', '9:16'] as const;
@@ -163,6 +186,23 @@ export function isRecent(block: { kind: string; settings?: Options }) {
   return (
     ['YouTube', 'Flash banner'].includes(block.kind) || recent.some((k) => block.settings?.[k] !== undefined)
   );
+}
+/** Added in document version 12. */
+const latest = ['heads', 'pick', 'tag', 'slides', 'marquee', 'zoom', 'wait', 'place', 'omit'] as const satisfies (keyof Options)[];
+export const added = [
+  'Vimeo',
+  'Audio',
+  'Before and after',
+  'Map',
+  'Comparison table',
+  'Team',
+  'Timeline',
+  'Popup',
+  'Floating button',
+  'Section menu'
+];
+export function isLatest(block: { kind: string; settings?: Options }) {
+  return added.includes(block.kind) || latest.some((k) => block.settings?.[k] !== undefined);
 }
 export function entry(label = 'New item', detail = ''): Entry {
   return { label, detail, url: '', image: '' };
@@ -194,11 +234,28 @@ const examples: Record<string, string[][]> = {
   'Social links': [['Website', '']],
   'Logo strip': [['North'], ['Studio'], ['West']],
   Gallery: [['Morning'], ['Afternoon'], ['Evening']],
-  Carousel: [['Kyoto'], ['Osaka'], ['Nara']]
+  Carousel: [['Kyoto'], ['Osaka'], ['Nara']],
+  'Comparison table': [
+    ['Guided walks', 'yes\nyes'],
+    ['Private guide', 'no\nyes'],
+    ['Group size', '12 people\n4 people']
+  ],
+  Team: [
+    ['Mika', 'Founder\nPlans every route on foot.'],
+    ['Daniel', 'Guide\nKnows the best tea rooms.'],
+    ['Aiko', 'Guest care\nAnswers within a day.']
+  ],
+  Timeline: [
+    ['2019', 'First walk\nSix guests and one umbrella.'],
+    ['2022', 'A studio of our own\nWe opened near the river.'],
+    ['Today', 'Twelve routes\nAll led by people who live here.']
+  ],
+  'Before and after': [['Before'], ['After']]
 };
 export function initial(kind: string): Options | undefined {
   if (repeatable.includes(kind))
     return {
+      ...(kind === 'Comparison table' ? { heads: ['Classic', 'Private'] } : {}),
       entries: (
         examples[kind] ?? [
           ['Overview', 'Start here.'],
@@ -221,6 +278,7 @@ export function initial(kind: string): Options | undefined {
     };
   if (kind === 'Spacer') return { size: 32 };
   if (kind === 'Flash banner') return { dismiss: true };
+  if (kind === 'Popup') return { wait: 8, again: 7 };
   return undefined;
 }
 function object(v: unknown) {
@@ -324,12 +382,28 @@ export function options(raw: unknown): Options {
   if (d.shade !== undefined) out.shade = integer(d.shade, 55, 95);
   if (d.columns !== undefined) out.columns = integer(d.columns, 1, 3);
   if (d.every !== undefined) out.every = integer(d.every, 3, 15);
-  for (const key of ['autoplay', 'loop', 'countdown', 'dismiss', 'stick'] as const)
+  for (const key of ['autoplay', 'loop', 'countdown', 'dismiss', 'stick', 'slides', 'marquee', 'zoom'] as const)
     if (d[key] === true) out[key] = true;
   for (const key of ['from', 'until'] as const)
     if (d[key]) out[key] = moment(d[key], 'Choose a valid date.');
   if (out.from && out.until && Date.parse(out.until) <= Date.parse(out.from))
     throw Error('Choose an end date after the start date.');
+  if (d.heads !== undefined) {
+    if (!Array.isArray(d.heads) || !d.heads.length || d.heads.length > 5) throw Error('Use 1 to 5 columns.');
+    out.heads = d.heads.map((h) => string(h, 60));
+  }
+  if (d.pick !== undefined) out.pick = integer(d.pick, 0, 23);
+  if (d.tag !== undefined) out.tag = string(d.tag, 40);
+  if (d.wait !== undefined) out.wait = integer(d.wait, 3, 120);
+  if (d.place) {
+    out.place = string(d.place, 2048);
+    if (!parsePlace(out.place)) throw Error('Paste a map link, or type a latitude and longitude.');
+  }
+  if (d.omit !== undefined) {
+    if (!Array.isArray(d.omit) || d.omit.length > 120) throw Error('Choose sections for the menu.');
+    const omit = d.omit.filter((v): v is string => typeof v === 'string' && /^[a-z0-9_-]{1,90}$/i.test(v));
+    if (omit.length) out.omit = omit;
+  }
   if (d.hide !== undefined) {
     if (!Array.isArray(d.hide)) throw Error('Choose screens to hide this on.');
     const hide = screens.filter((s) => (d.hide as unknown[]).includes(s));
