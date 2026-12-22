@@ -356,6 +356,8 @@ pub struct ServerOptions {
     /// NATS JetStream for the change events (`CONTENTERA_NATS_URL`, ADR-028).
     /// `None`: no events are written or published.
     pub nats: Option<crate::events::NatsSettings>,
+    /// Long jobs (`CONTENTERA_JOBS_*`, `CONTENTERA_NATS_JOBS_*`, ADR-031).
+    pub jobs: crate::jobs::JobSettings,
 }
 
 /// Default of [`ServerOptions::hybrid_repair_interval`].
@@ -382,6 +384,7 @@ impl ServerOptions {
             mcp_db: McpDatabase::default(),
             valkey: None,
             nats: None,
+            jobs: crate::jobs::JobSettings::default(),
         }
     }
 
@@ -501,6 +504,7 @@ impl ServerOptions {
             mcp_db: McpDatabase::from_lookup(&get)?,
             valkey: crate::valkey::ValkeySettings::from_lookup(&get)?,
             nats: crate::events::NatsSettings::from_lookup(&get)?,
+            jobs: crate::jobs::JobSettings::from_lookup(&get)?,
         })
     }
 }

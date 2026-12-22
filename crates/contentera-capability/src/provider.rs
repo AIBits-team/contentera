@@ -41,6 +41,31 @@ pub enum Outcome {
         reason: String,
         ops: Vec<ChangeOp>,
     },
+    /// A long job (only for [`crate::Effect::Job`] capabilities): the
+    /// arguments were checked and `input` is what
+    /// [`CapabilityProvider::run_job`] gets later, on a `worker` node. The
+    /// registry stores it as a job and answers with a task handle.
+    Job {
+        /// Shown to the caller while the job runs.
+        title: String,
+        input: Value,
+    },
+}
+
+/// What a finished job produced.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobOutcome {
+    /// A read result (nothing to write).
+    Data(Value),
+    /// Writes. The registry proposes them as one change set per
+    /// [`contentera_changeset::MAX_OPS`] operations, each with an id
+    /// fixed by the job, so a job that is run again after its worker died
+    /// finds its change sets instead of proposing them twice.
+    Propose {
+        title: String,
+        reason: String,
+        ops: Vec<ChangeOp>,
+    },
 }
 
 #[async_trait::async_trait]
@@ -66,4 +91,20 @@ pub trait CapabilityProvider: Send + Sync + 'static {
         name: &CapabilityName,
         args: Value,
     ) -> Result<Outcome, ToolError>;
+
+    /// Do the work of a job this provider started ([`Outcome::Job`]), on a
+    /// `worker` node, as the caller who started it. Like `invoke` it reads
+    /// through [`InvokeCx::reads`] and never writes: writes come back as
+    /// [`JobOutcome::Propose`]. It may run more than once for one job (a
+    /// worker that died is replaced), so it must not depend on running once.
+    async fn run_job(
+        &self,
+        _cx: &InvokeCx<'_>,
+        name: &CapabilityName,
+        _input: Value,
+    ) -> Result<JobOutcome, ToolError> {
+        Err(ToolError::not_supported(format!(
+            "{name} does not run as a job"
+        )))
+    }
 }

@@ -18,6 +18,7 @@ pub mod extract;
 pub mod flex;
 pub mod graphql;
 pub mod idempotency;
+pub mod jobs;
 pub mod leader;
 pub mod mcp;
 pub mod metrics;
@@ -196,6 +197,7 @@ pub struct Node {
     _idempotency_purge: Task,
     _hybrid_repair: Task,
     _relay: Task,
+    _jobs: Task,
     _schema_events: Task,
     _policy_announcements: Option<cluster::PolicyListener>,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
@@ -379,6 +381,12 @@ impl Node {
                 opts.body_limit,
             )
             .with_role(role)
+            .with_jobs(std::sync::Arc::new(jobs::Jobs::new(
+                service.pool().clone(),
+                opts.jobs.clone(),
+                service.node_id().to_string(),
+                events.as_deref(),
+            )))
             .with_events(events.clone())
             .with_budgets(match (&valkey, &opts.valkey) {
                 (Some(v), Some(settings)) => {
@@ -495,6 +503,16 @@ impl Node {
                 },
             )
         }));
+        // Long jobs (ADR-031) run on the `all` and `worker` nodes: from the
+        // JetStream work queue when NATS is configured, and from the poll.
+        let job_runner = Task(maintenance.then(|| {
+            jobs::Runner {
+                jobs: state.jobs.clone(),
+                registry: mcp::registry(&state),
+                changesets: changesets.clone(),
+            }
+            .spawn()
+        }));
         let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
         tracing::info!(role = role.as_str(), "node role");
         Ok(Node {
@@ -513,6 +531,7 @@ impl Node {
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
             _relay: relay,
+            _jobs: job_runner,
             _schema_events: schema_events,
             _policy_announcements: policy_announcements,
             _omni_worker: omni_worker,
@@ -578,6 +597,7 @@ impl Node {
             _idempotency_purge: idempotency_purge,
             _hybrid_repair: hybrid_repair,
             _relay: relay,
+            _jobs: job_runner,
             _schema_events: schema_events,
             _policy_announcements: policy_announcements,
             _omni_worker: mut omni_worker,
@@ -589,6 +609,9 @@ impl Node {
             let _ = tokio::time::timeout(left() / 4, v.quit()).await;
         }
         relay.stop().await;
+        // Jobs in flight stop here; their leases run out and another worker
+        // takes them over.
+        job_runner.stop().await;
         schema_events.stop().await;
         if let Some(l) = policy_announcements {
             let _ = tokio::time::timeout(left() / 4, l.stop()).await;
