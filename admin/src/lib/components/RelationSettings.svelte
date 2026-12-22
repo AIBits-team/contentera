@@ -74,7 +74,8 @@
           mode: collection.mode,
           fields: collection.fields,
           collections,
-          existing: relations.filter((r) => r !== saved).map((r) => r.name)
+          // By name: a background refresh replaces the objects while the form is open.
+          existing: relations.filter((r) => r.name !== saved?.name).map((r) => r.name)
         })[row.key]
       : undefined
   );

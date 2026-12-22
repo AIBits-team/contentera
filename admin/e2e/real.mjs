@@ -27,6 +27,7 @@ import { generatorFlow, websiteFlow } from './website.mjs';
 import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
+import { editModelFlow } from './edit-model.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -290,7 +291,6 @@ await step('agent budgets, MCP connection, eval reports and axe', async () => {
 await step('data model builder: create a collection with one field of every type (dry run, review, apply)', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
-  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByRole('link', { name: 'Advanced editor' }).click();
   await page.getByLabel('Collection name').fill('articles');
@@ -335,12 +335,18 @@ await step('the collection builder reports a duplicate collection as an error', 
   expect(/exist|conflict|already/i.test(await page.getByRole('alert').first().innerText()), 'conflict message');
 });
 
+await step('data model: change and delete existing fields and collections', async () => {
+  await portal('Developer');
+  await editModelFlow(page);
+});
+
 await step('data model page lists the new collection with its fields', async () => {
-  await page.goto(`${origin}/?manage=1`);
+  await page.goto(`${origin}/`);
   const card = page.getByTestId('collection').filter({ hasText: 'articles' });
   await card.waitFor();
-  const text = await card.innerText();
-  for (const f of ['title', 'slug', 'published_at', 'meta']) expect(text.includes(f), `field ${f} missing in: ${text}`);
+  // The cards show names as words, starting with a capital.
+  const text = (await card.innerText()).toLowerCase();
+  for (const f of ['title', 'slug', 'published at', 'meta']) expect(text.includes(f), `field ${f} missing in: ${text}`);
 });
 
 // 30 seeded items through the API (fast), plus the ones created in the UI below.

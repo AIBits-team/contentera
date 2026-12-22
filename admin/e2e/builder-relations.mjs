@@ -25,6 +25,7 @@ export async function builderRelationsFlow(page, o = {}) {
   const confirm = page.getByTestId('confirm-dialog-confirm');
 
   // A new collection with a many-to-one: the key field comes with it.
+  await page.getByRole('link', { name: 'Data model', exact: true }).click();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByRole('link', { name: 'Advanced editor' }).click();
   await checkAccessibility(page);
@@ -52,7 +53,6 @@ export async function builderRelationsFlow(page, o = {}) {
 
   // The data model lists the relation and marks the key field it manages.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
-  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const card = page.getByRole('region', { name: collection, exact: true });
   await card.waitFor();
   const panel = card.getByRole('region', { name: 'Relations of ' + collection });
@@ -119,6 +119,7 @@ async function contentSetupFlow(page, { target }) {
   const plus = (name) => page.getByLabel(`Connect ${name} to another collection`);
 
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByPlaceholder('Search templates').fill('zzz');
   await page.getByText('No template matches').waitFor();
   await page.getByPlaceholder('Search templates').fill('price');
@@ -183,11 +184,12 @@ async function contentSetupFlow(page, { target }) {
   await page.getByTestId('applied').waitFor();
   assert.equal(await page.getByRole('alert').count(), 0, 'the connection was refused');
   await checkAccessibility(page);
-  await page.getByRole('link', { name: 'Collections', exact: true }).click();
+  await page.getByRole('link', { name: 'Data model', exact: true }).click();
   await page.getByRole('region', { name: target, exact: true }).getByText('key of guided_products').waitFor();
 
   // One to one: the key is unique, and an entry shows the question as it was asked.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('link', { name: 'New collection' }).first().click();
   await button(/^Start from scratch/).click();
   await page.getByLabel('Collection name').fill('Guided profiles');
   await button('Add question').click();

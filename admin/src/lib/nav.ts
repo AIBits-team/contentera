@@ -24,7 +24,8 @@ export function loginUrl(path: string, search = ''): string {
 
 /** Is `href` the current page or a parent of it (for the active nav link)? */
 export function isActivePath(href: string, pathname: string): boolean {
-  if (href === '/') return pathname === '/';
+  // The data model lives at the root, and creating a collection is part of it.
+  if (href === '/') return pathname === '/' || pathname.startsWith('/collections/');
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -93,10 +94,7 @@ export const DEVELOPER_GROUPS: NavGroup[] = [
   },
   {
     title: 'Build',
-    links: [
-      { href: '/', label: 'Data model', icon: 'data-model' },
-      { href: '/collections/new', label: 'New collection', icon: 'add' }
-    ]
+    links: [{ href: '/', label: 'Data model', icon: 'data-model' }]
   },
   {
     title: 'Agents and MCP',

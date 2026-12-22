@@ -776,6 +776,9 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       unique: typeof b.unique === 'boolean' ? b.unique : old.unique,
       default: 'default' in b ? (b.default ?? null) : old.default
     };
+    const annotated = 'description' in b || 'agent_hint' in b;
+    if ('description' in b) next.description = annotation(b.description);
+    if ('agent_hint' in b) next.agent_hint = annotation(b.agent_hint);
     const err = validateField(next);
     if (err) return validation(err);
     if (owner) {
@@ -794,7 +797,10 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
       return validation(`'${next.name}' is already a relation of '${col.name}'`);
     }
     return change({
-      ops: planPatchFieldIn(col.name, col.mode, old, next),
+      ops: [
+        ...planPatchFieldIn(col.name, col.mode, old, next),
+        ...(annotated ? [planAnnotations(col.name, next.name)] : [])
+      ],
       dryRun,
       confirm,
       status: 200,

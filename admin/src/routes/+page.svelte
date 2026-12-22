@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
-  import NewField from '#lib/components/NewField.svelte';
-  let adding=$state('');
+  import CollectionEditor from '#lib/components/CollectionEditor.svelte';
+  import FieldEditor from '#lib/components/FieldEditor.svelte';
   import { tick } from 'svelte';
   import RelationshipMap from '#lib/components/RelationshipMap.svelte';
   import FlexSettings from '#lib/components/FlexSettings.svelte';
@@ -9,7 +9,7 @@
   import RelationSettings from '#lib/components/RelationSettings.svelte';
   import WorkflowSettings from '#lib/components/WorkflowSettings.svelte';
   import { Alert, Button, DataTable, EmptyState, PageHeader, Spinner, type Column } from '#lib/components/kit/index.ts';
-  import type { Collection } from '#lib/api/index.ts';
+  import type { Collection, Field } from '#lib/api/index.ts';
   import {
     canPromoteField,
     flexSummary,
@@ -19,12 +19,15 @@
     storageLabel,
     storageOf
   } from '#lib/collection-mode.ts';
+  import { FIELD_TYPE_LABELS, isManagedField } from '#lib/field-edit.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
 
+  /** The open editor: a field of the collection, a new field, or the collection itself. */
+  let editing = $state.raw<{ collection: Collection; field?: Field; whole?: boolean }>();
+  const stopEditing = () => (editing = undefined);
 
   let technical = $state(false);
-  const names:Record<string,string> = {string:'Short text',text:'Long text',uuid:'Identifier',timestamp:'Date and time',boolean:'Yes or no',integer:'Whole number',json:'Structured data'};
   let term = $state('');
   let mapping = $state(false);
   let focus = $state('');
@@ -50,23 +53,36 @@
     { key: 'unique', label: 'Unique' },
     { key: 'default', label: 'Default' }
   ];
+  const actions: Column = { key: 'actions', label: 'Actions', hideLabel: true };
 
   /** A hybrid collection also shows where the values of each field live (ADR-023). */
-  const columnsOf = (col: Collection): Column[] =>
-    modeOf(col) === 'hybrid' ? [...columns, { key: 'storage', label: 'Storage' }] : columns;
+  const columnsOf = (col: Collection): Column[] => [
+    ...columns,
+    ...(modeOf(col) === 'hybrid' ? [{ key: 'storage', label: 'Storage' }] : []),
+    ...(auth.isAdmin ? [actions] : [])
+  ];
 </script>
 
 <svelte:head>
   <title>Data model · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title="Data model" description="Choose a collection to explore its fields, or map how your content connects.">
+<PageHeader title="Data model" description="Change your collections and their fields, or map how your content connects.">
   {#snippet actions()}
     {#if auth.isAdmin}<Button href="/collections/new" variant="primary">New collection</Button>{/if}
   {/snippet}
 </PageHeader>
 
-{#if adding && auth.isAdmin}<NewField collection={adding} close={()=>adding=''}/>{/if}
+{#snippet editField(collection: Collection, field: Field)}
+  {#if auth.isAdmin && !isManagedField(collection, field.name)}
+    <Button size="sm" aria-label="Edit {field.name}" onclick={() => (editing = { collection, field })}>Edit</Button>
+  {/if}
+{/snippet}
+
+{#if editing && auth.isAdmin}
+  {#if editing.whole}<CollectionEditor collection={editing.collection} close={stopEditing} />
+  {:else}<FieldEditor collection={editing.collection} field={editing.field} close={stopEditing} />{/if}
+{/if}
 {#if live.schemaError}
   <Alert tone="danger">Could not load schema: {live.schemaError}</Alert>
 {/if}
@@ -118,9 +134,13 @@
           </div>
           <div class="field-actions">
             <a href="/content/{col.name}">Browse items</a>
-            {#if auth.isAdmin && modeOf(col)==='typed'}<button class="primary" onclick={()=>adding=col.name}><Icon name="add" size={16} />Add field</button>{/if}
+            {#if auth.isAdmin}
+              <Button aria-label="Edit collection {col.name}" onclick={() => (editing = { collection: col, whole: true })}>Edit collection</Button>
+              <Button variant="primary" onclick={() => (editing = { collection: col })}><Icon name="add" size={16} />Add field</Button>
+            {/if}
           </div>
         </div>
+        {#if col.description}<p class="muted">{col.description}</p>{/if}
         {#if hasFlexPart(col.mode)}<p class="muted" data-testid="flex-summary">{flexSummary(col)}</p>{/if}
         {#if auth.isAdmin}
           {#key JSON.stringify([col.id, col.name, col.workflow])}
@@ -138,10 +158,12 @@
               {@const owner=keyOwner(col,f.name)}
               <li>
                 <strong>{f.name.replaceAll('_',' ')}</strong>
-                <span>{names[f.type] ?? f.type}</span>
+                <span>{FIELD_TYPE_LABELS[f.type] ?? f.type}</span>
                 {#if owner}<small>key of {owner.name}</small>{/if}
                 {#if f.unique}<small>Unique</small>{/if}
                 {#if !f.nullable && f.default==null}<small>Required</small>{/if}
+                {#if !owner && isManagedField(col, f.name)}<small>Set by workflow</small>{/if}
+                {@render editField(col, f)}
               </li>
             {/each}
           </ul>
@@ -158,6 +180,7 @@
             {:else if c.key === 'storage'}
               {storageLabel(storageOf(f))}
               {#if auth.isAdmin && canPromoteField(col, f)}<PromoteField collection={col} field={f} />{/if}
+            {:else if c.key === 'actions'}{@render editField(col, f)}
             {:else}{f.default === null || f.default === undefined ? '–' : JSON.stringify(f.default)}{/if}
           {/snippet}
         </DataTable>
@@ -205,6 +228,7 @@
 .field-list li {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px;background:var(--surface-2);border-radius:var(--radius-2);overflow-wrap:anywhere;font-size:var(--text-sm)}
 .field-list strong {width:100%;font-size:var(--text-md);font-weight:var(--weight-medium)}
 .field-list strong::first-letter {text-transform:uppercase}
+.field-list li :global(button) {margin-left:auto}
 .field-list span {color:var(--text-muted)}
 .field-list small {background:var(--surface);color:var(--link);padding:4px 9px;border-radius:24px;font-size:var(--text-xs);font-weight:var(--weight-medium)}
 .field-actions{display:flex;gap:16px;align-items:center;flex-wrap:wrap}

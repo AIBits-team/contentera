@@ -656,7 +656,7 @@ describe('relation schema endpoints (ADR-019)', () => {
     expect(await code(admin.deleteField('books', 'author_id'))).toBe('422 validation_error');
     expect(await code(admin.updateField('books', 'author_id', { nullable: false }))).toBe('422 validation_error');
     expect(await code(admin.updateField('books', 'author_id', { type: 'string' }))).toBe('422 validation_error');
-    expect((await admin.updateField('books', 'author_id', { description: 'Who wrote it' })).plan).toEqual([]);
+    expect((await admin.updateField('books', 'author_id', { description: 'Who wrote it' })).plan.map((p) => p.op)).toEqual(['set_annotations']);
   });
 
   it('refuses to drop a targeted collection and to reuse a relation or inverse name', async () => {
