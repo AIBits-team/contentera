@@ -20,7 +20,7 @@ const plan = {
 const page = {
   headline: 'Wander Kyoto',
   intro: 'Walk with us',
-  width: 8,
+  style: 'cover',
   next: 'About',
   rows: [
     {
@@ -42,10 +42,12 @@ it('builds a linked, editable site without mutating earlier previews', async () 
   for (let i = 0; i < 3; i++) site = await generatePage('Kyoto', plan, site, i, signal, reply(page));
   expect(parseSite(site)).toEqual(site);
   expect(unreachable(site)).toEqual([]);
-  expect(site.pages[0].grids.map((g) => g.spans)).toEqual([[12], [8, 4], [4, 8], [12]]);
+  expect(site.pages[0].grids.map((g) => g.spans)).toEqual([[12], [12], [4, 8], [12]]);
   expect(site.pages[0].blocks[0]).toEqual(site.pages[1].blocks[0]);
   expect(site.pages[0].blocks.at(-1)?.settings?.shared).toBe('site-footer');
-  expect(site.pages[0].links[site.pages[0].blocks[2].action!].to).toBe(site.pages[2].id);
+  const hero = site.pages[0].blocks[1];
+  expect(hero.settings?.variant).toBe('cover');
+  expect(hero.buttons).toEqual([{ label: 'About', kind: 'page', to: site.pages[2].id }]);
   expect(base.pages[0].blocks).toHaveLength(1);
 });
 it('restricts model choices to the native presentation registry', () => {
@@ -87,4 +89,28 @@ it('retries only invalid output and never uses tools or applies a canceled respo
       }
     })
   ).rejects.toThrow();
+});
+it('uses the new widgets, backgrounds and animations within limits', () => {
+  const base = skeleton(plan).pages[0];
+  const list = (...labels: string[]) => labels.map((label) => ({ label, detail: 'yes\nno' }));
+  const rows = [
+    { background: 'ink', widgets: [{ kind: 'Stats', heading: 'Facts', entries: list('24') }] },
+    { background: 'accent', widgets: [{ kind: 'Timeline', heading: 'Steps', entries: list('One', 'Two') }] },
+    { background: 'url(x)', widgets: [{ kind: 'Pricing', heading: 'Plans', highlight: 1, entries: list('A', 'B') }] },
+    { widgets: [{ kind: 'Comparison table', heading: 'Compare', heads: ['A', 'B'], entries: list('Tea') }] }
+  ];
+  const built = composePage({ ...page, style: 'unknown', rows }, base, 'Brand');
+  const [, hero, stats, steps, plans, table] = built.blocks;
+  expect(hero.settings?.variant).toBe('split');
+  expect(built.grids.map((g) => g.band?.tone)).toEqual([undefined, undefined, 'ink', undefined, undefined, undefined, undefined]);
+  expect(stats.motions?.[0].effect).toBe('count');
+  expect(steps.motions?.[0]).toMatchObject({ effect: 'slide', when: 'view', stagger: 90 });
+  expect(plans.settings?.pick).toBe(1);
+  expect(table.settings?.heads).toEqual(['A', 'B']);
+  expect(table.motions).toBeUndefined();
+  const still = composePage({ ...page, motion: 'none', rows }, base, 'Brand');
+  expect(still.blocks.every((b) => !b.motions)).toBe(true);
+  expect(() =>
+    composePage({ ...page, rows: [{ widgets: [{ kind: 'Comparison table', heading: 'x', entries: list('Tea') }] }] }, base, 'B')
+  ).toThrow(/heads/);
 });

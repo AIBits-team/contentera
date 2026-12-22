@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { editableSite, starter, parseSite, section, unreachable, summary } from './site';
 import { design } from './visual';
+import { upgrade } from './upgrade';
 import { propose } from './assistant';
 import type { ModelAdapter } from '../agent/runner';
 
@@ -76,6 +77,36 @@ describe('Website Studio', () => {
     expect(next.pages[0].blocks[0].heading).toBe('Kyoto');
     expect(p.blocks[0].heading).not.toBe('Kyoto');
     await expect(propose(site, 'replace', scope, signal, reply(section('Text')))).rejects.toThrow();
+  });
+  it('changes one animation and adds pages with entries, header and footer', async () => {
+    const site = upgrade(starter(), 'Kyoto');
+    const home = site.pages[0];
+    const scope = { page: home.id, index: 1 };
+    const moved = await propose(site, 'x', scope, signal, reply({ motion: { effect: 'zoom', when: 'view' } }));
+    expect(moved.pages[0].blocks[1].motions).toEqual([{ effect: 'zoom', when: 'view', repeat: 'once' }]);
+    const still = await propose(moved, 'x', scope, signal, reply({ motion: 'none' }));
+    expect(still.pages[0].blocks[1].motions).toBeUndefined();
+    await expect(
+      propose(site, 'x', scope, signal, reply({ motion: { effect: 'parallax', when: 'click' } }))
+    ).rejects.toThrow();
+    const entries = [{ label: '2019', detail: 'First walk' }];
+    const next = await propose(
+      site,
+      'x',
+      null,
+      signal,
+      reply({
+        action: 'add',
+        name: 'Story',
+        path: '/our-story',
+        from: '/',
+        label: 'Story',
+        blocks: [section('Hero', 'Our story'), { kind: 'Timeline', heading: 'Years', entries }]
+      })
+    );
+    const added = next.pages.at(-1)!;
+    expect(added.blocks.map((b) => b.kind)).toEqual(['Header', 'Hero', 'Timeline', 'Footer']);
+    expect(added.blocks[2].settings?.entries?.[0].label).toBe('2019');
   });
   it('rejects destructive and malformed site proposals', async () => {
     const site = starter();

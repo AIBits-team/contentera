@@ -1,7 +1,8 @@
 import { localModel } from '../agent/local';
 import type { ModelAdapter } from '../agent/runner';
-import { contrast, defaults, fonts, groups, theme, type Theme } from './catalog';
-import { row, valid } from './grid';
+import { contrast, defaults, fonts, groups, heroes, theme, type Theme } from './catalog';
+import { row, valid, type Grid } from './grid';
+import { tones } from './look';
 import {
   makePage,
   parseSite,
@@ -23,7 +24,13 @@ const descriptions = {
   Features: 'Feature highlights',
   Accordion: 'Collapsible details',
   Tabs: 'Related topics',
-  Pricing: 'Plans and prices supplied by the user',
+  Pricing: 'Plans supplied by the user. Detail is the price, then one benefit per line. Optional "highlight": index of the best plan',
+  'Comparison table':
+    'Compare 2 to 4 options. "heads":["Option A","Option B"]. Entry label is the feature, detail has one line per column, yes or no where it fits',
+  Timeline: 'Steps or history. Entry label is the step or year, detail is a title, then one line of text',
+  Team: 'People supplied by the user. Label is the name, detail is the role, then one line about them',
+  'Logo strip': 'Names of clients or press supplied by the user',
+  'Call to action': 'One closing invitation as the last row of a page',
   Stats: 'Facts supplied by the user',
   Gallery: 'Illustrated gallery with captions',
   Carousel: 'Slides with captions',
@@ -172,7 +179,11 @@ export function planWebsite(brief: string, signal: AbortSignal, model = localMod
     model
   );
 }
-function content(raw: unknown): Block {
+const heads = (raw: unknown) => (Array.isArray(raw) ? raw.map((h) => clean(h, 60)).filter(Boolean).slice(0, 4) : []);
+export function eligibleEntries(kind: unknown) {
+  return eligible.some((v) => v.kind === kind && v.fields.includes('entries'));
+}
+export function content(raw: unknown): Block {
   const item = object(raw);
   const spec = eligible.find((v) => v.kind.toLowerCase() === clean(item.kind).toLowerCase());
   if (!spec) throw Error('Choose only a listed widget kind.');
@@ -181,15 +192,34 @@ function content(raw: unknown): Block {
   if (spec.fields.includes('entries')) {
     if (!Array.isArray(item.entries) || !item.entries.length || item.entries.length > 8)
       throw Error('Include 1–8 entries for ' + spec.kind);
-    block.settings = {
-      entries: item.entries.map((raw) => {
-        const e = object(raw);
-        return { label: required(e.label), detail: clean(e.detail, 1000), url: '', image: '' };
-      })
-    };
+    const entries = item.entries.map((raw) => {
+      const e = object(raw);
+      return { label: required(e.label), detail: clean(e.detail, 1000), url: '', image: '' };
+    });
+    block.settings = { entries };
+    if (spec.kind === 'Comparison table') {
+      const columns = heads(item.heads);
+      if (columns.length < 2) throw Error('Include 2–4 column titles in "heads" for Comparison table.');
+      block.settings.heads = columns;
+    }
+    const pick = item.highlight;
+    if (spec.kind === 'Pricing' && Number.isInteger(pick) && entries[Number(pick)]) block.settings.pick = Number(pick);
+    if (spec.kind === 'Testimonials' && entries.length > 2) Object.assign(block.settings, { slides: true, columns: 2 });
+    if (spec.kind === 'Gallery') block.settings.zoom = true;
+    if (spec.kind === 'Logo strip' && entries.length > 3) block.settings.marquee = true;
   } else if (!block.text) throw Error('Include widget text.');
   return block;
 }
+/** One entrance per element. Reading matter that visitors open or compare stays still. */
+function entrance(block: Block, effect: 'slide' | 'fade'): Block {
+  const once = { when: 'view', repeat: 'once' } as const;
+  if (block.kind === 'Stats') return { ...block, motions: [{ effect: 'count', ...once }] };
+  if (['FAQ', 'Accordion', 'Tabs', 'Comparison table', 'Carousel', 'Logo strip', 'Testimonials'].includes(block.kind))
+    return block;
+  const stagger = block.settings?.entries ? { stagger: 90 } : {};
+  return { ...block, motions: [{ effect, ...once, ...(effect === 'slide' ? { side: 'up' as const } : {}), ...stagger }] };
+}
+const strong = ['accent', 'ink'];
 export function composePage(input: unknown, base: WebPage, brand: string): WebPage {
   const data = object(input);
   const shared = (kind: 'Header' | 'Footer'): Block => ({
@@ -197,23 +227,19 @@ export function composePage(input: unknown, base: WebPage, brand: string): WebPa
     settings: { shared: 'site-' + kind.toLowerCase(), revision: 1 }
   });
   const blocks: Block[] = [shared('Header')];
-  const grids = [row([12], 1)];
-  const width = Number(data.width);
-  const left = Number.isInteger(width) && width >= 5 && width <= 8 ? width : 7;
-  const split = row([left, 12 - left]);
-  split.counts = [2, 1];
-  grids.push(split);
+  const grids: Grid[] = [row([12], 1), row([12], 1)];
   const target = clean(data.next).toLowerCase();
-  const action = Math.max(
-    0,
-    base.links.findIndex((l) => l.label.toLowerCase() === target)
-  );
-  blocks.push(
-    { ...section('Text', required(data.headline, 240)), text: required(data.intro, 1800) },
-    { ...section('Button'), action },
-    section('Image', base.name)
-  );
+  const next = base.links.find((l) => l.label.toLowerCase() === target) ?? base.links[0];
+  const variant = heroes.find((h) => h === clean(data.style).toLowerCase()) ?? 'split';
+  blocks.push({
+    ...section('Hero', required(data.headline, 240)),
+    text: required(data.intro, 1800),
+    settings: { variant },
+    ...(next ? { buttons: [{ label: next.label, kind: 'page', to: next.to }] } : {})
+  });
   if (!Array.isArray(data.rows) || !data.rows.length || data.rows.length > 6) throw Error('Use 1 to 6 rows.');
+  const motion = clean(data.motion).toLowerCase();
+  let last = '';
   for (const raw of data.rows) {
     const r = object(raw);
     if (!Array.isArray(r.widgets) || !r.widgets.length || r.widgets.length > 3)
@@ -222,8 +248,19 @@ export function composePage(input: unknown, base: WebPage, brand: string): WebPa
     const spans = Array.isArray(r.spans) ? r.spans.map(Number) : r.widgets.map(() => 12 / count);
     if (!valid(spans) || spans.length !== r.widgets.length)
       throw Error('Widths must total 12 and match widget count.');
-    grids.push({ spans, counts: spans.map(() => 1), gap: 16 });
-    blocks.push(...r.widgets.map(content));
+    let tone = tones.find((t) => t !== 'custom' && t === clean(r.background).toLowerCase());
+    // Two strong backgrounds in a row lose their effect.
+    if (tone && strong.includes(tone) && strong.includes(last)) tone = undefined;
+    last = tone ?? '';
+    grids.push({
+      spans,
+      counts: spans.map(() => 1),
+      gap: 16,
+      ...(count > 1 ? { Phone: spans.map(() => 12) } : {}),
+      ...(tone ? { band: { tone } } : {})
+    });
+    const widgets = r.widgets.map(content);
+    blocks.push(...(motion === 'none' ? widgets : widgets.map((b) => entrance(b, motion === 'fade' ? 'fade' : 'slide'))));
   }
   blocks.push(shared('Footer'));
   grids.push(row([12], 1));
@@ -239,7 +276,7 @@ export function generatePage(
 ) {
   const page = site.pages[i];
   const prompt =
-    'Design only the requested page. Provide a headline, intro, left column width (5–8), and next destination from the other pages. Then 1–4 rows with 1–3 widgets each. Spans are positive integers totaling 12 per row. Provide real copy, no placeholders. Never invent prices, reviews, statistics or contact details. Header, navigation, button, image and footer are automatic. Use exactly this JSON structure: {"headline":"...","intro":"...","width":7,"next":"About","rows":[{"spans":[6,6],"widgets":[{"kind":"Card","heading":"...","text":"..."},{"kind":"Card","heading":"...","text":"..."}]}]}. For widgets with entries include "entries":[{"label":"...","detail":"..."}] inside the widget. Allowed widgets: ' +
+    'Design only the requested page. Provide a headline, intro, style of the opening (split, reverse, center or cover), next destination from the other pages, and motion (slide, fade or none; use none if the brief asks for no animation). Then 1–5 rows with 1–3 widgets each. Spans are positive integers totaling 12 per row. A row can have a background: paper, surface, accent or ink. Use accent or ink for at most one row. Lists such as Features, Timeline, Pricing or a table look best alone in a row. Provide real copy, no placeholders. Never invent prices, reviews, statistics, people, clients or contact details. Header, navigation, button, picture and footer are automatic. Use exactly this JSON structure: {"headline":"...","intro":"...","style":"split","next":"About","motion":"slide","rows":[{"background":"paper","spans":[6,6],"widgets":[{"kind":"Card","heading":"...","text":"..."},{"kind":"Card","heading":"...","text":"..."}]}]}. For widgets with entries include "entries":[{"label":"...","detail":"..."}] inside the widget. In JSON write a new line as \\n. Allowed widgets: ' +
     JSON.stringify(eligible.map((w) => [w.kind, w.description, w.fields]));
   return ask(
     prompt,

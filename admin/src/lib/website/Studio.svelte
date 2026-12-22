@@ -18,7 +18,7 @@
   let audience = $state.raw<Audience>({});
   let replays = $state(0);
   import Templates from './Templates.svelte';
-  import { insertSection, templatePage, type pageTemplates, type sections } from './templates';
+  import { insertSection, templatePage, type PageTemplate, type Section } from './templates';
   import ThemeToggle from '../components/kit/ThemeToggle.svelte';
   let boardAI = $state(false);
   function arrange() {
@@ -440,7 +440,7 @@
   function currentStep(): Step {
     return { site, r, c, part, pageId: page.id };
   }
-  function addTemplate(item: (typeof sections)[number]) {
+  function addTemplate(item: Section) {
     const parent = layoutRows
       .slice(0, cell.r + 1)
       .filter((n) => n.siblings === page.grids)
@@ -449,7 +449,7 @@
     change((next) => insertSection(next.pages[index], item, parent.index + 1, offset));
     if (!error) focusPart(offset);
   }
-  function createTemplate(item: (typeof pageTemplates)[number], title: string, path: string) {
+  function createTemplate(item: PageTemplate, title: string, path: string) {
     change((next) => {
       const connected = templatePage(item, title, path, next.pages.length, name);
       next.pages.push(connected);

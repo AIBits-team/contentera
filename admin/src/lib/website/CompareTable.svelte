@@ -68,6 +68,17 @@
   tbody th {
     font-weight: 500;
   }
+  /* Three columns fit on a phone. More of them scroll. */
+  @container (max-width: 520px) {
+    th,
+    td {
+      padding: 12px 6px;
+      font-size: 15px;
+    }
+    :is(th, td):first-child {
+      min-width: 88px;
+    }
+  }
   svg {
     display: inline-block;
     vertical-align: middle;
