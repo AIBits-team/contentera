@@ -1010,3 +1010,57 @@ async fn local_model_is_private_and_disabled_by_default() {
         StatusCode::FORBIDDEN
     );
 }
+
+/// An undo writes the values the fields had before. Its author may be allowed
+/// to write a field without reading it, and must not learn it this way.
+#[tokio::test]
+async fn an_undo_does_not_show_values_the_author_may_not_read() {
+    let env = Env::new().await;
+    env.article_collection().await;
+    let id = env
+        .article(json!({"title": "old", "secret": "s3cr3t"}))
+        .await;
+    let role = env.role("blind writer").await;
+    env.permissions(
+        &role,
+        json!([
+            {"collection": "article", "action": "read", "fields": ["title"]},
+            {"collection": "article", "action": "update", "fields": ["title", "secret"]},
+        ]),
+    )
+    .await;
+    let (_, writer) = env.user("writer", Some(&role)).await;
+    let d = propose_ok(
+        &writer,
+        json!([{"kind": "item_update", "collection": "article", "key": id,
+                "data": {"title": "new", "secret": "mine"}}]),
+    )
+    .await;
+    let set = set_id(&d);
+    let (s, b) = approve(&env.admin, &set).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    let (s, u) = undo(&writer, &set).await;
+    assert!(s.is_success(), "{u}");
+    let uri = format!("/change-sets/{}", set_id(&u["data"]));
+    let (_, own) = writer.get(&uri).await;
+    for b in [&u, &own] {
+        assert!(!b.to_string().contains("s3cr3t"), "{b}");
+    }
+    let op = &own["data"]["ops"][0];
+    assert_eq!(op["payload"]["data"], json!({"title": "old"}));
+    assert_eq!(op["payload_redacted"], true);
+    // who approves it sees all of it, and it still restores the value
+    let (_, full) = env.admin.get(&uri).await;
+    assert_eq!(
+        full["data"]["ops"][0]["payload"]["data"]["secret"],
+        "s3cr3t"
+    );
+    let (s, b) = approve(&env.admin, &set_id(&u["data"])).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        item(&env, "article", &id).await.1["data"]["secret"],
+        "s3cr3t"
+    );
+    env.cleanup().await;
+}
