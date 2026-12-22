@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{ChangeSetError, GateError},
+    ext::{ExtCx, OpHandlers},
     gate::{ItemGate, ItemWrite, Stores},
     op::{ChangeOp, CollectionPatchJson, FieldPatchJson, RelationPatchJson, SchemaOp},
     plan::{OpPlan, PermissionVerdict, StepPreview},
@@ -101,6 +102,8 @@ impl From<sqlx::Error> for OpFailure {
 pub(crate) struct Executor<'a> {
     pub schema: &'a SchemaService,
     pub gate: &'a dyn ItemGate,
+    /// The handlers of extension operations (`ChangeOp::Ext`).
+    pub handlers: &'a OpHandlers,
     /// The stores of this run besides the main transaction (the flex
     /// database): savepoints are mirrored on them.
     pub stores: &'a dyn Stores,
@@ -154,6 +157,36 @@ impl Executor<'_> {
                 reversible: false,
                 steps: Vec::new(),
             };
+            // An extension operation: its handler says what it is.
+            if let ChangeOp::Ext {
+                domain,
+                op: name,
+                payload,
+            } = op
+            {
+                match self.handlers.validate(domain, name, payload) {
+                    Ok((handler, ext)) => {
+                        plan.class = ext.class;
+                        plan.summary = ext.summary;
+                        plan.permission = handler.verdict(self.who, name, payload);
+                    }
+                    Err(e) => {
+                        if mode == Mode::Apply {
+                            return Err(ChangeSetError::ApplyFailed {
+                                seq: Some(seq),
+                                code: e.code,
+                                message: e.message,
+                            });
+                        }
+                        plan.error = Some(OpFailure::from(e).to_string());
+                        out.push(Outcome {
+                            plan,
+                            inverse: None,
+                        });
+                        continue;
+                    }
+                }
+            }
             if mode == Mode::Apply
                 && plan.permission.allowed
                 && plan.permission.needs_approver
@@ -266,6 +299,11 @@ impl Executor<'_> {
             } => check(collection, Action::Update, Some(data)),
             ChangeOp::ItemDelete { collection, .. } => check(collection, Action::Delete, None),
             ChangeOp::Publish { collection, .. } => check(collection, Action::Publish, None),
+            // Set from the handler in `run`.
+            ChangeOp::Ext { domain, .. } => match self.handlers.get(domain) {
+                Some(_) => PermissionVerdict::allowed(),
+                None => PermissionVerdict::denied(format!("unknown extension domain '{domain}'")),
+            },
         }
     }
 
@@ -287,7 +325,42 @@ impl Executor<'_> {
                 "plugin changes require administrator approval",
             ));
         }
+        // Security class (roles, agents, auth settings): applied only with
+        // the approval of an administrator who is a person (ADR-020).
+        if plan.class == OpClass::Security
+            && self.change_set.is_some()
+            && !self.approver.is_some_and(is_human_admin)
+        {
+            return Err(OpFailure::new(
+                "forbidden",
+                "security changes are applied only with the approval of an administrator who is a person",
+            ));
+        }
         match op {
+            ChangeOp::Ext {
+                domain,
+                op: name,
+                payload,
+            } => {
+                let handler = self.handlers.get(domain).ok_or_else(|| {
+                    OpFailure::new(
+                        "validation_failed",
+                        format!("unknown extension domain '{domain}'"),
+                    )
+                })?;
+                let cx = ExtCx {
+                    who: self.who,
+                    change_set: self.change_set,
+                };
+                let done = handler.apply(conn, &cx, name, payload).await?;
+                plan.affected_rows = done.affected_rows;
+                plan.warnings.extend(done.warnings);
+                if done.inverse.is_none() && plan.warnings.is_empty() {
+                    plan.warnings
+                        .push("irreversible: this change cannot be undone".into());
+                }
+                Ok((done.inverse, false))
+            }
             ChangeOp::PluginInstall { package } => {
                 let plugin = package.clone();
                 contentera_plugin::isolated(move || plugin.validate())

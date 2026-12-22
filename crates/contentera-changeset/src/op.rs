@@ -75,6 +75,18 @@ pub enum ChangeOp {
         #[serde(default)]
         unpublish: bool,
     },
+    /// An operation of another domain, run by the [`OpHandler`] registered
+    /// for `domain` (settings, persisted queries, roles, schedules; ADR-020,
+    /// ADR-030): `{"kind": "ext", "domain": "settings", "op": "set",
+    /// "payload": {...}}`.
+    ///
+    /// [`OpHandler`]: crate::OpHandler
+    Ext {
+        domain: String,
+        op: String,
+        #[serde(default)]
+        payload: serde_json::Value,
+    },
 }
 
 fn is_false(b: &bool) -> bool {
@@ -302,6 +314,7 @@ pub enum OpKind {
     ItemRestore,
     Permission,
     Publish,
+    Ext,
 }
 
 impl OpKind {
@@ -316,6 +329,7 @@ impl OpKind {
             OpKind::ItemRestore => "item_restore",
             OpKind::Permission => "permission",
             OpKind::Publish => "publish",
+            OpKind::Ext => "ext",
         }
     }
 
@@ -451,6 +465,7 @@ impl ChangeOp {
             ChangeOp::ItemRestore { .. } => OpKind::ItemRestore,
             ChangeOp::Permission { .. } => OpKind::Permission,
             ChangeOp::Publish { .. } => OpKind::Publish,
+            ChangeOp::Ext { .. } => OpKind::Ext,
         }
     }
 
@@ -568,6 +583,7 @@ impl ChangeOp {
                 "{} item {key} of '{collection}'",
                 if *unpublish { "unpublish" } else { "publish" }
             ),
+            ChangeOp::Ext { domain, op, .. } => format!("{domain}.{op}"),
         }
     }
 }
@@ -672,6 +688,13 @@ mod tests {
         let op = parse(json!({"kind": "publish", "collection": "article", "key": id}));
         assert_eq!(op.kind(), OpKind::Publish);
         assert!(op.summary().starts_with("publish"));
+        let op = parse(json!({"kind": "ext", "domain": "settings", "op": "set",
+            "payload": {"key": "rest.max_limit", "value": 200}}));
+        assert_eq!(op.kind(), OpKind::Ext);
+        assert_eq!(op.kind().as_str(), "ext");
+        assert_eq!(parse(serde_json::to_value(&op).unwrap()), op);
+        let op = parse(json!({"kind": "ext", "domain": "graphql", "op": "drop"}));
+        assert!(matches!(op, ChangeOp::Ext { payload: serde_json::Value::Null, .. }));
     }
 
     #[test]

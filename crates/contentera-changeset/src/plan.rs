@@ -152,8 +152,8 @@ impl PlanReport {
     }
 }
 
-/// The fixed rule: destructive steps and permission changes always need a
-/// person, at every autonomy level; so do operations the author may only
+/// The fixed rule: destructive steps, permission changes and `security`
+/// class operations always need a person, at every autonomy level; so do operations the author may only
 /// propose (an approver supplies the rights).
 fn fixed_rule_reasons(ops: &[OpPlan]) -> Vec<String> {
     let mut out = Vec::new();
@@ -169,6 +169,13 @@ fn fixed_rule_reasons(ops: &[OpPlan]) -> Vec<String> {
             out.push(format!(
                 "operation {} changes executable code and requires administrator approval",
                 o.seq
+            ));
+        }
+        if o.class == OpClass::Security {
+            out.push(format!(
+                "operation {} is security class ({}): roles, agents and auth settings always \
+                 need an administrator who is a person",
+                o.seq, o.summary
             ));
         }
         if o.class == OpClass::Destructive {
@@ -297,6 +304,9 @@ fn needs_person(o: &OpPlan, level: AutonomyLevel) -> Option<String> {
                 "schema step classed '{}': only instant schema steps apply on their own",
                 o.class.as_str()
             )),
+            // An instant extension operation (a persisted query, a limit)
+            // is covered like an instant schema step.
+            OpKind::Ext => None,
             OpKind::Publish if level == AutonomyLevel::Publish => None,
             OpKind::Publish => Some("publishing needs autonomy level 'publish'".into()),
             // Destructive and permission operations are caught by the fixed
@@ -517,6 +527,39 @@ mod tests {
         let mut r = p.clone();
         r.ops[0].affected_rows = 99;
         assert_eq!(p.signature(), r.signature());
+    }
+
+    #[test]
+    fn security_class_always_needs_a_person_and_instant_ext_ops_follow_the_level() {
+        for level in LEVELS {
+            let p = plan(vec![op(OpKind::Ext, OpClass::Security, false)]);
+            assert!(p.requires_human, "{level:?}");
+            match decide(&p, level) {
+                Decision::NeedsApproval { reasons } => {
+                    assert!(reasons.iter().any(|r| r.contains("security")), "{reasons:?}")
+                }
+                other => panic!("{level:?}: {other:?}"),
+            }
+            assert_eq!(p.risk, OpClass::Security);
+            // Mixed with operations that would auto-apply on their own.
+            let p = plan(vec![
+                op(OpKind::ItemCreate, OpClass::Instant, true),
+                op(OpKind::Ext, OpClass::Security, false),
+            ]);
+            assert!(needs(&p, level), "{level:?}");
+            let p = plan(vec![op(OpKind::Ext, OpClass::Instant, false)]);
+            assert_eq!(
+                auto(&p, level),
+                matches!(
+                    level,
+                    Some(AutonomyLevel::Edit) | Some(AutonomyLevel::Publish)
+                ),
+                "{level:?}"
+            );
+            let p = plan(vec![op(OpKind::Ext, OpClass::Destructive, false)]);
+            assert!(needs(&p, level), "{level:?}");
+        }
+        assert!(OpClass::Security > OpClass::Destructive && OpClass::Security < OpClass::Code);
     }
 
     #[test]

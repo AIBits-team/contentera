@@ -368,10 +368,10 @@ async fn approve(
 ) -> Result<Response, ApiError> {
     let id = parse_uuid(&id, "change set")?;
     if !author_of(&who, &headers).kind.is_human()
-        && st.changesets.get(id).await?.risk == OpClass::Code
+        && st.changesets.get(id).await?.risk >= OpClass::Security
     {
         return Err(ApiError::forbidden(
-            "plugin approval requires an administrator session",
+            "approving plugin and security changes requires an administrator session",
         ));
     }
     let set = st.changesets.approve(id, &who).await?;
