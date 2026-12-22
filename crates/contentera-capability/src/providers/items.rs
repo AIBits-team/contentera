@@ -2,7 +2,7 @@
 //! point.
 
 use contentera_auth::Action;
-use contentera_changeset::ChangeOp;
+use contentera_changeset::{ChangeOp, MAX_OPS};
 use contentera_query::{Filter, Record};
 use contentera_schema::{CollectionDef, SchemaSnapshot, WorkflowMode};
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{DATA_NOTICE, derive};
 use crate::{
     Access, CallerView, CapabilityName, CapabilityProvider, CapabilitySpec, Effect, InvokeCx,
-    Outcome, ReadParams, Requirement, RiskHint, ToolError,
+    JobOutcome, Outcome, ReadParams, Requirement, RiskHint, ToolError,
     args::{self, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
     describe::SYSTEM_FIELDS,
     shape,
@@ -202,6 +202,137 @@ struct PublishArgs {
     title: Option<String>,
     #[serde(default)]
     reason: Option<String>,
+}
+
+/// Most items one import or bulk update job writes.
+pub const MAX_JOB_ITEMS: usize = 1000;
+/// Items one read of a bulk update asks for.
+const BULK_PAGE: u32 = 100;
+
+/// Arguments of `items.<c>.import` (also the stored job input).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportArgs {
+    items: Vec<Record>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// Arguments of `items.<c>.bulk_update`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BulkUpdateArgs {
+    filter: Value,
+    data: Record,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// The work of an import or bulk update job, on a worker.
+async fn run_item_job(
+    cx: &InvokeCx<'_>,
+    collection: &str,
+    verb: &str,
+    input: Value,
+) -> Result<JobOutcome, ToolError> {
+    let what = format!("items.{collection}.{verb}");
+    match verb {
+        "import" => {
+            let a: ImportArgs = args::parse(&what, input)?;
+            let n = a.items.len();
+            let ops = a
+                .items
+                .into_iter()
+                .map(|data| ChangeOp::ItemCreate {
+                    collection: collection.to_string(),
+                    data,
+                    draft: a.draft,
+                })
+                .collect();
+            Ok(JobOutcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("Import {n} items into '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops,
+            })
+        }
+        "bulk_update" => {
+            let a: BulkUpdateArgs = args::parse(&what, input)?;
+            let filter = args::parse_filter(Some(a.filter))?;
+            // The matching ids, as the caller may read them, in a stable order.
+            let mut keys = Vec::new();
+            loop {
+                let out = cx
+                    .reads
+                    .read(
+                        cx.who,
+                        collection,
+                        ReadParams {
+                            fields: Some(vec!["id".into()]),
+                            filter: filter.clone(),
+                            sort: args::parse_sort(Some(vec!["id".into()]))?,
+                            limit: Some(BULK_PAGE),
+                            offset: keys.len() as u64,
+                            total_count: keys.is_empty(),
+                            expand: None,
+                        },
+                    )
+                    .await?;
+                if let Some(total) = out.total_count.filter(|t| *t as usize > MAX_JOB_ITEMS) {
+                    return Err(ToolError::invalid_arguments(format!(
+                        "the filter matches {total} items; a bulk update changes at most {MAX_JOB_ITEMS}: narrow it"
+                    )));
+                }
+                let got = out.rows.len();
+                for row in out.rows {
+                    let id = row.get("id").and_then(Value::as_str).ok_or_else(|| {
+                        ToolError::internal("a read returned an item without an id")
+                    })?;
+                    keys.push(args::parse_id(id)?);
+                }
+                if got < BULK_PAGE as usize || keys.len() >= MAX_JOB_ITEMS {
+                    break;
+                }
+            }
+            let n = keys.len();
+            let ops = keys
+                .into_iter()
+                .map(|key| ChangeOp::ItemUpdate {
+                    collection: collection.to_string(),
+                    key,
+                    data: a.data.clone(),
+                    draft: a.draft,
+                })
+                .collect::<Vec<_>>();
+            if ops.is_empty() {
+                return Ok(JobOutcome::Data(json!({
+                    "change_sets": [],
+                    "applied": true,
+                    "matched": 0,
+                    "next_step": "No item matched the filter: nothing was changed.",
+                })));
+            }
+            Ok(JobOutcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("Update {n} matching items of '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops,
+            })
+        }
+        other => Err(ToolError::not_supported(format!(
+            "items.{collection}.{other} does not run as a job"
+        ))),
+    }
 }
 
 /// How many revisions `restore_version` looks through (one REST page).
@@ -416,6 +547,61 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
         .risk(RiskHint::Destructive)
         .requires(req(Action::Delete))
         .rest(&["DELETE /items/{collection}/{id}"]),
+        // Long jobs (ADR-031): they run on a worker and answer a task handle.
+        CapabilitySpec::new(
+            &name("import"),
+            &format!("Import {n} items"),
+            format!(
+                "Create many items in '{n}' at once (1 to {MAX_JOB_ITEMS}) as a background job: the call returns a \
+                 task at once and a worker proposes the items as change sets of at most {MAX_OPS} items each. Poll \
+                 the task (tasks/get, or jobs.get) until it is completed; its result lists the change sets and \
+                 whether they applied.{propose_note}{about}"
+            ),
+            Effect::Job,
+            json!({
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_JOB_ITEMS,
+                        "items": derive::data_schema(c, true),
+                        "description": "The items to create, each like the data of create."
+                    },
+                    "draft": {"type": "boolean", "default": false, "description": "Mark the writes as drafts."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["items"],
+                "additionalProperties": false
+            }),
+        )
+        .requires(req(Action::Create)),
+        CapabilitySpec::new(
+            &name("bulk_update"),
+            &format!("Update many {n} items"),
+            format!(
+                "Change the same fields of every item of '{n}' that matches a filter (at most {MAX_JOB_ITEMS} \
+                 items; only items you may read and update) as a background job: the call returns a task at once \
+                 and a worker proposes the updates as change sets of at most {MAX_OPS} items each. Check the \
+                 filter with count first.{propose_note}{about}"
+            ),
+            Effect::Job,
+            json!({
+                "type": "object",
+                "properties": {
+                    "filter": super::filter_prop(),
+                    "data": derive::data_schema(c, false),
+                    "draft": {"type": "boolean", "default": false, "description": "Mark the writes as drafts."},
+                    "title": title_prop(),
+                    "reason": reason_prop()
+                },
+                "required": ["filter", "data"],
+                "additionalProperties": false
+            }),
+        )
+        .risk(RiskHint::Rewrite)
+        .requires(req(Action::Update)),
         // Content versions (ADR-009, ADR-017).
         CapabilitySpec::new(
             &name("versions"),
@@ -524,8 +710,8 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
 fn action_of(verb: &str) -> Option<Action> {
     Some(match verb {
         "search" | "get" | "count" | "versions" | "get_draft" => Action::Read,
-        "create" => Action::Create,
-        "update" | "restore_version" => Action::Update,
+        "create" | "import" => Action::Create,
+        "update" | "restore_version" | "bulk_update" => Action::Update,
         "publish" | "unpublish" => Action::Publish,
         "delete" => Action::Delete,
         _ => return None,
@@ -563,8 +749,10 @@ fn tailor_item(spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<Capabilit
             }
         }
         Action::Create | Action::Update => {
-            if let Some(data) = out.input_schema.pointer_mut("/properties/data") {
-                derive::narrow_data(data, &access);
+            for path in ["/properties/data", "/properties/items/items"] {
+                if let Some(data) = out.input_schema.pointer_mut(path) {
+                    derive::narrow_data(data, &access);
+                }
             }
         }
         _ => {}
@@ -622,6 +810,26 @@ async fn derived_invoke(
                 title: w.title.unwrap_or(default_title),
                 reason: w.reason.unwrap_or_default(),
                 ops: vec![op],
+            })
+        }
+        "import" => {
+            let ia: ImportArgs = args::parse(&what, a.clone())?;
+            Ok(Outcome::Job {
+                title: ia.title.unwrap_or_else(|| {
+                    format!("Import {} items into '{collection}'", ia.items.len())
+                }),
+                input: a,
+            })
+        }
+        "bulk_update" => {
+            let b: BulkUpdateArgs = args::parse(&what, a.clone())?;
+            // A filter that does not parse fails now, not on the worker.
+            args::parse_filter(Some(b.filter))?;
+            Ok(Outcome::Job {
+                title: b
+                    .title
+                    .unwrap_or_else(|| format!("Update the matching items of '{collection}'")),
+                input: a,
             })
         }
         "versions" => {
@@ -798,6 +1006,20 @@ impl CapabilityProvider for ItemsProvider {
 
     fn tailor(&self, spec: &CapabilitySpec, view: &CallerView<'_>) -> Option<CapabilitySpec> {
         tailor_item(spec, view)
+    }
+
+    async fn run_job(
+        &self,
+        cx: &InvokeCx<'_>,
+        name: &CapabilityName,
+        input: Value,
+    ) -> Result<JobOutcome, ToolError> {
+        match name.as_str().split('.').collect::<Vec<_>>()[..] {
+            [_, collection, verb] => run_item_job(cx, collection, verb, input).await,
+            _ => Err(ToolError::not_supported(format!(
+                "{name} does not run as a job"
+            ))),
+        }
     }
 
     async fn invoke(

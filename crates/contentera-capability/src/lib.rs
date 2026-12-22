@@ -30,9 +30,11 @@ pub mod toolsets;
 pub mod validate;
 
 pub use error::ToolError;
-pub use host::{Access, Host, InvokeRecord, ReadParams, Reads};
-pub use provider::{CallerView, CapabilityProvider, InvokeCx, Outcome};
-pub use registry::{CapabilityRegistry, Catalogue, Filters, Hit, Visible};
+pub use host::{Access, Host, InvokeRecord, JobRequest, JobState, JobStatus, ReadParams, Reads};
+pub use provider::{CallerView, CapabilityProvider, InvokeCx, JobOutcome, Outcome};
+pub use registry::{
+    CapabilityRegistry, Catalogue, Filters, Hit, Invoked, Visible, job_change_set_id,
+};
 pub use shape::Limits;
 pub use spec::{
     CapabilityName, CapabilitySpec, Effect, MAX_NAME_LEN, Requirement, RiskHint, Stability, VERBS,

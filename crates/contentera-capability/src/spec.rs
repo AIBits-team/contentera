@@ -100,6 +100,10 @@ pub enum Effect {
     Read,
     /// Proposes a change set; it applies only when the decision allows it.
     Propose,
+    /// A long job (an import, a bulk update): the call returns a task handle
+    /// at once and the work runs on a `worker` node (ADR-031). The job's
+    /// writes are change sets, like [`Effect::Propose`].
+    Job,
 }
 
 impl Effect {
@@ -107,6 +111,7 @@ impl Effect {
         match self {
             Effect::Read => "read",
             Effect::Propose => "propose",
+            Effect::Job => "job",
         }
     }
 }
@@ -198,6 +203,19 @@ pub fn default_output(effect: Effect) -> Value {
             },
             "required": ["id", "status", "applied", "decision", "next_step"],
             "description": "The change set this call proposed and what Contentera decided."
+        }),
+        Effect::Job => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "object",
+                    "description": "The job: taskId, status (working, completed, failed, cancelled), statusMessage, createdAt, lastUpdatedAt, ttlMs, pollIntervalMs.",
+                    "required": ["taskId", "status"]
+                },
+                "next_step": {"type": "string", "description": "How to follow the job."}
+            },
+            "required": ["task", "next_step"],
+            "description": "A long job runs in the background. Clients with the MCP tasks extension get a task handle instead and poll tasks/get; others poll jobs.get with the taskId. The finished job's result lists the change sets it proposed."
         }),
     }
 }
