@@ -1,3 +1,4 @@
+import { assetName } from './images.mjs';
 import { zipSync } from '../build-render/compiler.js';
 import { readFile, writeFile, mkdir, rename, symlink, appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -18,17 +19,22 @@ function validateDomain(domain) {
     'Enter a lowercase hostname without a scheme or path.'
   );
 }
-export const robots='User-agent: *\nAllow: /\n';
-export function publicFiles(release) {
+export const robots = 'User-agent: *\nAllow: /\n';
+// Names contain a digest of the content, so browsers can keep these files.
+const forever = 'public, max-age=31536000, immutable';
+const listed = ['robots.txt', 'sitemap.xml', '404.html'];
+/** `flat` names pages the way Cloudflare Pages serves without a redirect: about.html answers /about. */
+export function publicFiles(release, flat = false) {
   const out = new Map();
   for (const [path, html] of Object.entries(release.files)) {
     check(path === '/' || /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(path));
-    out.set(path === '/' ? 'index.html' : path.slice(1) + '/index.html', html);
+    out.set(path === '/' ? 'index.html' : path.slice(1) + (flat ? '.html' : '/index.html'), html);
   }
   check(out.has('index.html') && /^studio-[a-f0-9]{64}\.mjs$/.test(release.asset));
   if ([...out.values()].some((s) => s.includes('/' + release.asset))) out.set(release.asset, release.runtime);
-  for (const [name, data] of Object.entries(release.fonts ?? {})) {
-    check(/^font-(?:[a-f0-9]{16}\.woff2|licenses\.txt)$/.test(name));
+  // Releases saved before pictures became files keep their fonts under another name.
+  for (const [name, data] of Object.entries(release.assets ?? release.fonts ?? {})) {
+    check(assetName.test(name));
     out.set(name, Buffer.from(data, 'base64'));
   }
   out.set('robots.txt', robots);
@@ -37,6 +43,10 @@ export function publicFiles(release) {
     '404.html',
     '<!doctype html><title>Page unavailable</title><h1>Page not found</h1><a href="/">Home</a>'
   );
+  for (const [name, text] of Object.entries(release.extras ?? {})) {
+    check(listed.includes(name));
+    out.set(name, text);
+  }
   return out;
 }
 function worker(project, domain) {
@@ -46,20 +56,35 @@ function worker(project, domain) {
     {
       name: project,
       compatibility_date: '2025-04-01',
-      assets: { directory: './public' },
+      assets: {
+        directory: './public',
+        // Canonical addresses have no slash at the end.
+        html_handling: 'drop-trailing-slash',
+        not_found_handling: '404-page'
+      },
       ...(domain ? { routes: [{ pattern: domain, custom_domain: true }] } : {})
     },
     null,
     2
   );
 }
+// Cloudflare reads this file for both Workers and Pages.
+const headers = ['img', 'icon', 'font', 'studio']
+  .map((kind) => '/' + kind + '-*\n  Cache-Control: ' + forever + '\n')
+  .join('');
+const caddy =
+  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path /img-* /icon-* /font-* /studio-*\n header @assets Cache-Control "' +
+  forever +
+  '"\n handle_errors {\n  header Cache-Control no-cache\n  rewrite * /404.html\n  file_server\n }\n file_server\n}\n';
 export function bundle(release, { provider = 'static', project = '', domain = '' } = {}) {
   check(['static', 'workers', 'pages', 'docker'].includes(provider));
   const files = Object.create(null);
   const add = (name, text) => {
     files[name] = Buffer.from(text);
   };
-  for (const [key, value] of publicFiles(release)) add((provider === 'static' ? '' : 'public/') + key, value);
+  if (provider === 'workers' || provider === 'pages') add('public/_headers', headers);
+  for (const [key, value] of publicFiles(release, provider === 'pages'))
+    add((provider === 'static' ? '' : 'public/') + key, value);
   if (provider === 'workers') {
     add('wrangler.json', worker(project, domain));
     add(
@@ -78,7 +103,7 @@ export function bundle(release, { provider = 'static', project = '', domain = ''
   }
   if (provider === 'docker') {
     if (domain) validateDomain(domain);
-    add('Caddyfile', (domain || ':80') + ' {\n root * /srv\n encode gzip zstd\n file_server\n}\n');
+    add('Caddyfile', (domain || ':80') + caddy);
     add(
       'compose.yaml',
       'services:\n  web:\n    image: caddy:2-alpine\n    restart: unless-stopped\n    ports:\n' +
@@ -121,8 +146,8 @@ export function configured(targets) {
     return { ...t, revision };
   });
 }
-async function writeSite(root, release) {
-  for (const [key, value] of publicFiles(release)) {
+async function writeSite(root, release, flat) {
+  for (const [key, value] of publicFiles(release, flat)) {
     const file = join(root, key);
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, value, { flag: 'wx' });
@@ -161,7 +186,8 @@ export async function push(
   }
   const cwd = await mkdtemp(join(tmpdir(), 'contentera-'));
   try {
-    await writeSite(join(cwd, 'public'), release);
+    await writeSite(join(cwd, 'public'), release, t.provider === 'pages');
+    await writeFile(join(cwd, 'public', '_headers'), headers);
     if (t.provider === 'workers') await writeFile(join(cwd, 'wrangler.json'), worker(t.project, t.domain));
     await command(
       'wrangler',

@@ -1,12 +1,13 @@
-import { ByteCache, keyOf, optimize, loadFeeds, refresher } from './content.mjs';
+import { ByteCache, keyOf, loadFeeds, refresher } from './content.mjs';
 const pageCache = new ByteCache(24000000);
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { plan, compile, starter, upgrade } from '../build-render/compiler.js';
+import { art, plan, compile, listing, initialIcon, starter, upgrade } from '../build-render/compiler.js';
 import { fontAssets } from './fonts.mjs';
+import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
@@ -37,6 +38,22 @@ async function get(path, authorization) {
     );
   return r.status === 204 ? null : (await r.json()).data;
 }
+// The drawings of the earlier design are the same on every website, so they are shared files too.
+const drawings = art.map((src) => {
+  const svg = decodeURIComponent(src.slice(src.indexOf(',') + 1));
+  return { src, name: named('img', svg, 'svg'), data: Buffer.from(svg).toString('base64') };
+});
+const drawn = Object.fromEntries(drawings.map((d) => [d.name, d.data]));
+function linked(html) {
+  for (const { src, name } of drawings)
+    html = html.replaceAll(src.replaceAll('&', '&amp;').replaceAll('"', '&quot;'), '/' + name);
+  return html;
+}
+function letterIcon(tree) {
+  const svg = initialIcon(tree);
+  const name = named('icon', svg, 'svg');
+  return { src: '/' + name, files: { [name]: Buffer.from(svg).toString('base64') } };
+}
 async function build(doc, previewPath) {
   const tree = plan(doc);
   if (previewPath !== undefined) {
@@ -45,17 +62,37 @@ async function build(doc, previewPath) {
     tree.pages = [page];
     tree.images = [...page.media];
     tree.articles = page.stories;
+    tree.missing = null;
   }
   const data = { images: Object.create(null), stories: [], tables: await loadFeeds(tree, get) };
+  const found = { ...drawn };
+  const use = ({ files, ...rest }) => {
+    Object.assign(found, files);
+    return rest;
+  };
   let size = 0;
-  for (const id of tree.images) {
+  const loaded = new Map();
+  const load = async (id) => {
+    if (loaded.has(id)) return loaded.get(id);
     const item = await get('/items/studio_media/' + id);
     if (!/^data:image\/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(item.picture))
       fail(422, 'Invalid library image.');
     size += item.picture.length;
     if (size > 12000000) fail(422, 'Media exceeds 12 MB.');
-    data.images[id] = { src: await optimize(item.picture), alt: String(item.alt ?? '') };
+    loaded.set(id, item);
+    return item;
+  };
+  for (const id of tree.images) {
+    const item = await load(id);
+    data.images[id] = { ...use(await responsive(item.picture)), alt: String(item.alt ?? '') };
   }
+  data.icon = use(tree.seo.icon ? await icon((await load(tree.seo.icon)).picture) : letterIcon(tree)).src;
+  data.shared = Object.create(null);
+  if (tree.seo.url)
+    for (const { props } of tree.pages) {
+      const id = tree.shared.get(props.page.id);
+      if (id) data.shared[props.page.id] = use(await social((await load(id)).picture)).src;
+    }
   if (tree.articles) {
     const rows = await get('/items/articles?limit=3&sort=-created_at&fields=title,summary');
     data.stories = rows.map((r) => ({
@@ -70,33 +107,65 @@ async function build(doc, previewPath) {
     const key = keyOf([
       asset,
       p.props,
+      tree.seo,
+      data.icon,
+      data.shared[p.props.page.id],
       tree.paths,
       [...p.media].map((id) => data.images[id]),
       p.stories ? data.stories : null,
       p.bindings.map((b) => data.tables[JSON.stringify(b)])
     ]);
     const cached = previewPath === undefined && !p.nodes.some((n) => n.kind === 'Countdown');
-    files[path] = (cached && pageCache.get(key)) || compile({ ...tree, pages: [p] }, data, asset, faces)[path];
+    files[path] =
+      (cached && pageCache.get(key)) || linked(compile({ ...tree, pages: [p] }, data, asset, faces)[path]);
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
     if (cached) pageCache.set(key, files[path]);
   }
-  const fonts = await fontAssets(files, fontDir);
-  return { files, fonts, warnings: tree.warnings, digest: hash(JSON.stringify(files) + asset) };
+  const extras = {};
+  if (tree.missing) {
+    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, faces));
+    // A page the owner made at /404 replaces the built-in one.
+    Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
+  }
+  const pages = [...Object.values(files), ...Object.values(extras)];
+  const assets = { ...pick(pages, found), ...(await fontAssets(pages, fontDir)) };
+  if (Object.values(assets).reduce((n, s) => n + s.length, 0) > 48000000)
+    fail(422, 'Pictures exceed 36 MB. Use fewer or smaller pictures.');
+  return {
+    files,
+    extras,
+    assets,
+    warnings: tree.warnings,
+    digest: hash(JSON.stringify([files, extras]) + asset)
+  };
 }
-const refresh = refresher(build);
+// A refreshed page can use pictures that were added to the library after its release.
+const recent = new WeakMap();
+const refresh = refresher(async (document, path) => {
+  const result = await build(document, path);
+  recent.set(document, { ...recent.get(document), ...result.assets });
+  return result;
+});
 const demo = upgrade(starter(), 'Kyoto, slowly');
 demo.pages[0].blocks.find((b) => b.kind === 'Hero').text =
   'Contentera sample site · Deploy a published website from Studio to replace this example.';
-const sample = compile(plan(demo), { images: {}, stories: [] }, asset, faces);
-const sampleFonts = await fontAssets(sample, fontDir);
+const outline = plan(demo);
+const mark = letterIcon(outline);
+const facts = { images: {}, stories: [], icon: mark.src };
+const sample = compile(outline, facts, asset, faces);
+const sampleExtras = {
+  ...listing(outline),
+  '404.html': Object.values(compile({ ...outline, pages: [outline.missing] }, facts, asset, faces))[0]
+};
+const sampleAssets = { ...mark.files, ...(await fontAssets(Object.values(sample), fontDir)) };
 await target.init();
 const hosting = new Hosting(
   target.dir,
   process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
 );
 const policy =
-  "default-src 'none'; connect-src 'self'; img-src data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // Keys are immutable release objects. Old variants become collectible on activation.
 const variants = new WeakMap();
 const compress = promisify(gzip);
@@ -108,7 +177,7 @@ function acceptsGzip(value = '') {
   const choice = tokens.find(([name]) => name === 'gzip') ?? tokens.find(([name]) => name === '*');
   return !!choice && (choice.length === 1 || (/^q=/.test(choice[1]) && Number(choice[1].slice(2)) > 0));
 }
-async function serve(req, res, owner, path, body, js) {
+async function serve(req, res, owner, path, body, fixed) {
   let pages = variants.get(owner);
   if (!pages) {
     pages = new Map();
@@ -122,7 +191,7 @@ async function serve(req, res, owner, path, body, js) {
   }
   res.setHeader('Vary', 'Accept-Encoding');
   res.setHeader('ETag', entry.tag);
-  if (js) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  if (fixed) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   const tags = req.headers['if-none-match']?.split(',').map((tag) => tag.trim().replace(/^W\//, ''));
   if (tags?.includes('*') || tags?.includes(entry.tag.slice(2))) {
     res.writeHead(304);
@@ -145,15 +214,24 @@ export const live = createServer(async (req, res) => {
   try {
     if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
     const path = req.url.split('?')[0];
-    if (path === '/robots.txt') {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      return res.end(robots);
-    }
     const release = target.current;
-    const font = (release ? release.fonts : sampleFonts)?.[path.slice(1)];
-    if (font && path.endsWith('.woff2')) {
-      const bytes = Buffer.from(font, 'base64');
-      res.setHeader('Content-Type', 'font/woff2');
+    const extras = release ? (release.extras ?? {}) : sampleExtras;
+    if (path === '/robots.txt' || (path === '/sitemap.xml' && extras['sitemap.xml'])) {
+      const xml = path === '/sitemap.xml';
+      res.setHeader('Content-Type', xml ? 'application/xml; charset=utf-8' : 'text/plain; charset=utf-8');
+      return res.end(extras[path.slice(1)] ?? robots);
+    }
+    const name = path.slice(1);
+    const stored = release ? (release.assets ?? release.fonts) : sampleAssets;
+    const file = [stored, release?.document && recent.get(release.document)].find(
+      (set) => set && Object.hasOwn(set, name)
+    )?.[name];
+    if (file) {
+      const bytes = Buffer.from(file, 'base64');
+      const type = name.split('.').pop();
+      res.setHeader('Content-Type', types[type]);
+      // Drawings are text, so they compress well. The other files are compressed already.
+      if (type === 'svg') return await serve(req, res, release ?? sample, path, bytes.toString(), true);
       res.setHeader('Content-Length', bytes.length);
       // The name is a digest of the file, so it never changes.
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -165,7 +243,11 @@ export const live = createServer(async (req, res) => {
       : Object.hasOwn(release?.files ?? sample, path)
         ? (release?.files ?? sample)[path]
         : null;
-    if (!body) fail(404, 'Page not found');
+    if (!body) {
+      if (!extras['404.html'] || /\.\w+$/.test(path)) fail(404, 'Page not found');
+      res.statusCode = 404;
+      body = extras['404.html'];
+    }
     if (!js && release?.refreshPaths?.includes(path) && release.asset === asset) {
       const updated = await refresh(release, path);
       res.setHeader('X-Contentera-Content', updated ? 'refreshed' : 'snapshot');
@@ -173,7 +255,8 @@ export const live = createServer(async (req, res) => {
     }
     res.setHeader('Content-Type', js ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     res.setHeader('X-Contentera-Release', release?.id ?? 'sample');
-    await serve(req, res, release ?? sample, path, body, js);
+    // Every unknown address shares one cached copy of the page.
+    await serve(req, res, release ?? sample, res.statusCode === 404 ? '404.html' : path, body, js);
   } catch (e) {
     res.writeHead(e.status || 500);
     res.end(e.status ? e.message : 'Unavailable');
@@ -209,7 +292,11 @@ async function manage(req) {
   if (req.url === '/preview') {
     if (typeof path !== 'string') fail(400, 'Choose a page.');
     const result = await build(document, path);
-    return { html: result.files[path], fonts: result.fonts, warnings: result.warnings };
+    return {
+      html: result.files[path],
+      assets: previewAssets(Object.values(result.files), result.assets),
+      warnings: result.warnings
+    };
   }
   if (!user.admin) fail(403, 'Only an administrator can manage the local live slot.');
   await get(endpoint + '/publish', auth);
@@ -239,7 +326,7 @@ async function manage(req) {
     reviews.delete(key);
     if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
     reviews.set(key, { result, active, stamp, expires: Date.now() + 600000 });
-    return { ...result, active };
+    return { ...result, assets: previewAssets(Object.values(result.files), result.assets), active };
   }
   const review = reviews.get(key);
   if (
@@ -251,10 +338,8 @@ async function manage(req) {
     review.result.digest !== digest
   )
     fail(409, 'Review expired or content changed. Review the build again.');
-  if (req.url === '/export') return bundle(
-      { files: review.result.files, fonts: review.result.fonts, asset, runtime, digest },
-      options
-    );
+  const { files, extras, assets } = review.result;
+  if (req.url === '/export') return bundle({ files, extras, assets, asset, runtime, digest }, options);
   const live = req.url === '/deploy-live';
   const refreshPaths = live
     ? plan(item.document)
@@ -264,8 +349,9 @@ async function manage(req) {
   await target.activate(
     {
       site: id,
-      files: review.result.files,
-      fonts: review.result.fonts,
+      files,
+      extras,
+      assets,
       asset,
       runtime,
       digest,

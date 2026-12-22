@@ -1,12 +1,15 @@
 import { render } from 'svelte/server';
 import Page from '../src/lib/website/Page.svelte';
-import { parseSite, starter, unreachable } from '../src/lib/website/site';
-import { feeds, forms, groups, webfonts } from '../src/lib/website/catalog';
+import { parseSite, section, starter, unreachable } from '../src/lib/website/site';
+import { contrast, feeds, forms, groups, webfonts } from '../src/lib/website/catalog';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
+import { preview } from '../src/lib/website/seo';
+import { row } from '../src/lib/website/grid';
+import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
-export { starter, parseSite, upgrade, webfonts };
+export { starter, parseSite, upgrade, webfonts, art };
 export { zipSync } from 'fflate';
 const registry = new Map(
   Object.entries(groups).flatMap(([group, kinds]) =>
@@ -20,6 +23,39 @@ const registry = new Map(
     ])
   )
 );
+/** A page for addresses that do not exist, with the website's own navigation and theme. */
+function missing({ pages, theme }) {
+  const [home] = pages;
+  const bar = (kind) => home.blocks.filter((b) => b.kind === kind).slice(0, 1);
+  const blocks = [
+    ...bar('Header'),
+    {
+      ...section('Text', 'Page not found'),
+      text: 'This page may have moved, or the address may have a typing mistake.',
+      buttons: [{ label: 'Go to ' + home.name, kind: 'page', to: home.id }]
+    },
+    ...bar('Footer')
+  ];
+  const page = {
+    ...home,
+    id: 'not-found',
+    name: 'Page not found',
+    path: '/404',
+    seo: { hidden: true },
+    // Earlier designs show page links instead of buttons.
+    links: theme?.look || blocks.length > 1 ? home.links : [{ label: 'Go to ' + home.name, to: home.id }],
+    blocks,
+    grids: blocks.map(() => row([12], 1))
+  };
+  return {
+    props: { page, index: 0, theme },
+    interactive: false,
+    nodes: [],
+    media: new Set(blocks.map((b) => b.image).filter(Boolean)),
+    stories: false,
+    bindings: []
+  };
+}
 export function plan(input) {
   const site = parseSite(input);
   const paths = Object.fromEntries(site.pages.map((p) => [p.id, p.path]));
@@ -51,9 +87,17 @@ export function plan(input) {
     articles ||= stories;
     return { props: { page, index, theme: site.theme }, interactive, nodes, media, stories, bindings };
   });
+  const shared = new Map();
+  for (const { props } of pages) {
+    const { image } = preview(site, props.page);
+    if (image) shared.set(props.page.id, image);
+  }
   return {
     pages,
     paths,
+    seo: site.seo ?? {},
+    shared,
+    missing: missing(site),
     images: [...images],
     articles,
     warnings: [
@@ -68,6 +112,78 @@ function typefaces({ page, theme }, faces) {
   for (const b of page.blocks) for (const face of Object.values(b.typography ?? {})) names.add(face?.font);
   return [...names].map((name) => (name && faces[name]) || '').join('');
 }
+const escape = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+const meta = (key, value, attribute = 'property') =>
+  value ? '<meta ' + attribute + '="' + key + '" content="' + escape(value) + '">' : '';
+/** The title, description, social preview and icon of one page. */
+function about({ seo }, { page, theme }, data) {
+  const { title, description, url } = preview({ seo }, page);
+  const hidden = page.seo?.hidden;
+  const picture = data.shared?.[page.id];
+  return (
+    '<title>' +
+    escape(title) +
+    '</title>' +
+    meta('description', description, 'name') +
+    (hidden ? meta('robots', 'noindex', 'name') : '') +
+    (url && !hidden ? '<link rel="canonical" href="' + escape(url) + '">' : '') +
+    (data.icon ? '<link rel="icon" href="' + data.icon + '">' : '') +
+    (data.icon?.endsWith('.png') ? '<link rel="apple-touch-icon" href="' + data.icon + '">' : '') +
+    meta('theme-color', theme?.accent, 'name') +
+    meta('og:type', 'website') +
+    meta('og:title', title) +
+    meta('og:description', description) +
+    meta('og:site_name', seo.name) +
+    meta('og:url', hidden ? '' : url) +
+    // Social apps ignore a picture without a full address.
+    (picture && seo.url
+      ? meta('og:image', seo.url + picture) +
+        meta('og:image:width', '1200') +
+        meta('og:image:height', '630') +
+        meta('twitter:card', 'summary_large_image', 'name')
+      : meta('twitter:card', 'summary', 'name'))
+  );
+}
+/** Files that describe the whole website to search engines. */
+export function listing(tree) {
+  const { url } = tree.seo;
+  const paths = tree.pages
+    .map((p) => p.props.page)
+    .filter((p) => !p.seo?.hidden && p.path !== '/404')
+    .map((p) => p.path);
+  return {
+    'robots.txt': 'User-agent: *\nAllow: /\n' + (url ? 'Sitemap: ' + url + '/sitemap.xml\n' : ''),
+    ...(url
+      ? {
+          'sitemap.xml':
+            '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+            paths.map((p) => '<url><loc>' + escape(url + p) + '</loc></url>\n').join('') +
+            '</urlset>\n'
+        }
+      : {})
+  };
+}
+/** The default tab icon: the first letter of the website in its accent color. */
+export function initialIcon({ seo, pages }) {
+  const { page, theme } = pages[0].props;
+  const bar = page.blocks.find((b) => b.kind === 'Header' || b.kind === 'Logo');
+  const letter = [...(seo.name ?? bar?.heading ?? page.name).trim()][0]?.toUpperCase() ?? 'W';
+  const fill = theme?.accent ?? '#194b40';
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="' +
+    fill +
+    '"/><text x="32" y="45" font-family="system-ui,sans-serif" font-size="38" font-weight="700" text-anchor="middle" fill="' +
+    (contrast(fill, '#ffffff') >= 4.5 ? '#ffffff' : '#111111') +
+    '">' +
+    escape(letter) +
+    '</text></svg>'
+  );
+}
 export function compile(tree, data, runtime, faces = {}) {
   const { paths } = tree;
   const files = Object.create(null);
@@ -76,14 +192,6 @@ export function compile(tree, data, runtime, faces = {}) {
   try {
     for (const { props, interactive, media, stories, bindings } of tree.pages) {
       const { head, body } = render(Page, { props: { ...props, href: (id) => paths[id] } });
-      const title = props.page.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-      const intro = props.page.blocks.find((b) => ['Hero', 'Text', 'Heading'].includes(b.kind));
-      const description = (intro?.text || intro?.heading || props.page.name)
-        .trim()
-        .slice(0, 160)
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('"', '&quot;');
       const state = interactive
         ? JSON.stringify({
             props,
@@ -101,11 +209,11 @@ export function compile(tree, data, runtime, faces = {}) {
           }).replaceAll('<', '\\u003c')
         : '';
       const html =
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
-        title +
-        '</title><meta name="description" content="' +
-        description +
-        '"><style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
+        '<!doctype html><html lang="' +
+        (tree.seo.lang ?? 'en') +
+        '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+        about(tree, props, data) +
+        '<style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
         (modern(props.theme)
           ? 'html{background:' +
             props.theme.paper +

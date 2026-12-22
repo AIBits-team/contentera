@@ -432,6 +432,10 @@
                   {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
                       class="cover"
                       src={img.src}
+                      srcset={img.srcset}
+                      sizes={img.srcset && (b.kind === 'Hero' ? '(max-width:700px) 100vw, 50vw' : '100vw')}
+                      loading={img.srcset && i > 1 ? 'lazy' : undefined}
+                      fetchpriority={img.srcset && i < 2 ? 'high' : undefined}
                       alt={b.settings?.alt || img.alt}
                     />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
                 {:else if fresh}<div class="cover"><Art n={index + i} label={b.settings?.alt} /></div>
@@ -457,6 +461,9 @@
       {#if style.image}{#await picture(style.image) then img}<img
             class="backdrop"
             src={img.src}
+            srcset={img.srcset}
+            sizes={img.srcset && '100vw'}
+            loading={img.srcset && n > 1 ? 'lazy' : undefined}
             alt=""
           />{:catch}<span></span>{/await}
         <div class="shade" style:opacity={(style.shade ?? 55) / 100}></div>{/if}

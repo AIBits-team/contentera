@@ -46,6 +46,14 @@
 {#snippet media(id: string, alt: string, i: number)}
   {#if id}{#await picture(id)}<small>Loading…</small>{:then img}<img
         src={img.src}
+        srcset={img.srcset}
+        sizes={img.srcset &&
+          (['Logo', 'Author'].includes(kind)
+            ? '60px'
+            : kind === 'Carousel'
+              ? '100vw'
+              : '(max-width:700px) 100vw, 50vw')}
+        loading={img.srcset ? 'lazy' : undefined}
         alt={alt || img.alt}
       />{:catch}<small>Image unavailable</small>{/await}
   {:else if fresh}<div class="picture"><Art n={i} label={alt} /></div>

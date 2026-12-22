@@ -27,9 +27,9 @@ export async function collectFonts(names, root, out) {
 }
 const fontPath = /\/(font-[a-f0-9]{16}\.woff2)/g;
 /** Load the font files that a set of rendered pages refers to. */
-export async function fontAssets(files, dir) {
+export async function fontAssets(pages, dir) {
   const names = new Set(
-    Object.values(files).flatMap((html) => [...html.matchAll(fontPath)].map((m) => m[1]))
+    pages.flatMap((html) => [...html.matchAll(fontPath)].map((m) => m[1]))
   );
   const fonts = {};
   for (const name of [...names].sort())
