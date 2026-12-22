@@ -21,7 +21,9 @@ pub mod leader;
 pub mod mcp;
 pub mod metrics;
 pub mod openapi;
+pub mod persisted;
 pub mod routes;
+pub mod settings;
 pub mod state;
 pub mod valkey;
 

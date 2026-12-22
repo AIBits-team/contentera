@@ -130,6 +130,12 @@ impl AuthService {
         &self.policy
     }
 
+    /// Lifetime of an agent token created without an expiry, as configured
+    /// (`CONTENTERA_AGENT_TOKEN_TTL_SECS`).
+    pub fn agent_token_ttl(&self) -> std::time::Duration {
+        self.cfg.agent_token_ttl
+    }
+
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }

@@ -105,9 +105,9 @@ impl ChangeSetService {
                 payload,
             } = op
             {
-                self.handlers
-                    .validate(domain, name, payload)
-                    .map_err(|e| ChangeSetError::Validation(format!("operation {seq}: {}", e.message)))?;
+                self.handlers.validate(domain, name, payload).map_err(|e| {
+                    ChangeSetError::Validation(format!("operation {seq}: {}", e.message))
+                })?;
             }
         }
         if proposal

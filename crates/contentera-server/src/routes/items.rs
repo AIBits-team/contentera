@@ -10,7 +10,9 @@ use axum::{
     routing::{get, post, put},
 };
 use contentera_auth::Action;
-use contentera_query::{Filter, ItemVersion, QueryError, Record, SortSpec, Target};
+use contentera_query::{
+    DEFAULT_LIMIT, Filter, ItemVersion, MAX_LIMIT, QueryError, Record, SortSpec, Target,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -98,6 +100,23 @@ fn parse_filter_param(raw: &str) -> Result<Filter, ApiError> {
     Ok(Filter::from_json(&v)?)
 }
 
+/// The page size of a REST list: the request's `limit`, at most the
+/// setting `rest.max_limit`, or `rest.default_limit` (ADR-030).
+async fn rest_limit(st: &AppState, asked: Option<u32>) -> Result<u32, ApiError> {
+    use contentera_core::settings::{REST_DEFAULT_LIMIT, REST_MAX_LIMIT};
+    let max = u32::try_from(st.setting_u64(REST_MAX_LIMIT).await).unwrap_or(MAX_LIMIT);
+    match asked {
+        Some(n) if n > max => Err(QueryError::LimitExceeded(format!(
+            "limit must be at most {max} (the setting rest.max_limit)"
+        ))
+        .into()),
+        Some(n) => Ok(n),
+        None => Ok(u32::try_from(st.setting_u64(REST_DEFAULT_LIMIT).await)
+            .unwrap_or(DEFAULT_LIMIT)
+            .min(max)),
+    }
+}
+
 async fn list_items(
     Auth(who): Auth,
     State(st): State<AppState>,
@@ -116,6 +135,7 @@ async fn list_items(
             }
         }
     }
+    let limit = rest_limit(&st, q.limit).await?;
     let tree = expand::plan(&st, &collection, q.fields.as_deref(), q.expand.as_deref())?;
     let params = ReadParams {
         fields: tree.read_fields(),
@@ -126,7 +146,7 @@ async fn list_items(
             .map(parse_sort)
             .transpose()?
             .unwrap_or_default(),
-        limit: q.limit,
+        limit: Some(limit),
         offset: q.offset.unwrap_or(0),
         total_count,
         version: parse_version(q.version.as_deref())?,

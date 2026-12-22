@@ -787,6 +787,7 @@ dependencies = [
  "async-trait",
  "contentera-auth",
  "contentera-changeset",
+ "contentera-core",
  "contentera-query",
  "contentera-schema",
  "regex",

@@ -581,7 +581,11 @@ async fn mcp_auth(State(st): State<AppState>, req: Request, next: Next) -> Respo
         Ok(w) => w,
         Err(e) => return challenge(e),
     };
-    if who.is_anonymous() && !st.mcp.allow_anonymous {
+    if who.is_anonymous()
+        && !st
+            .setting_bool(contentera_core::settings::AUTH_MCP_ANONYMOUS)
+            .await
+    {
         return challenge(ApiError::Unauthenticated);
     }
     parts.extensions.insert(who);

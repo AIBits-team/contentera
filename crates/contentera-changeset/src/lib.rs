@@ -36,7 +36,10 @@ pub use contentera_auth::AutonomyLevel;
 pub use error::{ChangeSetError, GateError, Result};
 pub use exec::MAX_INVERSE_ROWS;
 pub use exec::insert_row;
-pub use ext::{ExtApplied, ExtCx, ExtPlan, OpHandler, OpHandlers, invalid as invalid_ext, payload as ext_payload};
+pub use ext::{
+    ExtApplied, ExtCx, ExtPlan, OpHandler, OpHandlers, invalid as invalid_ext,
+    payload as ext_payload,
+};
 pub use gate::{Event, ItemGate, ItemWrite, NoStores, Stores};
 pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use model::{Author, AuthorKind, ChangeSet, Proposal, Proposed, Status, StoredOp};

@@ -3,9 +3,11 @@
 pub mod change_sets;
 pub mod derive;
 pub mod items;
+pub mod mesh;
 pub mod rest;
 pub mod roles;
 pub mod schema;
+pub mod settings;
 
 pub use change_sets::ChangeSetsProvider;
 pub use items::ItemsProvider;
@@ -24,6 +26,10 @@ pub fn core() -> Vec<Arc<dyn CapabilityProvider>> {
         Arc::new(ItemsProvider),
         Arc::new(ChangeSetsProvider),
         Arc::new(roles::RolesProvider),
+        Arc::new(settings::SettingsProvider),
+        Arc::new(settings::READS),
+        Arc::new(mesh::MeshProvider),
+        Arc::new(mesh::READS),
     ];
     out.extend(
         rest::ALL

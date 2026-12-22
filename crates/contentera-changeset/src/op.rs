@@ -694,7 +694,13 @@ mod tests {
         assert_eq!(op.kind().as_str(), "ext");
         assert_eq!(parse(serde_json::to_value(&op).unwrap()), op);
         let op = parse(json!({"kind": "ext", "domain": "graphql", "op": "drop"}));
-        assert!(matches!(op, ChangeOp::Ext { payload: serde_json::Value::Null, .. }));
+        assert!(matches!(
+            op,
+            ChangeOp::Ext {
+                payload: serde_json::Value::Null,
+                ..
+            }
+        ));
     }
 
     #[test]

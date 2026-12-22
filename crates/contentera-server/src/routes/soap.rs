@@ -43,7 +43,10 @@ async fn wsdl(
     uri: Uri,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if !st.soap.config.enabled {
+    if !st
+        .setting_bool(contentera_core::settings::SOAP_ENABLED)
+        .await
+    {
         return Err(ApiError::not_found("no such route"));
     }
     let wants_wsdl = uri.query().is_some_and(|q| {
@@ -92,7 +95,10 @@ async fn call(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, ApiError> {
-    if !st.soap.config.enabled {
+    if !st
+        .setting_bool(contentera_core::settings::SOAP_ENABLED)
+        .await
+    {
         return Err(ApiError::not_found("no such route"));
     }
     // The dialect of faults that happen before the envelope is understood.

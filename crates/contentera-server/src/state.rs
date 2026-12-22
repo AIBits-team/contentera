@@ -15,6 +15,26 @@ use crate::{enforce::Enforcer, flex::FlexRuntime, openapi::OpenApiCache};
 /// Default of `CONTENTERA_REQUEST_TIMEOUT_SECS`.
 pub const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The change set service of a node: item writes through `gate`, and the
+/// extension operations of the API layer (settings, persisted queries).
+fn changesets(
+    schema: &SchemaService,
+    auth: &AuthService,
+    gate: Enforcer,
+    settings: &Arc<crate::settings::Settings>,
+    audit: &AuditService,
+) -> ChangeSetService {
+    let handlers = contentera_changeset::OpHandlers::new()
+        .with(Arc::new(crate::settings::SettingsOps {
+            settings: settings.clone(),
+            audit: audit.clone(),
+        }))
+        .with(Arc::new(crate::persisted::GraphqlOps {
+            audit: audit.clone(),
+        }));
+    ChangeSetService::new(schema.clone(), auth.clone(), Arc::new(gate)).with_handlers(handlers)
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub schema: SchemaService,
@@ -47,6 +67,8 @@ pub struct AppState {
     pub events: Option<Arc<crate::events::Events>>,
     /// `/metrics` counters.
     pub metrics: Arc<crate::metrics::Metrics>,
+    /// Runtime settings of the API layer and auth (ADR-030).
+    pub settings: Arc<crate::settings::Settings>,
     /// Set when the node starts to drain before it stops: `/ready` answers
     /// `503` so load balancers take it out of rotation.
     draining: Arc<std::sync::atomic::AtomicBool>,
@@ -60,15 +82,20 @@ impl AppState {
             None,
             GraphqlOptions::default(),
         );
-        let changesets = ChangeSetService::new(
-            schema.clone(),
-            auth.clone(),
-            Arc::new(Enforcer::new(schema.clone(), auth.clone())),
+        let settings = Arc::new(crate::settings::Settings::new(schema.pool().clone()));
+        let audit = AuditService::new(schema.pool().clone());
+        let changesets = changesets(
+            &schema,
+            &auth,
+            Enforcer::new(schema.clone(), auth.clone()),
+            &settings,
+            &audit,
         );
         AppState {
+            settings,
             reviews: Default::default(),
             changesets,
-            audit: AuditService::new(schema.pool().clone()),
+            audit,
             schema,
             auth,
             openapi: Arc::new(OpenApiCache::default()),
@@ -121,13 +148,13 @@ impl AppState {
         self.flex = flex;
         // Change sets refuse flex collections; with the store known they say
         // so (`not_supported`) instead of `flex_unavailable`.
-        self.changesets = ChangeSetService::new(
-            self.schema.clone(),
-            self.auth.clone(),
-            Arc::new(
-                Enforcer::new(self.schema.clone(), self.auth.clone())
-                    .with_flex(self.flex.as_ref().map(|f| f.store().clone())),
-            ),
+        self.changesets = changesets(
+            &self.schema,
+            &self.auth,
+            Enforcer::new(self.schema.clone(), self.auth.clone())
+                .with_flex(self.flex.as_ref().map(|f| f.store().clone())),
+            &self.settings,
+            &self.audit,
         );
         // The GraphQL backend has its own enforcer: rebuild it around the store.
         let options = self.graphql.options().clone();

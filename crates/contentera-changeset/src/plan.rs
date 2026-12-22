@@ -536,7 +536,10 @@ mod tests {
             assert!(p.requires_human, "{level:?}");
             match decide(&p, level) {
                 Decision::NeedsApproval { reasons } => {
-                    assert!(reasons.iter().any(|r| r.contains("security")), "{reasons:?}")
+                    assert!(
+                        reasons.iter().any(|r| r.contains("security")),
+                        "{reasons:?}"
+                    )
                 }
                 other => panic!("{level:?}: {other:?}"),
             }

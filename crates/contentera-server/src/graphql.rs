@@ -258,7 +258,20 @@ async fn graphql(
         ))
         .await;
     }
-    let request: contentera_graphql::Request = match serde_json::from_slice(&body) {
+    let raw: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return error_response(ApiError::BadRequest(format!(
+                "the body is not a GraphQL request ({{\"query\": ..., \"variables\"?: ..., \"operationName\"?: ...}}): {e}"
+            )))
+            .await;
+        }
+    };
+    let raw = match resolve_persisted(&st, &who, raw).await {
+        Ok(v) => v,
+        Err(e) => return error_response(e).await,
+    };
+    let request: contentera_graphql::Request = match serde_json::from_value(raw) {
         Ok(r) => r,
         Err(e) => {
             return error_response(ApiError::BadRequest(format!(
@@ -270,8 +283,82 @@ async fn graphql(
     if request.query.trim().is_empty() {
         return error_response(ApiError::BadRequest("the request has no query".into())).await;
     }
-    let response = st.graphql.execute(who, request).await;
+    // The runtime settings graphql.max_depth and graphql.max_complexity (ADR-030).
+    use contentera_core::settings::{GRAPHQL_MAX_COMPLEXITY, GRAPHQL_MAX_DEPTH};
+    let depth = usize::try_from(st.setting_u64(GRAPHQL_MAX_DEPTH).await).unwrap_or(usize::MAX);
+    let complexity =
+        usize::try_from(st.setting_u64(GRAPHQL_MAX_COMPLEXITY).await).unwrap_or(usize::MAX);
+    let response = st
+        .graphql
+        .execute_limited(who, request, depth, complexity)
+        .await;
     Json(response).into_response()
+}
+
+/// Persisted queries (ADR-030): a request that names a stored query, by
+/// `extensions.persistedQuery.sha256Hash` or by `documentId` (its name or
+/// `sha256:<hash>`), runs the stored text. A request that also carries a
+/// `query` must carry exactly the stored text. With the setting
+/// `graphql.persisted_queries_only`, callers who are not administrators may
+/// run stored queries only.
+async fn resolve_persisted(
+    st: &AppState,
+    who: &Accountability,
+    mut raw: Value,
+) -> Result<Value, ApiError> {
+    let by_hash = raw
+        .pointer("/extensions/persistedQuery/sha256Hash")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let by_id = raw
+        .get("documentId")
+        .and_then(Value::as_str)
+        .map(|d| d.strip_prefix("sha256:").unwrap_or(d).to_string());
+    if let Some(obj) = raw.as_object_mut() {
+        obj.remove("documentId");
+        if let Some(ext) = obj.get_mut("extensions").and_then(Value::as_object_mut) {
+            ext.remove("persistedQuery");
+        }
+    }
+    let Some(reference) = by_hash.or(by_id) else {
+        if !who.is_effective_admin()
+            && st
+                .setting_bool(contentera_core::settings::GRAPHQL_PERSISTED_ONLY)
+                .await
+        {
+            return Err(ApiError::http(
+                StatusCode::BAD_REQUEST,
+                "persisted_query_required",
+                "this server runs persisted queries only: send extensions.persistedQuery.sha256Hash \
+                 or documentId (the setting graphql.persisted_queries_only)",
+            ));
+        }
+        return Ok(raw);
+    };
+    let stored = crate::persisted::find(st.schema.pool(), &reference)
+        .await
+        .map_err(|e| ApiError::from(contentera_core::Error::from(e)))?
+        .ok_or_else(|| {
+            ApiError::http(
+                StatusCode::BAD_REQUEST,
+                "persisted_query_not_found",
+                format!("no persisted query '{reference}'"),
+            )
+        })?;
+    match raw.get("query").and_then(Value::as_str) {
+        Some(q) if !q.is_empty() && q != stored.query => {
+            return Err(ApiError::http(
+                StatusCode::BAD_REQUEST,
+                "persisted_query_mismatch",
+                "the query text is not the text of the persisted query it names",
+            ));
+        }
+        _ => {}
+    }
+    if let Some(obj) = raw.as_object_mut() {
+        obj.insert("query".into(), Value::String(stored.query));
+    }
+    Ok(raw)
 }
 
 async fn playground(State(st): State<AppState>) -> Response {

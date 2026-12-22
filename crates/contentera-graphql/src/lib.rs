@@ -26,6 +26,7 @@ pub mod relations;
 mod schema;
 mod service;
 
+pub mod persisted;
 pub use backend::{Backend, GqlError, ReadParams};
 pub use options::{GraphqlOptions, Introspection};
 pub use service::GraphqlService;

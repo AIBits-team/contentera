@@ -97,6 +97,30 @@ impl GraphqlService {
     /// Execute `request` as `who`. Never fails: problems are errors in the
     /// response, each with `extensions.code`.
     pub async fn execute(&self, who: Accountability, request: Request) -> Response {
+        self.execute_limited(
+            who,
+            request,
+            self.options.max_depth,
+            self.options.max_complexity,
+        )
+        .await
+    }
+
+    /// [`Self::execute`] with this depth and complexity limit instead of the
+    /// configured ones (the runtime settings `graphql.max_depth` and
+    /// `graphql.max_complexity`, ADR-030).
+    pub async fn execute_limited(
+        &self,
+        who: Accountability,
+        request: Request,
+        max_depth: usize,
+        max_complexity: usize,
+    ) -> Response {
+        let options = GraphqlOptions {
+            max_depth,
+            max_complexity,
+            ..self.options.clone()
+        };
         let Built {
             schema,
             roots,
@@ -112,7 +136,7 @@ impl GraphqlService {
         let variables = request.variables.clone();
         match request.parsed_query() {
             Ok(doc) => {
-                if let Err(e) = limits::check(doc, &variables, &self.options, &who) {
+                if let Err(e) = limits::check(doc, &variables, &options, &who) {
                     return Response::from_errors(vec![server_error(e)]);
                 }
                 // Nested relations: the same limit as REST `expand` (ADR-019 B2).
