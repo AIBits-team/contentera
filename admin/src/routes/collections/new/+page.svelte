@@ -85,7 +85,7 @@
     if (template.fields.length) {
       name = template.key;
       enableWorkflow = name === 'articles';
-      rows = template.fields.map((f,i) => newRow({name:f.name,type:f.type,nullable:i>0}));
+      rows = template.fields.map(f => newRow({name:f.name,type:f.type,nullable:!f.required}));
     }
     await tick();
     document.getElementById('col-name')?.focus();

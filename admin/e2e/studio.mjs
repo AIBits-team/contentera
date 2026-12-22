@@ -4,9 +4,10 @@ export async function studioFlow(page, reload = false) {
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
   await page.getByRole('button', { name: /^Articles/ }).click();
   await page.getByLabel('Collection name').fill('Studio stories');
+  await page.getByLabel('Save drafts before publishing').check();
   await page.getByRole('button', { name: /Review form/ }).click();
   await page.getByTestId('apply').click();
-  await page.getByRole('link', { name: /Add first entry/ }).click();
+  await page.getByRole('link', { name: 'Add the first entry' }).click();
   const mode = page.getByLabel('Writing mode');
   assert.equal(await mode.inputValue(), 'Studio');
   await page.getByLabel(/^title/).fill('By the river');

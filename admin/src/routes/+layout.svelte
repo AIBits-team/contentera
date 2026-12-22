@@ -11,6 +11,7 @@
   import Toaster from '#lib/components/kit/Toaster.svelte';
   import VersionBanner from '#lib/components/VersionBanner.svelte';
   import type { NavIconName } from '#lib/nav.ts';
+  import Logo from '#lib/components/Logo.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import {
     DEVELOPER_GROUPS,
@@ -178,9 +179,7 @@
   <div class="app" data-portal={portal}>
     <nav id="sidebar" class:open={menuOpen} aria-label="Main">
       <a class="brand" href={HOME_PATH}>
-        <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
-          <path d="M29 9A15 15 0 1 0 29 23L22 19A7 7 0 1 1 22 13Z" /><circle cx="27" cy="16" r="3" />
-        </svg>
+        <Logo />
         Contentera
       </a>
 
@@ -524,9 +523,6 @@
       padding: var(--space-3);
     }
   }
-  .brand svg {
-    color: var(--accent);
-  }
   nav li a {
     margin: 0 12px;
     border-radius: 10px;
@@ -607,10 +603,6 @@
       display: flex;
       flex-direction: column;
     }
-  }
-  nav#sidebar .brand,
-  nav#sidebar .brand svg {
-    color: var(--text);
   }
   nav#sidebar li a {
     min-height: 40px;

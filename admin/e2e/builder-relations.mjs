@@ -106,29 +106,104 @@ export async function builderRelationsFlow(page, o = {}) {
 
   await checkAccessibility(page);
 
-  // Exercise the full-screen path separately from the advanced editor.
+  await contentSetupFlow(page, { target: oneTarget });
+}
+
+/**
+ * The guided setup: a template, questions with their own aliases, connections drawn on the map, the
+ * review with its plan, then the collection created with a question added to an existing one.
+ */
+async function contentSetupFlow(page, { target }) {
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const Target = target[0].toUpperCase() + target.slice(1).replaceAll('_', ' ');
+  const plus = (name) => page.getByLabel(`Connect ${name} to another collection`);
+
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
-  await page.getByRole('button', { name: /^Products/ }).click();
+  await page.getByPlaceholder('Search templates').fill('zzz');
+  await page.getByText('No template matches').waitFor();
+  await page.getByPlaceholder('Search templates').fill('price');
+  await checkAccessibility(page);
+  await button(/^Products/).click();
+
+  // Nothing goes to the server until the form is complete.
+  await button('Review form').click();
+  await page.getByText('Give your collection a name.').first().waitFor();
   await page.getByLabel('Collection name').fill('Guided products');
+
   const preview = page.getByLabel('Entry preview');
   assert.equal(await preview.getByLabel(/Name/).inputValue(), 'Canvas tote');
-  await page.getByRole('button', { name: 'Show blank form' }).click();
+  await button('Show blank form').click();
   assert.equal(await preview.getByLabel(/Name/).inputValue(), '');
+  await button('Add question').click();
+  await page.getByLabel('Question 4', { exact: true }).fill('Who makes it?');
+  assert.equal(await page.getByLabel('Alias for question 4').inputValue(), 'who_makes_it');
+  await page.getByLabel('Alias for question 4').fill('Maker');
+  await page.getByLabel('Alias for question 4').press('Tab');
+  assert.equal(await page.getByLabel('Alias for question 4').inputValue(), 'maker');
+  await button('Move question 4 up').click();
+  assert.equal(await page.getByLabel('Question 3', { exact: true }).inputValue(), 'Who makes it?');
+  await page.locator('.grip').nth(2).dragTo(page.locator('.q').nth(1));
+  assert.equal(await page.getByLabel('Question 2', { exact: true }).inputValue(), 'Who makes it?');
+  await button('Tags').click();
+  await button('Remove question 5').click();
+  await button('Undo').click();
+  assert.equal(await page.getByLabel('Question 5', { exact: true }).inputValue(), 'Tags');
   await checkAccessibility(page);
-  await page.getByRole('button', { name: 'Relationship map' }).click();
-  const filter = page.getByPlaceholder('Filter cards');
-  if (await filter.isVisible()) await filter.fill(oneTarget);
-  await page.getByLabel('Connect from Guided products').dragTo(page.locator('[data-node="' + oneTarget + '"]'));
-  await page.getByLabel('Label on the form').fill('Owner');
-  await page.getByRole('button', { name: 'Save connection' }).click();
-  await page.getByRole('button', { name: 'One · Owner' }).waitFor();
+
+  // Dragging a + onto a card connects the two; so do two presses from the keyboard.
+  await button('Relationship map').click();
+  const find = page.getByPlaceholder('Find a collection');
+  if (await find.isVisible()) await find.fill(Target);
+  await plus('Guided products').dragTo(page.locator(`[data-node="${target}"]`));
+  await page.getByLabel('Label', { exact: true }).fill('Owner');
+  await page.getByText(`can choose one entry from ${Target}`).waitFor();
   await checkAccessibility(page);
-  await page.getByRole('button', { name: 'Form builder' }).click();
-  await page.getByRole('button', { name: /Review form/ }).click();
-  await page.getByTestId('plan-review').waitFor();
-  assert.match(await page.getByTestId('plan-review').innerText(), /add_foreign_key/);
+  await button('Remove').click();
+  await page.getByText('No connections yet.', { exact: false }).waitFor();
+  await plus('Guided products').press('Enter');
+  await plus(Target).press('Enter');
+  await page.getByLabel('Label', { exact: true }).fill('Owner');
+  await page.getByLabel('Relationship', { exact: true }).selectOption('one_to_one');
+  await button('Done').click();
+
+  await button('Review form').click();
+  const plan = page.getByTestId('plan-review');
+  await plan.waitFor();
+  await plan.getByText('Technical details').click();
+  assert.match(await plan.innerText(), /add_foreign_key/);
+  await checkAccessibility(page);
+
+  // One to many: the other collection gets the question.
+  await button('Edit connections').click();
+  await page.getByRole('button', { name: /^Owner:/ }).click();
+  await page.getByLabel('Relationship', { exact: true }).selectOption('one_to_many');
+  await button('Review form').click();
+  await plan.getByText('Adds a question to ' + Target).waitFor();
   await page.getByTestId('apply').click();
   await page.getByTestId('applied').waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0, 'the connection was refused');
+  await checkAccessibility(page);
   await page.getByRole('link', { name: 'Collections', exact: true }).click();
-  await page.getByRole('region', { name: 'guided_products', exact: true }).getByText('key of owner').waitFor();
+  await page.getByRole('region', { name: target, exact: true }).getByText('key of guided_products').waitFor();
+
+  // One to one: the key is unique, and an entry shows the question as it was asked.
+  await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await button(/^Start from scratch/).click();
+  await page.getByLabel('Collection name').fill('Guided profiles');
+  await button('Add question').click();
+  await page.getByLabel('Question 1', { exact: true }).fill('What is your motto?');
+  await page.getByLabel('Alias for question 1').fill('motto');
+  await button('Relationship map').click();
+  if (await find.isVisible()) await find.fill(Target);
+  await plus('Guided profiles').press('Enter');
+  await plus(Target).press('Enter');
+  await page.getByLabel('Relationship', { exact: true }).selectOption('one_to_one');
+  await page.getByLabel('Label', { exact: true }).fill('Person');
+  await button('Review form').click();
+  await page.getByTestId('apply').click();
+  await page.getByRole('link', { name: 'Add the first entry' }).click();
+  await page.getByText('What is your motto?').waitFor();
+  await page.getByRole('link', { name: 'Manage data model' }).click();
+  const key = page.getByRole('region', { name: 'guided_profiles', exact: true }).getByRole('listitem').filter({ hasText: 'key of person' });
+  assert.match(await key.innerText(), /Unique/);
 }

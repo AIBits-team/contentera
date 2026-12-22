@@ -1,457 +1,610 @@
+<!-- Content setup: choose a starting point, shape the form, review it, create the collection. -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, describeError, isConfirmationRequired, type PlanStep, type FieldType } from '#lib/api/index.ts';
-  import { newRow, toRequest, validateForm, type FieldRow } from '#lib/collection-form.ts';
-  import { newRelationRow, toRelationInputs, validateRelations, defaultOnDelete, type RelationRow } from '#lib/collection-relations.ts';
-  import { requiresConfirmation, applyLabel } from '#lib/plan.ts';
-  import { live } from '#lib/stores/live.svelte.ts';
-  import { starters } from '#lib/starters.ts';
+  import { api, describeError, isConfirmationRequired, type PlanStep } from '#lib/api/index.ts';
+  import Logo from '#lib/components/Logo.svelte';
   import PlanView from '#lib/components/PlanView.svelte';
-  import ConnectionChoices from './ConnectionChoices.svelte';
-  import ConnectionCanvas from './ConnectionCanvas.svelte';
+  import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
+  import { HOME_PATH } from '#lib/nav.ts';
+  import { applyLabel, requiresConfirmation } from '#lib/plan.ts';
+  import { starters, type Starter } from '#lib/starters.ts';
+  import { live } from '#lib/stores/live.svelte.ts';
+  import EntryPreview from './EntryPreview.svelte';
+  import Icon from './Icon.svelte';
+  import RelationBoard from './RelationBoard.svelte';
+  import {
+    ANSWER_TYPES,
+    SUGGESTIONS,
+    aliasOf,
+    buildRequest,
+    checkDraft,
+    firstProblem,
+    newQuestion,
+    pretty,
+    storedOnOther,
+    typeLabel,
+    type Draft,
+    type Link,
+    type Question
+  } from './draft.ts';
+  import './setup.css';
 
-  const types: {type: FieldType; label:string; hint:string; icon:string}[] = [
-    {type:'string',label:'Short answer',hint:'A title, name or location',icon:'Aa'},
-    {type:'text',label:'Long answer',hint:'A description or article body',icon:'¶'},
-    {type:'integer',label:'Number',hint:'A whole number, like stock on hand',icon:'#'},
-    {type:'decimal',label:'Price or decimal',hint:'A price, rating or measurement',icon:'0.0'},
-    {type:'timestamp',label:'Date and time',hint:'When an event starts or ends',icon:'◷'},
-    {type:'boolean',label:'Yes or no',hint:'A choice such as Featured',icon:'✓'}
-  ];
-  const keyOf = (label:string) => label.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
-  const title = (s:string) => s.charAt(0).toUpperCase()+s.slice(1).replaceAll('_',' ');
+  const STEPS = ['Choose', 'Customize', 'Review'];
+  const DONE = 3;
+
   let step = $state(0);
-  let map = $state(false);
-  let name = $state('');
-  let rows = $state<FieldRow[]>([]);
-  let examples = $state<Record<number,string>>({});
-  let links = $state<RelationRow[]>([]);
-  let draft = $state(false);
-  let sample = $state(true);
-  let error = $state('');
+  /** The furthest step seen: the header goes back and forth between those. */
+  let reached = $state(0);
+  let view = $state<'form' | 'map'>('form');
+  let query = $state('');
+  let starter = $state<Starter>();
+  let draft = $state<{ name: string; questions: Question[]; links: Link[]; drafts: boolean }>(empty());
+  /** The draft differs from the starting point, so replacing it loses work. */
+  let touched = $state(false);
+  let attempted = $state(false);
   let busy = $state(false);
-  let picker: HTMLDialogElement;
-  let dialog: HTMLDialogElement;
-  let link = $state(newRelationRow());
-  let linkError = $state('');
+  let error = $state('');
   let plan = $state<PlanStep[]>([]);
-  const id = $derived(keyOf(name));
-  const fields = $derived(rows.map(r => ({...r,name:keyOf(r.name)})));
-  const required = $derived(rows.filter(r=>!r.nullable).length);
-  const collections = $derived((live.schema?.collections ?? []).filter(c=>(c.mode ?? 'typed')==='typed'));
-  const context = $derived({source:id,fields,collections,mode:'typed' as const});
-  const editing = $derived(links.some(l=>l.key===link.key));
+  /** Connections the server refused after the collection was created. */
+  let failed = $state<string[]>([]);
+  let toast = $state<{ message: string; undo?: () => void } | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let heading = $state<HTMLHeadingElement>();
+  let root: HTMLDivElement;
+  let dragged = $state<number | null>(null);
+  let gripped = $state<number | null>(null);
 
-  function go(next:number) {
-    step=next;
-    error='';
-    map=false;
-    window.scrollTo(0,0);
+  const id = $derived(aliasOf(draft.name));
+  const title = $derived(draft.name.trim() || 'New collection');
+  const collections = $derived(live.schema?.collections ?? []);
+  const typed = $derived(collections.filter((c) => (c.mode ?? 'typed') === 'typed'));
+  const found = $derived(checkDraft(draft, collections));
+  const problems = $derived(attempted ? found : { labels: {}, aliases: {}, links: {}, name: undefined, fields: undefined });
+  const required = $derived(draft.questions.filter((q) => q.required).length);
+  const templates = $derived(
+    starters.filter((t) => `${t.title} ${t.subtitle}`.toLowerCase().includes(query.trim().toLowerCase()))
+  );
+  const suggestions = $derived(
+    SUGGESTIONS.filter((s) => !draft.questions.some((q) => q.label.trim().toLowerCase() === s.label.toLowerCase()))
+  );
+  const heads = $derived(
+    step === 0
+      ? ['Content setup', 'What do you want to manage?', 'Pick a starting point. You can change every question on the form.']
+      : step === 2
+        ? ['Review', `Ready to create “${title}”?`, 'Check the details. You can change everything later.']
+        : view === 'form'
+          ? ['Customize your form', 'What should each entry include?', 'Add the details your team fills in for every entry.']
+          : ['Connect your content', 'How content connects', 'Drag a + from one card onto another, or tap two + buttons in turn.']
+  );
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  function empty(): Draft & { questions: Question[]; links: Link[] } {
+    return { name: '', questions: [], links: [], drafts: false };
   }
 
-  function choose(template:typeof starters[number]) {
-    name=template.fields.length ? template.title : '';
-    for(let suffix=2; name && live.schema?.collections.some(c=>c.name===keyOf(name));suffix++) {
-      name=template.title+' '+suffix;
-    }
-    draft=template.key==='articles';
-    links=[];
-    examples={};
-    sample=true;
-    rows=template.fields.map((f,i)=>{
-      const row=newRow({name:title(f.name),type:f.type,nullable:i>0});
-      examples[row.key]=f.sample;
-      return row;
-    });
-    go(1);
+  function tell(message: string, undo?: () => void) {
+    clearTimeout(timer);
+    toast = { message, undo };
+    timer = setTimeout(() => (toast = null), undo ? 8000 : 4500);
   }
+  $effect(() => () => clearTimeout(timer));
 
-  async function add(type:FieldType) {
-    picker.close();
-    const row=newRow({type,nullable:true});
-    rows.push(row);
+  async function go(next: number, show: 'form' | 'map' = view) {
+    step = next;
+    view = show;
+    if (next < DONE) reached = Math.max(reached, next);
+    error = '';
+    toast = null;
+    window.scrollTo(0, 0);
     await tick();
-    const input=document.getElementById('q'+row.key);
-    input?.closest('details')?.setAttribute('open','');
-    input?.focus();
+    heading?.focus({ preventScroll: true });
   }
 
-  function move(index:number, by:number) {
-    const [row]=rows.splice(index,1);
-    rows.splice(index+by,0,row);
+  /** Go to a step of the header. Review always checks the current form with the server first. */
+  function visit(next: number) {
+    if (next === 2) void review();
+    else void go(next);
   }
 
-  function connect(target:string, existing?:RelationRow) {
-    link=existing ? {...existing} : newRelationRow({target,name:title(target)});
-    linkError='';
-    dialog.showModal();
+  async function pick(template: Starter) {
+    if (touched && !confirm('Replace the form you are working on?')) return;
+    starter = template;
+    draft = {
+      ...empty(),
+      questions: template.fields.map((f) =>
+        newQuestion({ label: pretty(f.name), type: f.type, required: f.required === true, sample: f.sample })
+      )
+    };
+    touched = attempted = false;
+    reached = 1;
+    await go(1, 'form');
+    document.getElementById('setup-name')?.focus({ preventScroll: true });
   }
 
-  function saveLink() {
-    const next={...link,name:keyOf(link.name),on_delete:defaultOnDelete(link.kind)};
-    const updated=editing ? links.map(l=>l.key===next.key ? next : l) : [...links,next];
-    linkError=Object.values(validateRelations(updated,context))[0] ?? '';
-    if (linkError) return;
-    links=updated;
-    dialog.close();
+  function reset() {
+    draft = empty();
+    starter = undefined;
+    query = '';
+    plan = [];
+    failed = [];
+    touched = attempted = false;
+    reached = 0;
+    void go(0, 'form');
   }
 
-  function request() {
-    const body=toRequest(id,fields,undefined,draft);
-    if(links.length) body.relations=toRelationInputs(links);
-    return body;
+  /* ---------------------------------------------------------- questions */
+
+  const rowInput = (key: number, part: string) => root.querySelector<HTMLElement>(`[data-question="${key}"] ${part}`);
+
+  async function addQuestion(partial: Partial<Question> = {}) {
+    const q = newQuestion(partial);
+    draft.questions.push(q);
+    touched = true;
+    await tick();
+    if (!partial.label) rowInput(q.key, 'input')?.focus();
   }
 
-  async function submit() {
+  function setLabel(q: Question, label: string) {
+    q.label = label;
+    // The example no longer fits another question.
+    q.sample = '';
+    if (!q.custom) q.alias = aliasOf(label);
+  }
+
+  function setAlias(q: Question, alias: string) {
+    q.custom = alias.trim() !== '';
+    q.alias = q.custom ? aliasOf(alias) : aliasOf(q.label);
+  }
+
+  async function move(from: number, to: number, focus?: string) {
+    if (to < 0 || to >= draft.questions.length || from === to) return;
+    const [q] = draft.questions.splice(from, 1);
+    draft.questions.splice(to, 0, q);
+    touched = true;
+    await tick();
+    if (!focus) return;
+    const button = rowInput(q.key, `[data-act=${focus}]`) as HTMLButtonElement | null;
+    // At either end that button is off: the other one keeps the focus in the row.
+    (button?.disabled ? rowInput(q.key, `[data-act=${focus === 'up' ? 'down' : 'up'}]`) : button)?.focus();
+  }
+
+  async function removeQuestion(index: number) {
+    const [q] = draft.questions.splice(index, 1);
+    touched = true;
+    tell('Question removed.', () => draft.questions.splice(Math.min(index, draft.questions.length), 0, q));
+    await tick();
+    const next = draft.questions[Math.min(index, draft.questions.length - 1)];
+    (next ? rowInput(next.key, '[data-act=remove]') : root.querySelector<HTMLElement>('.add'))?.focus();
+  }
+
+  /* -------------------------------------------------------- connections */
+
+  function changeLink(key: number, patch: Partial<Link>) {
+    const link = draft.links.find((l) => l.key === key);
+    if (link) Object.assign(link, patch);
+    touched = true;
+  }
+
+  function removeLink(key: number) {
+    const index = draft.links.findIndex((l) => l.key === key);
+    if (index < 0) return;
+    const [link] = draft.links.splice(index, 1);
+    touched = true;
+    tell('Connection removed.', () => draft.links.splice(Math.min(index, draft.links.length), 0, link));
+  }
+
+  /* ------------------------------------------------------------- server */
+
+  async function review() {
     if (busy) return;
-    const errors=validateForm(id,fields,undefined,draft);
-    error=errors.name || errors.fields || Object.values(errors.rows)[0] ||
-      Object.values(validateRelations(links,context))[0] || '';
-    if(error) return;
-    busy=true;
+    attempted = true;
+    const problem = firstProblem(found);
+    if (problem) {
+      // Only a connection can be wrong on the map; everything else is on the form.
+      const onForm = found.name || found.fields || Object.keys(found.labels).length || Object.keys(found.aliases).length;
+      if (step !== 1 || (view === 'map') === !!onForm) await go(1, onForm ? 'form' : 'map');
+      tell(problem);
+      await tick();
+      const bad = root.querySelector<HTMLElement>('[aria-invalid=true]') ?? root.querySelector<HTMLElement>('.add');
+      bad?.focus();
+      return;
+    }
+    busy = true;
+    error = '';
     try {
-      if(step===1) {
-        plan=(await api.createCollection(request(),{dryRun:true})).plan;
-        go(2);
-      } else if(step===2) {
-        await api.createCollection(request(),{confirm:requiresConfirmation(plan)});
-        go(3);
-        void live.refresh();
+      plan = (await api.createCollection(buildRequest(draft, collections).create, { dryRun: true })).plan;
+      await go(2);
+    } catch (e) {
+      if (isConfirmationRequired(e)) {
+        plan = e.plan;
+        await go(2);
+      } else error = describeError(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function create() {
+    if (busy) return;
+    busy = true;
+    error = '';
+    const request = buildRequest(draft, collections);
+    try {
+      await api.createCollection(request.create, { confirm: requiresConfirmation(plan) });
+    } catch (e) {
+      if (isConfirmationRequired(e)) {
+        plan = e.plan;
+        error = 'The plan has changed and needs your confirmation. Check the technical details, then continue.';
+      } else error = describeError(e);
+      busy = false;
+      return;
+    }
+    // The collection exists from here on: a refused connection is reported, not fatal.
+    failed = [];
+    for (const { collection, relation } of request.after) {
+      try {
+        await api.addRelation(collection, relation);
+      } catch (e) {
+        failed.push(`${pretty(collection)}: ${describeError(e)}`);
       }
-    } catch(e) {
-      if(isConfirmationRequired(e)) {
-        plan=e.plan;
-        go(2);
-        error='The migration needs confirmation. Review the updated plan before continuing.';
-      } else error=describeError(e);
-    } finally { busy=false; }
+    }
+    busy = false;
+    await go(DONE);
+    void live.refresh();
   }
 </script>
 
 <svelte:head><title>Content setup · Contentera</title></svelte:head>
-<div class="setup">
-  <header>
-    <strong class="brand"><span class="logo"></span>Contentera</strong>
-    <nav aria-label="Setup progress">
-      {#each ['Choose','Customize','Review'] as label,i (label)}
-        {#if i}<i></i>{/if}
-        <span class="step" class:active={step>=i} aria-current={step===i?'step':undefined}>
-          <b>{step>i?'✓':i+1}</b>{label}
-        </span>
-      {/each}
-    </nav>
-    <div class="shortcuts">
-      {#if !map && step===0}<button class="ghost compact" onclick={()=>map=true}>Relationship map</button>{/if}
-      <a class="ghost compact" href="/?manage=1">Collections</a>
+
+{#snippet preview()}
+  <aside><EntryPreview {draft} {tell} /></aside>
+{/snippet}
+
+{#snippet stepLabel(label: string, i: number)}
+  <span class="dot">{#if step > i}<Icon name="check" />{:else}{i + 1}{/if}</span><span class="st">{label}</span>
+{/snippet}
+
+<div id="setup" bind:this={root}>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href={HOME_PATH} aria-label="Contentera home"><Logo size={28} /><span class="nm">Contentera</span></a>
+      <nav aria-label="Progress">
+        <ol class="steps">
+          {#each STEPS as label, i (label)}
+            <li class:done={step > i} class:cur={step === i}>
+              {#if step < DONE && i !== step && i <= reached}
+                <button type="button" disabled={busy} aria-label={label} onclick={() => visit(i)}>{@render stepLabel(label, i)}</button>
+              {:else}
+                <span class="stp" aria-current={step === i ? 'step' : undefined}>{@render stepLabel(label, i)}</span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </nav>
+      <div class="tools"><a class="lnk" href="/?manage=1">Collections</a><ThemeToggle /></div>
     </div>
   </header>
-  <div class="workspace" class:wide={map}>
-    {#if map}
-      <div class="intro">
-        <div class="eyebrow">Content setup</div>
-        <h1>How content connects</h1>
-        <p>Drag a + from one card onto another. Or tap the two cards’ plus buttons.</p>
-      </div>
-      <div class="switch">
-        <button onclick={()=>map=false}>{step===1?'Form builder':'Templates'}</button>
-        <strong>Relationship map</strong>
-      </div>
-      <ConnectionCanvas {collections} source={step===1 ? name || 'New collection' : ''} {fields} {links}
-        {connect} back={()=>map=false}/>
-    {:else if step===0}
-      <div class="intro">
-        <div class="eyebrow">Content setup</div>
-        <h1>What do you want to manage?</h1>
-        <p>Pick a starting point. You can change every question on the form.</p>
-      </div>
-      <div class="grid">
-        {#each starters as template (template.key)}
-          <button class="card" onclick={()=>choose(template)}>
-            <span class="art" style:--bg={template.bg} style:--ink={template.ink}>
-              <img src="/{template.key}.svg" alt=""/>
-            </span>
-            <span class="heading">{template.title}<span class="arrow" aria-hidden="true">→</span></span>
-            <span class="caption">{template.subtitle}</span>
-          </button>
-        {/each}
-      </div>
-      <footer>Need custom storage or field types?
-        <a class="ghost" href="/collections/new?advanced=1">Advanced editor</a></footer>
-    {:else if step===1}
-      <div class="intro">
-        <div class="eyebrow">Customize your form</div>
-        <h1>What should each entry include?</h1>
-        <p>Choose what your team fills in. Select a question to change it.</p>
-      </div>
-      <div class="switch"><strong>Form builder</strong><button disabled={busy} onclick={()=>map=true}>Relationship map</button></div>
-      <div class="split">
-        <fieldset class="panel" disabled={busy}>
-          <label>Collection name<input maxlength="63" placeholder="For example, Recipes" bind:value={name}/></label>
-          <div class="row"><h2 class="minor">Questions</h2><small>{required} required</small></div>
-          <div>
-            {#each rows as row,i (row.key)}
-              {@const info=types.find(t=>t.type===row.type)}
-              <details class="field">
-                <summary><span class="symbol">{info?.icon}</span><span class="stretch">{row.name || 'New question'} {#if !row.nullable}<span class="required">*</span>{/if}</span><small>{info?.label} ⌄</small></summary>
-                <div class="edit">
-                  <div class="row">
-                    <label>Question<input id={'q'+row.key} maxlength="63" bind:value={row.name}/></label>
-                    <label>Answer type<select bind:value={row.type} onchange={()=>delete examples[row.key]}>
-                      {#each types as t (t.type)}<option value={t.type}>{t.label}</option>{/each}
-                    </select></label>
-                  </div>
-                  <label><input type="checkbox" checked={!row.nullable} onchange={e=>row.nullable=!e.currentTarget.checked}/>Must be answered</label>
-                  <div class="row">
-                    <button disabled={!i} onclick={()=>move(i,-1)}>↑ Up</button>
-                    <button disabled={i===rows.length-1} onclick={()=>move(i,1)}>↓ Down</button>
-                    <button class="danger" onclick={()=>rows.splice(i,1)}>Remove</button>
-                  </div>
-                </div>
-              </details>
-            {:else}<p class="note">Add a question for each detail you want to collect.</p>{/each}
+
+  <div class="page" inert={busy}>
+    {#if step === DONE}
+      <div class="fin" data-testid="applied">
+        <div class="ok"><Icon name="check" /></div>
+        <p class="eyebrow">All set</p>
+        <h1 tabindex="-1" bind:this={heading}>{title} is ready</h1>
+        <p class="sub">
+          Your team can start adding entries.
+          {#if draft.links.length - failed.length > 0}It connects to {plural(draft.links.length - failed.length, 'other collection')}.{/if}
+        </p>
+        {#if failed.length}
+          <div class="warn" role="alert">
+            <p>{plural(failed.length, 'connection')} could not be added. You can add {failed.length === 1 ? 'it' : 'them'} in Collections.</p>
+            <ul>{#each failed as f (f)}<li>{f}</li>{/each}</ul>
           </div>
-          <button class="add" onclick={()=>picker.showModal()}>＋ Add question</button>
-          {#each links as l (l.key)}
-            <button class="add" onclick={()=>connect(l.target,l)}>{title(l.name)} → {title(l.target)}</button>
-          {/each}
-          <hr/>
-          <label><input type="checkbox" bind:checked={draft}/>Save drafts before publishing</label>
-          <details><summary>Advanced settings</summary>
-            <p class="compact">API name</p><code>{id}</code>
-            <p class="compact">Field names</p><code>{fields.map(f=>f.name).join(', ')}</code>
-            <p class="compact">For custom storage or database types, <a href="/collections/new?advanced=1">start in the advanced editor</a>. This draft won’t transfer.</p>
-          </details>
-        </fieldset>
-        <aside class="preview panel">
-          <div class="row"><strong>Form preview</strong><button class="ghost compact" onclick={()=>sample=!sample}>{sample?'Show blank form':'Show example'}</button></div>
-          {@render preview(sample)}
-          <small>Try typing here. Sample answers are never saved.</small>
-        </aside>
-      </div>
-    {:else if step===2}
-      <div class="intro"><div class="eyebrow">Review</div><h1>Ready to create {name}?</h1><p>Check the form your team will use. You can still go back and edit.</p></div>
-      <div class="split">
-        <section class="panel" data-testid="plan-review">
-          <h2>What will change</h2><p>One new collection called <strong>{id}</strong> will be added to Content.</p>
-          <hr/><div class="row"><strong>Questions</strong>{rows.length} total · {required} required</div>
-          <div class="row"><strong>First save</strong>{draft?'Draft':'Saved entry'}</div>
-          <div class="note">No entries will be created. Sample answers are never saved.</div>
-          <h2 class="minor">Migration plan</h2><PlanView {plan}/>
-          {#if requiresConfirmation(plan)}<p class="danger">Review the changes above before confirming.</p>{/if}
-        </section>
-        {@render preview(false)}
+        {/if}
+        <div class="row">
+          <a class="btn pri" href="/content/{id}/new">Add the first entry</a>
+          <button type="button" class="btn" onclick={reset}>Create another</button>
+        </div>
       </div>
     {:else}
-      <section class="panel end" data-testid="applied">
-        <div class="symbol">✓</div><h1>{name} is ready</h1>
-        <p>Your form has {rows.length} {rows.length===1?'question':'questions'}. Try creating the first entry.</p>
-        <div class="controls"><button onclick={()=>go(0)}>Create another</button><a class="primary" href="/content/{id}/new">Add first entry →</a></div>
-      </section>
+      <div class="head">
+        <div>
+          <p class="eyebrow">{heads[0]}</p>
+          <h1 tabindex="-1" bind:this={heading}>{heads[1]}</h1>
+          <p class="sub">{heads[2]}</p>
+        </div>
+        {#if step === 0}
+          <label class="search"
+            ><Icon name="search" /><span class="visually-hidden">Search templates</span><input
+              type="search"
+              placeholder="Search templates"
+              bind:value={query}
+            /></label
+          >
+        {:else if step === 1}
+          <div class="seg" role="group" aria-label="View">
+            <button type="button" aria-pressed={view === 'form'} onclick={() => go(1, 'form')}>Form builder</button>
+            <button type="button" aria-pressed={view === 'map'} onclick={() => go(1, 'map')}>Relationship map</button>
+          </div>
+        {/if}
+      </div>
+
+      {#if step === 0}
+        {#if templates.length}
+          <div class="tpls">
+            {#each templates as t (t.key)}
+              <button type="button" class="tpl" style:--hue="var(--h-{t.hue})" onclick={() => pick(t)}>
+                <span class="tile"><Icon name={t.icon} /></span>
+                <b>{t.title}</b>
+                <span class="go"><Icon name="open" /></span>
+                <span class="d">{t.subtitle}</span>
+              </button>
+            {/each}
+          </div>
+        {:else}
+          <div class="empty">
+            <p>No template matches “{query.trim()}”.</p>
+            <button type="button" class="btn" onclick={() => pick(starters[starters.length - 1])}>Start from scratch</button>
+          </div>
+        {/if}
+        <p class="more">Need custom storage or field types? <a class="lnk" href="/collections/new?advanced=1">Advanced editor</a></p>
+      {:else if step === 1 && view === 'form'}
+        <div class="split">
+          <section class="panel" aria-label="Form builder">
+            <label class="lbl" for="setup-name">Collection name</label>
+            <input
+              class="in"
+              id="setup-name"
+              maxlength="100"
+              autocomplete="off"
+              placeholder="For example, {starter?.example ?? 'Recipes'}"
+              bind:value={draft.name}
+              oninput={() => (touched = true)}
+              aria-invalid={problems.name ? 'true' : undefined}
+              aria-describedby={problems.name ? 'setup-name-err' : undefined}
+            />
+            {#if problems.name}<p class="err" id="setup-name-err">{problems.name}</p>{/if}
+
+            <div class="qh"><h2>Questions</h2><span class="muted small">{required} required</span></div>
+            {#if draft.questions.length}
+              <div class="qhead" aria-hidden="true">
+                <span></span><span>Question</span><span>Alias</span><span>Type</span><span>Required</span><span></span>
+              </div>
+              <ul class="ql">
+                {#each draft.questions as q, i (q.key)}
+                  {@const problem = problems.labels[q.key] ?? problems.aliases[q.key]}
+                  <li
+                    class="q"
+                    class:drag={dragged === i}
+                    data-question={q.key}
+                    draggable={gripped === i}
+                    ondragstart={(e) => {
+                      if (gripped !== i) return;
+                      dragged = i;
+                      e.dataTransfer?.setData('text/plain', q.label);
+                      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                    }}
+                    ondragover={(e) => {
+                      if (dragged !== null) e.preventDefault();
+                    }}
+                    ondrop={(e) => {
+                      if (dragged === null) return;
+                      e.preventDefault();
+                      void move(dragged, i);
+                    }}
+                    ondragend={() => (dragged = gripped = null)}
+                  >
+                    <!-- The arrow buttons do the same from the keyboard. -->
+                    <span class="grip" role="presentation" title="Drag to reorder" onpointerdown={() => (gripped = i)} onpointerup={() => (gripped = null)}>
+                      <svg viewBox="0 0 14 14" aria-hidden="true">
+                        {#each [3, 7, 11] as y (y)}<circle cx="4" cy={y} r="1.3" /><circle cx="10" cy={y} r="1.3" />{/each}
+                      </svg>
+                    </span>
+                    <input
+                      class="in"
+                      maxlength="200"
+                      value={q.label}
+                      placeholder="For example, Title"
+                      aria-label="Question {i + 1}"
+                      aria-invalid={problems.labels[q.key] ? 'true' : undefined}
+                      aria-describedby={problem ? `q-err-${q.key}` : undefined}
+                      oninput={(e) => {
+                        setLabel(q, e.currentTarget.value);
+                        touched = true;
+                      }}
+                    />
+                    <input
+                      class="in mono"
+                      maxlength="63"
+                      value={q.alias}
+                      placeholder="alias"
+                      spellcheck="false"
+                      autocapitalize="off"
+                      autocomplete="off"
+                      aria-label="Alias for question {i + 1}"
+                      aria-invalid={problems.aliases[q.key] ? 'true' : undefined}
+                      aria-describedby={problem ? `q-err-${q.key}` : undefined}
+                      onchange={(e) => {
+                        setAlias(q, e.currentTarget.value);
+                        e.currentTarget.value = q.alias;
+                        touched = true;
+                      }}
+                    />
+                    <select
+                      class="in"
+                      aria-label="Answer type for question {i + 1}"
+                      bind:value={q.type}
+                      onchange={() => {
+                        q.sample = '';
+                        touched = true;
+                      }}
+                    >
+                      {#each ANSWER_TYPES as t (t.type)}<option value={t.type}>{t.label}</option>{/each}
+                    </select>
+                    <label class="sw"
+                      ><input type="checkbox" role="switch" bind:checked={q.required} onchange={() => (touched = true)} /><span class="swt"
+                        >Required</span
+                      ></label
+                    >
+                    <span class="acts">
+                      <button type="button" class="ib" data-act="up" aria-label="Move question {i + 1} up" disabled={i === 0} onclick={() => move(i, i - 1, 'up')}
+                        ><Icon name="up" /></button
+                      >
+                      <button
+                        type="button"
+                        class="ib"
+                        data-act="down"
+                        aria-label="Move question {i + 1} down"
+                        disabled={i === draft.questions.length - 1}
+                        onclick={() => move(i, i + 1, 'down')}><Icon name="down" /></button
+                      >
+                      <button type="button" class="ib" data-act="remove" aria-label="Remove question {i + 1}" onclick={() => removeQuestion(i)}
+                        ><Icon name="trash" /></button
+                      >
+                    </span>
+                    {#if problem}<p class="err" id="q-err-{q.key}">{problem}</p>{/if}
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <div class="qe">Add a question for each detail you want to collect.</div>
+            {/if}
+            <button type="button" class="add" onclick={() => addQuestion()}><Icon name="plus" /> Add question</button>
+            {#if problems.fields}<p class="err">{problems.fields}</p>{/if}
+            {#if draft.questions.length < 5 && suggestions.length}
+              <div class="sug">
+                <span class="muted small">Suggestions</span>
+                {#each suggestions as s (s.label)}<button type="button" class="chip" onclick={() => addQuestion(s)}>{s.label}</button>{/each}
+              </div>
+            {/if}
+
+            <div class="opts">
+              <label class="chk"
+                ><input type="checkbox" bind:checked={draft.drafts} onchange={() => (touched = true)} /><span
+                  >Save drafts before publishing<small>Entries stay private until someone publishes them.</small></span
+                ></label
+              >
+              <details>
+                <summary>Advanced settings</summary>
+                <label class="lbl" for="setup-id">API name</label>
+                <input class="in mono" id="setup-id" value={id} placeholder="Follows the collection name" readonly />
+                <p class="muted small">
+                  Developers use this name and the aliases in the APIs. For custom storage, start in the
+                  <a class="lnk" href="/collections/new?advanced=1">advanced editor</a>. This form does not carry over.
+                </p>
+              </details>
+            </div>
+          </section>
+          {@render preview()}
+        </div>
+      {:else if step === 1}
+        <RelationBoard
+          {draft}
+          collections={typed}
+          problems={problems.links}
+          add={(link) => {
+            draft.links.push(link);
+            touched = true;
+          }}
+          change={changeLink}
+          remove={removeLink}
+          edit={() => go(1, 'form')}
+          {tell}
+        />
+      {:else}
+        <div class="split">
+          <section class="panel" aria-label="Details" data-testid="plan-review">
+            <dl class="kv">
+              <div>
+                <dt>Name</dt>
+                <dd><b>{title}</b><span class="tag">{id}</span></dd>
+                <dd><button type="button" class="lnk" aria-label="Edit name" onclick={() => go(1, 'form')}>Edit</button></dd>
+              </div>
+              <div class="wide">
+                <dt>Questions</dt>
+                <dd class="edit"><button type="button" class="lnk" aria-label="Edit questions" onclick={() => go(1, 'form')}>Edit</button></dd>
+                <dd class="table">
+                  <table class="qt">
+                    <thead><tr><th scope="col">Question</th><th scope="col">Alias</th><th scope="col">Type</th><th scope="col">Required</th></tr></thead>
+                    <tbody>
+                      {#each draft.questions as q (q.key)}
+                        <tr>
+                          <td>{q.label.trim()}</td>
+                          <td class="al">{q.alias}</td>
+                          <td>{typeLabel(q.type)}</td>
+                          <td class:muted={!q.required}>{q.required ? 'Yes' : 'No'}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </dd>
+              </div>
+              <div>
+                <dt>Connections</dt>
+                <dd>
+                  {#if draft.links.length}
+                    <ul>
+                      {#each draft.links as l (l.key)}
+                        <li>
+                          {l.outgoing ? `${title} → ${pretty(l.other)}` : `${pretty(l.other)} → ${title}`}<span class="tag">{l.label.trim()}</span>
+                          {#if storedOnOther(l)}<small class="muted">Adds a question to {pretty(l.other)}</small>{/if}
+                        </li>
+                      {/each}
+                    </ul>
+                  {:else}<span class="muted">None yet</span>{/if}
+                </dd>
+                <dd><button type="button" class="lnk" aria-label="Edit connections" onclick={() => go(1, 'map')}>Edit</button></dd>
+              </div>
+              <div>
+                <dt>Drafts</dt>
+                <dd>{draft.drafts ? 'Entries are saved as drafts first' : 'Entries are published when saved'}</dd>
+                <dd><button type="button" class="lnk" aria-label="Edit drafts" onclick={() => go(1, 'form')}>Edit</button></dd>
+              </div>
+            </dl>
+            <details class="plan" open={requiresConfirmation(plan)}>
+              <summary>Technical details</summary>
+              <PlanView {plan} />
+            </details>
+          </section>
+          {@render preview()}
+        </div>
+      {/if}
     {/if}
-    {#if !map && (step===1 || step===2)}
-      {#if error}<p role="alert">{error}</p>{/if}
-      <div class="controls">
-        <button disabled={busy} onclick={()=>{if(step===2 || confirm('Discard this form and return to templates?')) go(step-1);}}>{step===1?'← Templates':'← Edit form'}</button>
-        <button class="primary" disabled={busy} onclick={submit} data-testid={step===2?'apply':undefined}>
-          {busy?'Working…':step===1?'Review form →':requiresConfirmation(plan)?applyLabel(plan):'Create collection'}
-        </button>
+  </div>
+
+  {#if step === 1 || step === 2}
+    <div class="bar">
+      {#if error}<p class="bar-err" role="alert">{error}</p>{/if}
+      <div class="bar-in">
+        <button type="button" class="btn" disabled={busy} onclick={() => go(step - 1)}
+          ><Icon name="left" /> {step === 1 ? 'Templates' : 'Edit form'}</button
+        >
+        {#if step === 1}
+          <span class="st">{plural(draft.questions.length, 'question')} · {required} required · {plural(draft.links.length, 'connection')}</span>
+          <button type="button" class="btn pri" disabled={busy} onclick={review}>{busy ? 'Checking…' : 'Review form'} <Icon name="right" /></button>
+        {:else}
+          <button type="button" class="btn pri" disabled={busy} onclick={create} data-testid="apply"
+            >{busy ? 'Creating…' : requiresConfirmation(plan) ? applyLabel(plan) : 'Create collection'}</button
+          >
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  <div class="toast-at" role="status">
+    {#if toast}
+      <div class="toast">
+        <span>{toast.message}</span>
+        {#if toast.undo}
+          <button
+            type="button"
+            onclick={() => {
+              toast?.undo?.();
+              toast = null;
+            }}>Undo</button
+          >
+        {/if}
       </div>
     {/if}
   </div>
-  <dialog bind:this={picker} aria-label="Choose information">
-    <div class="row"><h2>Add a question</h2><button class="ghost" onclick={()=>picker.close()}>Cancel</button></div>
-    {#each types as t (t.type)}
-      <button onclick={()=>add(t.type)}>{t.icon} {t.label}<small>{t.hint}</small></button>
-    {/each}
-    {#if collections.length}<button onclick={()=>{picker.close();connect(collections[0].name)}}>Connect content<small>Choose entries from another collection</small></button>{/if}
-  </dialog>
-  <dialog bind:this={dialog} aria-label="Connect content">
-    <h2>Connect content</h2>
-    <ConnectionChoices bind:row={link} targets={collections.map(c=>c.name)} source={name} friendly/>
-    {#if linkError}<p role="alert">{linkError}</p>{/if}
-    <div class="row">
-      <button class="ghost" onclick={()=>dialog.close()}>Cancel</button>
-      {#if editing}<button class="ghost danger" onclick={()=>{links=links.filter(l=>l.key!==link.key);dialog.close()}}>Remove</button>{/if}
-      <button class="primary" onclick={saveLink}>Save connection</button>
-    </div>
-  </dialog>
 </div>
-
-{#snippet preview(filled:boolean)}
-  <section class="paper" aria-label="Entry preview">
-    <h2>{step===2?'Blank entry form':name || 'New collection'}</h2>
-    <p>New entry · * Required</p>
-    {#key filled}
-      {#each rows as row (row.key)}
-        <label>{row.name || 'New question'}{row.nullable?'':' *'}
-          {#if row.type==='text'}<textarea value={filled?examples[row.key]??'':''}></textarea>
-          {:else if row.type==='boolean'}<select><option>Yes</option><option>No</option></select>
-          {:else}<input type={row.type==='timestamp'?'datetime-local':row.type==='string'?'text':'number'} step={row.type==='decimal'?'any':undefined} value={filled?examples[row.key]??'':''}/>{/if}
-        </label>
-      {/each}
-    {/key}
-    {#each links as l (l.key)}<label>{title(l.name)}<select disabled><option>Choose {l.kind==='many_to_one'?'one':'multiple'} from {title(l.target)}</option></select></label>{/each}
-    <span class="pill">{draft?'Save draft':'Save entry'}</span>
-  </section>
-{/snippet}
-
-<style>
-/* Match the light setup prototype, including nested kit controls in dark mode. */
-.setup {
-  --bg: #f5f6fa;
-  --surface: #ffffff;
-  --surface-2: #eef0f6;
-  --border: #dcdfe9;
-  --text: #111827;
-  --text-muted: #5b6272;
-  --accent: #4f46e5;
-  --accent-contrast: #ffffff;
-  --focus: #2563eb;
-  --ok-bg: #dcfce7;
-  --ok-fg: #14532d;
-  --warn-bg: #fef3c7;
-  --warn-fg: #78350f;
-  --danger-bg: #fee2e2;
-  --danger-fg: #7f1d1d;
-  --info-bg: #dbeafe;
-  --info-fg: #1e3a8a;
-}
-
-
-*{box-sizing:border-box}
-.setup{min-height:100vh;color-scheme:light;margin:0;background:#f5f6fa;color:#171c32;font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--p:#4f46e5;--dim:#60697e;--line:#e0e3ee}
-header,.row,nav,.brand,.step,.controls{display:flex;align-items:center;gap:12px}
-header{padding:18px 4vw;background:white;border-bottom:1px solid var(--line);justify-content:space-between}
-.brand{font-size:20px;letter-spacing:-.8px;gap:9px}
-.logo{background:#111827;width:31px;height:31px;border-radius:10px;border:9px solid #111827;box-shadow:inset 0 0 0 5px #a9a5ff}
-p,small{color:var(--dim)}
-small{font-size:13px}
-nav{justify-content:center;gap:16px}
-.step{font-weight:600;font-size:14px;gap:8px;color:var(--dim)}
-.step b{border-radius:50%;display:grid;place-items:center;width:28px;height:28px;background:#eef0f5}
-.active{color:var(--p)}
-.active b{background:var(--p);color:white}
-nav i{width:39px;height:1px;background:var(--line)}
-.workspace{max-width:1100px;padding:0 28px;margin:44px auto 70px}
-h1,h2,p{margin:0}
-h1{font-size:clamp(29px,3.2vw,40px);letter-spacing:-1.7px;line-height:1.2;margin:8px 0 10px}
-h2{font-size:21px;letter-spacing:-.6px}
-.minor{font-size:16px}
-p{line-height:1.55}
-.eyebrow{font-size:12px;color:var(--p);text-transform:uppercase;font-weight:750;letter-spacing:1.5px}
-.intro{margin-bottom:29px}
-.intro p{font-size:16px}
-button,input,select,textarea{font:inherit;color:inherit}
-button,summary{cursor:pointer}
-button{background:white;border:1px solid var(--line);border-radius:11px;padding:10px 16px;font-weight:600}
-button:hover{background:#f0efff;color:#3730a3}
-button:focus-visible,summary:focus-visible,input:focus,textarea:focus,select:focus{outline:3px solid #a9a5ff;outline-offset:2px}
-.primary{background:var(--p);color:white;border-color:var(--p);box-shadow:0 3px 8px #4f46e52b}
-.primary:hover{background:#3730a3;color:white}
-.ghost{border:none;background:transparent;color:var(--p);padding:7px 10px}
-button:disabled{opacity:.45;cursor:default}
-.grid,.split{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.card,.panel{background:white;border-radius:22px;border:1px solid var(--line);padding:23px;box-shadow:0 6px 19px #342d7f06}
-.card{display:block;padding:10px 10px 20px;text-align:left;font-weight:400;transition:.16s}
-.card:hover{color:inherit;background:white;border-color:#8882ed;box-shadow:0 8px 24px #4f46e51c;transform:translateY(-2px)}
-.art{border-radius:15px;display:grid;place-items:center;height:123px;overflow:hidden;background:var(--bg);color:var(--ink);position:relative}
-.art:before,.art:after{content:"";position:absolute;width:162px;height:162px;border-radius:50%;border:1px solid currentColor;opacity:.12}
-.art:after{width:205px;height:205px}
-.art img{z-index:1;height:117px;filter:drop-shadow(0px 7px 6px #2b21571a)}
-.card .heading{margin:15px 11px 4px}
-.card .caption{margin:0 11px;font-size:14px}
-.arrow{float:right;font-weight:400;color:var(--p)}
-.row,.controls{justify-content:space-between}
-.split{grid-template-columns:1.25fr 1fr;align-items:start;gap:24px}
-.panel{padding:25px}
-.controls{margin-top:24px}
-.panel>*+*{margin-top:17px}
-input:not([type=checkbox]),select,textarea{border-radius:10px;padding:10px 12px;border:1px solid #cbd0df;background:white;display:block;width:100%;min-width:0;margin-top:5px;font-weight:400}
-textarea{resize:vertical;min-height:92px}
-label{display:block;font-size:14px;font-weight:600}
-input[type=checkbox]{accent-color:var(--p);width:17px;height:17px;vertical-align:middle;margin:0 6px 2px 0}
-.field{border:1px solid var(--line);border-radius:13px;margin:9px 0;overflow:hidden}
-.field summary{display:flex;gap:12px;align-items:center;padding:12px;list-style:none}
-.field summary::-webkit-details-marker{display:none}
-.field summary:hover{background:#f7f7fc}
-.field[open] summary{background:#f6f6ff}
-.symbol{width:32px;height:32px;display:grid;place-items:center;font-size:14px;background:#ededff;border-radius:9px;color:#4338ca;flex-shrink:0}
-.stretch{flex:1;min-width:0;overflow-wrap:anywhere}
-.edit{padding:14px;display:grid;gap:13px}
-.edit .row>*{flex:1;min-width:0}
-.edit button{font-size:13px;padding:7px}
-.danger{color:#b42336}
-.add{border:1px dashed #9892eb;color:var(--p);background:#fafaff;width:100%}
-.panel hr{border:none;border-top:1px solid var(--line)}
-.preview{position:sticky;top:20px;background:#ebeafa;border:none;padding:19px}
-.paper{background:white;border-radius:15px;padding:22px;box-shadow:0 4px 16px #17166409}
-.paper label{margin-top:16px;overflow-wrap:anywhere}
-.paper p{font-size:13px}
-.paper h2{overflow-wrap:anywhere}
-.pill{padding:4px 10px;border-radius:15px;background:#e0f6ee;color:#14664b;font-size:12px;font-weight:650}
-.note{padding:14px;background:#f4f5fa;border-radius:12px;font-size:14px;color:#4f586e}
-.required{color:#b42336}
-summary{font-weight:600}
-code{font-size:13px;overflow-wrap:anywhere}
-dialog{background:white;border:none;border-radius:22px;width:min(460px,92vw);padding:25px;color:inherit}
-dialog::backdrop{background:#12152e66}
-dialog:first-of-type button:not(.ghost){width:100%;text-align:left;margin-top:10px}
-dialog small{display:block;font-weight:400}
-[role=alert]{color:#a92239;font-size:14px}
-.end{text-align:center;max-width:610px;margin:9vh auto}
-.end .controls{justify-content:center;flex-wrap:wrap}
-.end .symbol{margin:auto;width:55px;height:55px;font-size:27px;background:#ddf8eb;color:#17734d}
-.end h1{overflow-wrap:anywhere}
-footer{text-align:center;color:var(--dim);font-size:13px;margin:24px 0}
-.compact{font-size:13px}
-
-@media(max-width:860px){.grid{grid-template-columns:1fr 1fr}
-header{flex-wrap:wrap}
-nav{order:3;flex-basis:100%;padding-top:9px}
-.split{grid-template-columns:1fr}
-.preview{position:static}
-.workspace{margin-top:26px}
-.panel{padding:18px}
-}
-@media(max-width:580px){.grid{grid-template-columns:1fr}
-.art{height:94px}
-.art img{height:87px}
-.workspace{padding:0 15px}
-.step{font-size:12px;gap:5px}
-nav{gap:6px}
-nav i{width:12px}
-.step b{width:22px;height:22px}
-.field summary{gap:8px;padding:10px}
-.edit .row{flex-wrap:wrap}
-.edit .row label{flex-basis:100%}
-.controls button{font-size:14px;padding:10px}
-.card .heading{margin-top:9px}
-.card{padding-bottom:14px}
-}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}
-}
-
-
-  .workspace { overflow-wrap:anywhere; position:relative; padding-bottom:48px; margin-bottom:0 }
-  .wide { max-width:1230px }
-  .shortcuts { display:flex; flex-wrap:wrap; align-items:center }
-  header { flex-wrap:wrap }
-  @media(min-width:980px) { header { display:grid; grid-template-columns:1fr auto 1fr } .shortcuts { justify-content:flex-end } }
-  @media(max-width:500px) { .shortcuts { width:100%; justify-content:space-between } }
-  .switch { position:absolute; top:6px; right:28px; display:flex; align-items:center; background:#e8eaf3; border-radius:13px; padding:4px; font-size:14px }
-  .switch button { color:var(--dim); background:none; border:0 }
-  .switch strong { padding:9px 14px; background:white; border-radius:10px; color:var(--p) }
-  .setup fieldset { margin:0; min-width:0 }
-  .setup a { text-decoration:none; font-weight:600 }
-  a.primary { padding:10px 16px; border-radius:11px }
-  .heading,.caption { display:block }
-  .heading { font-size:21px; font-weight:bold; letter-spacing:-.6px }
-  .caption { color:var(--dim) }
-  .pill { display:inline-block; margin-top:20px }
-  dialog > .row { margin-top:18px }
-  .panel,.paper,.card { min-width:0; overflow-wrap:anywhere }
-  .preview { max-height:calc(100vh - 40px); overflow:auto }
-  [role=alert] { margin-top:20px }
-  @media(max-width:1040px){.switch { position:static; width:fit-content; margin-bottom:18px }}
-  @media(max-width:860px){.preview { max-height:none }}
-</style>

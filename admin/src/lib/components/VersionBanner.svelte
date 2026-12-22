@@ -16,7 +16,7 @@
   .toast {
     position: fixed;
     right: var(--space-5);
-    bottom: var(--space-5);
+    bottom: calc(var(--space-5) + var(--bottom-bar, 0px));
     z-index: 10;
     display: flex;
     align-items: center;
