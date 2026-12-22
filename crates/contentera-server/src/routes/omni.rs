@@ -29,6 +29,8 @@ use crate::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/omni/status", get(status))
+        .route("/omni/clicks", get(clicks))
+        .route("/omni/c/{id}", get(redirect))
         .route("/omni/integrations/test", post(test_integration))
         .route("/omni/integrations", get(integrations))
         .route("/omni/channels", get(list_channels).post(create_channel))
@@ -130,12 +132,43 @@ impl PageQuery {
 
 // ------------------------------------------------------------------ status
 
+async fn clicks(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.posts_read, "read click analytics")?;
+    Ok(data(engine.click_report().await.map_err(omni_error)?))
+}
+
+async fn redirect(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    method: axum::http::Method,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    let target = omni(&st)?
+        .redirect_link(
+            parse_uuid(&id, "tracking link")?,
+            method == axum::http::Method::GET,
+        )
+        .await
+        .map_err(omni_error)?
+        .ok_or_else(|| ApiError::not_found("Unknown tracking link"))?;
+    Ok((
+        StatusCode::FOUND,
+        [
+            ("location", target),
+            ("cache-control", "no-store".into()),
+            ("referrer-policy", "no-referrer".into()),
+            ("x-robots-tag", "noindex, nofollow".into()),
+        ],
+    ))
+}
+
 async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let (engine, access, _) = ctx(&st, &who)?;
     need(access.any(), "use omnichannel publishing")?;
     let s = engine.status().await.map_err(omni_error)?;
     Ok(data(json!({
         "enabled": true,
+        "tracking_base": engine.config().tracking_base,
         "worker": st.omni_worker,
         "custom_http": !engine.config().custom_endpoints.is_empty(),
         "stored_secrets": engine.stored_secrets(),

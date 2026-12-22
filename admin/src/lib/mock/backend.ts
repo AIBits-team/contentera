@@ -2266,6 +2266,9 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
 
   if (path.startsWith('/omni/')) {
     requireAdmin(p);
+    if (method === 'GET' && path === '/omni/clicks') {
+      return data(200,{enabled:true,report:{total:0,links:0,channels:[],posts:[]}});
+    }
     if (method === 'GET' && path === '/omni/status') {
       return data(200, { custom_http: true, channels_needing_attention: 0, access: { channels: true, create_channels: true, update_channels: true, posts: true, create_posts: true, publish: true } });
     }

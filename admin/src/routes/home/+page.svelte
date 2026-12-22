@@ -1,6 +1,7 @@
 <script lang="ts">
   import WeeklyPosts from '#lib/components/WeeklyPosts.svelte';
-  import { omni, listChannels, type Status, type Post, type Channel } from '#lib/omni.ts';
+  import { omni, listChannels, type ClickReport, type Status, type Post, type Channel } from '#lib/omni.ts';
+  let clicks = $state<ClickReport>();
   let posts = $state<Post[] | null>(null),
     destinations = $state<Channel[]>([]);
   onMount(() => {
@@ -9,21 +10,20 @@
         const { access } = await omni<Status>('status');
         if (!access.posts) return;
         posts = await omni<Post[]>('posts', 'GET', undefined, { limit: '20', offset: '0' });
-        if (access.channels) destinations = await listChannels();
+        if (access.channels) {
+          [destinations, clicks] = await Promise.all([listChannels(), omni<ClickReport>('clicks')]);
+        }
       } catch {
         /* Publishing is optional. */
       }
     })();
   });
   const ranked = $derived(
-    destinations
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        total: posts?.filter((p) => p.channel_ids.includes(c.id)).length ?? 0
-      }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 5)
+    (clicks?.report.channels ?? []).slice(0, 5).map((c) => ({
+      id: c.id,
+      name: destinations.find((d) => d.id === c.id)?.name ?? 'Unavailable channel',
+      total: c.clicks
+    }))
   );
   import Orbit from '#lib/components/Orbit.svelte';
   import { goto } from '$app/navigation';
@@ -193,9 +193,9 @@
     <Button href="/agent" data-testid="open-assistant">{t('Open the assistant')}</Button>
   </section>
   {#if posts}<section class="card rank">
-      <h2>Top destinations by post count</h2>
+      <h2>Top channels by clicks</h2>
       {#each ranked as c (c.id)}<p>{c.name}<b>{c.total}</b></p>{:else}<p class="muted">
-          No visible destinations yet.
+          No tracked deliveries to show.
         </p>{/each}
       <a href="/omni?view=analytics">Open analytics</a>
     </section>{/if}
