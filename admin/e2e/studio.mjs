@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function studioFlow(page, reload = false) {
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
+  await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByRole('button', { name: /^Articles/ }).click();
   await page.getByLabel('Collection name').fill('Studio stories');
   await page.getByLabel('Save drafts before publishing').check();

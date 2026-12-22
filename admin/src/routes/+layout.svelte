@@ -173,9 +173,9 @@
   <main id="main" class="bare" tabindex="-1">
     <p class="muted" role="status">Redirecting to sign in…</p>
   </main>
-{:else if auth.hasAppAccess && auth.isAdmin && ((path === '/' && !page.url.searchParams.has('manage')) || (path === '/collections/new' && !page.url.searchParams.has('advanced')))}
+{:else if auth.hasAppAccess && auth.isAdmin && path === '/collections/new' && !page.url.searchParams.has('advanced')}
   <main id="main" class="guided" tabindex="-1">
-    {#key path}<ContentSetup />{/key}
+    <ContentSetup />
   </main>
 {:else}
   <div class="app" data-portal={portal}>
@@ -223,7 +223,7 @@
 
         <ul><li><a href="/website"><Icon name="website-studio" />Website Studio</a></li></ul>
         {#if auth.isAdmin}<ul>
-            <li><a href="/?manage=1" aria-label="Manage data model"><Icon name="data-model" />Data model</a></li>
+            <li><a href="/" aria-label="Manage data model"><Icon name="data-model" />Data model</a></li>
           </ul>{/if}
         {#each USER_GROUPS.after as group (group.title)}
           {@render links(group.title, group.links)}

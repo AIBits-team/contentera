@@ -281,7 +281,7 @@
           {/each}
         </ol>
       </nav>
-      <div class="tools"><a class="lnk" href="/?manage=1">Collections</a><ThemeToggle /></div>
+      <div class="tools"><a class="lnk" href="/">Data model</a><ThemeToggle /></div>
     </div>
   </header>
 
@@ -297,7 +297,7 @@
         </p>
         {#if failed.length}
           <div class="warn" role="alert">
-            <p>{plural(failed.length, 'connection')} could not be added. You can add {failed.length === 1 ? 'it' : 'them'} in Collections.</p>
+            <p>{plural(failed.length, 'connection')} could not be added. You can add {failed.length === 1 ? 'it' : 'them'} in Data model.</p>
             <ul>{#each failed as f (f)}<li>{f}</li>{/each}</ul>
           </div>
         {/if}

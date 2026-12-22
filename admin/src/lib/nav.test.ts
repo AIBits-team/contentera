@@ -35,6 +35,7 @@ describe('isActivePath', () => {
   it('matches exactly for the root and by prefix otherwise', () => {
     expect(isActivePath('/', '/')).toBe(true);
     expect(isActivePath('/', '/roles')).toBe(false);
+    expect(isActivePath('/', '/collections/new')).toBe(true);
     expect(isActivePath('/roles', '/roles/public')).toBe(true);
     expect(isActivePath('/roles', '/rolesx')).toBe(false);
     expect(isActivePath('/content/a', '/content/a/new')).toBe(true);

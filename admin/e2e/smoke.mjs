@@ -18,6 +18,7 @@ import { websiteFlow } from './website.mjs';
 import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
+import { editModelFlow } from './edit-model.mjs';
 import { homeFlow } from './home.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -427,7 +428,6 @@ await step('agents: create, pause/resume, issue and revoke a token', async () =>
 await step('data model page and the collection builder still work behind auth', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
-  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   await page.getByTestId('collection').first().waitFor();
   const lookup = page.getByLabel('Find a collection or field');
   await lookup.fill('missing-search-term');
@@ -438,8 +438,7 @@ await step('data model page and the collection builder still work behind auth', 
   const articles = page.getByTestId('collection').filter({ has: page.getByRole('heading', { name: /^articles$/i }) });
   await articles.getByRole('button', { name: /Add field/ }).click();
   await page.getByLabel('Field name', {exact:true}).fill('reading_time');
-  await page.getByRole('button', {name:'Preview change',exact:true}).click();
-  await page.getByRole('button', {name:'Apply field',exact:true}).click();
+  await page.getByTestId('field-dialog').getByRole('button', { name: 'Add field' }).click();
   await articles.getByText('reading time', {exact:true}).waitFor();
   await page.getByRole('link', { name: 'New collection' }).first().click();
   await page.getByRole('link', { name: 'Advanced editor' }).click();
@@ -454,10 +453,14 @@ await step('data model page and the collection builder still work behind auth', 
   await page.locator('nav[aria-label=Main]').getByRole('link', { name: 'notes' }).waitFor();
 });
 
+await step('data model: change and delete existing fields and collections', async () => {
+  await portal('Developer');
+  await editModelFlow(page);
+});
+
 await step('workflow settings preview destructive and rewrite changes before applying', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
-  await page.getByRole('link', { name: 'Collections', exact: true }).click();
   const notes = page.getByRole('region', { name: 'notes', exact: true });
   const workflow = notes.getByLabel('Draft / publish workflow');
   expect(await workflow.isChecked(), 'new collection should have the workflow');
