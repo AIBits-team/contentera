@@ -11,6 +11,7 @@
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
   import { art } from './art';
+  import { condition, entering, motion, type Audience } from './animate';
   let {
     theme,
     page,
@@ -30,6 +31,7 @@
     advanced = false,
     dragging = false,
     fragment = false,
+    play,
     toolbar
   }: {
     theme?: Theme;
@@ -50,6 +52,8 @@
     advanced?: boolean;
     dragging?: boolean;
     fragment?: boolean;
+    /** Animations and conditions run for this visitor. */
+    play?: Audience;
     toolbar?: Snippet;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
@@ -188,6 +192,17 @@
     if (!fresh) return 'background:' + bg(b) + ';color:' + (theme && bg(b) === t.paper ? t.ink : ink(bg(b)));
     return b.settings?.override ? paint(palette(t, { tone: 'custom', color: b.color })) : undefined;
   }
+  const live = $derived(!!href || !!play);
+  const waiting = (b: Block) =>
+    b.motions?.some((m) => entering.includes(m.effect) && ['view', 'load', 'delay'].includes(m.when));
+  function perform(node: HTMLElement, b: Block) {
+    if (!play) return;
+    const running = [
+      ...(b.show ? [condition(node, play)] : []),
+      ...(b.motions ? [motion(node, play)] : [])
+    ];
+    return { destroy: () => running.forEach((r) => r.destroy()) };
+  }
   function bg(b: Block) {
     return theme && !b.settings?.override && b.color === '#ffffff' ? t.paper : b.color;
   }
@@ -225,6 +240,7 @@
   style:--width={t.width + 'px'}
   style:background={t.paper}
   style:color={t.ink}
+  class:moving={live && page.blocks.some((b) => b.motions)}
   class:phone={device === 'Phone'}
   class:tablet={device === 'Tablet'}
   class:simulated={!!device}
@@ -291,6 +307,10 @@
               ></div>{/if}
             <section
               data-node={b.nodeId}
+              data-motion={live && b.motions ? JSON.stringify(b.motions) : undefined}
+              data-show={live && b.show ? JSON.stringify(b.show) : undefined}
+              data-enter={live && waiting(b) ? '' : undefined}
+              use:perform={b}
               id={href && fresh ? b.nodeId : undefined}
               class:tinted={fresh && !!b.settings?.override}
               class:active={active === i}
@@ -660,6 +680,14 @@
     overflow: hidden;
     border-radius: 14px;
     overflow-wrap: anywhere;
+  }
+  /* Clipped, not scrollable: an element that slides in never widens the page. */
+  .site.moving {
+    overflow: clip;
+  }
+  section:global([data-away]),
+  :is(.band, .grid):has(section:global([data-away])):not(:has(section:not(:global([data-away])))) {
+    display: none;
   }
   .phone {
     max-width: 390px;

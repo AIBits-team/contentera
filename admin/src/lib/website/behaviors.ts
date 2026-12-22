@@ -5,16 +5,16 @@
  * Everything here improves markup that already works without scripts.
  */
 const day = 86_400_000;
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-type Stop = { destroy: () => void };
-const nothing: Stop = { destroy() {} };
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export type Stop = { destroy: () => void };
+export const nothing: Stop = { destroy() {} };
 /** A page can run both the small script and the Studio runtime. The first one wins. */
-function claim(node: HTMLElement) {
-  if (node.dataset.ready !== undefined) return false;
-  node.dataset.ready = '';
+export function claim(node: HTMLElement, mark = 'ready') {
+  if (node.dataset[mark] !== undefined) return false;
+  node.dataset[mark] = '';
   return true;
 }
-function listen(signal: AbortSignal) {
+export function listen(signal: AbortSignal) {
   return (target: EventTarget, type: string, run: (e: Event) => void) =>
     target.addEventListener(type, run, { signal });
 }

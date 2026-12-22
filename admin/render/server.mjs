@@ -112,6 +112,7 @@ async function build(doc, previewPath) {
       smallName,
       p.props,
       tree.seo,
+      tree.visits,
       data.icon,
       data.shared[p.props.page.id],
       tree.paths,

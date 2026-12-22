@@ -68,14 +68,14 @@ export function plan(input) {
     const media = new Set();
     let stories = false;
     let interactive = false;
-    let light = false;
+    let light = !!site.visits;
     const nodes = page.blocks.map((block, i) => {
       const spec = registry.get(block.kind);
       if (!spec || spec.dynamic) throw Error(block.kind + ' needs dynamic hosting.');
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
       const slides = block.kind === 'Carousel' && modern(site.theme);
       interactive ||= spec.interactive && !slides;
-      light ||= spec.light || slides || (block.kind === 'Video' && !!block.settings?.autoplay);
+      light ||= !!block.motions || !!block.show || spec.light || slides || (block.kind === 'Video' && !!block.settings?.autoplay);
       stories ||= block.kind === 'Articles';
       for (const id of [block.image, ...(block.settings?.entries ?? []).map((e) => e.image)])
         if (id) {
@@ -101,6 +101,7 @@ export function plan(input) {
     pages,
     paths,
     seo: site.seo ?? {},
+    visits: !!site.visits,
     shared,
     missing: missing(site),
     images: [...images],
@@ -189,9 +190,19 @@ export function initialIcon({ seo, pages }) {
     '</text></svg>'
   );
 }
-/** Runs right after each flash banner, so a closed one never flashes. It leaves no trace in the page. */
+/**
+ * Runs right after each flash banner and inside each element with a condition, so nothing shows and
+ * then disappears. The first animated element runs it too. It leaves no trace in the page.
+ */
 function timed(body, script) {
-  return body.replaceAll('</aside>', '</aside>' + script);
+  let first = true;
+  return body
+    .replaceAll('</aside>', '</aside>' + script)
+    .replace(/<section(?=[^>]*\sdata-(?:show|enter)=)[^>]*>/g, (tag) => {
+      const needed = first || tag.includes(' data-show=');
+      first = false;
+      return needed ? tag + script : tag;
+    });
 }
 export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
   const { paths } = tree;
@@ -222,13 +233,18 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
       const html =
         '<!doctype html><html lang="' +
         (tree.seo.lang ?? 'en') +
-        '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '"' +
+        (tree.visits ? ' data-visits' : '') +
+        '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
         about(tree, props, data) +
         '<style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
         (modern(props.theme)
           ? 'html{background:' +
             props.theme.paper +
             ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
+          : '') +
+        (props.page.blocks.some((b) => b.motions)
+          ? 'html[data-starting] [data-enter]{opacity:0}'
           : '') +
         typefaces(props, faces) +
         '</style>' +

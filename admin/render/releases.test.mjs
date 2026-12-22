@@ -77,6 +77,30 @@ test('slides, players and flash banners need only the small script', () => {
   // A widget keeps its own background in the new design.
   assert.match(files[letters.path], /<section[^>]*background:#123456/);
 });
+test('animated pages stay readable without scripts and decide conditions while loading', () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const [home, guides, story] = site.pages;
+  const move = { effect: 'slide', when: 'view', repeat: 'once' };
+  const [first, second] = home.blocks.slice(1);
+  first.motions = [{ ...move, when: 'load' }];
+  second.motions = [move];
+  guides.blocks[1].show = { on: ['Phone'], campaign: 'winter' };
+  story.blocks[1].motions = [{ ...move, when: 'hover' }];
+  const build = (doc) => compile(plan(doc), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js');
+  const files = build(site);
+  // Only a running script hides an element that will appear.
+  assert.match(files[home.path], /html\[data-starting\] \[data-enter\]\{opacity:0\}/);
+  assert.doesNotMatch(files[home.path], /<html[^>]*data-(starting|visits)/);
+  assert.equal(files[home.path].match(/ data-enter/g).length, 2);
+  assert.equal(files[home.path].match(/src="\/small\.js"/g).length, 1);
+  assert.match(files[home.path], /<section[^>]* data-enter[^>]*><script src="\/small\.js">/);
+  assert.match(files[guides.path], /<section[^>]* data-show="[^"]*winter[^"]*"[^>]*><script src="\/small\.js">/);
+  assert.match(files[story.path], /<\/div><script src="\/small\.js"><\/script><\/body>/);
+  assert.doesNotMatch(files[site.pages[3].path], /<script/);
+  // The marker for returning visitors has to be set on every page.
+  const visits = build({ ...site, visits: true });
+  assert.match(visits[site.pages[3].path], /<html[^>]* data-visits>.*small\.js/s);
+});
 test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
   site.pages[4].blocks[0].kind = 'Modal';

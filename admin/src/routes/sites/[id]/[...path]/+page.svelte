@@ -3,6 +3,7 @@
   import '#lib/website/webfonts.ts';
   import { modern } from '#lib/website/look.ts';
   import { preview } from '#lib/website/seo.ts';
+  import { remember } from '#lib/website/animate.ts';
   import Page from '#lib/website/Page.svelte';
   import { publishedSite } from '#lib/website/delivery.ts';
   const id = $derived(page.params.id ?? '');
@@ -36,6 +37,7 @@
         theme={doc.theme}
         page={doc.pages[index]}
         {index}
+        play={doc.visits ? { visitor: remember() } : {}}
         href={(target) => '/sites/' + id + doc.pages.find((p) => p.id === target)!.path}
       />
     </svelte:element>
