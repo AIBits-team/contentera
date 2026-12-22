@@ -1,10 +1,38 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import { api } from '../api';
-  import { entry, repeatable, forms, feeds, nav, type Options, type Entry } from './catalog';
+  import {
+    entry,
+    repeatable,
+    forms,
+    feeds,
+    nav,
+    heroes,
+    ratios,
+    screens,
+    type Options,
+    type Entry
+  } from './catalog';
+  import { youtubeVideo } from './video';
   import type { Block } from './site';
-  let { block, save, media }: { block: Block; save: (b: Block) => void; media: (i: number) => void } =
-    $props();
+  let {
+    block,
+    save,
+    media,
+    fresh = false
+  }: {
+    block: Block;
+    save: (b: Block) => void;
+    media: (i: number) => void;
+    fresh?: boolean;
+  } = $props();
+  const styles = {
+    split: 'Picture on the right',
+    reverse: 'Picture on the left',
+    center: 'Centered text, wide picture below',
+    cover: 'Text over a full-width picture'
+  };
+  const shapes = { '16:9': 'Wide (16:9)', '4:3': 'Classic (4:3)', '1:1': 'Square (1:1)', '9:16': 'Upright (9:16)' };
   const k = $derived(block.kind),
     o = $derived(block.settings ?? {}),
     items = $derived(o.entries ?? []);
@@ -27,14 +55,83 @@
   }
 </script>
 
-{#if nav.includes(k)}<small>Uses this page’s storyboard links. Manage them under Page actions.</small>{/if}
-{#if k === 'Rich text'}<small>Use **bold**, start a heading with ## or a list item with -.</small>{/if}
-{#if repeatable.includes(k)}
+{#snippet toggle(key: 'autoplay' | 'loop' | 'countdown' | 'dismiss' | 'stick', label: string)}
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={!!o[key]}
+      onchange={(e) => patch({ [key]: e.currentTarget.checked || undefined })}
+    />{label}
+  </label>
+{/snippet}
+{#snippet shape()}
   <label>
-    Layout<select value={o.layout ?? 'Grid'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
-      <option>Grid</option><option>Stack</option>
+    Video shape<select
+      value={o.ratio ?? '16:9'}
+      onchange={(e) => patch({ ratio: e.currentTarget.value as Options['ratio'] })}
+    >
+      {#each ratios as ratio (ratio)}<option value={ratio}>{shapes[ratio]}</option>{/each}
     </select>
   </label>
+{/snippet}
+{#snippet time(key: 'from' | 'until', label: string)}
+  <label>
+    {label}<input
+      type="datetime-local"
+      value={local(o[key])}
+      onchange={(e) =>
+        patch({ [key]: e.currentTarget.value ? new Date(e.currentTarget.value).toISOString() : undefined })}
+    />
+  </label>
+{/snippet}
+{#if nav.includes(k)}<small>Uses this page’s storyboard links. Manage them under Page actions.</small>{/if}
+{#if k === 'Rich text'}<small>Use **bold**, start a heading with ## or a list item with -.</small>{/if}
+{#if k === 'Hero' && fresh}
+  <label>
+    Banner style<select
+      value={o.variant ?? 'split'}
+      onchange={(e) => patch({ variant: e.currentTarget.value as Options['variant'] })}
+    >
+      {#each heroes as style (style)}<option value={style}>{styles[style]}</option>{/each}
+    </select>
+  </label>
+  {#if o.variant === 'cover'}<label>
+      Image shade · {o.shade ?? 55}%<input
+        type="range"
+        min="55"
+        max="95"
+        value={o.shade ?? 55}
+        onchange={(e) => patch({ shade: +e.currentTarget.value })}
+      />
+    </label>{/if}
+{/if}
+{#if k === 'Carousel' && fresh}
+  <label>
+    Slides side by side<select
+      value={o.columns ?? 1}
+      onchange={(e) => patch({ columns: +e.currentTarget.value })}
+    >
+      {#each [1, 2, 3] as n (n)}<option value={n}>{n}</option>{/each}
+    </select>
+  </label>
+  {@render toggle('autoplay', 'Change slides automatically')}
+  {#if o.autoplay}<label>
+      Seconds per slide · {o.every ?? 6}<input
+        type="range"
+        min="3"
+        max="15"
+        value={o.every ?? 6}
+        onchange={(e) => patch({ every: +e.currentTarget.value })}
+      />
+    </label>
+    <small>Visitors can pause it. It stays still for people who prefer less motion.</small>{/if}
+{/if}
+{#if repeatable.includes(k)}
+  {#if !(k === 'Carousel' && fresh)}<label>
+      Layout<select value={o.layout ?? 'Grid'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
+        <option>Grid</option><option>Stack</option>
+      </select>
+    </label>{/if}
   {#each items as item, i (i)}
     <details>
       <summary>{i + 1}. {item.label || 'Untitled'}</summary>
@@ -51,7 +148,7 @@
           value={item.detail}
           onchange={(e) => edit(i, { detail: e.currentTarget.value })}></textarea>
       </label>
-      {#if !['Tabs', 'FAQ', 'Accordion', 'Carousel'].includes(k)}<label>
+      {#if !['Tabs', 'FAQ', 'Accordion'].includes(k) && (k !== 'Carousel' || fresh)}<label>
           Link (HTTPS)<input
             type="url"
             value={item.url}
@@ -107,6 +204,61 @@
       onchange={(e) => patch({ entries: [{ ...entry('Captions'), url: e.currentTarget.value }] })}
     />
   </label>
+  {@render shape()}
+  {@render toggle('autoplay', 'Play automatically without sound')}
+  {@render toggle('loop', 'Repeat the video')}
+{/if}
+{#if k === 'YouTube'}
+  <label>
+    YouTube address<input
+      type="url"
+      placeholder="https://www.youtube.com/watch?v="
+      value={o.url ?? ''}
+      onchange={(e) => patch({ url: e.currentTarget.value })}
+    />
+  </label>
+  {#if o.url && !youtubeVideo(o.url)}<p role="alert">Use the address of one YouTube video.</p>{/if}
+  {@render shape()}
+  <small>
+    Visitors see the cover first. YouTube loads after they press play, so the page stays fast and YouTube sets
+    no cookies before that.
+  </small>
+{/if}
+{#if k === 'Flash banner'}
+  <strong>When it shows</strong>
+  {@render time('from', 'Starts (your local time)')}
+  {@render time('until', 'Ends (your local time)')}
+  {#if o.until}{@render toggle('countdown', 'Show the time left')}{/if}
+  <fieldset>
+    <legend>Show on</legend>
+    {#each screens as screen (screen)}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={!o.hide?.includes(screen)}
+          onchange={(e) => {
+            const rest = (o.hide ?? []).filter((s) => s !== screen);
+            patch({ hide: e.currentTarget.checked ? rest : [...rest, screen] });
+          }}
+        />{screen}
+      </label>
+    {/each}
+  </fieldset>
+  {@render toggle('dismiss', 'Visitors can close it')}
+  {#if o.dismiss}<label>
+      After closing, show it again<select
+        value={o.again ?? 7}
+        onchange={(e) => patch({ again: +e.currentTarget.value })}
+      >
+        <option value={0}>On the next visit</option>
+        <option value={1}>After 1 day</option>
+        <option value={7}>After 7 days</option>
+        <option value={30}>After 30 days</option>
+        <option value={365}>After 1 year</option>
+      </select>
+    </label>
+    <small>A changed message shows again to everyone.</small>{/if}
+  {#if fresh}{@render toggle('stick', 'Keep it at the top while scrolling')}{/if}
 {/if}
 {#if k === 'Countdown'}<label>
     End time (local)<input
@@ -220,6 +372,20 @@
     display: block;
     width: 100%;
     min-width: 0;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .check input {
+    width: auto;
+    margin: 0;
+  }
+  fieldset {
+    margin: 8px 0;
+    padding: 0;
+    border: 0;
   }
   details {
     padding: 8px 0;

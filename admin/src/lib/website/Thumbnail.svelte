@@ -22,6 +22,8 @@
     'Social links': '● ◉ ●',
     Carousel: '‹ ▧ ›',
     Video: '▶',
+    YouTube: '▶ YT',
+    'Flash banner': '▬ ×',
     Pricing: '$  $$',
     Consent: '☑',
     Modal: '⧉'

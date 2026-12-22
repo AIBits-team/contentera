@@ -200,7 +200,7 @@
         const next = { ...current, settings: { ...current.settings, shared: id, revision } };
         if (match >= 0) p.blocks[match] = next;
         else if (!current.settings?.shared) {
-          if (current.kind === 'Header') {
+          if (current.kind !== 'Footer') {
             p.grids.unshift(row([12], 1));
             p.blocks.unshift(next);
           } else {
@@ -268,10 +268,16 @@
     drag = value;
     e.dataTransfer?.setData('text/plain', String(value));
   }
-  function insert(value: Kind | number | Block, x = cell, at?: number) {
+  function insert(value: Kind | number | Block, x?: Cell, at?: number) {
     let i = 0;
     change((s) => {
-      i = place(s.pages[index], typeof value === 'string' ? section(value) : value, x, at);
+      const p = s.pages[index];
+      const part = typeof value === 'string' ? section(value) : value;
+      // A flash banner belongs above everything else, unless it was dropped somewhere.
+      if (!x && typeof part === 'object' && part.kind === 'Flash banner') {
+        p.grids.unshift(row([12], 1));
+        p.blocks.unshift(part);
+      } else i = place(p, part, x ?? cell, at);
     });
     if (!error) {
       choose(i);
@@ -757,14 +763,14 @@
           onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
       </label>{/if}
   {/if}
-  {#if redesigned && pushers.includes(current.kind)}{#key current.nodeId ?? part}<ButtonControls
+  {#if (redesigned || current.kind === 'Flash banner') && pushers.includes(current.kind)}{#key current.nodeId ?? part}<ButtonControls
         block={current}
         {page}
         pages={site.pages}
         save={(buttons) => update(part, { ...current, buttons, action: undefined })}
       />{/key}{/if}
-  <WidgetSettings block={current} save={(b) => update(part, b)} {media} />
-  {#if current.kind === 'Header' || current.kind === 'Footer'}
+  <WidgetSettings block={current} save={(b) => update(part, b)} {media} fresh={redesigned} />
+  {#if ['Header', 'Footer', 'Flash banner'].includes(current.kind)}
     <button onclick={() => (dialog = 'share')}>
       {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
     </button>
@@ -800,7 +806,7 @@
     >
       Use theme background
     </button>{/if}
-  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card'].includes(current.kind)}<button onclick={() => media()}>
+  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube'].includes(current.kind)}<button onclick={() => media()}>
       Choose cover
     </button>
     {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
