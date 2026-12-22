@@ -209,7 +209,16 @@ pub fn default_output(effect: Effect) -> Value {
             "properties": {
                 "task": {
                     "type": "object",
-                    "description": "The job: taskId, status (working, completed, failed, cancelled), statusMessage, createdAt, lastUpdatedAt, ttlMs, pollIntervalMs.",
+                    "description": "The job handle.",
+                    "properties": {
+                        "taskId": {"type": "string", "description": "The job id; pass it to tasks/get or jobs.get."},
+                        "status": {"type": "string", "enum": ["working", "completed", "failed", "cancelled"], "description": "Where the job is."},
+                        "statusMessage": {"type": "string", "description": "What the job is doing or why it stopped."},
+                        "createdAt": {"type": "string", "description": "When the job was started (RFC 3339)."},
+                        "lastUpdatedAt": {"type": "string", "description": "When the job last changed (RFC 3339)."},
+                        "ttlMs": {"type": "integer", "description": "How long the finished job is kept, in milliseconds."},
+                        "pollIntervalMs": {"type": "integer", "description": "How often to poll, in milliseconds."}
+                    },
                     "required": ["taskId", "status"]
                 },
                 "next_step": {"type": "string", "description": "How to follow the job."}

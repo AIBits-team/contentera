@@ -301,7 +301,7 @@ async fn a_job_runs_on_a_worker_and_any_mcp_pod_answers_tasks_get() {
         "tools/call",
         Some("invoke"),
         json!({"_meta": meta(true), "name": "invoke",
-               "arguments": {"name": "items.article.import", "arguments": {"items": items}}}),
+               "arguments": {"name": "items.article.create_many", "arguments": {"items": items}}}),
     )
     .await;
     let res = &r["result"];
@@ -354,7 +354,7 @@ async fn a_job_runs_on_a_worker_and_any_mcp_pod_answers_tasks_get() {
         &mcp_a.base,
         &bot,
         "invoke",
-        json!({"name": "items.article.bulk_update",
+        json!({"name": "items.article.update_many",
                "arguments": {"filter": {"title": {"_starts_with": "a00"}}, "data": {"status": "review"}}}),
     )
     .await;
@@ -395,7 +395,7 @@ async fn a_job_runs_on_a_worker_and_any_mcp_pod_answers_tasks_get() {
         &mcp_a.base,
         &bot,
         "invoke",
-        json!({"name": "items.article.bulk_update",
+        json!({"name": "items.article.update_many",
                "arguments": {"filter": {"title": {"_nope": 1}}, "data": {"status": "x"}}}),
     )
     .await;
@@ -591,7 +591,7 @@ async fn a_killed_workers_job_is_retried_without_a_doubled_change_set() {
         &mcp.base,
         &bot,
         "invoke",
-        json!({"name": "items.article.import",
+        json!({"name": "items.article.create_many",
                "arguments": {"items": [{"title": "one"}, {"title": "two"}, {"title": "three"}]}}),
     )
     .await;

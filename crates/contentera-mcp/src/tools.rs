@@ -122,8 +122,8 @@ pub fn discovery() -> Vec<Tool> {
                               "description": "Keywords, e.g. \"create article\" or \"add field\". Empty lists everything."},
                     "domain": {"type": "string", "description": "Only this domain: items, schema, change_sets, ..."},
                     "collection": {"type": "string", "description": "Only capabilities about this collection."},
-                    "effect": {"type": "string", "enum": ["read", "propose"],
-                               "description": "read: changes nothing; propose: submits a change set."},
+                    "effect": {"type": "string", "enum": ["read", "propose", "job"],
+                               "description": "read: changes nothing; propose: submits a change set; job: starts a background job (a task) that proposes change sets."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
                 },
                 "additionalProperties": false

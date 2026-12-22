@@ -209,7 +209,7 @@ pub const MAX_JOB_ITEMS: usize = 1000;
 /// Items one read of a bulk update asks for.
 const BULK_PAGE: u32 = 100;
 
-/// Arguments of `items.<c>.import` (also the stored job input).
+/// Arguments of `items.<c>.create_many` (also the stored job input).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportArgs {
@@ -222,7 +222,7 @@ struct ImportArgs {
     reason: Option<String>,
 }
 
-/// Arguments of `items.<c>.bulk_update`.
+/// Arguments of `items.<c>.update_many`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BulkUpdateArgs {
@@ -245,7 +245,7 @@ async fn run_item_job(
 ) -> Result<JobOutcome, ToolError> {
     let what = format!("items.{collection}.{verb}");
     match verb {
-        "import" => {
+        "create_many" => {
             let a: ImportArgs = args::parse(&what, input)?;
             let n = a.items.len();
             let ops = a
@@ -265,7 +265,7 @@ async fn run_item_job(
                 ops,
             })
         }
-        "bulk_update" => {
+        "update_many" => {
             let a: BulkUpdateArgs = args::parse(&what, input)?;
             let filter = args::parse_filter(Some(a.filter))?;
             // The matching ids, as the caller may read them, in a stable order.
@@ -549,7 +549,7 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
         .rest(&["DELETE /items/{collection}/{id}"]),
         // Long jobs (ADR-031): they run on a worker and answer a task handle.
         CapabilitySpec::new(
-            &name("import"),
+            &name("create_many"),
             &format!("Import {n} items"),
             format!(
                 "Create many items in '{n}' at once (1 to {MAX_JOB_ITEMS}) as a background job: the call returns a \
@@ -578,7 +578,7 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
         )
         .requires(req(Action::Create)),
         CapabilitySpec::new(
-            &name("bulk_update"),
+            &name("update_many"),
             &format!("Update many {n} items"),
             format!(
                 "Change the same fields of every item of '{n}' that matches a filter (at most {MAX_JOB_ITEMS} \
@@ -710,8 +710,8 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
 fn action_of(verb: &str) -> Option<Action> {
     Some(match verb {
         "search" | "get" | "count" | "versions" | "get_draft" => Action::Read,
-        "create" | "import" => Action::Create,
-        "update" | "restore_version" | "bulk_update" => Action::Update,
+        "create" | "create_many" => Action::Create,
+        "update" | "restore_version" | "update_many" => Action::Update,
         "publish" | "unpublish" => Action::Publish,
         "delete" => Action::Delete,
         _ => return None,
@@ -812,7 +812,7 @@ async fn derived_invoke(
                 ops: vec![op],
             })
         }
-        "import" => {
+        "create_many" => {
             let ia: ImportArgs = args::parse(&what, a.clone())?;
             Ok(Outcome::Job {
                 title: ia.title.unwrap_or_else(|| {
@@ -821,7 +821,7 @@ async fn derived_invoke(
                 input: a,
             })
         }
-        "bulk_update" => {
+        "update_many" => {
             let b: BulkUpdateArgs = args::parse(&what, a.clone())?;
             // A filter that does not parse fails now, not on the worker.
             args::parse_filter(Some(b.filter))?;
