@@ -157,7 +157,9 @@
   </div>
 {/if}
 
-{#if publicSite || (path === '/website' && signedIn && auth.hasAppAccess)}
+{#if publicSite}
+  <div id="main" tabindex="-1">{@render children()}</div>
+{:else if path === '/website' && signedIn && auth.hasAppAccess}
   <main id="main" class="guided" tabindex="-1">{@render children()}</main>
 {:else if onLogin}
   <main id="main" class="guided" tabindex="-1">

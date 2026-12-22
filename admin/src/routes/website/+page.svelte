@@ -9,6 +9,8 @@
   import { loadSite, type Loaded } from '#lib/website/storage.ts';
   import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
   import { parseSite } from '#lib/website/site.ts';
+  import '#lib/website/webfonts.ts';
+  import { upgrade } from '#lib/website/upgrade.ts';
   import Page from '#lib/website/Page.svelte';
   let manual = $state(false);
   import Dialog from '#lib/components/kit/Dialog.svelte';
@@ -95,7 +97,7 @@
     initial={loaded}
     initialSite={loaded?.site ??
       generated ??
-      (sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] })}
+      upgrade(sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] }, name)}
     name={loaded?.name ?? name.trim()}
     close={() => {
       editing = false;

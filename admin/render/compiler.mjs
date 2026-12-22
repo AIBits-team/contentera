@@ -1,10 +1,12 @@
 import { render } from 'svelte/server';
 import Page from '../src/lib/website/Page.svelte';
 import { parseSite, starter, unreachable } from '../src/lib/website/site';
-import { feeds, forms, groups } from '../src/lib/website/catalog';
+import { feeds, forms, groups, webfonts } from '../src/lib/website/catalog';
+import { modern } from '../src/lib/website/look';
+import { upgrade } from '../src/lib/website/upgrade';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
-export { starter, parseSite };
+export { starter, parseSite, upgrade, webfonts };
 export { zipSync } from 'fflate';
 const registry = new Map(
   Object.entries(groups).flatMap(([group, kinds]) =>
@@ -41,6 +43,11 @@ export function plan(input) {
         }
       return { key: block.nodeId ?? page.id + ':' + i, kind: block.kind, group: spec.group };
     });
+    for (const { band } of page.grids)
+      if (band?.image) {
+        images.add(band.image);
+        media.add(band.image);
+      }
     articles ||= stories;
     return { props: { page, index, theme: site.theme }, interactive, nodes, media, stories, bindings };
   });
@@ -55,7 +62,13 @@ export function plan(input) {
     ]
   };
 }
-export function compile(tree, data, runtime) {
+// Font rules for the families a page really uses, in the theme or in a formatted text field.
+function typefaces({ page, theme }, faces) {
+  const names = new Set([theme?.font, theme?.body]);
+  for (const b of page.blocks) for (const face of Object.values(b.typography ?? {})) names.add(face?.font);
+  return [...names].map((name) => (name && faces[name]) || '').join('');
+}
+export function compile(tree, data, runtime, faces = {}) {
   const { paths } = tree;
   const files = Object.create(null);
   let bytes = 0;
@@ -92,11 +105,20 @@ export function compile(tree, data, runtime) {
         title +
         '</title><meta name="description" content="' +
         description +
-        '"><style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}</style>' +
+        '"><style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
+        (modern(props.theme)
+          ? 'html{background:' +
+            props.theme.paper +
+            ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
+          : '') +
+        typefaces(props, faces) +
+        '</style>' +
         head +
-        '</head><body><main>' +
-        body +
-        '</main>' +
+        '</head><body>' +
+        // The redesigned page marks its own header, main and footer areas.
+        (modern(props.theme)
+          ? '<div id="site">' + body + '</div>'
+          : '<main id="site">' + body + '</main>') +
         (interactive
           ? '<script type="application/json" id="contentera-data">' +
             state +

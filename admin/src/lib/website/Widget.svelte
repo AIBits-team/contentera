@@ -3,6 +3,8 @@
   import { staticDocument, nav, feeds, forms } from './catalog';
   import { picture } from './delivery';
   import { art } from './art';
+  import Art from './Art.svelte';
+  import Buttons from './Buttons.svelte';
   import DataWidget from './DataWidget.svelte';
   let {
     block,
@@ -10,7 +12,8 @@
     href,
     follow,
     editLink,
-    phone
+    phone,
+    fresh = false
   }: {
     block: Block;
     page: WebPage;
@@ -18,6 +21,7 @@
     follow?: (id: string) => void;
     editLink?: (i: number) => void;
     phone: boolean;
+    fresh?: boolean;
   } = $props();
   const kind = $derived(block.kind),
     o = $derived(block.settings ?? {}),
@@ -44,9 +48,10 @@
         src={img.src}
         alt={alt || img.alt}
       />{:catch}<small>Image unavailable</small>{/await}
+  {:else if fresh}<div class="picture"><Art n={i} label={alt} /></div>
   {:else}<img src={art[i % 4]} {alt} />{/if}
 {/snippet}
-<div class="widget" style:--focus={(o.focus ?? 50) + '%'}>
+<div class={'widget' + (fresh ? ' fresh is-' + kind.toLowerCase().replaceAll(' ', '-') : '')} style:--focus={(o.focus ?? 50) + '%'}>
   {#if kind === 'HTML and CSS'}<iframe
       title={block.heading}
       sandbox=""
@@ -58,17 +63,26 @@
   {:else if nav.includes(kind)}
     <div
       class="navigation"
+      role={fresh && href
+        ? kind === 'Header'
+          ? 'banner'
+          : kind === 'Footer'
+            ? 'contentinfo'
+            : undefined
+        : undefined}
       class:stack={kind === 'Footer' || kind === 'Call to action'}
       class:buttons={kind === 'Button group' || kind === 'Call to action'}
     >
       {#if kind !== 'Button group' && kind !== 'Menu'}<strong>{block.heading}</strong>{/if}
       {#if block.text}<span>{block.text}</span>{/if}
-      <nav aria-label={block.heading}>
-        {#if kind === 'Header' || kind === 'Menu'}
+      {#if fresh && kind === 'Call to action'}
+        <Buttons {block} {page} {href} {follow} {editLink} />
+      {:else}<nav aria-label={fresh && kind === 'Header' ? 'Main' : fresh && kind === 'Footer' ? 'Footer' : block.heading}>
+        {#if fresh && !page.links.length && !editLink}{:else if kind === 'Header' || kind === 'Menu'}
           <div class="full" class:hide={phone}>{@render links()}</div>
           <details class="mobile" class:show={phone}><summary>Menu</summary>{@render links()}</details>
         {:else}{@render links()}{/if}
-      </nav>
+      </nav>{/if}
     </div>
   {:else if kind === 'Breadcrumbs'}
     <nav aria-label="Breadcrumbs">
@@ -184,7 +198,13 @@
             {#if kind === 'Testimonials'}<blockquote>“{item.detail}”</blockquote>
               <b>{item.label}</b>
             {:else}<strong>{item.label}</strong>
-              <div>{item.detail}</div>{/if}
+              {#if fresh && kind === 'Pricing'}
+                {@const [price, ...points] = item.detail.split('\n').filter((l) => l.trim())}
+                <div class="price">{price ?? ''}</div>
+                {#if points.length}<ul>
+                    {#each points as point, k (k)}<li>{point.replace(/^[-•]\s*/, '')}</li>{/each}
+                  </ul>{/if}
+              {:else}<div>{item.detail}</div>{/if}{/if}
             {#if item.url}<a href={item.url}>Explore {item.label} →</a>{/if}
           </div>
         {/each}
@@ -335,6 +355,299 @@
     }
     .full {
       display: none;
+    }
+  }
+
+  /* Redesigned output, scoped so earlier websites keep their look. */
+  .fresh {
+    line-height: 1.6;
+  }
+  .fresh h2 {
+    font: var(--weight) var(--h2) / 1.1 var(--display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin: 0 0 14px;
+  }
+  .fresh h2 + p {
+    margin: 0;
+    max-width: 65ch;
+    color: var(--muted);
+  }
+  .fresh strong {
+    font: var(--weight) 1.25em/1.25 var(--display);
+    margin: 0 0 8px;
+  }
+  .fresh button,
+  .fresh .buttons a {
+    min-height: 44px;
+    padding: 10px 22px;
+    font: 600 1em/1.2 var(--body);
+    border-radius: min(var(--round), 24px);
+  }
+  .fresh img,
+  .fresh video,
+  .fresh .picture {
+    border-radius: var(--round);
+    margin: 0;
+    overflow: hidden;
+    aspect-ratio: 3/2;
+  }
+  .fresh video {
+    aspect-ratio: 16/9;
+    margin-block: 24px 14px;
+    background: #000;
+  }
+  .fresh .signature :is(img, .picture) {
+    width: 60px;
+    aspect-ratio: 1;
+  }
+  .fresh .cards {
+    gap: clamp(18px, 2.4cqw, 32px);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  }
+  .fresh h2 ~ .cards,
+  .fresh h2 ~ details:first-of-type,
+  .fresh h2 ~ .line,
+  .fresh h2 ~ .picture {
+    margin-top: 32px;
+  }
+  .fresh .tile {
+    display: flex;
+    flex-direction: column;
+    padding: clamp(22px, 2.6cqw, 34px);
+    background: var(--card);
+    border-color: var(--line);
+    color: var(--muted);
+  }
+  .fresh .tile :is(strong, b, .price, a) {
+    color: var(--fg);
+  }
+  .fresh .tile > :is(img, .picture) {
+    margin-bottom: 22px;
+  }
+  .fresh .tile > a {
+    margin-top: auto;
+    padding-top: 18px;
+    font-weight: 600;
+  }
+  .fresh .cards > div:not(.tile) :is(img, .picture) {
+    margin-bottom: 14px;
+  }
+  .is-stats .cards {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  }
+  .is-stats .tile {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+  .is-stats .tile strong {
+    font-size: clamp(2.4rem, 1.4rem + 3cqw, 4rem);
+    line-height: 1;
+  }
+  .is-pricing .price {
+    font: var(--weight) 2em/1.15 var(--display);
+  }
+  .is-pricing ul {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .is-pricing li::before {
+    content: '✓';
+    font-weight: 700;
+    margin-right: 10px;
+    color: var(--fg);
+  }
+  .is-testimonials blockquote {
+    font: 500 1.2em/1.45 var(--display);
+    font-style: normal;
+    color: var(--fg);
+    margin: 0 0 20px;
+  }
+  .is-testimonials .tile b {
+    margin-top: auto;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .is-logo-strip .cards {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px clamp(28px, 5cqw, 72px);
+  }
+  .is-logo-strip .cards strong {
+    margin: 0;
+    color: var(--muted);
+  }
+  .is-logo-strip .cards :is(img, .picture) {
+    width: 130px;
+    height: 48px;
+    aspect-ratio: auto;
+    object-fit: contain;
+    border-radius: 0;
+  }
+  .fresh details {
+    max-width: 860px;
+    padding: 0;
+    border-color: var(--line);
+  }
+  .fresh summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    min-height: 60px;
+    padding-block: 12px;
+    font-size: 1.06em;
+    font-weight: 600;
+    list-style: none;
+  }
+  .fresh summary::-webkit-details-marker {
+    display: none;
+  }
+  .fresh summary::after {
+    content: '+';
+    font-size: 1.5em;
+    font-weight: 400;
+    line-height: 1;
+  }
+  .fresh details[open] > summary::after {
+    content: '−';
+  }
+  .fresh details > p {
+    margin: 0 0 20px;
+    max-width: 65ch;
+    color: var(--muted);
+  }
+  .is-header .navigation {
+    min-height: 76px;
+    flex-wrap: nowrap;
+  }
+  .is-header strong {
+    margin: 0;
+  }
+  .is-header .full,
+  .is-menu .full {
+    gap: 4px 26px;
+  }
+  .fresh nav :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: 500 1em/1.2 var(--body);
+    text-decoration: none;
+  }
+  .fresh nav :is(a, button):hover {
+    text-decoration: underline;
+  }
+  .fresh .buttons nav :is(a, button) {
+    padding: 10px 22px;
+    background: var(--brand);
+    color: var(--onbrand);
+    font-weight: 600;
+  }
+  .fresh .mobile {
+    border: 0;
+    position: relative;
+  }
+  .fresh .mobile > summary {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: min(var(--round), 22px);
+    font-size: 1em;
+  }
+  .fresh .mobile > summary::after {
+    content: '☰';
+    font-size: 1em;
+  }
+  .fresh .mobile[open] > summary::after {
+    content: '✕';
+  }
+  .fresh .mobile[open] {
+    z-index: 5;
+  }
+  .fresh .mobile[open]::details-content {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: min(76cqw, 300px);
+    padding: 10px 20px;
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: var(--round);
+    box-shadow: 0 16px 40px #00000026;
+  }
+  .fresh .mobile :is(a, button) {
+    display: flex;
+    width: 100%;
+    margin: 0;
+    min-height: 48px;
+  }
+  .is-footer .navigation {
+    display: flex;
+    flex-direction: row;
+    align-items: start;
+    gap: 20px 48px;
+  }
+  .is-footer .navigation > span {
+    color: var(--muted);
+    max-width: 44ch;
+  }
+  .is-footer nav {
+    gap: 2px 24px;
+    margin-left: auto;
+  }
+  .is-call-to-action .navigation {
+    align-items: center;
+    text-align: center;
+    gap: 0;
+    --alignment: center;
+  }
+  .is-call-to-action strong {
+    font-size: var(--h2);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    margin: 0 0 12px;
+  }
+  .is-call-to-action .navigation > span {
+    max-width: 56ch;
+    color: var(--muted);
+  }
+  .is-carousel .picture,
+  .is-carousel img {
+    aspect-ratio: 16/9;
+    max-height: 640px;
+    margin-bottom: 16px;
+  }
+  .is-carousel .line {
+    margin-top: 0 !important;
+  }
+  .is-card strong,
+  .is-card h2 {
+    font-size: 1.45em;
+    margin-top: 0;
+  }
+  .is-card :is(img, .picture) {
+    margin-bottom: 20px;
+  }
+  @container (max-width:520px) {
+    .fresh .cards:not(.is-stats .cards) {
+      grid-template-columns: 1fr;
+    }
+    .is-footer .navigation {
+      flex-direction: column;
+    }
+    .is-footer nav {
+      margin-left: 0;
     }
   }
 </style>
