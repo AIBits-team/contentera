@@ -5,7 +5,8 @@
 
 use async_trait::async_trait;
 use contentera_auth::{
-    Accountability, Action, AuthService, AutonomyLevel, NewRole, PermissionInput, RoleUpdate,
+    Accountability, Action, ApprovalLevel, AuthService, AutonomyLevel, NewRole, PermissionInput,
+    RoleUpdate,
 };
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, ItemGate, OpHandler, PermissionVerdict,
@@ -110,6 +111,32 @@ fn role_op(op: &str, payload: &Value) -> Result<RoleOp, GateError> {
     }
 }
 
+fn join(a: String, b: String) -> String {
+    if a.is_empty() || b.is_empty() {
+        a + &b
+    } else {
+        format!("{a}, {b}")
+    }
+}
+
+/// The rights an operation sets, in words. The person who approves decides by
+/// the summary: what a role may do has to be in it, whatever title the author
+/// chose.
+fn rights(admin: Option<bool>, app: Option<bool>, approve: Option<ApprovalLevel>) -> String {
+    let on = |what: &str, v: Option<bool>| match v {
+        Some(true) => what.to_string(),
+        Some(false) => format!("no {what}"),
+        None => String::new(),
+    };
+    let approve = approve.map_or(String::new(), |l| {
+        format!("approves change sets: {}", l.as_str())
+    });
+    join(
+        join(on("ADMINISTRATOR ACCESS", admin), on("app access", app)),
+        approve,
+    )
+}
+
 /// The `roles` extension domain: create, update and delete roles. Always
 /// `security` class; permissions of a role are the `permission` operation.
 pub struct RolesOps {
@@ -124,8 +151,29 @@ impl OpHandler for RolesOps {
 
     fn validate(&self, op: &str, payload: &Value) -> Result<ExtPlan, GateError> {
         let summary = match role_op(op, payload)? {
-            RoleOp::Create(c) => format!("create role '{}'", c.role.name.trim()),
-            RoleOp::Update(u) => format!("change role {}", u.id),
+            RoleOp::Create(c) => {
+                let r = &c.role;
+                let mut gets = rights(
+                    Some(r.admin_access).filter(|on| *on),
+                    Some(r.app_access).filter(|on| *on),
+                    Some(r.approve_change_sets).filter(|l| *l != ApprovalLevel::None),
+                );
+                if gets.is_empty() {
+                    gets = "no rights of its own".into();
+                }
+                format!("create role '{}': {gets}", r.name.trim())
+            }
+            RoleOp::Update(u) => {
+                let new = &u.update;
+                let mut to = rights(new.admin_access, new.app_access, new.approve_change_sets);
+                if let Some(name) = &new.name {
+                    to = join(format!("name '{}'", name.trim()), to);
+                }
+                if new.description.is_some() {
+                    to = join(to, "a new description".into());
+                }
+                format!("change role {}: {to}", u.id)
+            }
             RoleOp::Delete(d) => format!("delete role {}", d.id),
         };
         Ok(ExtPlan::new(OpClass::Security, summary))

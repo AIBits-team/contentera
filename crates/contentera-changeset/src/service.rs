@@ -148,8 +148,10 @@ impl ChangeSetService {
             .decision
             .clone()
             .ok_or_else(|| ChangeSetError::Internal("change set without a decision".into()))?;
+        // Decided again with the author's level as it is now: it may have been
+        // lowered since the proposal was stored.
         if set.status == Status::Proposed
-            && decision == Decision::AutoApply
+            && decide(&plan, author.autonomy) == Decision::AutoApply
             && !author.kind.is_human()
         {
             match self.apply_inner(id, None).await {
