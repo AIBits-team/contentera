@@ -1,3 +1,4 @@
+import { parseBand, type Band } from './look';
 import type { Block, WebPage } from './site';
 export type Grid = {
   Tablet?: number[];
@@ -6,6 +7,7 @@ export type Grid = {
   counts: number[];
   gap: number;
   children?: Grid[][];
+  band?: Band;
 };
 export function valid(spans: number[]) {
   return (
@@ -57,6 +59,8 @@ export function parseGrids(raw: unknown, size: number): Grid[] {
           throw Error('Invalid responsive grid.');
         grid[device] = [...widths];
       }
+      const band = depth === 1 ? parseBand(g.band) : undefined;
+      if (band) grid.band = band;
       if (g.children !== undefined) {
         if (!Array.isArray(g.children) || g.children.length !== g.counts.length)
           throw Error('Invalid nested grid.');
@@ -157,4 +161,15 @@ export function shiftRow(p: WebPage, r: number, to: number) {
   const pos = updated.findIndex((e) => e.grid === grid);
   p.blocks.splice(updated[pos].start, 0, ...chunk);
   return pos;
+}
+/** Site header rows render before the main landmark and footer rows after it. */
+export function regions(grids: Grid[], blocks: Block[]) {
+  const roots = rows(grids).filter((r) => r.siblings === grids);
+  const holds = (r: (typeof roots)[number], kinds: string[]) =>
+    r.size > 0 && blocks.slice(r.start, r.start + r.size).every((b) => kinds.includes(b.kind));
+  let lead = 0,
+    tail = roots.length;
+  while (lead < roots.length && holds(roots[lead], ['Header', 'Menu', 'Logo'])) lead++;
+  while (tail > lead && holds(roots[tail - 1], ['Footer'])) tail--;
+  return { lead, tail };
 }

@@ -67,6 +67,7 @@ export function design(raw: unknown): Theme {
     paper,
     accent: color(data.accent, defaults.accent),
     ink: contrast(ink, paper) >= 4.5 ? ink : contrast('#ffffff', paper) >= 4.5 ? '#ffffff' : '#000000',
+    look: 2 as const,
     font: fonts.find((f) => f.toLowerCase() === clean(data.font).toLowerCase()) ?? defaults.font
   };
   for (const key of ['space', 'radius', 'scale', 'width', 'shadow'] as const) {

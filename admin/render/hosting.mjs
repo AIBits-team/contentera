@@ -27,6 +27,10 @@ export function publicFiles(release) {
   }
   check(out.has('index.html') && /^studio-[a-f0-9]{64}\.mjs$/.test(release.asset));
   if ([...out.values()].some((s) => s.includes('/' + release.asset))) out.set(release.asset, release.runtime);
+  for (const [name, data] of Object.entries(release.fonts ?? {})) {
+    check(/^font-(?:[a-f0-9]{16}\.woff2|licenses\.txt)$/.test(name));
+    out.set(name, Buffer.from(data, 'base64'));
+  }
   out.set('robots.txt', robots);
   out.set('contentera-release.txt', release.digest);
   out.set(

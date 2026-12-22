@@ -5,11 +5,14 @@ import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { plan, compile, starter } from '../build-render/compiler.js';
+import { plan, compile, starter, upgrade } from '../build-render/compiler.js';
+import { fontAssets } from './fonts.mjs';
 import { LocalTarget } from './target.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
+const fontDir = new URL('../build-render/fonts/', import.meta.url);
+const faces = JSON.parse(await readFile(new URL('faces.json', fontDir), 'utf8'));
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const asset = 'studio-' + hash(runtime) + '.mjs';
 const cms = process.env.CMS_URL || 'http://contentera:8080';
@@ -73,25 +76,27 @@ async function build(doc, previewPath) {
       p.bindings.map((b) => data.tables[JSON.stringify(b)])
     ]);
     const cached = previewPath === undefined && !p.nodes.some((n) => n.kind === 'Countdown');
-    files[path] = (cached && pageCache.get(key)) || compile({ ...tree, pages: [p] }, data, asset)[path];
+    files[path] = (cached && pageCache.get(key)) || compile({ ...tree, pages: [p] }, data, asset, faces)[path];
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
     if (cached) pageCache.set(key, files[path]);
   }
-  return { files, warnings: tree.warnings, digest: hash(JSON.stringify(files) + asset) };
+  const fonts = await fontAssets(files, fontDir);
+  return { files, fonts, warnings: tree.warnings, digest: hash(JSON.stringify(files) + asset) };
 }
 const refresh = refresher(build);
-const demo = starter();
-demo.pages[0].blocks[0].text =
+const demo = upgrade(starter(), 'Kyoto, slowly');
+demo.pages[0].blocks.find((b) => b.kind === 'Hero').text =
   'Contentera sample site · Deploy a published website from Studio to replace this example.';
-const sample = compile(plan(demo), { images: {}, stories: [] }, asset);
+const sample = compile(plan(demo), { images: {}, stories: [] }, asset, faces);
+const sampleFonts = await fontAssets(sample, fontDir);
 await target.init();
 const hosting = new Hosting(
   target.dir,
   process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
 );
 const policy =
-  "default-src 'none'; connect-src 'self'; img-src data:; media-src https:; style-src 'unsafe-inline'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; connect-src 'self'; img-src data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // Keys are immutable release objects. Old variants become collectible on activation.
 const variants = new WeakMap();
 const compress = promisify(gzip);
@@ -145,6 +150,15 @@ export const live = createServer(async (req, res) => {
       return res.end(robots);
     }
     const release = target.current;
+    const font = (release ? release.fonts : sampleFonts)?.[path.slice(1)];
+    if (font && path.endsWith('.woff2')) {
+      const bytes = Buffer.from(font, 'base64');
+      res.setHeader('Content-Type', 'font/woff2');
+      res.setHeader('Content-Length', bytes.length);
+      // The name is a digest of the file, so it never changes.
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.end(req.method === 'HEAD' ? undefined : bytes);
+    }
     const js = path === '/' + (release?.asset ?? asset);
     let body = js
       ? (release?.runtime ?? runtime)
@@ -195,7 +209,7 @@ async function manage(req) {
   if (req.url === '/preview') {
     if (typeof path !== 'string') fail(400, 'Choose a page.');
     const result = await build(document, path);
-    return { html: result.files[path], warnings: result.warnings };
+    return { html: result.files[path], fonts: result.fonts, warnings: result.warnings };
   }
   if (!user.admin) fail(403, 'Only an administrator can manage the local live slot.');
   await get(endpoint + '/publish', auth);
@@ -237,7 +251,10 @@ async function manage(req) {
     review.result.digest !== digest
   )
     fail(409, 'Review expired or content changed. Review the build again.');
-  if (req.url === '/export') return bundle({ files: review.result.files, asset, runtime, digest }, options);
+  if (req.url === '/export') return bundle(
+      { files: review.result.files, fonts: review.result.fonts, asset, runtime, digest },
+      options
+    );
   const live = req.url === '/deploy-live';
   const refreshPaths = live
     ? plan(item.document)
@@ -248,6 +265,7 @@ async function manage(req) {
     {
       site: id,
       files: review.result.files,
+      fonts: review.result.fonts,
       asset,
       runtime,
       digest,

@@ -5,7 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { plan, compile, starter } from '../build-render/compiler.js';
+import { plan, compile, starter, upgrade } from '../build-render/compiler.js';
+import { fontAssets } from './fonts.mjs';
 import { LocalTarget } from './target.mjs';
 test('server output shares layout, escapes copy and skips static runtime', () => {
   const site = starter();
@@ -16,6 +17,36 @@ test('server output shares layout, escapes copy and skips static runtime', () =>
   assert.doesNotMatch(files['/'], /<script|Loading stories/);
   site.pages[0].blocks[0].kind = 'Contact';
   assert.throws(() => plan(site), /dynamic hosting/);
+});
+test('the redesign ships landmarks, only its own fonts and theme colors, and earlier sites stay as they were', async () => {
+  const dir = new URL('../build-render/fonts/', import.meta.url);
+  const faces = JSON.parse(await readFile(new URL('faces.json', dir), 'utf8'));
+  const build = (site) => compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', faces);
+  const site = starter();
+  const old = build(site);
+  assert.match(old['/'], /<body><main id="site">/);
+  assert.doesNotMatch(old['/'], /@font-face|class="band/);
+  assert.deepEqual(await fontAssets(old, dir), {});
+  const next = upgrade(site, 'Kyoto');
+  next.theme.font = 'Lora';
+  next.theme.body = 'Inter';
+  next.pages[0].blocks[1].buttons = [{ label: 'Write', kind: 'email', to: 'hi@example.org' }];
+  const fresh = build(next);
+  for (const html of Object.values(fresh))
+    for (const tag of ['<main', '<h1', 'role="banner"', 'role="contentinfo"'])
+      assert.equal(html.split(tag).length, 2, tag);
+  assert.match(fresh['/'], /href="mailto:hi@example.org"/);
+  assert.doesNotMatch(fresh['/'], /<script/);
+  const names = [...fresh['/'].matchAll(/font-family: '([^']+) Variable'/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(names)].sort(), ['Inter', 'Lora']);
+  const fonts = await fontAssets(fresh, dir);
+  assert.ok(Object.keys(fonts).includes('font-licenses.txt'));
+  const asset = 'studio-' + 'a'.repeat(64) + '.mjs';
+  const release = { files: fresh, fonts, asset, runtime: '', digest: 'x' };
+  const written = publicFiles(release);
+  for (const [, name] of fresh['/'].matchAll(/url\('\/([^']+)'\)/g))
+    assert.equal(written.get(name).subarray(0, 4).toString(), 'wOF2');
+  assert.throws(() => publicFiles({ ...release, fonts: { '../x.woff2': '' } }));
 });
 test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
@@ -149,7 +180,7 @@ test('private render, publication checks, activation, stale builds, recovery and
 
 import { unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
-import { configured, bundle, push, verify } from './hosting.mjs';
+import { configured, bundle, publicFiles, push, verify } from './hosting.mjs';
 test('portable archives preserve routes, include only required assets and validate domains', () => {
   const asset = 'studio-' + 'a'.repeat(64) + '.mjs';
   const release = {

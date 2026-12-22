@@ -74,8 +74,26 @@ export const defaults = {
   width: 1280,
   shadow: 0
 };
-export type Theme = typeof defaults;
-export const fonts = ['Georgia', 'system-ui', 'Arial', 'Verdana', 'monospace'];
+export type Theme = typeof defaults & { look?: 2; body?: string };
+// Open-licence fonts served from the site itself. All cover Latin and Vietnamese.
+export const webfonts: Record<string, 'sans-serif' | 'serif'> = {
+  Inter: 'sans-serif',
+  Manrope: 'sans-serif',
+  'Space Grotesk': 'sans-serif',
+  'Plus Jakarta Sans': 'sans-serif',
+  Montserrat: 'sans-serif',
+  Lexend: 'sans-serif',
+  Lora: 'serif',
+  'Playfair Display': 'serif',
+  Fraunces: 'serif',
+  'Source Serif 4': 'serif'
+};
+export const fonts = ['Georgia', 'system-ui', 'Arial', 'Verdana', 'monospace', ...Object.keys(webfonts)];
+export function fontStack(name: string, fallback = false) {
+  if (webfonts[name]) return "'" + name + " Variable', " + webfonts[name];
+  // A device without the font falls back to one of the same style in the new design.
+  return fallback && name !== 'monospace' ? name + ', ' + (name === 'Georgia' ? 'serif' : 'sans-serif') : name;
+}
 export const ranges = {
   scale: [80, 140],
   space: [0, 64],
@@ -177,7 +195,7 @@ function integer(v: unknown, min: number, max: number) {
 }
 export function theme(raw: unknown): Theme {
   const data = object(raw),
-    result = { ...defaults };
+    result: Theme = { ...defaults };
   for (const k of ['accent', 'ink', 'paper'] as const) {
     const color = string(data[k], 7);
     if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error('Choose a valid theme color.');
@@ -185,6 +203,14 @@ export function theme(raw: unknown): Theme {
   }
   if (!fonts.includes(String(data.font))) throw Error('Choose a supported font.');
   result.font = string(data.font, 20);
+  if (data.body !== undefined) {
+    if (!fonts.includes(String(data.body))) throw Error('Choose a supported font.');
+    result.body = string(data.body, 20);
+  }
+  if (data.look !== undefined) {
+    if (data.look !== 2) throw Error('Unsupported website design.');
+    result.look = 2;
+  }
   for (const k of Object.keys(ranges) as (keyof typeof ranges)[])
     result[k] = integer(data[k], ranges[k][0], ranges[k][1]);
   return result;

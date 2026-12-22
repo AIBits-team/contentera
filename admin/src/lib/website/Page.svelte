@@ -2,7 +2,11 @@
   import { faceStyle } from './typography';
   import Widget from './Widget.svelte';
   import { legacy, nav, defaults, contrast, type Theme } from './catalog';
-  import { rows, balance, type Cell } from './grid';
+  import { rows, balance, regions, type Cell } from './grid';
+  import { modern, band, joined, palette, paint } from './look';
+  import { fontStack, webfonts } from './catalog';
+  import Art from './Art.svelte';
+  import Buttons from './Buttons.svelte';
   import type { Snippet } from 'svelte';
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
@@ -116,7 +120,7 @@
         data.at !== undefined &&
         node.tagName === 'SECTION' &&
         e.target instanceof Element &&
-        !e.target.closest('button,input,select,textarea,[contenteditable],a,.floating')
+        !e.target.closest('button:not(.actions > button),input,select,textarea,[contenteditable],a,.floating')
       )
         select?.(data.at);
     }
@@ -164,7 +168,16 @@
       resizing = null;
     };
   }
-  const t = $derived(theme ?? defaults);
+  const t: Theme = $derived(theme ?? defaults);
+  const fresh = $derived(modern(theme));
+  const area = $derived(regions(page.grids, page.blocks));
+  const roots = $derived(layout.flatMap((e, i) => (e.siblings === page.grids ? [i] : [])));
+  const bands = $derived(
+    roots.map((r) => {
+      const { grid, start, size } = layout[r];
+      return band(grid, page.blocks.slice(start, start + size));
+    })
+  );
   const hasNav = $derived(page.blocks.some((b) => nav.includes(b.kind)));
   function bg(b: Block) {
     return theme && !b.settings?.override && b.color === '#ffffff' ? t.paper : b.color;
@@ -186,12 +199,18 @@
 {/snippet}
 <div
   class="site"
-  class:themed={!!theme}
+  class:themed={!!theme && !fresh}
+  class:fresh
+  style:--accent={t.accent}
+  style:--paper={t.paper}
+  style:--ink-base={t.ink}
+  style:--body={fontStack(t.body ?? 'system-ui', true)}
+  style:--weight={t.font === 'Georgia' || webfonts[t.font] === 'serif' ? 500 : 700}
   style:--brand={t.accent}
   style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
   style:--round={t.radius + 'px'}
   style:--space={t.space + 'px'}
-  style:--display={t.font}
+  style:--display={fontStack(t.font, fresh)}
   style:--scale={t.scale / 100}
   style:--elevation={'0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820'}
   style:--width={t.width + 'px'}
@@ -206,6 +225,13 @@
 >
   {#if !fragment && !page.blocks.some((b) => b.kind === 'Header')}<div class="mast">
       <span></span>{page.name}
+      {#if fresh && !hasNav && page.links.length}<nav aria-label="Pages">
+          {#each page.links as l, j (j)}{#if href}<a href={href(l.to)}>{l.label}</a>{:else}<button
+                onclick={() => (editLink ? editLink(j) : follow?.(l.to))}
+              >
+                {l.label}
+              </button>{/if}{/each}
+        </nav>{/if}
     </div>{/if}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
       resizing?.r === r ? resizing.widths : (columns(r) ?? layout[r].grid.spans)}
@@ -256,6 +282,8 @@
               ></div>{/if}
             <section
               data-node={b.nodeId}
+              id={href && fresh ? b.nodeId : undefined}
+              class:tinted={fresh && !!b.settings?.override}
               class:active={active === i}
               use:zone={{ cell, at: i, key: 'b' + i }}
               class:before={over === 'b' + i}
@@ -294,10 +322,13 @@
                 : undefined}
               style:--phone-ink={b.responsive?.Phone?.ink}
               class:hero={b.kind === 'Hero'}
-              style:background={bg(b)}
+              style:background={fresh ? undefined : bg(b)}
+              style={fresh && b.settings?.override
+                ? paint(palette(t, { tone: 'custom', color: b.color }))
+                : undefined}
               style:--focus={(b.settings?.focus ?? 50) + '%'}
               style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
-              style:color={theme && bg(b) === t.paper ? t.ink : ink(bg(b))}
+              style:color={fresh ? undefined : theme && bg(b) === t.paper ? t.ink : ink(bg(b))}
             >
               {#if active === i && toolbar}{@render toolbar()}{/if}
               <div class="inside" class:compact={b.kind === 'Image'}>
@@ -310,7 +341,10 @@
                     {b.kind} · {i + 1}
                   </button>{/if}
                 {#if !legacy.includes(b.kind)}
-                  <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} />
+                  <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} />
+                  {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
+                {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
+                  <Buttons block={b} {page} {href} {follow} {editLink} />
                 {:else if b.kind === 'Button'}
                   {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
                       class="cta"
@@ -364,7 +398,12 @@
                   {:then items}
                     <div class="stories">
                       {#each items as a, k (k)}<article>
-                          <img loading="lazy" decoding="async" src={art[(k + 1) % 4]} alt="" /><strong>
+                          {#if fresh}<div class="shot"><Art n={k + 1} /></div>{:else}<img
+                              loading="lazy"
+                              decoding="async"
+                              src={art[(k + 1) % 4]}
+                              alt=""
+                            />{/if}<strong>
                             {a.title}
                           </strong>
                           <p>{a.summary}</p>
@@ -376,8 +415,15 @@
                         : 'Stories are unavailable.'}
                     </p>{/await}
                 {/if}
-                {#if !hasNav && i === 0 && !owned.includes(0)}{@render link(0)}{/if}
-                {#if !hasNav && b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
+                {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind)}<Buttons
+                    block={b}
+                    {page}
+                    {href}
+                    {follow}
+                    {editLink}
+                  />{/if}
+                {#if !fresh && !hasNav && i === 0 && !owned.includes(0)}{@render link(0)}{/if}
+                {#if !fresh && !hasNav && b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
                     1
                   )}{/if}
               </div>
@@ -388,6 +434,7 @@
                       src={img.src}
                       alt={b.settings?.alt || img.alt}
                     />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
+                {:else if fresh}<div class="cover"><Art n={index + i} label={b.settings?.alt} /></div>
                 {:else}<img class="cover" src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
               {/if}
             </section>
@@ -396,8 +443,34 @@
           {#each cell.children as child (child)}{@render draw(child)}{/each}
         </div>{/each}
     </div>{/snippet}
-  {#each layout as entry, i (i)}{#if entry.siblings === page.grids}{@render draw(i)}{/if}{/each}
-  {#each page.links as l, j (l.to + j)}{#if !hasNav && !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
+  {#snippet strip(r: number)}
+    {@const n = roots.indexOf(r)}
+    {@const style = bands[n]}
+    <div
+      class={'band space-' + (style.space ?? 'medium')}
+      class:full={style.full}
+      class:tall={style.tall}
+      class:joined={joined(bands[n - 1], style)}
+      class:framed={!!style.image}
+      style={paint(palette(t, style))}
+    >
+      {#if style.image}{#await picture(style.image) then img}<img
+            class="backdrop"
+            src={img.src}
+            alt=""
+          />{:catch}<span></span>{/await}
+        <div class="shade" style:opacity={(style.shade ?? 55) / 100}></div>{/if}
+      <div class="wrap">{@render draw(r)}</div>
+    </div>
+  {/snippet}
+  {#if fresh}
+    {#each roots.slice(0, area.lead) as r (r)}{@render strip(r)}{/each}
+    <svelte:element this={href ? 'main' : 'div'}>
+      {#each roots.slice(area.lead, area.tail) as r (r)}{@render strip(r)}{/each}
+    </svelte:element>
+    {#each roots.slice(area.tail) as r (r)}{@render strip(r)}{/each}
+  {:else}{#each roots as r (r)}{@render draw(r)}{/each}{/if}
+  {#each page.links as l, j (l.to + j)}{#if !fresh && !hasNav && !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
         class="extra"
       >
         {@render link(j)}
@@ -863,5 +936,191 @@
   }
   .copy {
     white-space: pre-line;
+  }
+
+  /* Redesigned output. Every rule is scoped to .fresh so earlier websites keep their look. */
+  .fresh {
+    max-width: none;
+    border-radius: 0;
+    overflow: clip;
+    font-family: var(--body);
+    font-size: calc(17px * var(--scale));
+    line-height: 1.6;
+    --h2: calc(clamp(1.75rem, 1.35rem + 1.7cqw, 3rem) * var(--scale));
+  }
+  .band {
+    position: relative;
+    padding-block: var(--band);
+    --band: clamp(40px, 5.5cqw, 88px);
+  }
+  .space-none {
+    --band: 0px;
+  }
+  .space-small {
+    --band: clamp(20px, 2.6cqw, 36px);
+  }
+  .space-large {
+    --band: clamp(64px, 9cqw, 144px);
+  }
+  .joined {
+    padding-top: 0;
+  }
+  .tall {
+    min-height: min(86vh, 900px);
+    display: grid;
+    align-items: center;
+  }
+  .wrap {
+    position: relative;
+    width: 100%;
+    max-width: calc(var(--width) + 2 * var(--edge));
+    margin-inline: auto;
+    padding-inline: var(--edge);
+    --edge: clamp(20px, 4cqw, 56px);
+  }
+  .full > .wrap {
+    max-width: none;
+    padding-inline: 0;
+  }
+  .backdrop,
+  .shade {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .shade {
+    background: #000;
+  }
+  .framed {
+    background: #000 !important;
+  }
+  .fresh.site .grid {
+    column-gap: max(var(--gap), clamp(16px, 2.4cqw, 40px));
+    row-gap: max(var(--gap), 28px);
+    align-items: center;
+  }
+  .fresh .cell {
+    gap: max(var(--gap), 20px);
+  }
+  .fresh .inside {
+    padding: var(--inner, 0);
+  }
+  .fresh .tinted {
+    border-radius: var(--round);
+    overflow: hidden;
+  }
+  .fresh .tinted .inside:not(.compact) {
+    padding: var(--inner, clamp(22px, 5cqw, 44px));
+  }
+  .fresh .heading {
+    font-family: var(--display);
+    font-weight: var(--weight);
+    font-size: var(--h2);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin: 0 0 14px;
+  }
+  .fresh.site .styled .heading {
+    font-size: var(--sz, var(--h2));
+  }
+  .fresh .copy {
+    font-size: 1.06em;
+    max-width: 65ch;
+    margin: 0;
+    color: var(--muted);
+  }
+  .fresh .styled .copy {
+    color: var(--ink, var(--muted));
+    margin-inline: var(--center, 0);
+  }
+  .fresh .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(24px, 4cqw, 64px);
+    align-items: center;
+  }
+  .fresh .hero .inside {
+    padding: var(--inner, 0);
+  }
+  .fresh.site .hero .heading,
+  .fresh.site .styled.hero .heading {
+    font-size: var(--sz, calc(clamp(2.4rem, 1.3rem + 4.4cqw, 5rem) * var(--scale)));
+    line-height: 1.04;
+    margin-bottom: 18px;
+  }
+  .fresh .hero .copy {
+    font-size: 1.18em;
+    max-width: 44ch;
+  }
+  .fresh .cover {
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 4/3;
+    border-radius: var(--round);
+    overflow: hidden;
+  }
+  .fresh .compact + .cover {
+    aspect-ratio: 3/2;
+  }
+  .fresh .stories {
+    gap: clamp(18px, 2.4cqw, 32px);
+    margin-top: 28px;
+  }
+  .fresh .stories .shot {
+    aspect-ratio: 3/2;
+    border-radius: var(--round);
+    overflow: hidden;
+  }
+  .fresh .stories strong {
+    font: var(--weight) 1.3em/1.2 var(--display);
+    margin-top: 16px;
+  }
+  .fresh .stories p {
+    margin: 6px 0 0;
+    color: var(--muted);
+  }
+  .fresh .mast {
+    max-width: calc(var(--width) + 2 * clamp(20px, 4cqw, 56px));
+    margin: auto;
+    padding: 20px clamp(20px, 4cqw, 56px);
+    font: var(--weight) 1.2em/1.2 var(--display);
+    flex-wrap: wrap;
+  }
+  .fresh .mast span {
+    background: var(--accent);
+  }
+  .mast nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 22px;
+    margin-left: auto;
+  }
+  .mast nav :is(a, button) {
+    font: 500 16px/44px var(--body);
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  @container (max-width:560px) {
+    .fresh .hero {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .fresh .hero .inside,
+    .fresh .inside {
+      padding: var(--inner, 0);
+    }
+    .fresh .cover {
+      height: auto;
+    }
+    .fresh .stories {
+      grid-template-columns: 1fr;
+    }
   }
 </style>
