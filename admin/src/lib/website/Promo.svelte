@@ -1,6 +1,7 @@
 <script lang="ts">
   import Buttons from './Buttons.svelte';
   import { banner, phase, remaining } from './behaviors';
+  import { messageKey } from './message';
   import type { Block, WebPage } from './site';
   let {
     block,
@@ -18,12 +19,7 @@
   const o = $derived(block.settings ?? {});
   const now = Date.now();
   const state = $derived(phase(o.from, o.until, now));
-  // A changed message counts as a new one, so people who closed the old one see it.
-  const key = $derived.by(() => {
-    let n = 0;
-    for (const c of block.heading + block.text + (o.until ?? '')) n = (n * 31 + c.charCodeAt(0)) | 0;
-    return (o.shared ?? block.nodeId ?? page.id) + ':' + (n >>> 0).toString(36);
-  });
+  const key = $derived(messageKey(block, page));
   const date = (value: string) => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const run = (node: HTMLElement) => (editLink ? undefined : banner(node));
 </script>

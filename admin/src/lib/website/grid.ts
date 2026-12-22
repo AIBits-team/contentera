@@ -170,6 +170,6 @@ export function regions(grids: Grid[], blocks: Block[]) {
   let lead = 0,
     tail = roots.length;
   while (lead < roots.length && holds(roots[lead], ['Header', 'Menu', 'Logo', 'Flash banner'])) lead++;
-  while (tail > lead && holds(roots[tail - 1], ['Footer'])) tail--;
+  while (tail > lead && holds(roots[tail - 1], ['Footer', 'Popup', 'Floating button'])) tail--;
   return { lead, tail };
 }
