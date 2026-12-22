@@ -9,6 +9,7 @@
 import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
+import { secretsFlow } from './secrets-unlock.mjs';
 import { monitoringFlow } from './monitoring.mjs';
 import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
@@ -523,6 +524,8 @@ await step('developer overview, keyboard, mobile and axe in both themes', () => 
 await step('health, logs and metrics: search, detail, alert rule, themes, phone and axe', () => monitoringFlow(page, shot));
 
 await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
+
+await step('Secrets page asks for the password again and explains a missing grant', () => secretsFlow(page, shot, 'contentera-admin'));
 
 await step('build, preview, save and recheck a custom channel', async () => {
   await portal('User');

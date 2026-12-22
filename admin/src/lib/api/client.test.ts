@@ -241,6 +241,24 @@ describe('auth', () => {
     expect(tokens.access).toBeNull();
   });
 
+  it('confirmPassword moves to a new session and ends the old one', async () => {
+    const { client, calls, tokens } = authSetup((url) =>
+      url.endsWith('/auth/login') ? jsonResponse(200, pair(2)) : new Response(null, { status: 204 }), 'old_rt'
+    );
+    await client.confirmPassword('a@example.com', 'pw');
+    expect(tokens.access).toBe('at2');
+    expect(tokens.refresh).toBe('contentera_rt_2');
+    expect(calls[1].url).toBe('http://x.test/auth/logout');
+    expect(JSON.parse(calls[1].init?.body as string)).toEqual({ refresh_token: 'old_rt' });
+  });
+
+  it('confirmPassword with a wrong password keeps the current session', async () => {
+    const { client, calls, tokens } = authSetup(() => jsonResponse(401, err('invalid_credentials', 'invalid email or password')), 'old_rt');
+    await expect(client.confirmPassword('a@example.com', 'x')).rejects.toBeInstanceOf(ApiError);
+    expect(tokens.refresh).toBe('old_rt');
+    expect(calls).toHaveLength(1);
+  });
+
   it('login 429 carries Retry-After', async () => {
     const { client } = authSetup(
       () => new Response(JSON.stringify(err('too_many_attempts', 'slow down', { retry_after: 30 })), { status: 429, headers: { 'Retry-After': '42' } }),
