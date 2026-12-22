@@ -12,12 +12,15 @@ use contentera_auth::Accountability;
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
     model::{
-        CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
-        ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig, Tool,
+        CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams,
+        GetTaskParams, GetTaskResult, Implementation, ListResourceTemplatesResult,
+        ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, Resource, ResourceContents,
+        ResourceListChangedNotification, ResourceTemplate, ServerCapabilities, ServerConfig,
+        ServerNotification, SubscriptionFilter, Tool, ToolListChangedNotification,
+        UpdateTaskParams,
     },
-    service::RequestContext,
+    service::{RequestContext, SubscriptionContext},
     transport::{
         StreamableHttpServerConfig, StreamableHttpService,
         streamable_http_server::session::never::NeverSessionManager,
@@ -26,14 +29,16 @@ use rmcp::{
 use serde_json::{Value, json};
 
 use contentera_capability::{
-    CapabilityRegistry, Effect, Filters, InvokeCx, Toolset, describe, providers::schema, shape,
+    CapabilityRegistry, Effect, Filters, InvokeCx, Invoked, Toolset, describe, providers::schema,
+    shape,
 };
 use serde::Deserialize;
 
 use crate::{
     backend::{Backend, ToolError},
+    feed::{ChangeFeed, digest},
     options::McpOptions,
-    tools,
+    tasks, tools,
 };
 
 /// What the server tells every client on connect.
@@ -59,6 +64,9 @@ pub struct ContenteraMcp {
     /// A micro server (`/mcp/d/<domain>`): the capabilities of this one
     /// domain as direct tools, and nothing else.
     domain: Option<&'static str>,
+    /// What `subscriptions/listen` streams are fed from (`None`: the method
+    /// is not offered).
+    feed: Option<ChangeFeed>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,7 +112,15 @@ impl ContenteraMcp {
             tools: Arc::new(tools::list()),
             toolset: None,
             domain: None,
+            feed: None,
         }
+    }
+
+    /// Offer `subscriptions/listen` (`notifications/tools/list_changed` and
+    /// `notifications/resources/list_changed`), fed from `feed`.
+    pub fn with_feed(mut self, feed: ChangeFeed) -> Self {
+        self.feed = Some(feed);
+        self
     }
 
     /// The same handler, also exposing the capabilities of `toolset` as
@@ -167,17 +183,30 @@ impl ContenteraMcp {
         &self.registry
     }
 
-    /// Run one tool. `Err` is a tool-level error shown to the agent.
+    /// Run one tool. `Err` is a tool-level error shown to the agent. A job
+    /// answers its task handle as JSON ([`Invoked::into_value`]).
     pub async fn run_tool(
         &self,
         who: &Accountability,
         name: &str,
         args: Option<rmcp::model::JsonObject>,
     ) -> Result<Value, ToolError> {
+        self.run_tool_call(who, name, args)
+            .await
+            .map(Invoked::into_value)
+    }
+
+    /// [`Self::run_tool`], telling a job's task handle apart.
+    pub async fn run_tool_call(
+        &self,
+        who: &Accountability,
+        name: &str,
+        args: Option<rmcp::model::JsonObject>,
+    ) -> Result<Invoked, ToolError> {
         let args = Value::Object(args.unwrap_or_default());
         if self.domain.is_some() {
             return if self.in_domain(name) {
-                self.registry.invoke(who, name, args).await
+                self.registry.invoke_call(who, name, args).await
             } else {
                 Err(ToolError::not_found(format!("unknown tool '{name}'")))
             };
@@ -193,7 +222,7 @@ impl ContenteraMcp {
                 };
                 let hits = self.registry.find(who, &a.query, &f).await?;
                 let version = self.registry.catalogue(who).version;
-                Ok(shape::limit(
+                Ok(Invoked::Data(shape::limit(
                     json!({
                         "catalogue_version": version,
                         "returned": hits.len(),
@@ -201,7 +230,7 @@ impl ContenteraMcp {
                         "next_step": "describe_capability gives the arguments; invoke runs one.",
                     }),
                     self.registry.limits(),
-                ))
+                )))
             }
             tools::DESCRIBE_CAPABILITY => {
                 let a: DescribeArgs = contentera_capability::args::parse(name, args)?;
@@ -211,23 +240,43 @@ impl ContenteraMcp {
                     ));
                 }
                 let (found, unknown) = self.registry.describe(who, &a.names).await?;
-                Ok(shape::limit(
+                Ok(Invoked::Data(shape::limit(
                     json!({ "capabilities": found, "unknown": unknown }),
                     self.registry.limits(),
-                ))
+                )))
             }
             tools::INVOKE => {
                 let a: InvokeArgs = contentera_capability::args::parse(name, args)?;
-                self.registry.invoke(who, &a.name, a.arguments).await
+                self.registry.invoke_call(who, &a.name, a.arguments).await
             }
             _ => match tools::capability_of(name) {
-                Some(cap) => self.registry.invoke(who, cap, args).await,
+                Some(cap) => self.registry.invoke_call(who, cap, args).await,
                 None if self.toolset.is_some_and(|t| t.includes(name)) => {
-                    self.registry.invoke(who, name, args).await
+                    self.registry.invoke_call(who, name, args).await
                 }
                 None => Err(ToolError::not_found(format!("unknown tool '{name}'"))),
             },
         }
+    }
+
+    /// A digest of the tools and capabilities `who` sees here: it changes
+    /// exactly when a `tools/list` or a `find_capabilities` would answer
+    /// differently.
+    async fn tools_digest(&self, who: &Accountability) -> Result<u64, ToolError> {
+        let vis = self.registry.visible(who).await?;
+        let mut lines: Vec<String> = vis
+            .specs()
+            .filter(|s| self.domain.is_none_or(|d| s.name.domain() == d))
+            .map(|s| format!("{}\u{0}{}\u{0}{}", s.name, s.input_schema, s.description))
+            .collect();
+        lines.sort_unstable();
+        Ok(digest(lines.iter().map(String::as_str)))
+    }
+
+    /// A digest of the resources (readable collections) `who` sees.
+    async fn resources_digest(&self, who: &Accountability) -> u64 {
+        let res = self.visible_resources(who).await;
+        digest(res.iter().map(|r| r.uri.as_str()))
     }
 
     async fn describe_collection(
@@ -283,6 +332,42 @@ fn caller(ctx: &RequestContext<RoleServer>) -> Result<Accountability, McpError> 
         })
 }
 
+fn task_id(raw: &str) -> Result<uuid::Uuid, McpError> {
+    uuid::Uuid::parse_str(raw).map_err(|_| unknown_task(raw))
+}
+
+fn unknown_task(raw: &str) -> McpError {
+    McpError::invalid_params(
+        format!("unknown task {raw}"),
+        Some(json!({ "taskId": raw })),
+    )
+}
+
+/// An unknown task (or one of another caller: they look the same) is the
+/// extension's `-32602`; anything else an internal error.
+fn task_error(raw: &str, e: ToolError) -> McpError {
+    if e.status == 404 || e.status == 401 || e.status == 403 {
+        unknown_task(raw)
+    } else {
+        McpError::internal_error(e.message, None)
+    }
+}
+
+impl ContenteraMcp {
+    async fn job_of(
+        &self,
+        who: &Accountability,
+        raw: &str,
+    ) -> Result<contentera_capability::JobState, McpError> {
+        let id = task_id(raw)?;
+        self.registry
+            .host()
+            .get_job(who, id)
+            .await
+            .map_err(|e| task_error(raw, e))
+    }
+}
+
 impl ServerHandler for ContenteraMcp {
     fn get_info(&self) -> ServerConfig {
         let instructions = match self.domain {
@@ -296,16 +381,27 @@ impl ServerHandler for ContenteraMcp {
             ),
             None => INSTRUCTIONS.to_string(),
         };
-        ServerConfig::new(
+        let capabilities = if self.feed.is_some() {
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .enable_resources()
+                .enable_resources_list_changed()
+                .enable_tasks()
+                .build()
+        } else {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
-                .build(),
-        )
-        .with_server_info(
-            Implementation::new("contentera", env!("CARGO_PKG_VERSION")).with_title("Contentera"),
-        )
-        .with_instructions(instructions)
+                .enable_tasks()
+                .build()
+        };
+        ServerConfig::new(capabilities)
+            .with_server_info(
+                Implementation::new("contentera", env!("CARGO_PKG_VERSION"))
+                    .with_title("Contentera"),
+            )
+            .with_instructions(instructions)
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
@@ -348,11 +444,136 @@ impl ServerHandler for ContenteraMcp {
                 None,
             ));
         }
-        let result = match self.run_tool(&who, &request.name, request.arguments).await {
-            Ok(v) => CallToolResult::structured(v),
+        // A job answers a task handle to a client with the tasks extension
+        // (SEP-2663), and the same handle as a plain result to others, who
+        // follow it with jobs.get.
+        let tasks_ok = context
+            .client_capabilities()
+            .is_some_and(|c| c.supports_tasks());
+        let result = match self
+            .run_tool_call(&who, &request.name, request.arguments)
+            .await
+        {
+            Ok(Invoked::Task(job)) if tasks_ok => {
+                return Ok(CallToolResponse::Task(tasks::created(&job)));
+            }
+            Ok(v) => CallToolResult::structured(v.into_value()),
             Err(e) => CallToolResult::structured_error(e.to_json()),
         };
         Ok(result.into())
+    }
+
+    async fn get_task(
+        &self,
+        request: GetTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetTaskResult, McpError> {
+        let who = caller(&context)?;
+        let job = self.job_of(&who, &request.task_id).await?;
+        Ok(GetTaskResult::new(tasks::detailed(&job)))
+    }
+
+    async fn cancel_task(
+        &self,
+        request: CancelTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<(), McpError> {
+        let who = caller(&context)?;
+        let id = task_id(&request.task_id)?;
+        self.registry
+            .host()
+            .cancel_job(&who, id)
+            .await
+            .map(|_| ())
+            .map_err(|e| task_error(&request.task_id, e))
+    }
+
+    async fn update_task(
+        &self,
+        request: UpdateTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<(), McpError> {
+        let who = caller(&context)?;
+        // Known to the caller, but no job ever asks for input.
+        self.job_of(&who, &request.task_id).await?;
+        Err(McpError::invalid_params(
+            format!("task {} has no outstanding input requests", request.task_id),
+            None,
+        ))
+    }
+
+    fn accepted_subscription_filter(
+        &self,
+        _requested: &SubscriptionFilter,
+    ) -> Option<SubscriptionFilter> {
+        self.feed.as_ref()?;
+        Some(
+            SubscriptionFilter::builder()
+                .tools_list_changed()
+                .resources_list_changed()
+                .build(),
+        )
+    }
+
+    /// One `subscriptions/listen` stream: tell the client when its own
+    /// catalogue (or the collections it may read) changed, until it cancels
+    /// or this node starts to drain (it then re-subscribes on another node).
+    async fn listen(&self, sub: SubscriptionContext) -> Result<(), McpError> {
+        let Some(feed) = &self.feed else {
+            sub.cancelled().await;
+            return Ok(());
+        };
+        let who = caller(sub.request_context())?;
+        let tools_on = sub.accepted().tools_list_changed == Some(true);
+        let resources_on = sub.accepted().resources_list_changed == Some(true);
+        let (mut changes, mut closing) = (feed.changes(), feed.closing());
+        changes.mark_unchanged();
+        let mut tools = self.tools_digest(&who).await.ok();
+        let mut resources = self.resources_digest(&who).await;
+        loop {
+            if *closing.borrow_and_update() {
+                return Ok(());
+            }
+            tokio::select! {
+                () = sub.cancelled() => return Ok(()),
+                r = closing.changed() => if r.is_err() { return Ok(()) },
+                r = changes.changed() => {
+                    if r.is_err() {
+                        return Ok(());
+                    }
+                    if tools_on {
+                        match self.tools_digest(&who).await {
+                            Ok(d) if tools != Some(d) => {
+                                let first = tools.is_none();
+                                tools = Some(d);
+                                if !first {
+                                    let n = ServerNotification::ToolListChangedNotification(
+                                        ToolListChangedNotification::default(),
+                                    );
+                                    if sub.sink().send(n).await.is_err() {
+                                        return Ok(());
+                                    }
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(e) => tracing::debug!(error = %e.message, "catalogue check for a subscription failed"),
+                        }
+                    }
+                    if resources_on {
+                        let d = self.resources_digest(&who).await;
+                        if d != resources {
+                            resources = d;
+                            let n = ServerNotification::ResourceListChangedNotification(
+                                ResourceListChangedNotification::default(),
+                            );
+                            if sub.sink().send(n).await.is_err() {
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     async fn list_resources(
@@ -434,7 +655,9 @@ pub fn service_for(
     let mut config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
-        .with_sse_keep_alive(None)
+        // Only `subscriptions/listen` answers with a stream; a comment every
+        // 15 s keeps proxies from closing it while nothing changes.
+        .with_sse_keep_alive(Some(std::time::Duration::from_secs(15)))
         .with_max_request_body_bytes(options.max_request_bytes);
     config = if options.allowed_hosts.is_empty() {
         config.disable_allowed_hosts()

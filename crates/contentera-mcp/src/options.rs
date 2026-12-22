@@ -26,6 +26,10 @@ pub struct McpOptions {
     pub max_value_chars: usize,
     /// Largest accepted JSON-RPC request body.
     pub max_request_bytes: usize,
+    /// How often a `subscriptions/listen` stream compares its caller's
+    /// catalogue even without a schema or permission change, to see changed
+    /// capability scopes (`CONTENTERA_MCP_LISTEN_RECHECK_SECS`, default 30).
+    pub listen_recheck_secs: u64,
 }
 
 impl Default for McpOptions {
@@ -37,6 +41,7 @@ impl Default for McpOptions {
             max_result_bytes: DEFAULT_MAX_RESULT_BYTES,
             max_value_chars: DEFAULT_MAX_VALUE_CHARS,
             max_request_bytes: 1024 * 1024,
+            listen_recheck_secs: 30,
         }
     }
 }
@@ -93,6 +98,11 @@ impl McpOptions {
         };
         o.max_result_bytes = number("CONTENTERA_MCP_MAX_RESULT_BYTES", 1024, o.max_result_bytes)?;
         o.max_value_chars = number("CONTENTERA_MCP_MAX_VALUE_CHARS", 64, o.max_value_chars)?;
+        o.listen_recheck_secs = number(
+            "CONTENTERA_MCP_LISTEN_RECHECK_SECS",
+            1,
+            o.listen_recheck_secs as usize,
+        )? as u64;
         Ok(o)
     }
 }
@@ -129,8 +139,10 @@ mod tests {
             ),
             ("CONTENTERA_MCP_MAX_RESULT_BYTES", "4096"),
             ("CONTENTERA_MCP_MAX_VALUE_CHARS", "100"),
+            ("CONTENTERA_MCP_LISTEN_RECHECK_SECS", "5"),
         ]))
         .unwrap();
+        assert_eq!(o.listen_recheck_secs, 5);
         assert!(!o.enabled && o.allow_anonymous);
         assert_eq!(o.allowed_hosts, vec!["cms.example.com", "localhost:8080"]);
         assert_eq!((o.max_result_bytes, o.max_value_chars), (4096, 100));

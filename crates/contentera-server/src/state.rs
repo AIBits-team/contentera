@@ -47,6 +47,11 @@ pub struct AppState {
     pub events: Option<Arc<crate::events::Events>>,
     /// `/metrics` counters.
     pub metrics: Arc<crate::metrics::Metrics>,
+    /// Long jobs (ADR-031).
+    pub jobs: Arc<crate::jobs::Jobs>,
+    /// Turns true when the node starts to drain: `subscriptions/listen`
+    /// streams end so their clients re-subscribe on another node.
+    pub(crate) closing: Arc<tokio::sync::watch::Sender<bool>>,
     /// Set when the node starts to drain before it stops: `/ready` answers
     /// `503` so load balancers take it out of rotation.
     draining: Arc<std::sync::atomic::AtomicBool>,
@@ -65,6 +70,12 @@ impl AppState {
             auth.clone(),
             Arc::new(Enforcer::new(schema.clone(), auth.clone())),
         );
+        let jobs = Arc::new(crate::jobs::Jobs::new(
+            schema.pool().clone(),
+            crate::jobs::JobSettings::default(),
+            schema.node_id().to_string(),
+            None,
+        ));
         AppState {
             reviews: Default::default(),
             changesets,
@@ -84,6 +95,8 @@ impl AppState {
             role: crate::config::ServiceRole::All,
             events: None,
             metrics: Arc::new(crate::metrics::Metrics::default()),
+            jobs,
+            closing: Arc::new(tokio::sync::watch::Sender::new(false)),
             draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
@@ -110,6 +123,13 @@ impl AppState {
     pub fn start_draining(&self) {
         self.draining
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.closing.send_replace(true);
+    }
+
+    /// Run long jobs with these settings (and this NATS connection).
+    pub fn with_jobs(mut self, jobs: Arc<crate::jobs::Jobs>) -> Self {
+        self.jobs = jobs;
+        self
     }
 
     pub fn is_draining(&self) -> bool {

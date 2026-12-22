@@ -18,12 +18,15 @@
 //! the backend plans, decides and applies only when the decision allows.
 
 pub mod backend;
+pub mod feed;
 pub mod options;
 pub mod server;
+pub mod tasks;
 pub mod tools;
 
 pub use backend::{Backend, ReadParams, Reads, ToolError};
 pub use contentera_capability::{self as capability, describe, shape};
+pub use feed::ChangeFeed;
 pub use options::McpOptions;
 pub use server::{ContenteraMcp, INSTRUCTIONS, service_for, streamable_http_service};
 
