@@ -5,8 +5,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { plan, compile, starter, upgrade } from '../build-render/compiler.js';
+import { plan, compile, initialIcon, listing, starter, upgrade } from '../build-render/compiler.js';
 import { fontAssets } from './fonts.mjs';
+import { icon, pick, previewAssets, responsive, social } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 test('server output shares layout, escapes copy and skips static runtime', () => {
   const site = starter();
@@ -26,7 +27,7 @@ test('the redesign ships landmarks, only its own fonts and theme colors, and ear
   const old = build(site);
   assert.match(old['/'], /<body><main id="site">/);
   assert.doesNotMatch(old['/'], /@font-face|class="band/);
-  assert.deepEqual(await fontAssets(old, dir), {});
+  assert.deepEqual(await fontAssets(Object.values(old), dir), {});
   const next = upgrade(site, 'Kyoto');
   next.theme.font = 'Lora';
   next.theme.body = 'Inter';
@@ -39,7 +40,7 @@ test('the redesign ships landmarks, only its own fonts and theme colors, and ear
   assert.doesNotMatch(fresh['/'], /<script/);
   const names = [...fresh['/'].matchAll(/font-family: '([^']+) Variable'/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(names)].sort(), ['Inter', 'Lora']);
-  const fonts = await fontAssets(fresh, dir);
+  const fonts = await fontAssets(Object.values(fresh), dir);
   assert.ok(Object.keys(fonts).includes('font-licenses.txt'));
   const asset = 'studio-' + 'a'.repeat(64) + '.mjs';
   const release = { files: fresh, fonts, asset, runtime: '', digest: 'x' };
@@ -70,11 +71,18 @@ test('private render, publication checks, activation, stale builds, recovery and
   const site = starter(),
     item = { status: 'draft', document: site, updated_at: '1' };
   let story = 'Original CMS story';
+  const photo =
+    'data:image/png;base64,' +
+    (
+      await sharp({ create: { width: 1200, height: 800, channels: 3, background: 'teal' } }).png().toBuffer()
+    ).toString('base64');
   const api = createServer((req, res) => {
     if (req.url.startsWith('/items/articles?')) {
       assert.equal(req.headers.authorization, undefined);
       return res.end(JSON.stringify({ data: [{ title: story, summary: 'Public only' }] }));
     }
+    if (req.url.startsWith('/items/studio_media/'))
+      return res.end(JSON.stringify({ data: { picture: photo, alt: 'Temple' } }));
     const admin = req.headers.authorization === 'Bearer admin';
     if (!admin && req.headers.authorization !== 'Bearer viewer') {
       res.writeHead(401);
@@ -138,7 +146,11 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.equal((await fetch(url + '/preview')).status, 404);
   assert.doesNotMatch(await (await fetch(url)).text(), /Private only/);
   item.status = 'published';
+  site.seo = { url: 'https://example.com' };
+  site.pages[0].blocks.find((b) => b.kind === 'Hero').image = 'cover';
   const review = await request('review');
+  assert.match(review.files['/'], /srcset="\/img-/);
+  assert.doesNotMatch(review.files['/'], /src="data:/);
   assert.equal(
     (await send('export', { active: review.active, digest: review.digest }, 'viewer')).status,
     403
@@ -158,6 +170,17 @@ test('private render, publication checks, activation, stale builds, recovery and
   await request('review');
   const first = await request('deploy', { active: review.active, digest: review.digest, document: draft });
   assert.equal(await (await fetch(url)).text(), review.files['/']);
+  for (const [, name] of review.files['/'].matchAll(/["\s](\/(?:img|icon)-[a-f0-9]{16}\.\w+)/g)) {
+    const picture = await fetch(url + name);
+    assert.equal(picture.status, 200, name);
+    assert.match(picture.headers.get('content-type'), /^image\//);
+    assert.match(picture.headers.get('cache-control'), /immutable/);
+  }
+  assert.match(await (await fetch(url + '/sitemap.xml')).text(), /example\.com\/guides/);
+  const lost = await fetch(url + '/nowhere');
+  assert.equal(lost.status, 404);
+  assert.match(await lost.text(), /Page not found/);
+  assert.equal((await fetch(url + '/img-0000000000000000.webp')).status, 404);
   assert.equal((await send('deploy', { active: 'sample', digest: review.digest })).status, 409);
   site.pages[0].blocks[0].heading = 'Next revision';
   assert.equal((await send('deploy', { active: first.active, digest: review.digest })).status, 409);
@@ -197,6 +220,10 @@ test('portable archives preserve routes, include only required assets and valida
   for (const provider of ['docker', 'workers', 'pages']) {
     const files = unzipSync(bundle(release, { provider, domain: 'example.org', project: 'demo' }));
     assert.ok(files['public/' + asset]);
+    // Each host answers /guide/trails without redirecting to another address.
+    assert.ok(files[provider === 'pages' ? 'public/guide/trails.html' : 'public/guide/trails/index.html']);
+    if (provider !== 'docker')
+      assert.match(Buffer.from(files['public/_headers']).toString(), /\/img-\*\n {2}Cache-Control: .*immutable/);
     if (provider === 'workers')
       assert.ok(JSON.parse(Buffer.from(files['wrangler.json'])).routes[0].custom_domain);
     if (provider === 'docker') assert.match(Buffer.from(files.Caddyfile).toString(), /example.org/);
@@ -249,7 +276,7 @@ test('operator targets stage files, isolate credentials and verify a release ove
   }
 });
 
-import { ByteCache, loadFeeds, refresher, optimize } from './content.mjs';
+import { ByteCache, loadFeeds, refresher } from './content.mjs';
 import sharp from 'sharp';
 test('CMS lists project guest fields and render searchable static results', async () => {
   const site = starter();
@@ -287,13 +314,53 @@ test('coalesces refreshes and falls back on errors, with bounded page cache', as
   assert.deepEqual(await Promise.all([read(release, '/'), read(release, '/')]), [null, null]);
   assert.equal(n, 1);
 });
-test('large photos get smaller WebP output and preserve aspect ratio', async () => {
-  const source = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: 'red' } })
-    .png()
-    .toBuffer();
-  const result = await optimize('data:image/png;base64,' + source.toString('base64'));
-  assert.match(result, /^data:image\/webp/);
-  const meta = await sharp(Buffer.from(result.split(',')[1], 'base64')).metadata();
-  assert.equal(meta.width, 1920);
-  assert.equal(meta.height, 960);
+test('large photos become WebP files for phones, tablets and desktops', async () => {
+  const photo = (width, height) =>
+    sharp({ create: { width, height, channels: 3, background: 'red' } }).png().toBuffer();
+  const source = 'data:image/png;base64,' + (await photo(3000, 1500)).toString('base64');
+  const result = await responsive(source);
+  assert.match(
+    result.srcset,
+    /^(\/img-[a-f0-9]{16}\.webp (480|960|1440|1920)w(, )?){4}$/
+  );
+  assert.ok(result.srcset.endsWith(result.src + ' 1920w'));
+  const meta = await sharp(Buffer.from(result.files[result.src.slice(1)], 'base64')).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ['webp', 1920, 960]);
+  assert.deepEqual(await responsive(source), result);
+  const small = await responsive('data:image/png;base64,' + (await photo(300, 200)).toString('base64'));
+  assert.equal(small.srcset, undefined);
+  assert.equal(Object.keys(small.files).length, 1);
+  const card = await social(source);
+  const shared = await sharp(Buffer.from(card.files[card.src.slice(1)], 'base64')).metadata();
+  assert.deepEqual([shared.format, shared.width, shared.height], ['jpeg', 1200, 630]);
+  assert.match((await icon(source)).src, /^\/icon-[a-f0-9]{16}\.png$/);
+  const page = '<img src="' + result.src + '" srcset="' + result.srcset + '">';
+  assert.equal(Object.keys(pick([page], { ...result.files, ...card.files })).length, 4);
+  assert.deepEqual(Object.keys(previewAssets([page], result.files)), [result.src.slice(1)]);
+});
+test('pages describe themselves to search engines and social apps', () => {
+  const site = starter();
+  const build = () => {
+    const tree = plan(site);
+    const shared = { [site.pages[0].id]: '/img-0123456789abcdef.jpg' };
+    const data = { images: {}, stories: [], icon: '/icon-0123456789abcdef.svg', shared };
+    return { tree, files: compile(tree, data, 'runtime.mjs') };
+  };
+  const plainBuild = build();
+  assert.doesNotMatch(plainBuild.files['/'], /canonical|og:url|og:image/);
+  assert.equal(listing(plainBuild.tree)['sitemap.xml'], undefined);
+  site.seo = { name: 'A "quoted" <name>', url: 'https://example.com', lang: 'vi' };
+  site.pages[1].seo = { hidden: true };
+  const { tree, files } = build();
+  assert.match(files['/'], /<html lang="vi">/);
+  assert.match(files['/'], /<link rel="canonical" href="https:\/\/example\.com\/">/);
+  assert.match(files['/'], /og:image" content="https:\/\/example\.com\/img-0123456789abcdef\.jpg"/);
+  assert.match(files['/'], /content="A &quot;quoted&quot; &lt;name&gt;"/);
+  assert.match(files['/guides'], /name="robots" content="noindex"/);
+  assert.doesNotMatch(files['/guides'], /canonical/);
+  const { 'sitemap.xml': map, 'robots.txt': robots } = listing(tree);
+  assert.match(map, /<loc>https:\/\/example\.com\/<\/loc>/);
+  assert.doesNotMatch(map, /guides/);
+  assert.match(robots, /Sitemap: https:\/\/example\.com\/sitemap\.xml/);
+  assert.match(initialIcon(tree), />A<\/text>/);
 });

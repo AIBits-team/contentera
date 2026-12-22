@@ -2,7 +2,7 @@
 
 In Website Studio open **Live site → Review published build**. Only an administrator with publish access can deploy. Review uses the published revision, so unsaved private changes stay private. Approvals expire in ten minutes.
 
-- **Export reviewed website** produces a ZIP without activating a release. Static ZIP contains the website at its root. Extract to a dedicated domain root with directory index support.
+- **Export reviewed website** produces a ZIP without activating a release. Static ZIP contains the website at its root. Extract to a dedicated domain root with directory index support. Serve `404.html` for unknown addresses if the host allows it.
 - **Save for external hosting** records a release without touching localhost port 8082. Open **External hosting & export**, select a release and destination, then confirm the displayed domain and release. A rollback is another deployment of a previously saved release.
 - **Replace local live site** affects port 8082 only. Local restore also affects only that port.
 
@@ -34,6 +34,15 @@ Workers uses Wrangler to bind a custom domain in an existing Cloudflare zone. Fo
 ```
 walks.example.org {
     root * /srv/contentera/sites/kyoto-vps/current
+    encode gzip zstd
+    try_files {path} {path}/index.html
+    @assets path /img-* /icon-* /font-* /studio-*
+    header @assets Cache-Control "public, max-age=31536000, immutable"
+    handle_errors {
+        header Cache-Control no-cache
+        rewrite * /404.html
+        file_server
+    }
     file_server
 }
 ```
@@ -50,7 +59,16 @@ Review fetches data with guest permissions. Collection widgets include up to 100
 
 Exports and staged releases retain reviewed snapshots. For local delivery, opt into refresh in production review. Pages containing CMS lists or articles refresh on the first visit and again on demand after 60 seconds. Concurrent requests share the refresh. If a read fails or the installed runtime differs from the release, delivery serves the reviewed snapshot. Replace the release to remove previously published content, including copies in snapshots.
 
-Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. Uploaded photos are resized within 1920 by 1920 and converted to WebP when smaller. Animated media retains its original format.
+Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. 
+## Pictures
+
+Each library photo becomes WebP files at 480, 960, 1440 and up to 1920 pixels wide, next to the page instead of inside it. The browser downloads the size that fits the screen. Pictures below the first section load when a visitor scrolls near them. Animated pictures keep their original file. File names contain a digest of the content, so they are served with a one-year immutable cache header. A release can hold up to 36 MB of pictures and fonts. Releases saved by earlier versions still activate and roll back.
+
+## Search and sharing
+
+Set these in Website Studio under **Theme → Search and sharing**. Each page gets a title, description, social preview and tab icon. With a web address set, the output also has canonical links, `sitemap.xml`, and 1200 by 630 JPEG sharing images. Pages hidden from search get `noindex` and stay out of the sitemap. Search engines decide themselves whether to follow these hints, so do not use them to protect private pages.
+
+Unknown addresses show a page with the website's own header, footer and theme. Create a page with the path `/404` to replace it.
 
 Run `pnpm test:render` followed by `pnpm audit:site` from admin with Chrome installed. The audit starts the starter site on a temporary port and checks mobile home and guides pages. These are lab measurements, separate from field performance on real websites.
 

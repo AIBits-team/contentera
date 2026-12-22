@@ -48,6 +48,7 @@
   import DesignControls from './DesignControls.svelte';
   import ThemePanel from './ThemePanel.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
+  import SearchControls from './SearchControls.svelte';
   import SectionControls from './SectionControls.svelte';
   import ButtonControls from './ButtonControls.svelte';
   import UpgradeDesign from './UpgradeDesign.svelte';
@@ -159,8 +160,9 @@
       document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
     );
   }
-  // -1 is the widget cover, -2 the section background, others are widget entries.
-  let mediaEntry = -1;
+  // Others are entries of the selected widget.
+  const targets = { cover: -1, section: -2, pageShare: -3, siteShare: -4, icon: -5 };
+  let mediaEntry = targets.cover;
   function starter(types: Kind[]) {
     let first = 0;
     change((s) => {
@@ -640,7 +642,28 @@
     view = 'test';
     panel = '';
   }
-  function media(i = -1) {
+  /** Search settings save one by one, so their dialog stays open. */
+  function describe(edit: (s: Site) => void) {
+    change(edit);
+    dialog = 'seo';
+  }
+  function chooseImage(image: string) {
+    if (mediaEntry === targets.section) styleSection({ ...strip.grid.band, image });
+    else if (mediaEntry === targets.pageShare)
+      describe((s) => (s.pages[index].seo = { ...s.pages[index].seo, image }));
+    else if (mediaEntry === targets.siteShare) describe((s) => (s.seo = { ...s.seo, image }));
+    else if (mediaEntry === targets.icon) describe((s) => (s.seo = { ...s.seo, icon: image }));
+    else if (mediaEntry === targets.cover) update(part, { ...current, image });
+    else
+      update(part, {
+        ...current,
+        settings: {
+          ...current.settings,
+          entries: current.settings?.entries?.map((v, i) => (i === mediaEntry ? { ...v, image } : v))
+        }
+      });
+  }
+  function media(i = targets.cover) {
     mediaEntry = i;
     void task(async () => {
       images = (
@@ -1049,6 +1072,7 @@
         <button onclick={() => connect(index)}>Connect</button>
         <hr />
         <button onclick={() => openPage()}><Icon name="add" size={16} />Add page</button>
+        <button onclick={() => (dialog = 'seo')}>Search and sharing</button>
         <p>Drag a page to move it. Drag its + handle to another page to connect them.</p>
       </aside>
       {#if boardAI}<div class="board-ai">
@@ -1397,13 +1421,15 @@
             {:else if tab === 'Theme'}{@render refresh()}<ThemePanel
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
-              />{:else if tab === 'Layout'}
+              />
+              <hr />
+              <button onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}
               {#if redesigned}<SectionControls
                   grid={strip.grid}
                   blocks={page.blocks.slice(strip.start, strip.start + strip.size)}
                   theme={site.theme!}
                   save={styleSection}
-                  image={() => media(-2)}
+                  image={() => media(targets.section)}
                 />
                 <hr />
                 <strong>Columns</strong>{/if}
@@ -1603,14 +1629,15 @@
       link: (link < 0 ? 'Connect from ' : 'Edit connection from ') + site.pages[source]?.name,
       share: 'Review shared component',
       section: 'Add a section',
-      image: 'Choose a cover',
+      image: 'Choose an image',
       review: 'Review website',
       checks: 'Website checks',
       templates: 'Template library',
       history: 'Revision history',
-      upgrade: 'Upgrade design'
+      upgrade: 'Upgrade design',
+      seo: 'Search and sharing'
     }[dialog] ?? 'Website'}
-    size={['review', 'templates', 'history', 'upgrade'].includes(dialog) ? 'lg' : 'md'}
+    size={['review', 'templates', 'history', 'upgrade', 'seo'].includes(dialog) ? 'lg' : 'md'}
     onclose={() => {
       if (!busy) {
         dialog = '';
@@ -1644,7 +1671,8 @@
           edit(finding.page);
           device = finding.device ?? 'Desktop';
           focusPart(finding.part);
-          if (finding.target === 'title') openPage(finding.page);
+          if (finding.target === 'seo') dialog = 'seo';
+          else if (finding.target === 'title') openPage(finding.page);
           else if (finding.target === 'map') {
             panel = '';
             view = 'board';
@@ -1659,6 +1687,15 @@
           } else showDesign();
         }}
       />
+    {:else if dialog === 'seo'}
+      <SearchControls
+        {site}
+        {page}
+        savePage={(v) => describe((s) => (s.pages[index].seo = v))}
+        saveSite={(v) => describe((s) => (s.seo = v))}
+        image={(target) => media(targets[target])}
+      />
+      <button class="primary" onclick={() => (dialog = '')}>Done</button>
     {:else if dialog === 'share'}
       <p>
         Update the {current.kind} on {(current.settings?.shared
@@ -1716,20 +1753,7 @@
     {:else if dialog === 'image'}
       <p>Recent library images. Visitors need public read access to the selected image.</p>
       {#each images as image, k (k)}{#if imageSource(image.thumbnail)}<button
-            onclick={() =>
-              mediaEntry === -2
-                ? styleSection({ ...strip.grid.band, image: image.id })
-                : mediaEntry < 0
-                ? update(part, { ...current, image: image.id })
-                : update(part, {
-                    ...current,
-                    settings: {
-                      ...current.settings,
-                      entries: current.settings?.entries?.map((v, i) =>
-                        i === mediaEntry ? { ...v, image: image.id } : v
-                      )
-                    }
-                  })}
+            onclick={() => chooseImage(image.id)}
           >
             <img src={image.thumbnail} width="92" alt={String(image.filename)} />
           </button>{/if}{:else}<p>No images available.</p>{/each}

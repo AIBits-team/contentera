@@ -2,6 +2,7 @@ import { staticDocument, groups, legacy, theme, initial, options, type Options, 
 import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
+import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
@@ -37,12 +38,14 @@ export type WebPage = {
   path: string;
   x: number;
   y: number;
+  seo?: PageSeo;
   links: Link[];
   blocks: Block[];
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  seo?: SiteSeo;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -150,13 +153,15 @@ export function parseSite(raw: unknown): Site {
       site.version === 5 ||
       site.version === 6 ||
       site.version === 7 ||
-      site.version === 8,
+      site.version === 8 ||
+      site.version === 9,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
     paths = new Set<string>();
   const pages = list(site.pages, 50).map((value) => {
     const { id, name, path, x, y, links, blocks } = record(value);
+    const seo = parsePageSeo(record(value).seo);
     str(id, 80);
     str(name, 64);
     str(path, 180);
@@ -181,6 +186,7 @@ export function parseSite(raw: unknown): Site {
       path,
       x,
       y,
+      ...(seo ? { seo } : {}),
       blocks: parts,
       grids: site.version === 1 ? migrate(parts) : parseGrids(record(value).grids, parts.length),
       links: list(links, 16).map((l) => {
@@ -221,6 +227,8 @@ export function parseSite(raw: unknown): Site {
     if (widgets.length) result.widgets = widgets;
   }
   if (site.theme !== undefined) result.theme = theme(site.theme);
+  const seo = parseSiteSeo(site.seo);
+  if (seo) result.seo = seo;
   // Prevent older editors from silently discarding templates on save.
   if (result.widgets || pages.some((p) => p.grids.some((g) => g.children))) result.version = 3;
   if (
@@ -250,6 +258,7 @@ export function parseSite(raw: unknown): Site {
     result.widgets?.some((w) => w.block.buttons)
   )
     result.version = 8;
+  if (seo || pages.some((p) => p.seo)) result.version = 9;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -284,6 +293,7 @@ export function unreachable(site: Site) {
 export function summary(a: Site, b: Site) {
   const changes: string[] = [];
   if (JSON.stringify(a.theme) !== JSON.stringify(b.theme)) changes.push('Update site theme');
+  if (JSON.stringify(a.seo) !== JSON.stringify(b.seo)) changes.push('Update site search and sharing');
   if (JSON.stringify(a.widgets) !== JSON.stringify(b.widgets)) changes.push('Update saved widgets');
   for (const p of b.pages) {
     const prev = a.pages.find((v) => v.id === p.id);
@@ -300,6 +310,8 @@ export function summary(a: Site, b: Site) {
           (p.links.map((l) => l.label + ' (' + b.pages.find((t) => t.id === l.to)?.name + ')').join(', ') ||
             'none')
       );
+    if (JSON.stringify(prev.seo) !== JSON.stringify(p.seo))
+      changes.push('Update search and sharing for ' + p.name);
     if (JSON.stringify(prev.grids) !== JSON.stringify(p.grids)) changes.push('Change layout on ' + p.name);
     if (JSON.stringify(prev.blocks) !== JSON.stringify(p.blocks)) changes.push('Edit sections on ' + p.name);
     if (prev.x !== p.x || prev.y !== p.y) changes.push('Reposition ' + p.name);

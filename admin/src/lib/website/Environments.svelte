@@ -25,7 +25,7 @@
   };
   type Build = {
     files: Record<string, string>;
-    fonts?: Record<string, string>; warnings: string[]; digest: string; active: string };
+    assets?: Record<string, string>; warnings: string[]; digest: string; active: string };
   let liveFeeds = $state(false);
   let mode = $state(untrack(() => initial)),
     pos = $state(untrack(() => index)),
@@ -132,14 +132,14 @@
         route = '/';
         chosen = '';
       } else if (action === 'preview') {
-        const result = await call<{ html: string; fonts?: Record<string, string>; warnings: string[] }>('preview', {
+        const result = await call<{ html: string; assets?: Record<string, string>; warnings: string[] }>('preview', {
           document: current,
           path: page.path
         });
         route = page.path;
         build = {
           files: { [route]: result.html },
-          fonts: result.fonts,
+          assets: result.assets,
           warnings: result.warnings,
           digest: '',
           active: ''
@@ -165,11 +165,16 @@
       busy = false;
     }
   }
-  // The sandboxed frame cannot request files, so its fonts travel inside the page.
-  function embedded({ files, fonts }: Build) {
-    return (files[route] ?? '').replace(/url\('\/(font-[a-f0-9]{16}\.woff2)'\)/g, (rule, name) =>
-      fonts?.[name] ? "url('data:font/woff2;base64," + fonts[name] + "')" : rule
-    );
+  // The sandboxed frame cannot request files, so its fonts and pictures travel inside the page.
+  function embedded({ files, assets }: Build) {
+    const types: Record<string, string> = { woff2: 'font/woff2', svg: 'image/svg+xml', jpg: 'image/jpeg' };
+    return (files[route] ?? '')
+      .replace(/ srcset="[^"]*"/g, '')
+      .replace(/( src="|url\(')\/((?:font|img)-[a-f0-9]{16}\.(\w+))/g, (whole, start, name, ext) =>
+        assets?.[name]
+          ? start + 'data:' + (types[ext] ?? 'image/' + ext) + ';base64,' + assets[name]
+          : whole
+      );
   }
   function switchMode(next: string) {
     mode = next;

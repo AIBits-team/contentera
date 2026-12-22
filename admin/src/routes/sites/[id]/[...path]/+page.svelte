@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import '#lib/website/webfonts.ts';
   import { modern } from '#lib/website/look.ts';
+  import { preview } from '#lib/website/seo.ts';
   import Page from '#lib/website/Page.svelte';
   import { publishedSite } from '#lib/website/delivery.ts';
   const id = $derived(page.params.id ?? '');
@@ -12,7 +13,8 @@
     let active = true;
     site
       .then((doc) => {
-        if (active) title = doc.pages.find((p) => p.path === path)?.name ?? 'Page not found';
+        const found = doc.pages.find((p) => p.path === path);
+        if (active) title = found ? preview(doc, found).title : 'Page not found';
       })
       .catch(() => {
         if (active) title = 'Website unavailable';

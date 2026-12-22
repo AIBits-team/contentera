@@ -1,4 +1,3 @@
-import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 export const keyOf = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export class ByteCache {
@@ -21,23 +20,6 @@ export class ByteCache {
     this.entries.set(key, value);
     this.bytes += n;
   }
-}
-const optimized = new ByteCache(12000000);
-export async function optimize(src) {
-  const key = keyOf(src);
-  if (optimized.get(key)) return optimized.get(key);
-  const raw = Buffer.from(src.split(',')[1], 'base64');
-  const image = sharp(raw, { limitInputPixels: 40000000 });
-  const meta = await image.metadata();
-  if (meta.pages > 1) return src;
-  const bytes = await image
-    .rotate()
-    .resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toBuffer();
-  const result = bytes.length < raw.length ? 'data:image/webp;base64,' + bytes.toString('base64') : src;
-  optimized.set(key, result);
-  return result;
 }
 export async function loadFeeds(tree, get) {
   const tables = Object.create(null);

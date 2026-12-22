@@ -27,7 +27,7 @@ export async function articles() {
     summary: String(row.summary ?? '').slice(0, 320)
   }));
 }
-export async function picture(id: string) {
+export async function picture(id: string): Promise<{ src: string; alt: string; srcset?: string }> {
   const item = await guest.getItem(library, id);
   if (!imageSource(item.picture)) throw new Error('Image unavailable');
   return { src: item.picture, alt: String(item.alt ?? '') };

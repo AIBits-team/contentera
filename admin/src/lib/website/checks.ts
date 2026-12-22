@@ -1,5 +1,6 @@
 import { contrast, legacy } from './catalog';
 import { rows } from './grid';
+import { preview } from './seo';
 import { devices, type Device } from './responsive';
 import { unreachable, type Site } from './site';
 
@@ -9,11 +10,20 @@ export type Finding = {
   part: number;
   detail: string;
   device?: Device;
-  target?: 'title' | 'map' | 'insert' | 'layout';
+  target?: 'title' | 'map' | 'insert' | 'layout' | 'seo';
 };
 export function diagnose(site: Site) {
+  const titleOf = (p: Site['pages'][number]) => preview(site, p).title.toLowerCase();
   const issues: Finding[] = [];
   const missing = unreachable(site);
+  if (!site.seo?.url)
+    issues.push({
+      type: 'SEO',
+      page: 0,
+      part: 0,
+      detail: 'Add your web address to turn on the sitemap, canonical links and social pictures.',
+      target: 'seo'
+    });
   site.pages.forEach((p, page) => {
     const add = (
       type: Finding['type'],
@@ -24,9 +34,9 @@ export function diagnose(site: Site) {
     ) => issues.push({ type, page, part, detail, device, target });
     if (missing.includes(p))
       add('SEO', 'No link from Home reaches this page. Connect it in the map.', 0, undefined, 'map');
-    if (site.pages.some((q) => q !== p && q.name.toLowerCase() === p.name.toLowerCase()))
+    if (site.pages.some((q) => q !== p && titleOf(q) === titleOf(p)))
       add('SEO', 'Another page uses this title. Choose a distinct page name.', 0, undefined, 'title');
-    if (p.name.length > 60)
+    if (preview(site, p).title.length > 60)
       add('SEO', 'Consider a shorter page title for search results.', 0, undefined, 'title');
     if (!p.blocks.some((b) => legacy.includes(b.kind) && !['Image', 'Button'].includes(b.kind)))
       add('SEO', 'Add a Heading or Text widget for a main heading.', 0, undefined, 'insert');
