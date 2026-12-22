@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::{
     api::{Api, Proto, Res},
     cluster::{self, Cluster},
+    gateway::GatewayProc,
     ledger::Outcome,
     load,
     model::{self, Doc, EVOLVING, FLEX, TYPED},
@@ -57,6 +58,10 @@ pub struct Config {
     /// faults; at the end the scheduler leader is killed and the standby
     /// must take over.
     pub split: bool,
+    /// The load goes through a `contentera-gateway` in front of the load
+    /// nodes instead of to random nodes (ADR-029).
+    pub gateway: bool,
+    pub gateway_bin: Option<PathBuf>,
 }
 
 impl Config {
@@ -76,6 +81,8 @@ impl Config {
             pg_ports: None,
             retries: load::Retries::Keyed,
             split: false,
+            gateway: false,
+            gateway_bin: None,
         }
     }
 
@@ -99,6 +106,8 @@ impl Config {
             pg_ports: None,
             retries: load::Retries::Keyed,
             split: false,
+            gateway: false,
+            gateway_bin: None,
         }
     }
 }
@@ -166,34 +175,36 @@ impl Report {
 
 /// Build `contentera-server` (or use `CONTENTERA_SERVER_BIN`) and return its path.
 pub fn server_binary() -> Result<PathBuf, String> {
-    if let Ok(p) = std::env::var("CONTENTERA_SERVER_BIN") {
+    cargo_binary("contentera-server", "CONTENTERA_SERVER_BIN")
+}
+
+/// Build `contentera-gateway` (or use `CONTENTERA_GATEWAY_BIN`) and return its path.
+pub fn gateway_binary() -> Result<PathBuf, String> {
+    cargo_binary("contentera-gateway", "CONTENTERA_GATEWAY_BIN")
+}
+
+/// The binary `name` of the package of the same name: `$env` if set, else
+/// built by cargo.
+fn cargo_binary(name: &str, env: &str) -> Result<PathBuf, String> {
+    if let Ok(p) = std::env::var(env) {
         return Ok(PathBuf::from(p));
     }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)
-        .args([
-            "build",
-            "-p",
-            "contentera-server",
-            "--bin",
-            "contentera-server",
-            "--message-format=json",
-        ])
+        .args(["build", "-p", name, "--bin", name, "--message-format=json"])
         .stderr(std::process::Stdio::inherit())
         .output()
         .map_err(|e| format!("cannot run cargo build: {e}"))?;
     if !out.status.success() {
-        return Err("cargo build -p contentera-server failed".into());
+        return Err(format!("cargo build -p {name} failed"));
     }
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter(|v| {
-            v["reason"] == "compiler-artifact" && v["target"]["name"] == "contentera-server"
-        })
+        .filter(|v| v["reason"] == "compiler-artifact" && v["target"]["name"] == name)
         .filter_map(|v| v["executable"].as_str().map(PathBuf::from))
         .next_back()
-        .ok_or_else(|| "cargo did not report the contentera-server executable".into())
+        .ok_or_else(|| format!("cargo did not report the {name} executable"))
 }
 
 struct Env {
@@ -205,6 +216,7 @@ struct Env {
     main_url: String,
     windows: Vec<Window>,
     summary: Vec<String>,
+    gateway: Option<GatewayProc>,
 }
 
 fn temp_workdir(seed: u64) -> PathBuf {
@@ -218,6 +230,11 @@ pub async fn run(cfg: Config) -> Result<Report, String> {
     let server_bin = match &cfg.server_bin {
         Some(p) => p.clone(),
         None => server_binary()?,
+    };
+    let gateway_bin = match (&cfg.gateway_bin, cfg.gateway) {
+        (Some(p), true) => Some(p.clone()),
+        (None, true) => Some(gateway_binary()?),
+        (_, false) => None,
     };
     let pg_bin = match &cfg.pg_bin {
         Some(p) => p.clone(),
@@ -264,7 +281,15 @@ pub async fn run(cfg: Config) -> Result<Report, String> {
             cluster.add_node(&workdir.join("logs"), role, pg::free_port());
         }
     }
-    let result = run_inner(&cfg, &workdir, &mut cluster, &pg, &flex).await;
+    let result = run_inner(
+        &cfg,
+        &workdir,
+        &mut cluster,
+        &pg,
+        &flex,
+        gateway_bin.as_deref(),
+    )
+    .await;
     cluster.stop_all().await;
     let keep = cfg.keep || result.as_ref().map(|r| !r.passed()).unwrap_or(true);
     if keep {
@@ -285,6 +310,7 @@ async fn run_inner(
     cluster: &mut Cluster,
     pg: &PgCluster,
     flex: &PgCluster,
+    gateway_bin: Option<&Path>,
 ) -> Result<Report, String> {
     // --- bring the cluster up -------------------------------------------
     cluster.spawn(0).await?;
@@ -302,12 +328,37 @@ async fn run_inner(
         cluster.wait_ready(i, Duration::from_secs(60)).await?;
     }
     let api = cluster::login(&cluster.addrs(), 0).await?;
-    let shared = Arc::new(Shared::new(api.clone()));
+    let mut shared = Shared::new(api.clone());
+    let gateway = match gateway_bin {
+        Some(bin) => {
+            let gw = GatewayProc::start(
+                bin,
+                &workdir.join("logs"),
+                pg::free_port(),
+                &cluster.addrs(),
+            )
+            .await?;
+            shared.load_via = Some(Api {
+                addrs: vec![gw.addr],
+                ..api.clone()
+            });
+            Some(gw)
+        }
+        None => None,
+    };
+    let shared = Arc::new(shared);
     shared.log(if cfg.split {
         "three api nodes, a worker and two schedulers up, administrator logged in"
     } else {
         "three nodes up, administrator logged in"
     });
+    if let Some(gw) = &gateway {
+        shared.log(format!(
+            "the load goes through the gateway on {} ({})",
+            gw.addr,
+            gw.log.display()
+        ));
+    }
     setup_collections(&shared, &api, &pg.url()).await?;
 
     let mut plan = make_plan(
@@ -354,6 +405,7 @@ async fn run_inner(
         main_url: pg.url(),
         windows: Vec::new(),
         summary: Vec::new(),
+        gateway,
     };
 
     // warm up: some load and schema changes before the first fault
@@ -363,6 +415,10 @@ async fn run_inner(
         shared.log(format!("=== fault #{i}: {p}"));
         tokio::time::sleep(p.quiet).await;
         exec_fault(&mut env, p).await;
+        if let Some(status) = env.gateway.as_mut().and_then(GatewayProc::exited) {
+            shared.violation("gateway_died", format!("the gateway exited: {status}"));
+            break;
+        }
         for (idx, msg) in env.cluster.unexpected_exits() {
             shared.violation("node_died", format!("node {}: {msg}", idx + 1));
             // keep the run going: bring it back
@@ -405,6 +461,48 @@ async fn run_inner(
     }
     analyse_windows(&env, cfg);
     scan_logs(&env);
+    if let Some(gw) = env.gateway.as_mut() {
+        if let Some(status) = gw.exited() {
+            shared.violation("gateway_died", format!("the gateway exited: {status}"));
+        }
+        let text = std::fs::read_to_string(&gw.log).unwrap_or_default();
+        let panics = text.lines().filter(|l| l.contains("panicked at")).count();
+        if panics > 0 {
+            shared.violation(
+                "gateway_panicked",
+                format!("the gateway logged {panics} panic(s): {}", gw.log.display()),
+            );
+        }
+        match crate::http::send(
+            gw.addr,
+            &crate::http::Request {
+                method: "GET",
+                path: "/metrics",
+                headers: &[],
+                body: &[],
+            },
+            Duration::from_secs(5),
+        )
+        .await
+        {
+            Ok(r) => {
+                let wanted = [
+                    "contentera_gateway_retries_total",
+                    "contentera_gateway_upstream_connect_failures_total",
+                    "contentera_gateway_responses_total",
+                ];
+                for l in r
+                    .text()
+                    .lines()
+                    .filter(|l| wanted.iter().any(|w| l.starts_with(w)))
+                {
+                    shared.log(format!("gateway: {l}"));
+                }
+            }
+            Err(e) => shared.violation("gateway_unreachable", format!("/metrics: {e}")),
+        }
+        gw.stop().await;
+    }
 
     // --- artifacts -------------------------------------------------------
     let lines: Vec<String> = shared

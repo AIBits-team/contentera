@@ -37,7 +37,13 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
-exceptions = []
+# Per-crate exceptions, each with Alan's approval.
+exceptions = [
+    # tiny-keccak is CC0-1.0 (public domain dedication). It is a build-time dependency only
+    # (pingora-core -> flurry -> ahash `compile-time-rng` -> const-random-macro) of the gateway's
+    # proxy engine; nothing of it is linked into a binary.
+    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+]
 
 [licenses.private]
 ignore = true

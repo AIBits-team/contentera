@@ -4,7 +4,7 @@
 //! not run in the per-PR test job. Run it with
 //!
 //! ```text
-//! cargo build -p contentera-server
+//! cargo build -p contentera-server -p contentera-gateway
 //! CONTENTERA_CHAOS_SEED=1 cargo test -p contentera-chaos --test smoke -- --ignored --nocapture
 //! ```
 //!
@@ -47,5 +47,28 @@ async fn split_roles_survive_the_gate_faults() {
     assert!(
         report.passed(),
         "split chaos run failed (seed {seed}):\n{text}"
+    );
+}
+
+/// The same smoke run with the load going through `contentera-gateway`
+/// (ADR-029): every request counts against the error budget of its window,
+/// since the gateway, not the harness, chooses the node.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "starts PostgreSQL, three server processes and the gateway; run on demand: see docs/resilience.md"]
+async fn the_gate_faults_through_the_gateway() {
+    let seed = std::env::var("CONTENTERA_CHAOS_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let mut cfg = Config::smoke(seed);
+    cfg.gateway = true;
+    let report = run(cfg).await.expect("the harness ran");
+    let text = report.render(&format!(
+        "CONTENTERA_CHAOS_SEED={seed} cargo test -p contentera-chaos --test smoke gateway -- --ignored --nocapture"
+    ));
+    println!("{text}");
+    assert!(
+        report.passed(),
+        "chaos run through the gateway failed (seed {seed}):\n{text}"
     );
 }
