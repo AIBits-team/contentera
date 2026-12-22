@@ -32,7 +32,8 @@
     dragging = false,
     fragment = false,
     play,
-    toolbar
+    toolbar,
+    append
   }: {
     theme?: Theme;
     page: WebPage;
@@ -55,6 +56,8 @@
     /** Animations and conditions run for this visitor. */
     play?: Audience;
     toolbar?: Snippet;
+    /** Shown where a new row would land: at the end of the content, above the footer. */
+    append?: Snippet;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
     let data = props;
@@ -508,9 +511,11 @@
     {#each roots.slice(0, area.lead) as r (r)}{@render strip(r)}{/each}
     <svelte:element this={href ? 'main' : 'div'}>
       {#each roots.slice(area.lead, area.tail) as r (r)}{@render strip(r)}{/each}
+      {@render append?.()}
     </svelte:element>
     {#each roots.slice(area.tail) as r (r)}{@render strip(r)}{/each}
-  {:else}{#each roots as r (r)}{@render draw(r)}{/each}{/if}
+  {:else}{#each append ? roots.slice(0, area.tail) : roots as r (r)}{@render draw(r)}{/each}
+    {#if append}{@render append()}{#each roots.slice(area.tail) as r (r)}{@render draw(r)}{/each}{/if}{/if}
   {#each page.links as l, j (l.to + j)}{#if !fresh && !hasNav && !owned.includes(j) && j > 0 && !(j === 1 && page.blocks.findIndex((part) => part.kind === 'Newsletter') > 0)}<div
         class="extra"
       >
