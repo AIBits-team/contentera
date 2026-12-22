@@ -105,8 +105,9 @@ impl ServerBackend {
     }
 
     /// A job `who` may follow: the one who started it (the agent itself for
-    /// an agent), or an administrator. Others get `not_found`, as for an id
-    /// that does not exist.
+    /// an agent); for a person also the jobs of their agents, and every job
+    /// for an administrator. An agent sees its own jobs only, whatever its
+    /// role. Others get `not_found`, as for an id that does not exist.
     async fn visible_job(
         &self,
         who: &Accountability,
@@ -121,7 +122,11 @@ impl ServerBackend {
             Ok(None) => return Err(not_found()),
             Err(e) => return Err(tool_error(ApiError::from(e)).await),
         };
-        if job.owner_id == job_owner(who) || who.is_effective_admin() {
+        let person = who.agent_id.is_none();
+        if job.owner_id == job_owner(who)
+            || (person
+                && (who.is_effective_admin() || job.author.on_behalf_of == Some(who.user_id)))
+        {
             Ok(job)
         } else {
             Err(not_found())

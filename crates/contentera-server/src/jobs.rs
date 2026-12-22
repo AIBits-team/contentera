@@ -53,6 +53,8 @@ pub const DEFAULT_SUBJECT: &str = "contentera.jobs";
 pub const CLIENT_POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// The durable consumer every worker pulls from.
 const CONSUMER: &str = "contentera-job-workers";
+/// How often finished jobs past their retention are deleted.
+const PURGE_INTERVAL: Duration = Duration::from_secs(300);
 /// Bound of one publish acknowledgement.
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -560,6 +562,8 @@ impl Runner {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut messages: Option<jetstream::consumer::pull::Stream> = None;
         let mut retry_bus = tokio::time::Instant::now();
+        let mut purge = tokio::time::interval(PURGE_INTERVAL);
+        purge.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             if messages.is_none()
                 && tokio::time::Instant::now() >= retry_bus
@@ -622,10 +626,12 @@ impl Runner {
                             }
                         }
                     }
-                    if let Err(e) = self.jobs.purge().await {
-                        tracing::debug!(error = %e, "purging old jobs failed");
-                    }
                 }
+                _ = purge.tick() => match self.jobs.purge().await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::debug!(deleted = n, "jobs past their retention deleted"),
+                    Err(e) => tracing::debug!(error = %e, "purging old jobs failed"),
+                },
                 Some(_) = running.join_next(), if !running.is_empty() => {}
             }
         }
