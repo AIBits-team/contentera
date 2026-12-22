@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkAccessibility } from './browser-checks.mjs';
 export async function websiteFlow(page, shot) {
   const btn = (name) => page.getByRole('button', { name, exact: true });
   const click = (name) => btn(name).first().click();
@@ -102,6 +103,21 @@ export async function websiteFlow(page, shot) {
   await click('Theme');
   await page.getByLabel('Heading font').selectOption('Verdana');
   await page.getByLabel('Body font').selectOption('Inter');
+  await click('Search and sharing');
+  await page.getByLabel('Search title').fill('Walks in Kyoto');
+  await page.getByLabel('Search title').press('Tab');
+  await page.getByRole('group', { name: 'Search result preview' }).getByText('Walks in Kyoto').waitFor();
+  const address = page.getByLabel('Web address');
+  await address.fill('example.com/shop');
+  await address.press('Tab');
+  await page.getByRole('alert').getByText('web address without a path').waitFor();
+  await address.fill('https://example.com');
+  await address.press('Tab');
+  await page.getByRole('alert').waitFor({ state: 'detached' });
+  await page.getByLabel('Language').selectOption('vi');
+  await shot('website-search');
+  await checkAccessibility(page);
+  await btn('Done').last().click();
   await click('Layout');
   await click('Dark');
   await page.locator('.canvas .band').nth(1).evaluate((el) => {
