@@ -63,6 +63,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 http = "1"
 http-body-util = "0.1"
+ipnet = "2"
 jsonwebtoken = { version = "12", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 # The gateway's proxy engine (ADR-029); no TLS feature: TLS ends in front of it.

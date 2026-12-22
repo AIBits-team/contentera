@@ -410,3 +410,24 @@ async fn sigterm_lets_an_open_stream_finish() {
         "it exits once the stream is done: {took:?}"
     );
 }
+
+/// The node finds the client by reading `X-Forwarded-For` from the right, so
+/// the gateway must keep every line it got, in order, and put its peer last.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_forwarded_chain_is_kept_and_extended() {
+    let api = FakeNode::start("api-a", 1).await;
+    let gw = GatewayProc::start("xff", &(pools(&[("api", &[&api])]) + FAST)).await;
+    gw.wait_pool_ready("api", 1).await;
+    let forwarded = || api.state.lock().unwrap().forwarded.clone();
+
+    served(&gw, "GET", "/items/post", &[], 1).await;
+    assert_eq!(forwarded(), ["127.0.0.1"]);
+
+    // the client's own line, then the line of the load balancer in front
+    let lines = [
+        ("x-forwarded-for", "8.8.8.8"),
+        ("x-forwarded-for", "203.0.113.9"),
+    ];
+    served(&gw, "GET", "/items/post", &lines, 1).await;
+    assert_eq!(forwarded(), ["8.8.8.8, 203.0.113.9, 127.0.0.1"]);
+}

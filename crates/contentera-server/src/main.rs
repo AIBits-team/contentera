@@ -5,7 +5,6 @@ mod vault;
 use std::path::PathBuf;
 
 use axum::Router;
-use tower_http::services::{ServeDir, ServeFile};
 
 use contentera_core::Config;
 use contentera_server::{Node, ServerOptions, ServiceRole};
@@ -107,8 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let app = management
             .nest("/api", node.router.clone())
-            .nest_service("/_app", ServeDir::new(dir.join("_app")))
-            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));
+            .merge(contentera_server::admin_site::routes(&dir));
         info!(%bind, "Contentera admin listening");
         Some((listener, app))
     } else {
