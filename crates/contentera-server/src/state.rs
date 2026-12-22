@@ -78,6 +78,8 @@ pub struct AppState {
     /// Turns true when the node starts to drain: `subscriptions/listen`
     /// streams end so their clients re-subscribe on another node.
     pub(crate) closing: Arc<tokio::sync::watch::Sender<bool>>,
+    /// The proxies believed about the client's address (`X-Forwarded-For`).
+    pub trusted_proxies: Arc<[ipnet::IpNet]>,
     /// Set when the node starts to drain before it stops: `/ready` answers
     /// `503` so load balancers take it out of rotation.
     draining: Arc<std::sync::atomic::AtomicBool>,
@@ -128,6 +130,7 @@ impl AppState {
             metrics: Arc::new(crate::metrics::Metrics::default()),
             jobs,
             closing: Arc::new(tokio::sync::watch::Sender::new(false)),
+            trusted_proxies: Arc::from([]),
             draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
@@ -141,6 +144,12 @@ impl AppState {
     /// Publish change events through this connection.
     pub fn with_events(mut self, events: Option<Arc<crate::events::Events>>) -> Self {
         self.events = events;
+        self
+    }
+
+    /// Believe these proxies about the client's address.
+    pub fn with_trusted_proxies(mut self, proxies: &[ipnet::IpNet]) -> Self {
+        self.trusted_proxies = proxies.into();
         self
     }
 

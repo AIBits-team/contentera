@@ -182,7 +182,9 @@ struct RevisionsQuery {
 /// Revisions of one item. Administrators see every revision in full, also of
 /// deleted items. Anyone else needs read permission on the item as it is now
 /// (so the item must exist and be visible to them) and sees only the fields
-/// that permission lets them read.
+/// that permission lets them read. What the item was while it was not
+/// published, and its draft versions, are shown to its editors only: having
+/// been published since does not make that content public.
 async fn item_revisions(
     Auth(who): Auth,
     State(st): State<AppState>,
@@ -237,14 +239,13 @@ async fn item_revisions(
         return Ok(envelope(summaries, total));
     }
     if let Some(keys) = &readable {
-        let is_draft = |r: &Revision| {
-            matches!(
-                r.action.as_str(),
-                contentera_audit::actions::ITEM_DRAFT
-                    | contentera_audit::actions::ITEM_DRAFT_DISCARD
-            )
-        };
-        let can_read_draft = if rows.iter().any(is_draft) {
+        let workflow = st
+            .schema
+            .snapshot()
+            .collection(&collection)
+            .is_some_and(|c| c.has_workflow());
+        let is_unpublished = |r: &Revision| unpublished(r, workflow);
+        let can_read_draft = if rows.iter().any(is_unpublished) {
             match st
                 .enforcer()
                 .get_version(
@@ -270,7 +271,7 @@ async fn item_revisions(
             false
         };
         for r in &mut rows {
-            if is_draft(r) && !can_read_draft {
+            if is_unpublished(r) && !can_read_draft {
                 r.data = None;
                 r.delta = None;
             } else {
@@ -279,6 +280,20 @@ async fn item_revisions(
         }
     }
     Ok(envelope(rows, total))
+}
+
+/// Whether the revision holds content that was not published: a draft version,
+/// or, with a content `workflow`, the item in any other status. (An item
+/// without a status is from before the workflow and has always been visible.)
+fn unpublished(r: &Revision, workflow: bool) -> bool {
+    if matches!(
+        r.action.as_str(),
+        contentera_audit::actions::ITEM_DRAFT | contentera_audit::actions::ITEM_DRAFT_DISCARD
+    ) {
+        return true;
+    }
+    let status = r.data.as_ref().and_then(|d| d["status"].as_str());
+    workflow && status.is_some_and(|s| s != "published")
 }
 
 /// Keep only `keys` in the revision's data and delta.

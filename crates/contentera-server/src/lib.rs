@@ -5,9 +5,11 @@
 //! where permissions meet `contentera-query` (ADR-003), [`extract`] authenticates
 //! requests, [`openapi`] renders the live API description.
 
+pub mod admin_site;
 pub mod audit;
 pub mod budget;
 pub mod changesets;
+mod client_ip;
 pub mod cluster;
 pub mod config;
 pub mod enforce;
@@ -263,6 +265,11 @@ impl Node {
         // permission change announcements between the nodes (ADR-028).
         let policy_announcements = match &valkey {
             Some(v) => {
+                if let Some(cfg) = opts.auth.ip_throttle() {
+                    auth = auth.with_ip_limiter(std::sync::Arc::new(
+                        cluster::ValkeyLoginThrottle::new(v.clone(), cfg).scoped("login-ip"),
+                    ));
+                }
                 auth = auth
                     .with_limiter(std::sync::Arc::new(cluster::ValkeyLoginThrottle::new(
                         v.clone(),
@@ -387,6 +394,7 @@ impl Node {
                 service.node_id().to_string(),
                 events.as_deref(),
             )))
+            .with_trusted_proxies(&opts.trusted_proxies)
             .with_events(events.clone())
             .with_budgets(match (&valkey, &opts.valkey) {
                 (Some(v), Some(settings)) => {

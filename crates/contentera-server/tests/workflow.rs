@@ -1256,3 +1256,37 @@ async fn a_publish_operation_in_a_change_set_applies_and_undoes() {
     assert_eq!(b["data"]["status"], "draft");
     w.env.cleanup().await;
 }
+
+/// Publishing an item does not publish what it said before: readers see the
+/// history of the published item, its editors all of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn revisions_of_the_unpublished_item_are_for_its_editors() {
+    let w = Wf::new().await;
+    let id = w.create("embargoed").await;
+    let uri = format!("/items/post/{id}");
+    let (s, b) = w.writer.patch(&uri, json!({"title": "public"})).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, b) = w.editor.post(&format!("{uri}/publish"), json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    let history = async |c: &Client| {
+        let (s, b) = c.get(&format!("{uri}/revisions")).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        b
+    };
+    for reader in [&w.viewer, &w.env.anon] {
+        let b = history(reader).await;
+        assert!(!b.to_string().contains("embargoed"), "{b}");
+        // the entries stay, newest first, and the published one is readable
+        let rows = b["data"].as_array().unwrap();
+        assert_eq!(rows.len(), 3, "{b}");
+        assert_eq!(rows[0]["data"]["title"], "public");
+        assert!(rows[1]["data"].is_null() && rows[1]["delta"].is_null());
+        assert!(rows[2]["data"].is_null() && rows[2]["delta"].is_null());
+    }
+    for editor in [&w.writer, &w.editor, &w.env.admin] {
+        let b = history(editor).await;
+        assert_eq!(b["data"][2]["data"]["title"], "embargoed", "{b}");
+    }
+    w.env.cleanup().await;
+}

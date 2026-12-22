@@ -164,6 +164,12 @@ fn layered(
             ));
     }
     app = app.layer(TraceLayer::new_for_http());
+    if !state.trusted_proxies.is_empty() {
+        app = app.layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::client_ip::middleware,
+        ));
+    }
     if let Some(layer) = cors_layer(cors) {
         app = app.layer(layer);
     }

@@ -358,6 +358,9 @@ pub struct ServerOptions {
     pub nats: Option<crate::events::NatsSettings>,
     /// Long jobs (`CONTENTERA_JOBS_*`, `CONTENTERA_NATS_JOBS_*`, ADR-031).
     pub jobs: crate::jobs::JobSettings,
+    /// The proxies in front of the server (`CONTENTERA_TRUSTED_PROXIES`):
+    /// their `X-Forwarded-For` names the client. Empty: the header is ignored.
+    pub trusted_proxies: Vec<ipnet::IpNet>,
 }
 
 /// Default of [`ServerOptions::hybrid_repair_interval`].
@@ -385,6 +388,7 @@ impl ServerOptions {
             valkey: None,
             nats: None,
             jobs: crate::jobs::JobSettings::default(),
+            trusted_proxies: Vec::new(),
         }
     }
 
@@ -505,6 +509,10 @@ impl ServerOptions {
             valkey: crate::valkey::ValkeySettings::from_lookup(&get)?,
             nats: crate::events::NatsSettings::from_lookup(&get)?,
             jobs: crate::jobs::JobSettings::from_lookup(&get)?,
+            trusted_proxies: crate::client_ip::parse_trusted_proxies(
+                &get("CONTENTERA_TRUSTED_PROXIES").unwrap_or_default(),
+            )
+            .map_err(|e| Error::Config(format!("CONTENTERA_TRUSTED_PROXIES: {e}")))?,
         })
     }
 }

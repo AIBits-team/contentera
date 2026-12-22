@@ -844,3 +844,118 @@ async fn jwt_revalidation_makes_suspension_immediate() {
 fn authorization_header_helper() {
     assert_eq!(bearer_from_header("Bearer x.y.z"), Some("x.y.z"));
 }
+
+/// Without `revalidate_jwt` too: the claims of an administrator's access token
+/// are never enough on their own.
+#[tokio::test]
+async fn an_administrators_access_token_is_checked_against_the_database() {
+    let db = TestDb::create().await;
+    let svc = db.service().await;
+    let admin_role = svc.bootstrap_admin_role().await.unwrap();
+    let admin = async |email: &str| {
+        let user = svc
+            .create_user(NewUser {
+                role_id: Some(admin_role),
+                ..NewUser::new(email, PASSWORD)
+            })
+            .await
+            .unwrap();
+        let pair = svc.login(email, PASSWORD, None, None).await.unwrap();
+        let token = pair.access_token.expose().to_string();
+        assert!(svc.verify_bearer(&token).await.unwrap().admin);
+        (user.id, token)
+    };
+
+    let (id, token) = admin("demoted@example.com").await;
+    svc.update_user(
+        id,
+        UserUpdate {
+            role_id: Some(None),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!svc.verify_bearer(&token).await.unwrap().admin);
+
+    let (id, token) = admin("suspended@example.com").await;
+    svc.suspend_user(id).await.unwrap();
+    assert!(matches!(
+        svc.verify_bearer(&token).await,
+        Err(AuthError::TokenInvalid)
+    ));
+
+    let (id, token) = admin("deleted@example.com").await;
+    svc.delete_user(id).await.unwrap();
+    assert!(matches!(
+        svc.verify_bearer(&token).await,
+        Err(AuthError::TokenInvalid)
+    ));
+    db.cleanup().await;
+}
+
+#[derive(Default)]
+struct Revoked(std::sync::Mutex<Vec<uuid::Uuid>>);
+
+#[async_trait::async_trait]
+impl contentera_auth::RevocationCache for Revoked {
+    async fn revoke(&self, sessions: &[uuid::Uuid], _: Duration) {
+        self.0.lock().unwrap().extend(sessions);
+    }
+    async fn is_revoked(&self, session: uuid::Uuid) -> bool {
+        self.0.lock().unwrap().contains(&session)
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_user_ends_their_sessions() {
+    let db = TestDb::create().await;
+    let svc = db
+        .service()
+        .await
+        .with_revocations(std::sync::Arc::new(Revoked::default()));
+    let u = svc
+        .create_user(NewUser::new("alice@example.com", PASSWORD))
+        .await
+        .unwrap();
+    let pair = svc
+        .login("alice@example.com", PASSWORD, None, None)
+        .await
+        .unwrap();
+    svc.verify_bearer(pair.access_token.expose()).await.unwrap();
+    svc.delete_user(u.id).await.unwrap();
+    assert!(matches!(
+        svc.verify_bearer(pair.access_token.expose()).await,
+        Err(AuthError::TokenInvalid)
+    ));
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn one_address_cannot_try_a_password_against_every_account() {
+    let db = TestDb::create().await;
+    let svc = db.service_with(|c| c.ip_free_failures = Some(8)).await;
+    svc.create_user(NewUser::new("alice@example.com", PASSWORD))
+        .await
+        .unwrap();
+    let (bad, good) = (Some("203.0.113.9"), Some("198.51.100.1"));
+    for i in 0..9 {
+        let r = svc
+            .login(&format!("user{i}@example.com"), "guess", bad, None)
+            .await;
+        assert!(matches!(r, Err(AuthError::InvalidCredentials)), "{i}");
+    }
+    // a different account each time, but the address is locked now
+    assert!(matches!(
+        svc.login("alice@example.com", PASSWORD, bad, None).await,
+        Err(AuthError::TooManyAttempts { .. })
+    ));
+    // other addresses, and callers without one, are not affected
+    svc.login("alice@example.com", PASSWORD, good, None)
+        .await
+        .unwrap();
+    svc.login("alice@example.com", PASSWORD, None, None)
+        .await
+        .unwrap();
+    db.cleanup().await;
+}

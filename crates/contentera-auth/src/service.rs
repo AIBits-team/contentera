@@ -33,6 +33,7 @@ pub struct AuthService {
     pub(crate) jwt: Arc<JwtCodec>,
     pub(crate) passwords: PasswordService,
     pub(crate) limiter: Arc<dyn LoginLimiter>,
+    pub(crate) ip_limiter: Option<Arc<dyn LoginLimiter>>,
     pub(crate) policy: PolicyEngine,
     /// Revoked sessions shared by the nodes (ADR-028); `None`: access tokens
     /// stay valid until they expire.
@@ -63,12 +64,16 @@ impl AuthService {
         )?;
         let passwords = PasswordService::new(cfg.password)?;
         let limiter = Arc::new(MemoryLoginThrottle::new(cfg.throttle.clone()));
+        let ip_limiter = cfg
+            .ip_throttle()
+            .map(|c| Arc::new(MemoryLoginThrottle::new(c)) as Arc<dyn LoginLimiter>);
         Ok(AuthService {
             pool,
             cfg: Arc::new(cfg),
             jwt: Arc::new(jwt),
             passwords,
             limiter,
+            ip_limiter,
             policy: PolicyEngine::new(),
             revocations: None,
             policy_broadcast: None,
@@ -86,6 +91,15 @@ impl AuthService {
     /// Replace the login limiter (for example by a cluster-wide one).
     pub fn with_limiter(mut self, limiter: Arc<dyn LoginLimiter>) -> Self {
         self.limiter = limiter;
+        self
+    }
+
+    /// Replace the limiter per client address. It is only asked when
+    /// `AuthConfig::ip_free_failures` is set.
+    pub fn with_ip_limiter(mut self, limiter: Arc<dyn LoginLimiter>) -> Self {
+        if self.cfg.ip_free_failures.is_some() {
+            self.ip_limiter = Some(limiter);
+        }
         self
     }
 
@@ -335,13 +349,17 @@ impl AuthService {
     }
 
     pub async fn delete_user(&self, id: Uuid) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        let (_, ended) = revoke_all_refresh_tokens(&mut tx, id).await?;
         let res = sqlx::query("DELETE FROM ochna_users WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
         if res.rows_affected() == 0 {
             return Err(AuthError::NotFound("user"));
         }
+        tx.commit().await?;
+        self.sessions_ended(&ended).await;
         Ok(())
     }
 

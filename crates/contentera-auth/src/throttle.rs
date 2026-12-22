@@ -6,10 +6,15 @@
 //! (capped at `max_delay`), doubling with every further failure. A success
 //! clears the key; keys that have been quiet for `reset_after` are forgotten.
 //!
+//! The service uses a second limiter with an empty email, that is one key per
+//! address, when `AuthConfig::ip_free_failures` is set: it slows down guessing
+//! one password against many accounts.
+//!
 //! In-memory means a limit per node, not per cluster. The server replaces it
 //! with a Valkey-backed limiter when Valkey is configured (ADR-028), so the
 //! limit holds across nodes.
 
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -58,10 +63,14 @@ struct Entry {
     locked_until: Option<Instant>,
 }
 
+/// A hash of (email, address): the email is whatever the caller sent, so
+/// keeping it would let them choose how much memory an entry takes.
+type Key = [u8; 32];
+
 #[derive(Debug)]
 pub struct MemoryLoginThrottle {
     cfg: ThrottleConfig,
-    entries: Mutex<HashMap<(String, String), Entry>>,
+    entries: Mutex<HashMap<Key, Entry>>,
 }
 
 impl MemoryLoginThrottle {
@@ -72,11 +81,16 @@ impl MemoryLoginThrottle {
         }
     }
 
-    fn key(email: &str, ip: Option<&str>) -> (String, String) {
-        (email.trim().to_lowercase(), ip.unwrap_or("").to_string())
+    fn key(email: &str, ip: Option<&str>) -> Key {
+        let mut h = Sha256::new();
+        // The address has no NUL, so the last one always separates the two.
+        h.update(email.trim().to_lowercase().as_bytes());
+        h.update([0]);
+        h.update(ip.unwrap_or("").as_bytes());
+        h.finalize().into()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), Entry>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Entry>> {
         // A poisoned lock only means a panic elsewhere; the map is still usable.
         self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -137,14 +151,11 @@ impl MemoryLoginThrottle {
         self.lock().remove(&Self::key(email, ip));
     }
 
-    fn evict(map: &mut HashMap<(String, String), Entry>, cfg: &ThrottleConfig, now: Instant) {
+    fn evict(map: &mut HashMap<Key, Entry>, cfg: &ThrottleConfig, now: Instant) {
         // Drop quiet entries first; if that is not enough, drop the oldest tenth.
         map.retain(|_, e| now.saturating_duration_since(e.last_failure) <= cfg.reset_after);
         if map.len() >= cfg.max_entries {
-            let mut by_age: Vec<_> = map
-                .iter()
-                .map(|(k, e)| (e.last_failure, k.clone()))
-                .collect();
+            let mut by_age: Vec<_> = map.iter().map(|(k, e)| (e.last_failure, *k)).collect();
             by_age.sort();
             for (_, k) in by_age.into_iter().take((cfg.max_entries / 10).max(1)) {
                 map.remove(&k);

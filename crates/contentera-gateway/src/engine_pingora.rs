@@ -137,14 +137,16 @@ impl ProxyHttp for PingoraGateway {
             .and_then(|a| a.as_inet())
             .map(|a| a.ip().to_string())
         {
-            let xff = match upstream_request
+            // Every line counts: a proxy in front may have added its own
+            // instead of appending to the client's.
+            let xff = upstream_request
                 .headers
-                .get("x-forwarded-for")
-                .and_then(|v| v.to_str().ok())
-            {
-                Some(prev) => format!("{prev}, {addr}"),
-                None => addr,
-            };
+                .get_all("x-forwarded-for")
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .chain([addr.as_str()])
+                .collect::<Vec<_>>()
+                .join(", ");
             upstream_request.insert_header("x-forwarded-for", xff)?;
         }
         Ok(())

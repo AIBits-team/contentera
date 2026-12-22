@@ -1292,3 +1292,39 @@ async fn login_throttle_sessions_and_permissions_hold_across_two_api_nodes() {
     let _ = b.shutdown(Duration::from_secs(5)).await;
     env.cleanup().await;
 }
+
+/// The throttle per address counts in Valkey for every node, and apart from
+/// the one per email: what a caller sends as the email cannot reach it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_throttle_per_address_is_shared_and_counts_on_its_own() {
+    use contentera_auth::{LoginLimiter, ThrottleConfig};
+    use contentera_server::{cluster::ValkeyLoginThrottle, valkey::Valkey};
+
+    let redis = Redis::start().await;
+    let settings = redis.settings();
+    let node = || {
+        let valkey = std::sync::Arc::new(Valkey::connect(&settings).unwrap());
+        let cfg = |free_failures| ThrottleConfig {
+            free_failures,
+            ..Default::default()
+        };
+        (
+            ValkeyLoginThrottle::new(valkey.clone(), cfg(2)),
+            ValkeyLoginThrottle::new(valkey, cfg(4)).scoped("login-ip"),
+        )
+    };
+    let ((email_a, ip_a), (_, ip_b)) = (node(), node());
+    let ip = Some("203.0.113.9");
+    for _ in 0..3 {
+        email_a.record_failure("", ip).await;
+    }
+    assert!(email_a.check("", ip).await.is_err());
+    assert!(ip_a.check("", ip).await.is_ok());
+    for l in [&ip_a, &ip_b, &ip_a, &ip_b, &ip_a] {
+        l.record_failure("", ip).await;
+    }
+    for l in [&ip_a, &ip_b] {
+        assert!(l.check("", ip).await.is_err());
+        assert!(l.check("", Some("198.51.100.1")).await.is_ok());
+    }
+}

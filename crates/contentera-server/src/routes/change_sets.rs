@@ -30,7 +30,7 @@ use axum::{
     routing::{get, post},
 };
 use contentera_audit::ActivityFilter;
-use contentera_auth::{Accountability, ApprovalLevel, Budget, is_api_token};
+use contentera_auth::{Accountability, Action, ApprovalLevel, Budget, is_api_token};
 use contentera_changeset::{
     Author, AuthorKind, ChangeOp, ChangeSet, ListFilter, Proposal, Status, abilities,
 };
@@ -106,9 +106,11 @@ fn is_admin(who: &Accountability) -> bool {
 }
 
 /// The JSON view of a set for `who`: inverses and restored rows only for
-/// administrators, plus what `who` may do with it (`abilities`, from their
+/// administrators, the previous values an undo writes only where `who` may
+/// read the field, plus what `who` may do with it (`abilities`, from their
 /// approval `level`).
 fn view(
+    st: &AppState,
     set: &ChangeSet,
     who: &Accountability,
     level: ApprovalLevel,
@@ -139,9 +141,31 @@ fn view(
                 op["payload"]["data"] = json!({ "id": id });
                 op["payload_redacted"] = json!(true);
             }
+            // An undo's author did not write these values: they are what the
+            // fields held before.
+            if set.undo_of.is_some()
+                && op["payload"]["kind"] == "item_update"
+                && let Some(readable) = readable_fields(st, who, &op["payload"]["collection"])
+                && let Some(data) = op["payload"]["data"].as_object_mut()
+            {
+                let before = data.len();
+                data.retain(|k, _| readable.contains(k));
+                if data.len() < before {
+                    op["payload_redacted"] = json!(true);
+                }
+            }
         }
     }
     Ok(v)
+}
+
+/// The fields of `collection` that `who` may read; `None`: all of them.
+fn readable_fields(st: &AppState, who: &Accountability, collection: &Value) -> Option<Vec<String>> {
+    let collection = collection.as_str().unwrap_or_default();
+    match st.enforcer().access(who, collection, Action::Read) {
+        Some((fields, _)) => fields,
+        None => Some(Vec::new()),
+    }
 }
 
 /// Display names of the people and agents behind change sets: an agent's name
@@ -217,7 +241,7 @@ async fn propose(
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&proposed.change_set]).await;
     let body = json!({
-        "change_set": view(&proposed.change_set, &who, level, &names)?,
+        "change_set": view(&st, &proposed.change_set, &who, level, &names)?,
         "plan": proposed.plan,
         "decision": proposed.decision,
         "applied": proposed.applied,
@@ -291,7 +315,7 @@ async fn list(
     let names = Names::load(&st, &sets.iter().collect::<Vec<_>>()).await;
     let views = sets
         .iter()
-        .map(|s| view(s, &who, level, &names))
+        .map(|s| view(&st, s, &who, level, &names))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(data(views).into_response())
 }
@@ -306,7 +330,7 @@ async fn get_one(
     visible(&set, &who, &st).await?;
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&set]).await;
-    Ok(data(view(&set, &who, level, &names)?).into_response())
+    Ok(data(view(&st, &set, &who, level, &names)?).into_response())
 }
 
 /// The activity trail of one set (ADR-009): its lifecycle, the schema
@@ -377,7 +401,7 @@ async fn approve(
     let set = st.changesets.approve(id, &who).await?;
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&set]).await;
-    Ok(data(view(&set, &who, level, &names)?).into_response())
+    Ok(data(view(&st, &set, &who, level, &names)?).into_response())
 }
 
 #[derive(Deserialize, Default)]
@@ -404,7 +428,7 @@ async fn reject(
     let set = st.changesets.reject(id, &who, body.note).await?;
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&set]).await;
-    Ok(data(view(&set, &who, level, &names)?).into_response())
+    Ok(data(view(&st, &set, &who, level, &names)?).into_response())
 }
 
 async fn undo(
@@ -422,7 +446,7 @@ async fn undo(
     let level = st.changesets.approval_level(&who).await?;
     let names = Names::load(&st, &[&proposed.change_set]).await;
     let body = json!({
-        "change_set": view(&proposed.change_set, &who, level, &names)?,
+        "change_set": view(&st, &proposed.change_set, &who, level, &names)?,
         "plan": proposed.plan,
         "decision": proposed.decision,
         "applied": proposed.applied,

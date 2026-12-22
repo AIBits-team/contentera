@@ -71,6 +71,8 @@ fn millis(d: Duration) -> String {
 /// The failed-login throttle in Valkey.
 pub struct ValkeyLoginThrottle {
     valkey: Arc<Valkey>,
+    /// Start of the keys, so two throttles do not count in the same place.
+    scope: &'static str,
     cfg: ThrottleConfig,
     /// Used while Valkey cannot be reached.
     local: MemoryLoginThrottle,
@@ -80,9 +82,16 @@ impl ValkeyLoginThrottle {
     pub fn new(valkey: Arc<Valkey>, cfg: ThrottleConfig) -> Self {
         ValkeyLoginThrottle {
             valkey,
+            scope: "login",
             local: MemoryLoginThrottle::new(cfg.clone()),
             cfg,
         }
+    }
+
+    /// Count under other keys than the default throttle.
+    pub fn scoped(mut self, scope: &'static str) -> Self {
+        self.scope = scope;
+        self
     }
 
     fn key(&self, email: &str, ip: Option<&str>) -> String {
@@ -91,7 +100,7 @@ impl ValkeyLoginThrottle {
         h.update([0]);
         h.update(ip.unwrap_or("").as_bytes());
         let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        self.valkey.prefixed(&format!("login:{hex}"))
+        self.valkey.prefixed(&format!("{}:{hex}", self.scope))
     }
 }
 

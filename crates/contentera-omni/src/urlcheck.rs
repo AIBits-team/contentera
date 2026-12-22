@@ -4,12 +4,12 @@
 //!
 //! What is checked: scheme (`https`, or `http` when insecure URLs are
 //! allowed), no credentials in the URL, and a host that is not a loopback,
-//! private, link-local or unspecified address literal or `localhost`. What is
-//! NOT checked: a host *name* that resolves to a private address (DNS
-//! rebinding); deployments that need that guarantee must restrict egress at
-//! the network level. See docs/omni.md.
+//! private, link-local or unspecified address literal or `localhost`. A host
+//! *name* that resolves to such an address is refused when it is resolved for
+//! the connection (see [`crate::http`]). Behind an outgoing HTTP proxy the
+//! proxy resolves names, so there the proxy has to refuse them.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};
 
@@ -52,18 +52,30 @@ pub(crate) fn is_private(ip: IpAddr) -> bool {
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
+                || v4.is_multicast()
                 || v4.octets()[0] == 0
                 || (v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]))
         }
         IpAddr::V6(v6) => {
             v6.is_loopback()
                 || v6.is_unspecified()
+                || v6.is_multicast()
                 || (v6.segments()[0] & 0xfe00) == 0xfc00
                 || (v6.segments()[0] & 0xffc0) == 0xfe80
-                || v6
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| is_private(IpAddr::V4(v4)))
+                || embedded_v4(v6).is_some_and(|v4| is_private(IpAddr::V4(v4)))
         }
+    }
+}
+
+/// The IPv4 address that an IPv6 address stands for: mapped
+/// (`::ffff:0:0/96`), NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`).
+fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let from = |hi: u16, lo: u16| Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
+    match ip.segments() {
+        [0, 0, 0, 0, 0, 0xffff, hi, lo] => Some(from(hi, lo)),
+        [0x64, 0xff9b, 0, 0, 0, 0, hi, lo] => Some(from(hi, lo)),
+        [0x2002, hi, lo, ..] => Some(from(hi, lo)),
+        _ => None,
     }
 }
 
@@ -74,6 +86,7 @@ mod tests {
     #[test]
     fn production_rules() {
         assert!(parse_public_url("https://mastodon.social", false).is_ok());
+        assert!(parse_public_url("https://[64:ff9b::101:101]", false).is_ok());
         for bad in [
             "http://mastodon.social",
             "https://localhost",
@@ -84,6 +97,10 @@ mod tests {
             "https://[::1]",
             "https://[fd00::1]",
             "https://[::ffff:127.0.0.1]",
+            "https://[64:ff9b::a9fe:a9fe]",
+            "https://[2002:7f00:1::]",
+            "https://[ff02::1]",
+            "https://224.0.0.1",
             "https://user:pw@mastodon.social",
             "ftp://x.example",
             "not a url",

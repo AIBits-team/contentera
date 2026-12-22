@@ -15,7 +15,7 @@
 //! Nothing is ever fetched or resolved: the parser has no way to read a file
 //! or a URL.
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use quick_xml::{
     Reader,
@@ -51,16 +51,18 @@ impl std::error::Error for XmlError {}
 /// (`xmlns`, `xmlns:p`) are consumed by the parser and not listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attr {
-    pub ns: Option<String>,
+    pub ns: Option<Arc<str>>,
     pub local: String,
     pub value: String,
 }
 
 /// An element with its resolved namespace, attributes, child elements and the
-/// concatenated text directly inside it.
+/// concatenated text directly inside it. The namespace is shared with every
+/// other element in its scope: a copy each would let a small document with one
+/// long URI and many elements take gigabytes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Element {
-    pub ns: Option<String>,
+    pub ns: Option<Arc<str>>,
     pub local: String,
     pub attrs: Vec<Attr>,
     pub children: Vec<Element>,
@@ -152,23 +154,38 @@ pub fn is_xml_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
 }
 
+/// Most namespace declarations in scope at once. Every name is looked up in
+/// them, so this bounds the work per element.
+const MAX_NAMESPACES_IN_SCOPE: usize = 256;
+
 struct Scopes {
     /// `(prefix, uri)`; an empty `uri` unbinds the prefix.
-    bindings: Vec<(String, String)>,
+    bindings: Vec<(String, Arc<str>)>,
     marks: Vec<usize>,
 }
 
 impl Scopes {
-    fn lookup(&self, prefix: &str) -> Option<&str> {
+    fn bind(&mut self, prefix: &str, uri: String) -> Result<(), XmlError> {
+        if self.bindings.len() >= MAX_NAMESPACES_IN_SCOPE {
+            return Err(XmlError::TooLarge(
+                "the document has too many namespace declarations in scope",
+            ));
+        }
+        self.bindings.push((prefix.to_string(), uri.into()));
+        Ok(())
+    }
+
+    fn lookup(&self, prefix: &str) -> Option<Arc<str>> {
         if prefix == "xml" {
-            return Some("http://www.w3.org/XML/1998/namespace");
+            return Some("http://www.w3.org/XML/1998/namespace".into());
         }
         self.bindings
             .iter()
             .rev()
             .find(|(p, _)| p == prefix)
-            .map(|(_, u)| u.as_str())
+            .map(|(_, u)| u)
             .filter(|u| !u.is_empty())
+            .cloned()
     }
 }
 
@@ -323,12 +340,12 @@ fn open(
             )));
         }
         if key == "xmlns" {
-            scopes.bindings.push((String::new(), value));
+            scopes.bind("", value)?;
         } else if let Some(p) = key.strip_prefix("xmlns:") {
             if p.is_empty() || value.is_empty() {
                 return Err(malformed("invalid namespace declaration"));
             }
-            scopes.bindings.push((p.to_string(), value));
+            scopes.bind(p, value)?;
         } else {
             raw_attrs.push((key, value));
         }
@@ -340,10 +357,9 @@ fn open(
         Some(p) => Some(
             scopes
                 .lookup(p)
-                .ok_or_else(|| malformed(format!("undeclared namespace prefix '{p}'")))?
-                .to_string(),
+                .ok_or_else(|| malformed(format!("undeclared namespace prefix '{p}'")))?,
         ),
-        None => scopes.lookup("").map(str::to_string),
+        None => scopes.lookup(""),
     };
     let mut attrs = Vec::with_capacity(raw_attrs.len());
     for (key, value) in raw_attrs {
@@ -352,8 +368,7 @@ fn open(
             Some(p) => Some(
                 scopes
                     .lookup(p)
-                    .ok_or_else(|| malformed(format!("undeclared namespace prefix '{p}'")))?
-                    .to_string(),
+                    .ok_or_else(|| malformed(format!("undeclared namespace prefix '{p}'")))?,
             ),
             None => None,
         };
@@ -550,5 +565,44 @@ mod tests {
         .unwrap();
         assert_eq!(e.text, s);
         assert_eq!(e.attr(None, "v"), Some(s));
+    }
+
+    /// One long URI and many elements must not multiply: every element in the
+    /// scope of a declaration shares it.
+    #[test]
+    fn a_namespace_is_stored_once() {
+        let uri = "u".repeat(500_000);
+        let doc = format!("<a xmlns=\"{uri}\">{}</a>", "<b/>".repeat(40_000));
+        let root = parse(doc.as_bytes(), &Limits::default()).unwrap();
+        let ns = root.ns.as_ref().unwrap();
+        assert_eq!(root.children.len(), 40_000);
+        assert!(
+            root.children
+                .iter()
+                .all(|c| Arc::ptr_eq(c.ns.as_ref().unwrap(), ns))
+        );
+    }
+
+    #[test]
+    fn namespaces_in_scope_are_bounded() {
+        let decls = |from: usize| -> String {
+            (from..from + 30)
+                .map(|i| format!(" xmlns:p{i}=\"u\""))
+                .collect()
+        };
+        let nested = |levels: usize| {
+            let open: String = (0..levels)
+                .map(|l| format!("<a{}>", decls(l * 30)))
+                .collect();
+            open + &"</a>".repeat(levels)
+        };
+        assert!(parse(nested(8).as_bytes(), &Limits::default()).is_ok());
+        assert!(matches!(
+            parse(nested(9).as_bytes(), &Limits::default()),
+            Err(XmlError::TooLarge(_))
+        ));
+        // only what is in scope counts
+        let siblings = format!("<r>{}</r>", nested(8).repeat(3));
+        assert!(parse(siblings.as_bytes(), &Limits::default()).is_ok());
     }
 }
