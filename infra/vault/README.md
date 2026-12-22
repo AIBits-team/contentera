@@ -37,7 +37,7 @@ Run a full node with a stable JWT signing secret, secure mode and a packaged adm
 
 ## Use the vault
 
-Sign in with a password and open **Developer → Secrets** within five minutes. Refresh tokens, static API tokens and agent tokens cannot initiate vault operations. A freshly issued access token remains a bearer credential until expiry or the five-minute limit. Remove the grant for immediate revocation on subsequent requests. Keep management requests out of proxy body logs and session recording.
+Open **Developer → Secrets**. If your last password sign-in is more than five minutes old, the page asks for your password again. Refresh tokens, static API tokens and agent tokens cannot initiate vault operations. A freshly issued access token remains a bearer credential until expiry or the five-minute limit. Remove the grant for immediate revocation on subsequent requests. Keep management requests out of proxy body logs and session recording.
 
 Use a path like `integrations/mail`. Each segment starts with a lower-case ASCII letter and accepts lower-case letters, digits, hyphens and underscores up to 48 characters. The system namespace is reserved. New values are UTF-8 strings up to 16 KiB. Disable retires the active value. Restore decrypts an older version inside the service and writes a new version. Confirm that the upstream credential is still valid before restoring it.
 

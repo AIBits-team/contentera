@@ -250,6 +250,23 @@ export class ContenteraClient {
     }
   }
 
+  /**
+   * Check the password of the signed-in user and continue on a new session, for
+   * actions that need a recent password sign-in. A failure keeps the current session.
+   */
+  async confirmPassword(email: string, password: string): Promise<void> {
+    const { body } = await this.request('POST', '/auth/login', { body: { email, password }, auth: false });
+    const pair = parseTokenPair(body);
+    // A refresh still running would put the old session back.
+    await this.#refreshing?.catch(() => false);
+    const previous = this.tokens.refresh;
+    this.tokens.set(pair);
+    if (previous && previous !== pair.refresh_token) {
+      // Best effort: the replaced session also ends on its own.
+      await this.request('POST', '/auth/logout', { body: { refresh_token: previous }, auth: false }).catch(() => undefined);
+    }
+  }
+
   async me(): Promise<CurrentUser> {
     const { body } = await this.request('GET', '/users/me');
     return data<CurrentUser>(body);

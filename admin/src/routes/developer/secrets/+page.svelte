@@ -2,9 +2,10 @@
   import { onMount } from 'svelte';
   import AdminOnly from '#lib/components/AdminOnly.svelte';
   import { Button, PageHeader } from '#lib/components/kit/index.ts';
-  import { api } from '#lib/api/index.ts';
+  import { api, ApiError, RateLimitedError } from '#lib/api/index.ts';
   import { platforms } from '#lib/omni.ts';
   import { t } from '#lib/overview.ts';
+  import { auth } from '#lib/stores/auth.svelte.ts';
 
   type Row = { path: string; revision: number; enabled: boolean; editable: boolean; bindable: boolean };
   type Binding = { consumer: string; destination: string };
@@ -17,6 +18,9 @@
   let busy = $state(false);
   let ready = $state(false);
   let message = $state('');
+  /** The server refused: ask for the password, unless it was just confirmed. */
+  let locked = $state(false);
+  let confirmedAt = 0;
 
   // The channel kinds that can use a secret, with the setting that names their destination.
   const consumers = [
@@ -46,8 +50,17 @@
       await task();
     } catch (error) {
       const reason = error instanceof Error ? error.message : '';
+      // The server gives one answer for an old sign-in and for a missing grant.
+      // A minute less than its five, so an expiring sign-in is never called a missing grant.
+      const recent = Date.now() - confirmedAt < 240_000;
+      if (reason === 'access' && !recent) {
+        locked = true;
+        ready = false;
+      }
       message = reason === 'conflict' ? t('Version conflict. Refresh before editing.') :
-        reason === 'access' ? t('Sign in again with a vault grant. Access requires a fresh login.') :
+        reason === 'access' ? (recent
+          ? t('Your account does not have access to these secrets. Ask the vault owner for a grant.')
+          : t('Confirm your password to continue. Nothing was changed.')) :
         t('Secret Manager unavailable. Check the packaged admin configuration.');
     } finally {
       busy = false;
@@ -61,6 +74,30 @@
     ready = false;
     rows = await request<Row[]>({ action: 'list' });
     ready = true;
+    locked = false;
+  }
+
+  async function unlock(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const password = String(new FormData(form).get('password') ?? '');
+    const email = auth.user?.email;
+    form.reset();
+    if (!email) return;
+    busy = true;
+    message = '';
+    try {
+      await api.confirmPassword(email, password);
+    } catch (error) {
+      message = error instanceof RateLimitedError ? t('Too many failed attempts. Try again later.') :
+        error instanceof ApiError && error.status === 401 ? t('Wrong password.') :
+        t('Could not confirm your password. Try again.');
+      busy = false;
+      return;
+    }
+    confirmedAt = Date.now();
+    locked = false;
+    await run(refresh);
   }
 
   function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
@@ -94,9 +131,18 @@
 <svelte:head><title>{t('Secrets')} · Contentera</title></svelte:head>
 <AdminOnly>
   <PageHeader title={t('Secrets')} />
-  <p>{t('Values are encrypted and never displayed. Sign in within five minutes of managing secrets.')}</p>
-  <Button disabled={busy} onclick={() => run(refresh)}>{t('Refresh')}</Button>
+  <p>{t('Values are encrypted and never displayed. For safety, this page asks for your password again after five minutes.')}</p>
+  {#if !locked}<Button disabled={busy} onclick={() => run(refresh)}>{t('Refresh')}</Button>{/if}
   <p role="status">{message}</p>
+  {#if locked}
+    <form onsubmit={unlock}>
+      <input type="hidden" name="username" autocomplete="username" value={auth.user?.email} />
+      <label>{t('Password for')} {auth.user?.email}
+        <input name="password" type="password" required autocomplete="current-password" />
+      </label>
+      <Button variant="primary" type="submit" disabled={busy}>{t('Open secrets')}</Button>
+    </form>
+  {/if}
   {#if ready}
     {#each rows as row (row.path)}
       <div class="entry">
