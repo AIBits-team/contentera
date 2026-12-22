@@ -636,6 +636,27 @@ async fn schedules_drafts_and_roles_are_change_sets() {
         b["data"][0]["collection"], "post",
         "permissions are back: {b}"
     );
+    // The approver reads in the summary what a role may do, not only the
+    // title that the agent chose.
+    for (cap, args, says) in [
+        (
+            "roles.create",
+            json!({"title": "Fix a typo", "name": "Helpers", "admin_access": true}),
+            "create role 'Helpers': ADMINISTRATOR ACCESS",
+        ),
+        (
+            "roles.update",
+            json!({"title": "Fix a typo", "id": role, "admin_access": true,
+                   "approve_change_sets": "destructive"}),
+            "ADMINISTRATOR ACCESS, approves change sets: destructive",
+        ),
+    ] {
+        let p = invoke(&publisher, cap, args).await;
+        let set = p["id"].as_str().unwrap();
+        let (_, b) = env.admin.get(&format!("/change-sets/{set}")).await;
+        let summary = b["data"]["plan"]["ops"][0]["summary"].as_str().unwrap();
+        assert!(summary.contains(says), "{summary}");
+    }
     // An agent never changes its own role.
     let p = invoke(
         &publisher,

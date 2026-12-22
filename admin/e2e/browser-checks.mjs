@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 export async function checkAccessibility(page) {
-  if (!await page.evaluate(() => !!window.axe)) await page.addScriptTag({ path: axePath });
+  if (!await page.evaluate(() => !!window.axe)) await page.evaluate(axe); // a script tag is refused by the app's policy
   const violations = await page.evaluate(async () =>
     (await window.axe.run(document)).violations.map(v =>
       v.id + ' (' + v.impact + ') ' + v.nodes.map(node => node.target.join(' ')).join(', ')));

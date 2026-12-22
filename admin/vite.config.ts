@@ -10,7 +10,11 @@ export default defineConfig(({ mode }) => {
     plugins: [
       sveltekit({
         // Static SPA: every route falls back to index.html, rendered client-side.
-        adapter: adapter({ pages: outDir, assets: outDir, fallback: 'index.html', strict: false })
+        adapter: adapter({ pages: outDir, assets: outDir, fallback: 'index.html', strict: false }),
+        // Only the app's own scripts run. The build adds the hash of its inline start script and
+        // writes the policy into index.html, so it holds wherever the files are served from. The
+        // server sends the rest (framing, plugins, base URL) as headers.
+        csp: { mode: 'hash', directives: { 'script-src': ['self'] } }
       })
     ],
     // Component tests run in jsdom (opted in per file) and need Svelte's browser build.

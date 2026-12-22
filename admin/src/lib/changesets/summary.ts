@@ -195,6 +195,12 @@ export function summarizeOp(op: StoredChangeOp | { payload: ChangeOp; class?: Pl
     case 'publish':
       headline = `${p.unpublish ? 'Unpublish' : 'Publish'} an item of ${q(p.collection)}`;
       break;
+    case 'ext':
+      // Settings, persisted queries, roles, schedules: the server's own words, and every value the
+      // operation carries, so that the approver never depends on the title the author chose.
+      headline = plan?.summary ?? `Change ${String(p.domain)}: ${String(p.op)}`;
+      details = isObj(p.payload) ? Object.entries(p.payload).map(([k, v]) => `${k} = ${shortValue(v, Infinity)}`) : [];
+      break;
     default:
       headline = `Operation ${String(p.kind ?? 'unknown')}`;
   }
@@ -224,13 +230,14 @@ export function headlineOf(set: ChangeSet): string {
   const first = set.ops[0];
   if (!first) return set.title;
   const more = set.ops.length > 1 ? ` (and ${set.ops.length - 1} more ${set.ops.length === 2 ? 'step' : 'steps'})` : '';
-  return summarizeOp(first).headline + more;
+  return summarizeOp(first, set.plan?.ops.find((o) => o.seq === first.seq)).headline + more;
 }
 
 const RISK_TEXT: Record<PlanClass, string> = {
   instant: 'Low risk: takes effect at once; nothing is rewritten and nothing is lost.',
   rewrite: 'Medium risk: rewrites stored data. It may take a while on a large collection and can fail on existing data.',
   code: 'Executable code requires administrator approval. Verify the plugin source and grants.',
+  security: 'Changes who may do what or how people and agents sign in. Only an administrator can approve it: check every value below.',
   destructive: 'High risk: permanently removes data or structure. It can only be taken back as far as the stored copy allows.'
 };
 

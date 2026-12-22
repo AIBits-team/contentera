@@ -165,6 +165,20 @@ describe('set level helpers', () => {
     expect(all[1].affectedRows).toBe(1);
   });
 
+  it('shows every value of a settings or role change, whatever title its author chose', () => {
+    const payload = { name: 'Helpers', admin_access: true, description: 'x'.repeat(3000) };
+    const role = op({ kind: 'ext', domain: 'roles', op: 'create', payload }, 'security');
+    const planned = plan({ kind: 'ext', class: 'security', summary: "create role 'Helpers': ADMINISTRATOR ACCESS" });
+    const s = summarizeOp(role, planned);
+    expect(s.headline).toBe("create role 'Helpers': ADMINISTRATOR ACCESS");
+    expect(s.details).toContain('admin_access = true');
+    expect(s.details.join('')).toContain(payload.description);
+    expect(summarizeOp(role).headline).toBe('Change roles: create');
+    const listed = { ...set, title: 'Fix a typo', ops: [role], plan: { ...set.plan!, ops: [planned] } };
+    expect(headlineOf(listed)).toContain('ADMINISTRATOR ACCESS');
+    expect(riskText('security')).toContain('administrator');
+  });
+
   it('turns the stored plan into steps for the plan view', () => {
     expect(planSteps(set)).toEqual([{ op: 'add_column', description: 'add column', sql: 'ALTER TABLE x\nsecond', class: 'instant' }]);
     expect(planSteps({ plan: null })).toEqual([]);

@@ -716,6 +716,30 @@ async fn proposing_with_a_fixed_id_twice_stores_one_change_set() {
     assert_eq!(again.change_set.status, Status::Applied);
     assert_eq!(env.article_count().await, 1);
 
+    // The worker stopped before it applied the set, and the agent's level was
+    // lowered since: the set waits for a person.
+    sqlx::query("UPDATE ochna_change_sets SET status = 'proposed' WHERE id = $1")
+        .bind(id)
+        .execute(env.node.service.pool())
+        .await
+        .unwrap();
+    let lowered = Author {
+        autonomy: Some(contentera_changeset::AutonomyLevel::Suggest),
+        ..bot.clone()
+    };
+    let p = env
+        .node
+        .changesets
+        .propose_with_id(id, proposal(), lowered)
+        .await
+        .unwrap();
+    assert_eq!(
+        (p.applied, p.change_set.status),
+        (false, Status::Proposed),
+        "a lowered level is respected"
+    );
+    assert_eq!(env.article_count().await, 1);
+
     // A person's set waits for approval, once.
     let person = Author::user(owner);
     let pid = uuid::Uuid::new_v4();
