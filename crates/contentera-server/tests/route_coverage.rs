@@ -25,6 +25,34 @@ const EXCLUDED: &[(&str, &str)] = &[
         "GET /openapi.json",
         "describes REST; capabilities describe themselves (describe_capability)",
     ),
+    (
+        "GET /monitoring/health",
+        "the operator's screens; what an agent may read of them is a later decision",
+    ),
+    (
+        "GET /monitoring/metrics",
+        "the operator's screens; what an agent may read of them is a later decision",
+    ),
+    (
+        "GET /monitoring/logs",
+        "the operator's screens; what an agent may read of them is a later decision",
+    ),
+    (
+        "GET /monitoring/alerts",
+        "the operator's screens; what an agent may read of them is a later decision",
+    ),
+    (
+        "POST /monitoring/alerts",
+        "people decide what they are alerted about",
+    ),
+    (
+        "PATCH /monitoring/alerts/{id}",
+        "people decide what they are alerted about",
+    ),
+    (
+        "DELETE /monitoring/alerts/{id}",
+        "people decide what they are alerted about",
+    ),
     ("GET /graphql", "the GraphQL playground, a page for people"),
     (
         "POST /graphql",

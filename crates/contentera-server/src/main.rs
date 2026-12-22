@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use axum::Router;
 
 use contentera_core::Config;
-use contentera_server::{Node, ServerOptions, ServiceRole};
+use contentera_server::{Node, ServerOptions, ServiceRole, monitor::logs::LogBuffer};
 use tracing::info;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 // The server allocates many short-lived JSON values per request on every
 // worker thread; glibc malloc serialises those threads on its arena locks.
@@ -29,10 +29,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return vault::rotation::run().await;
     }
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
+    // Stdout, and a buffer the node stores for the admin's log screen.
+    let logs = LogBuffer::default();
+    tracing_subscriber::registry()
+        .with(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")),
         )
+        .with(tracing_subscriber::fmt::layer())
+        .with(logs.layer())
         .init();
 
     let cfg = Config::from_env()?;
@@ -64,6 +68,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    opts.monitoring.logs = Some(logs);
+    opts.monitoring.secret_manager = manager.is_some();
     let node = Node::start(&cfg, opts).await?;
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;

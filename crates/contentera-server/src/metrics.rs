@@ -1,7 +1,8 @@
 //! `GET /metrics`: a few gauges and counters of this node in the Prometheus
 //! text format (version 0.0.4), for the autoscaler of the `mcp` role
-//! (in-flight MCP requests per pod) and for dashboards. No labels but the
-//! node id; nothing in it identifies a caller or a content item.
+//! (in-flight MCP requests per pod) and for dashboards. The labels are the
+//! node id and, for requests, the interface and the outcome; nothing in it
+//! identifies a caller or a content item.
 
 use std::sync::{
     Arc,
@@ -28,6 +29,9 @@ pub struct Metrics {
     scheduler_passes: AtomicU64,
     /// This node leads the change event relay.
     pub(crate) relay_leader: crate::leader::LeaderFlag,
+    /// Requests and capability calls, with their durations.
+    pub http: crate::monitor::http::HttpStats,
+    items_published: AtomicU64,
 }
 
 impl Metrics {
@@ -59,6 +63,15 @@ impl Metrics {
     /// Scheduler passes this node ran since it started.
     pub fn scheduler_passes(&self) -> u64 {
         self.scheduler_passes.load(Ordering::Relaxed)
+    }
+
+    /// Items this node published on schedule since it started.
+    pub fn items_published(&self) -> u64 {
+        self.items_published.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn published(&self, n: u64) {
+        self.items_published.fetch_add(n, Ordering::Relaxed);
     }
 
     pub(crate) fn scheduler_pass(&self) {
@@ -210,6 +223,7 @@ pub async fn metrics(State(st): State<AppState>) -> Response {
         &node,
         u8::from(st.is_draining()),
     );
+    m.http.prometheus(&mut out, &node);
     (
         [(
             header::CONTENT_TYPE,
