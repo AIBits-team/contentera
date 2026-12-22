@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict';
 import { checkAccessibility } from './browser-checks.mjs';
-export async function websiteFlow(page, shot) {
+
+// The website service runs beside a real server. Here a small stand-in keeps one version live.
+async function websiteService(page) {
+  const url = /:8083\//;
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  const status = { targets: [], active: '', live: null, other: null, history: [] };
+  let document;
+  await page.route(url, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const action = new URL(route.request().url()).pathname.slice(1);
+    const build = { files: { '/': '<h1>Built page</h1>' }, assets: {} };
+    if (action === 'check') document = route.request().postDataJSON().document;
+    if (action.startsWith('deploy')) {
+      const release = { id: 'one', number: 1, at: new Date().toISOString(), pages: document.pages.length };
+      status.live = { ...release, refresh: true, document };
+      status.history = [release];
+      status.active = 'one';
+    }
+    const json = action === 'check' ? build : action === 'review' ? { ...build, digest: 'one', active: status.active } : status;
+    await route.fulfill({ headers, json });
+  });
+  return () => page.unroute(url);
+}
+
+/** `live`: the build can reach the website service. Elsewhere the Publish view only approves changes. */
+export async function websiteFlow(page, shot, live = false) {
   const btn = (name) => page.getByRole('button', { name, exact: true });
   const click = (name) => btn(name).first().click();
   await click('Preview setup');
@@ -325,9 +350,25 @@ export async function websiteFlow(page, shot) {
   await page.getByRole('heading', { name: 'Thank you', exact: true }).waitFor();
   await click('Exit preview');
   await click('Save draft');
-  await click('Review');
-  await click('Publish website');
-  await page.getByRole('link', { name: 'Public site' }).waitFor();
+  const stop = live && (await websiteService(page));
+  await click('Publish');
+  await page.getByRole('heading', { name: 'Publish My website', level: 1 }).waitFor();
+  await page.getByRole('region', { name: 'Checks' }).getByText('Pages and links').waitFor();
+  await page.getByText('Checking as a visitor…').waitFor({ state: 'detached' });
+  await checkAccessibility(page);
+  await shot('pbPublish');
+  // Lists that visitors cannot read stop publishing until they are allowed or removed.
+  const drop = page.getByRole('button', { name: /^Remove the widget/ });
+  if (await drop.count()) {
+    if (live) await page.getByRole('button', { name: /^Fix \d+ items? to publish$/ }).waitFor();
+    await drop.first().click();
+    await page.getByText('Removed from the website.').first().waitFor();
+  }
+  await click(live ? 'Publish website' : 'Approve changes');
+  await page.getByText(live ? 'Version 1 is published.' : /^Approved\. Visitors see it/).waitFor();
+  await page.getByRole('link', { name: live ? 'Open website' : 'Public site' }).waitFor();
+  await checkAccessibility(page);
+  await shot('pbLive');
   await click('Back to websites');
   await page
     .getByRole('button', { name: /My website/ })
@@ -346,10 +387,10 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
   await click('Redo');
-  await click('Review');
-  await page.getByRole('dialog').getByText('Changed draft', { exact: true }).waitFor();
-  await page.getByRole('dialog').getByText('Spring in Kyoto', { exact: true }).waitFor();
-  await page.keyboard.press('Escape');
+  await click('Publish');
+  if (live) await page.getByRole('region', { name: 'Changes' }).getByText('1 change to publish').waitFor();
+  await btn(live ? 'Publish changes' : 'Approve changes').waitFor();
+  if (stop) await stop();
   await click('Back to websites');
   await page.getByRole('link', { name: /Contentera/ }).click();
   await page.getByRole('group', { name: 'Portal' }).waitFor();

@@ -32,13 +32,16 @@ async function get(path, authorization) {
     redirect: 'error',
     signal: AbortSignal.timeout(7000)
   });
-  if (!r.ok)
+  if (!r.ok) {
+    if (authorization) fail(403, 'Sign in and check website permissions.');
+    const source = decodeURIComponent(path.match(/^\/items\/([^/?]+)/)?.[1] ?? 'content');
     fail(
-      authorization ? 403 : 422,
-      authorization
-        ? 'Sign in and check website permissions.'
-        : 'Public content unavailable. Check guest read permissions.'
+      422,
+      [401, 403].includes(r.status)
+        ? 'Visitors cannot read ' + source + '. Give the Public role Read access to it.'
+        : 'Could not load ' + source + ' for visitors (' + r.status + ').'
     );
+  }
   return r.status === 204 ? null : (await r.json()).data;
 }
 // The drawings of the earlier design are the same on every website, so they are shared files too.
@@ -304,13 +307,47 @@ async function manage(req) {
       warnings: result.warnings
     };
   }
-  if (!user.admin) fail(403, 'Only an administrator can manage the local live slot.');
+  // The whole website as visitors would get it. Nothing is stored.
+  if (req.url === '/check') {
+    const result = await build(document);
+    return { files: result.files, assets: previewAssets(Object.values(result.files), result.assets) };
+  }
+  if (!user.admin) fail(403, 'Only an administrator can put a website live.');
   await get(endpoint + '/publish', auth);
-  const history = async () => ({
-    targets: await hosting.list(id),
-    active: target.current?.id ?? 'sample',
-    history: target.history.filter((r) => r.site === id)
-  });
+  const by = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
+  const history = async () => {
+    const releases = target.releases(id);
+    const live = (release) =>
+      release && {
+        id: release.id,
+        number: releases.find((r) => r.id === release.id)?.number,
+        at: releases.find((r) => r.id === release.id)?.at,
+        pages: Object.keys(release.files).length,
+        refresh: !!release.refreshPaths?.length,
+        document: release.document ?? null
+      };
+    const targets = await hosting.list(id);
+    for (const t of targets) {
+      // The newest upload that finished, whether or not its address answered yet.
+      const sent = t.events.find((e) => ['Verified', 'HTTPS unverified'].includes(e.state));
+      t.live = sent ? live(await target.read(sent.release)) : null;
+    }
+    const current = target.current;
+    const other = current && current.site !== id;
+    return {
+      targets,
+      active: current?.id ?? 'sample',
+      live: current && !other ? live(current) : null,
+      // Another website uses the live place now. It may be deleted since.
+      other: other
+        ? await get('/items/studio_sites/' + current.site, auth).then(
+            (site) => String(site.name ?? ''),
+            () => ''
+          )
+        : null,
+      history: releases
+    };
+  };
   if (req.url === '/history') return history();
   if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');
   if (req.url === '/external' || (req.url === '/export' && release)) {
@@ -321,7 +358,7 @@ async function manage(req) {
     return history();
   }
   if (req.url === '/rollback') {
-    await target.rollback(id, release, active);
+    await target.rollback(id, release, active, by);
     return history();
   }
   const key = user.id + ':' + id;
@@ -346,8 +383,7 @@ async function manage(req) {
     fail(409, 'Review expired or content changed. Review the build again.');
   const { files, extras, assets } = review.result;
   if (req.url === '/export') return bundle({ files, extras, assets, asset, runtime, digest }, options);
-  const live = req.url === '/deploy-live';
-  const refreshPaths = live
+  const refreshPaths = req.url === '/deploy-live'
     ? plan(item.document)
         .pages.filter((p) => p.stories || p.bindings.length)
         .map((p) => p.props.page.path)
@@ -361,10 +397,12 @@ async function manage(req) {
       asset,
       runtime,
       digest,
-      ...(live ? { document: item.document, refreshPaths } : {})
+      // Kept so the Studio can say what changed since this version.
+      document: item.document,
+      refreshPaths
     },
     active,
-    req.url === '/stage'
+    { staged: req.url === '/stage', by }
   );
   reviews.delete(key);
   return history();
