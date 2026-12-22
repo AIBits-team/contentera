@@ -301,7 +301,7 @@ impl Omni {
         }
     }
 
-    async fn load_adapter(&self, channel_id: Uuid) -> Result<(Box<dyn Channel>, bool)> {
+    pub(crate) async fn load_adapter(&self, channel_id: Uuid) -> Result<(Box<dyn Channel>, bool)> {
         let (kind, config, sealed): (String, serde_json::Value, String) = sqlx::query_as(
             "SELECT kind, config, credentials FROM ochna_omni_channels WHERE id = $1",
         )
@@ -758,6 +758,13 @@ impl Omni {
                 }
                 if let Err(e) = me.tick(&node).await {
                     tracing::error!(error = %e, "delivery worker pass failed");
+                }
+                // Metrics after deliveries: publishing always goes first.
+                if let Err(e) = me.collect_metrics(&node).await {
+                    tracing::error!(error = %e, "metrics collection pass failed");
+                }
+                if let Err(e) = me.purge_click_visitors().await {
+                    tracing::warn!(error = %e, "purging old click visitor hashes failed");
                 }
                 if listener.is_none() {
                     listener = connect_listener(&me).await;

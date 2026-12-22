@@ -166,6 +166,32 @@ const EXCLUDED: &[(&str, &str)] = &[
     // Omnichannel: its provider comes after the core engine (ADR-020).
     ("GET /omni/clicks", "omnichannel provider: after core"),
     ("GET /omni/c/{id}", "public delivery link redirect"),
+    // Omni analytics (ADR-034): the read capability comes with AN6; refresh
+    // stays a person's action (platform reads can cost money).
+    (
+        "GET /omni/analytics/summary",
+        "omni analytics: capability in AN6",
+    ),
+    (
+        "GET /omni/analytics/export",
+        "omni analytics: CSV download for people",
+    ),
+    (
+        "GET /omni/analytics/items",
+        "omni analytics: capability in AN6",
+    ),
+    (
+        "GET /omni/analytics/channels/{id}",
+        "omni analytics: capability in AN6",
+    ),
+    (
+        "GET /omni/posts/{id}/analytics",
+        "omni analytics: capability in AN6",
+    ),
+    (
+        "POST /omni/deliveries/{id}/metrics/refresh",
+        "omni analytics: a person's action, refused to agents",
+    ),
     ("GET /omni/status", "omnichannel provider: after core"),
     ("GET /omni/integrations", "omnichannel provider: after core"),
     (

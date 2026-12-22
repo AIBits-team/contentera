@@ -30,6 +30,8 @@ const NONCE_LEN: usize = 12;
 struct KeyEntry {
     id: String,
     cipher: ChaCha20Poly1305,
+    /// A separate key derived from the primary one, for keyed hashes.
+    hash_key: [u8; 32],
 }
 
 /// Only the trusted server supplies this channel-specific backend.
@@ -92,9 +94,13 @@ fn entry(key: [u8; 32]) -> KeyEntry {
     h.update(key);
     let digest = h.finalize();
     let id: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+    let mut h = Sha256::new();
+    h.update(b"ochna-omni-hash-key");
+    h.update(key);
     KeyEntry {
         id,
         cipher: ChaCha20Poly1305::new(&Key::from(key)),
+        hash_key: h.finalize().into(),
     }
 }
 
@@ -103,6 +109,20 @@ fn aad(channel: Uuid) -> Vec<u8> {
 }
 
 impl Vault {
+    /// A keyed hash of `parts` under `context` (never the encryption key
+    /// itself). Every node with the same primary key gets the same value.
+    pub fn keyed_hash(&self, context: &str, parts: &[&[u8]]) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(self.primary.hash_key);
+        h.update((context.len() as u32).to_be_bytes());
+        h.update(context.as_bytes());
+        for p in parts {
+            h.update((p.len() as u32).to_be_bytes());
+            h.update(p);
+        }
+        h.finalize().into()
+    }
+
     pub fn new<'a>(
         key: &str,
         previous: impl IntoIterator<Item = &'a str>,

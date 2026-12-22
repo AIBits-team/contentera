@@ -40,6 +40,7 @@ use serde_json::{Value, json};
 use crate::{
     channel::*,
     http::{Http, Raw, redact, truncate},
+    metrics::{Metric, MetricValue, MetricsSupport, PostMetrics},
 };
 
 pub const DEFAULT_MAX_CHARACTERS: usize = 500;
@@ -87,6 +88,15 @@ pub fn capabilities(max_characters: usize) -> Capabilities {
         default_burst: 5,
     }
 }
+
+/// Mastodon has no views or clicks: what the home instance knows of a status.
+pub const METRICS: MetricsSupport = MetricsSupport {
+    post: &[Metric::Reactions, Metric::Shares, Metric::Comments],
+    account: &[Metric::Followers],
+    batch: 20,
+    max_post_age: None,
+    default_monthly_reads: None,
+};
 
 pub struct Mastodon {
     http: Http,
@@ -329,6 +339,70 @@ impl Channel for Mastodon {
         )
         .await
         .map(|_| ())
+    }
+
+    fn metrics_support(&self) -> MetricsSupport {
+        METRICS
+    }
+
+    /// One `GET /api/v1/statuses/:id` per post (works on every Mastodon
+    /// version); a deleted status (404, 410) is left out.
+    async fn fetch_post_metrics(
+        &self,
+        external_ids: &[String],
+    ) -> Result<Vec<PostMetrics>, ChannelError> {
+        let mut out = Vec::with_capacity(external_ids.len());
+        for id in external_ids {
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+                continue;
+            }
+            let raw = self
+                .http
+                .send(
+                    self.auth(self.http.get(&self.url(&format!("/api/v1/statuses/{id}")))),
+                    &[&self.token],
+                )
+                .await?;
+            if raw.status == 404 || raw.status == 410 {
+                continue;
+            }
+            if !raw.is_success() {
+                return Err(self.error(&raw));
+            }
+            let Some(v) = raw.json() else {
+                return Err(ChannelError {
+                    status: Some(raw.status),
+                    ..ChannelError::new("the instance answered with something that is not JSON")
+                });
+            };
+            let values = [
+                (Metric::Reactions, "favourites_count"),
+                (Metric::Shares, "reblogs_count"),
+                (Metric::Comments, "replies_count"),
+            ]
+            .into_iter()
+            .filter_map(|(m, k)| v[k].as_u64().map(|n| MetricValue::new(m, n, k)))
+            .collect();
+            out.push(PostMetrics {
+                external_id: id.clone(),
+                values,
+            });
+        }
+        Ok(out)
+    }
+
+    async fn fetch_account_metrics(&self) -> Result<Vec<MetricValue>, ChannelError> {
+        let (_, account) = self
+            .json_call(
+                self.http
+                    .get(&self.url("/api/v1/accounts/verify_credentials")),
+            )
+            .await?;
+        Ok(account["followers_count"]
+            .as_u64()
+            .map(|n| MetricValue::new(Metric::Followers, n, "followers_count"))
+            .into_iter()
+            .collect())
     }
 
     fn classify_error(&self, e: &ChannelError) -> ErrorClass {

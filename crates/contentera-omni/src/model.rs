@@ -47,6 +47,11 @@ pub struct ChannelRecord {
     pub last_ok_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub last_error_at: Option<DateTime<Utc>>,
+    /// `ok` or `unavailable` (the token lacks the analytics permission; re-key it).
+    pub metrics_status: String,
+    pub metrics_error: Option<String>,
+    /// Reads per month cap for platforms that charge per read (`null` = the platform default).
+    pub metrics_monthly_reads: Option<i32>,
     pub created_by: Value,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -55,7 +60,7 @@ pub struct ChannelRecord {
 /// The columns of [`ChannelRecord`] (never `credentials`).
 pub(crate) const CHANNEL_COLUMNS: &str = "id, kind, name, status, config, account_label, \
     rate_per_minute, burst, backoff_until, consecutive_failures, last_ok_at, last_error, \
-    last_error_at, created_by, created_at, updated_at";
+    last_error_at, metrics_status, metrics_error, metrics_monthly_reads, created_by, created_at, updated_at";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +87,13 @@ pub struct ChannelPatch {
     pub credentials: Option<Value>,
     pub rate_per_minute: Option<i32>,
     pub burst: Option<i32>,
+    /// Cap of metric reads per month; `Some(None)` (JSON `null`) returns to the platform default.
+    #[serde(default, deserialize_with = "some_nullable")]
+    pub metrics_monthly_reads: Option<Option<i32>>,
+}
+
+fn some_nullable<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i32>>, D::Error> {
+    Ok(Some(Option::deserialize(d)?))
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]

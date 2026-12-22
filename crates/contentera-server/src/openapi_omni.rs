@@ -45,6 +45,21 @@ pub(super) fn omni_paths(paths: &mut Map<String, Value>) {
 
     paths.insert("/omni/clicks".into(),json!({"get":{"operationId":"omniClicks","summary":"Lifetime tracked clicks and top posts and channels","tags":t("omni"),"responses":resp(vec![("200",ok("Click counts"))])}}));
     paths.insert("/omni/c/{id}".into(),json!({"get":{"operationId":"omniClickRedirect","security":[],"summary":"Count a link visit and redirect to the approved destination","parameters":[id.clone()],"tags":t("omni"),"responses":{"302":{"description":"Approved link"},"404":error_response("Unknown tracking link")}}}));
+    let range = json!([
+        {"name":"from","in":"query","schema":{"type":"string","format":"date-time"},"description":"Deliveries sent at or after (default: 30 days before `to`)"},
+        {"name":"to","in":"query","schema":{"type":"string","format":"date-time"},"description":"Deliveries sent before (default: now); at most 366 days after `from`"},
+        {"name":"channel_id","in":"query","schema":{"type":"string","format":"uuid"}},
+        {"name":"kind","in":"query","schema":{"type":"string"}},
+        {"name":"source_collection","in":"query","schema":{"type":"string"}},
+        {"name":"source_item","in":"query","schema":{"type":"string"}},
+        {"name":"group_by","in":"query","schema":{"type":"string","enum":["day","week","channel","post","item","none"],"default":"day"}}
+    ]);
+    paths.insert("/omni/analytics/summary".into(),json!({"get":{"operationId":"omniAnalyticsSummary","summary":"Metric totals and rows grouped by day, week, channel, post or item (needs read on ochna_omni_analytics)","parameters":range.clone(),"tags":t("omni"),"responses":resp(vec![("200",ok("totals and rows; null = not available")),bad()])}}));
+    paths.insert("/omni/analytics/export".into(),json!({"get":{"operationId":"omniAnalyticsExport","summary":"The summary rows as CSV (recorded in the activity log)","parameters":range.clone(),"tags":t("omni"),"responses":resp(vec![("200",json!({"description":"CSV","content":{"text/csv":{"schema":{"type":"string"}}}})),bad()])}}));
+    paths.insert("/omni/analytics/items".into(),json!({"get":{"operationId":"omniAnalyticsItem","summary":"Everything that announced one CMS item, per channel","parameters":range,"tags":t("omni"),"responses":resp(vec![("200",ok("totals and rows per channel")),bad()])}}));
+    paths.insert("/omni/analytics/channels/{id}".into(),json!({"get":{"operationId":"omniAnalyticsChannel","summary":"What a channel reports, followers over time, 30-day averages per post, reads this month","parameters":[id.clone()],"tags":t("omni"),"responses":resp(vec![("200",ok("channel analytics")),missing()])}}));
+    paths.insert("/omni/posts/{id}/analytics".into(),json!({"get":{"operationId":"omniPostAnalytics","summary":"Latest metrics per delivery of a post, with history and tracked clicks","parameters":[id.clone()],"tags":t("omni"),"responses":resp(vec![("200",ok("post analytics")),missing()])}}));
+    paths.insert("/omni/deliveries/{id}/metrics/refresh".into(),json!({"post":{"operationId":"omniRefreshMetrics","summary":"Read a published delivery's metrics at the next pass (publish ability; at most every 15 minutes)","parameters":[id.clone()],"tags":t("omni"),"responses":resp(vec![("202",ok("queued")),missing(),conflict(),bad()])}}));
     paths.insert(
         "/omni/status".into(),
         json!({ "get": { "operationId": "omniStatus", "summary": "Delivery counts and channels needing attention",

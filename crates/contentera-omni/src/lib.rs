@@ -20,9 +20,13 @@ pub mod authz;
 pub mod backoff;
 pub mod channel;
 mod clicks;
+pub use clicks::{Visit, is_robot};
+mod analytics;
+mod collector;
 pub mod config;
 pub mod error;
 pub mod http;
+pub mod metrics;
 mod migrate;
 pub mod model;
 mod secret_ref;
@@ -34,13 +38,15 @@ mod worker;
 #[cfg(feature = "test-support")]
 pub mod testing;
 
-pub use authz::{Access, CHANNELS, POSTS, PUBLISH};
+pub use analytics::{CSV_COLUMNS, GroupBy, SummaryQuery};
+pub use authz::{ANALYTICS, Access, CHANNELS, POSTS, PUBLISH};
 pub use channel::{
     AccountInfo, Capabilities, Channel, ChannelError, ErrorClass, Kind, Media, PublishRequest,
     Published, Transport,
 };
 pub use config::{OmniConfig, OmniSettings};
 pub use error::{OmniError, Result};
+pub use metrics::{Metric, MetricValue, MetricsSupport, PostMetrics};
 pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use model::*;
 pub use secret_ref::{canonical_destination, consumer};

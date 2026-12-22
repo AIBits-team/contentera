@@ -169,6 +169,15 @@ impl Adapters {
         }
     }
 
+    /// Which metrics `kind` reads (ADR-034); the same as its adapters'
+    /// [`Channel::metrics_support`].
+    pub fn metrics_support(kind: Kind) -> crate::metrics::MetricsSupport {
+        match kind {
+            Kind::Mastodon => mastodon::METRICS,
+            _ => crate::metrics::MetricsSupport::NONE,
+        }
+    }
+
     /// An adapter for one channel. Both documents must have passed
     /// [`Adapters::normalize`] (they did when the channel was stored).
     pub fn build(
