@@ -179,6 +179,43 @@ export async function websiteFlow(page, shot) {
   await page.locator('.canvas').getByRole('button', { name: 'Next slide' }).click();
   await page.locator('.canvas [data-dot][aria-current]').and(page.getByLabel('Slide 2: Osaka')).waitFor();
   await click('Undo');
+  await click('Stats');
+  await btn(/^Stats · /).first().click();
+  await btn('Animation').click();
+  await click('Add animation');
+  const moves = page.getByRole('region', { name: 'Animation 1' });
+  await moves.getByText('Count up when it scrolls into view.').waitFor();
+  await moves.getByLabel('Effect').selectOption('slide');
+  await moves.getByLabel('Direction').selectOption('left');
+  await shot('website-animation');
+  await moves.getByText('Timing').click();
+  await moves.getByLabel('Duration (seconds)').fill('3');
+  await moves.getByLabel('Duration (seconds)').press('Tab');
+  await moves.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.canvas section.active')?.getAnimations().length);
+  await page.getByText('Show only if', { exact: true }).click();
+  await page.getByLabel('Computers').last().uncheck();
+  await page.getByText('Shown only on phones and tablets.').waitFor();
+  await page.getByLabel('Remember returning visitors').last().check();
+  await click('Test flow');
+  const stats = page.locator('.visit section', { hasText: 'Local guides' });
+  await stats.waitFor({ state: 'hidden' });
+  const tester = page.getByRole('group', { name: 'View as' });
+  await tester.getByLabel('Visitor').selectOption('returning');
+  await tester.getByLabel('Less motion').uncheck();
+  await tester.getByLabel('Screen').selectOption('Phone');
+  await stats.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.visit section')].some((s) => s.getAnimations().length)
+  );
+  await shot('website-view-as');
+  await tester.getByLabel('Less motion').check();
+  await stats.waitFor();
+  assert.equal(await stats.evaluate((s) => s.getAnimations().length), 0);
+  await click('Exit preview');
+  // Widget, animation, effect, direction, duration, condition and marker.
+  for (let i = 0; i < 7; i++) await click('Undo');
+  await click('Widgets');
   await click('JSON');
   await click('Preview widget');
   await click('Insert widget');

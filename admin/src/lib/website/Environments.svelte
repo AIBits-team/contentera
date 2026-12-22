@@ -310,6 +310,7 @@
                 theme={current.theme}
                 {page}
                 index={current.pages.indexOf(page)}
+                play={{}}
                 follow={(id) => (pos = current.pages.findIndex((p) => p.id === id))}
               />{/key}{/if}
         </div>

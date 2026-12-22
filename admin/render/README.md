@@ -83,3 +83,15 @@ Flash banner dates are checked in the browser, so a banner starts and ends on ti
 ## Fonts
 
 Themes can use ten open fonts (SIL Open Font License 1.1). `render/builder.mjs` copies the Latin and Vietnamese files into the build. Each page declares only the families that it uses, and each release and export carries those files with `font-licenses.txt`. Visitors never contact a font service.
+
+## Animations and conditions
+
+Studio's **Animation** tab gives an element up to three animations and a rule for who sees it. The settings are stored as checked values in `motions` and `show`, never as code (`src/lib/website/motion.ts`). Published pages carry them in `data-motion` and `data-show`, and the same `site-*.js` plays them with the browser's own animation features. The file is about 4 KB compressed.
+
+- Content is visible in the HTML. Only the running script hides an element that is about to appear, so a blocked script never hides anything.
+- Visitors who ask for reduced motion get the finished page. Printing shows every element.
+- Scroll-following effects need `ViewTimeline`. Other browsers show the element without movement.
+- Conditions use the screen width, the visitor's clock, the `utm_campaign` value of the current address and the kind of visitor. They run in the browser, so a hidden element stays in the page source. Keep secrets out of it.
+- First and returning visitors are told apart only after the owner turns on **Remember returning visitors**. It stores `visited` in local storage and `visit` in session storage. While it is off, that condition is ignored. "Once per visit" uses session storage as well.
+
+The sandboxed build preview blocks scripts and shows the finished page. Use **Test flow** to play a page as a chosen visitor.

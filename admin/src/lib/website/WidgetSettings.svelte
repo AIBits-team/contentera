@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { local } from './time';
   import Icon from '../components/Icon.svelte';
   import { api } from '../api';
   import {
@@ -47,11 +48,6 @@
     const entries = [...items];
     entries.splice(to, 0, entries.splice(i, 1)[0]);
     patch({ entries });
-  }
-  function local(value?: string) {
-    if (!value) return '';
-    const d = new Date(value);
-    return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
 </script>
 

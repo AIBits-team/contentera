@@ -3,6 +3,7 @@ import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
 import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
+import { parseMotions, parseRules, type Motion, type Rules } from './motion';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
@@ -30,6 +31,9 @@ export type Block = {
   settings?: Options;
   responsive?: Responsive;
   typography?: Typography;
+  motions?: Motion[];
+  /** Visitors see the element only if these are true. */
+  show?: Rules;
 };
 export type Link = { label: string; to: string };
 export type WebPage = {
@@ -44,8 +48,10 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
   seo?: SiteSeo;
+  /** The owner allows a marker in the browser that tells first and returning visitors apart. */
+  visits?: true;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -131,7 +137,11 @@ export function parseBlock(raw: unknown): Block {
   if (nodeId !== undefined)
     check(typeof nodeId === 'string' && /^[a-z0-9_-]{1,90}$/i.test(nodeId), 'Invalid widget identifier.');
   const buttons = parseActions(record(raw).buttons);
+  const motions = parseMotions(record(raw).motions);
+  const show = parseRules(record(raw).show);
   const extra = {
+    ...(motions ? { motions } : {}),
+    ...(show ? { show } : {}),
     ...(buttons ? { buttons } : {}),
     ...(typeof nodeId === 'string' ? { nodeId } : {}),
     ...(typography ? { typography } : {}),
@@ -157,7 +167,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 7 ||
       site.version === 8 ||
       site.version === 9 ||
-      site.version === 10,
+      site.version === 10 ||
+      site.version === 11,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -232,6 +243,7 @@ export function parseSite(raw: unknown): Site {
   if (site.theme !== undefined) result.theme = theme(site.theme);
   const seo = parseSiteSeo(site.seo);
   if (seo) result.seo = seo;
+  if (site.visits === true) result.visits = true;
   // Prevent older editors from silently discarding templates on save.
   if (result.widgets || pages.some((p) => p.grids.some((g) => g.children))) result.version = 3;
   if (
@@ -264,6 +276,13 @@ export function parseSite(raw: unknown): Site {
   if (seo || pages.some((p) => p.seo)) result.version = 9;
   if ([...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(isRecent))
     result.version = 10;
+  if (
+    result.visits ||
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(
+      (b) => b.motions || b.show
+    )
+  )
+    result.version = 11;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -299,6 +318,8 @@ export function summary(a: Site, b: Site) {
   const changes: string[] = [];
   if (JSON.stringify(a.theme) !== JSON.stringify(b.theme)) changes.push('Update site theme');
   if (JSON.stringify(a.seo) !== JSON.stringify(b.seo)) changes.push('Update site search and sharing');
+  if (a.visits !== b.visits)
+    changes.push(b.visits ? 'Remember returning visitors' : 'Stop remembering returning visitors');
   if (JSON.stringify(a.widgets) !== JSON.stringify(b.widgets)) changes.push('Update saved widgets');
   for (const p of b.pages) {
     const prev = a.pages.find((v) => v.id === p.id);

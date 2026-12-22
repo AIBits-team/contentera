@@ -228,7 +228,7 @@
       </div>
       <p>{slide.detail}</p>
     {:else}
-      <div class="cards" class:stack={o.layout === 'Stack'}>
+      <div data-cards class="cards" class:stack={o.layout === 'Stack'}>
         {#each items as item, i (i)}
           <div class:tile={kind !== 'Gallery' && kind !== 'Logo strip'}>
             {#if kind === 'Gallery' || item.image}{@render media(item.image, item.label, i)}{/if}
