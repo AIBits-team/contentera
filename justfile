@@ -24,7 +24,7 @@ dev-up:
 dev-up-bus:
     {{compose}} --profile bus up -d --wait
 
-# Build the server image and run it with postgres and Valkey (profile `app`) on http://127.0.0.1:8080.
+# Build the server image and run it with postgres, the flex database and Valkey (profile `app`) on http://127.0.0.1:8080.
 dev-up-app:
     {{compose}} --profile app up -d --build --wait
 

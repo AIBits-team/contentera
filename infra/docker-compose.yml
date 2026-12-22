@@ -2,7 +2,7 @@
 #
 # Usage (from the repository root):
 #   docker compose -f infra/docker-compose.yml up -d --wait            # postgres only
-#   docker compose -f infra/docker-compose.yml --profile app up -d --build --wait   # postgres, Valkey + the Contentera server image
+#   docker compose -f infra/docker-compose.yml --profile app up -d --build --wait   # postgres, flex-db, Valkey + the Contentera server image
 #   docker compose -f infra/docker-compose.yml --profile bus up -d --wait           # + NATS and Valkey
 #   docker compose -f infra/docker-compose.yml down                  # stop (keeps volumes)
 #   docker compose -f infra/docker-compose.yml down -v               # stop and DELETE volumes
@@ -13,7 +13,8 @@
 #   (none)  postgres: the only backing service the server needs.
 #   app     the Contentera server built from infra/Dockerfile (not needed when running
 #           the server on the host). Includes the admin on port 8081. Valkey runs with it and
-#           holds agent budgets, the login throttle and revoked sessions.
+#           holds agent budgets, the login throttle and revoked sessions. flex-db is a second
+#           PostgreSQL that stores flex and hybrid collections; back it up with the main one.
 #   bus     NATS JetStream and Valkey (plus nats-box, a shell with the `nats` CLI), for a server
 #           on the host or several nodes: set CONTENTERA_VALKEY_URL and CONTENTERA_NATS_URL there.
 #
@@ -38,6 +39,24 @@ services:
       - "127.0.0.1:${CONTENTERA_PG_PORT:-5432}:5432"
     volumes:
       - contentera-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Items of flex collections and the flex fields of hybrid ones. The server creates the tables.
+  flex-db:
+    profiles: ["app"]
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${CONTENTERA_PG_USER:-contentera}
+      POSTGRES_PASSWORD: ${CONTENTERA_PG_PASSWORD:-contentera}
+      POSTGRES_DB: contentera_flex
+    volumes:
+      - contentera-flexdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -121,12 +140,16 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      flex-db:
+        condition: service_healthy
       valkey:
         condition: service_healthy
     # See docs/configuration.md for every variable. The image sets CONTENTERA_BIND=0.0.0.0:8080
     # and has its own HEALTHCHECK on /health.
     environment:
       DATABASE_URL: postgres://${CONTENTERA_PG_USER:-contentera}:${CONTENTERA_PG_PASSWORD:-contentera}@postgres:5432/${CONTENTERA_PG_DB:-contentera}
+      # Set it to an empty value to turn flex off. Existing flex items then answer 503.
+      CONTENTERA_FLEX_DATABASE_URL: ${CONTENTERA_FLEX_DATABASE_URL-postgres://${CONTENTERA_PG_USER:-contentera}:${CONTENTERA_PG_PASSWORD:-contentera}@flex-db:5432/contentera_flex}
       # Set it to an empty value to count agent budgets in PostgreSQL instead.
       CONTENTERA_VALKEY_URL: ${CONTENTERA_VALKEY_URL-valkey://valkey:6379}
       # Empty + CONTENTERA_DEV_INSECURE=1 => a random signing key per start (sessions end on restart).
@@ -144,6 +167,8 @@ volumes:
   contentera-sites:
   contentera-pgdata:
     name: ${CONTENTERA_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-pgdata}
+  contentera-flexdata:
+    name: ${CONTENTERA_FLEXDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-flexdata}
   contentera-natsdata:
     name: ${CONTENTERA_NATSDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-natsdata}
   contentera-valkeydata:

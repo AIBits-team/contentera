@@ -83,7 +83,7 @@ cd contentera
 docker compose -f infra/docker-compose.yml --profile app up -d --build --wait
 ```
 
-The first run downloads dependencies and compiles the server. The local stack binds to loopback and keeps PostgreSQL data in a named volume.
+The first run downloads dependencies and compiles the server. The local stack binds to loopback and keeps PostgreSQL data in named volumes: one for the main database, one for flex collections.
 
 1. Open [the admin](http://localhost:8081) and sign in with `admin@example.com` and `change-me-please-123`. These are local development credentials.
 2. Switch to **Developer**. Under **Data model → New collection**, name the collection `articles`, name the first string field `title`, and select **Draft / publish workflow**. Click **Preview migration**, then **Apply migration**.
@@ -105,7 +105,7 @@ for the admin and the SDK.
 
 | Recipe | What it does |
 | ------ | ------------ |
-| `just dev-up` / `just dev-down` | Start / stop PostgreSQL with docker compose (`just dev-up-bus` adds NATS and Valkey for a server on the host; `just dev-up-app` runs the server image with Valkey) |
+| `just dev-up` / `just dev-down` | Start / stop PostgreSQL with docker compose (`just dev-up-bus` adds NATS and Valkey for a server on the host; `just dev-up-app` runs the server image with Valkey and the flex database) |
 | `just dev-pg-start` / `just dev-pg-stop` | Start / stop a local non-docker PostgreSQL cluster |
 | `just run` | Run the server in development mode against the dev database |
 | `just test` | Run Rust tests with cargo-nextest, plus doctests (needs PostgreSQL) |
