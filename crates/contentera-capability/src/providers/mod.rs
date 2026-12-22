@@ -5,6 +5,7 @@ pub mod derive;
 pub mod items;
 pub mod jobs;
 pub mod mesh;
+pub mod omni;
 pub mod rest;
 pub mod roles;
 pub mod schema;
@@ -33,6 +34,7 @@ pub fn core() -> Vec<Arc<dyn CapabilityProvider>> {
         Arc::new(mesh::MeshProvider),
         Arc::new(mesh::READS),
         Arc::new(JobsProvider),
+        Arc::new(omni::OmniAnalyticsProvider),
     ];
     out.extend(
         rest::ALL

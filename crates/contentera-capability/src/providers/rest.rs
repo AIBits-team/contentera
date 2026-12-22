@@ -52,7 +52,7 @@ fn path_params(route: &str) -> impl Iterator<Item = &str> {
         .filter_map(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
 }
 
-fn spec_of(r: &RestRead, domain: &str) -> CapabilitySpec {
+pub(crate) fn spec_of(r: &RestRead, domain: &str) -> CapabilitySpec {
     let mut props = Map::new();
     let mut required = Vec::new();
     for p in path_params(r.route) {
