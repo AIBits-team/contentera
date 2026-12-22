@@ -1,6 +1,7 @@
 import { build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { resolve } from 'node:path';
+import { collectFonts } from './fonts.mjs';
 for (const ssr of [true, false]) {
   const name = ssr ? 'compiler' : 'runtime';
   const entry = resolve('render/' + name + '.mjs');
@@ -19,3 +20,5 @@ for (const ssr of [true, false]) {
     }
   });
 }
+const { webfonts } = await import(resolve('build-render/compiler.js'));
+await collectFonts(Object.keys(webfonts), resolve('node_modules'), resolve('build-render/fonts'));

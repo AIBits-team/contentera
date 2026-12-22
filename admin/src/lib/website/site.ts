@@ -1,6 +1,7 @@
 import { staticDocument, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
 import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
+import { parseActions, prune, type Action } from './buttons';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
@@ -24,6 +25,7 @@ export type Block = {
   color: string;
   image: string;
   action?: number;
+  buttons?: Action[];
   settings?: Options;
   responsive?: Responsive;
   typography?: Typography;
@@ -40,7 +42,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -123,7 +125,9 @@ export function parseBlock(raw: unknown): Block {
   const nodeId = record(raw).nodeId;
   if (nodeId !== undefined)
     check(typeof nodeId === 'string' && /^[a-z0-9_-]{1,90}$/i.test(nodeId), 'Invalid widget identifier.');
+  const buttons = parseActions(record(raw).buttons);
   const extra = {
+    ...(buttons ? { buttons } : {}),
     ...(typeof nodeId === 'string' ? { nodeId } : {}),
     ...(typography ? { typography } : {}),
     ...(responsive ? { responsive } : {}),
@@ -145,7 +149,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 4 ||
       site.version === 5 ||
       site.version === 6 ||
-      site.version === 7,
+      site.version === 7 ||
+      site.version === 8,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -190,6 +195,10 @@ export function parseSite(raw: unknown): Site {
   for (const p of pages)
     for (const link of p.links)
       check(ids.has(link.to) && p.id !== link.to, 'Choose an existing destination on another page.');
+  for (const p of pages)
+    for (const a of p.blocks.flatMap((b) => b.buttons ?? []))
+      if (a.kind === 'page')
+        check(ids.has(a.to) && p.id !== a.to, 'Choose an existing page for each button.');
   const result: Site = { version: 2, pages };
   if (site.widgets !== undefined) {
     const names = new Set<string>();
@@ -201,6 +210,8 @@ export function parseSite(raw: unknown): Site {
       names.add(key);
       const template = parseBlock(block);
       delete template.action;
+      if (template.buttons)
+        template.buttons = template.buttons.filter((a) => a.kind !== 'page' && a.kind !== 'section');
       if (template.settings) {
         delete template.settings.shared;
         delete template.settings.revision;
@@ -233,6 +244,12 @@ export function parseSite(raw: unknown): Site {
   )
     result.version = 6;
   if (pages.some((p) => p.blocks.some((b) => b.nodeId))) result.version = 7;
+  if (
+    result.theme?.look ||
+    pages.some((p) => p.grids.some((g) => g.band) || p.blocks.some((b) => b.buttons)) ||
+    result.widgets?.some((w) => w.block.buttons)
+  )
+    result.version = 8;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -241,7 +258,9 @@ export function parseSite(raw: unknown): Site {
 }
 // Upgrade on edit/save only. Reordered blocks keep their identity and copies get fresh IDs.
 export function editableSite(input: Site): Site {
-  const site = parseSite(input);
+  const draft: Site = { ...input, pages: JSON.parse(JSON.stringify(input.pages)) };
+  prune(draft.pages);
+  const site = parseSite(draft);
   const seen = new Set<string>();
   for (const page of site.pages)
     for (const block of page.blocks) {
@@ -256,6 +275,8 @@ export function unreachable(site: Site) {
     if (seen.has(p.id)) return;
     seen.add(p.id);
     for (const l of p.links) visit(site.pages.find((v) => v.id === l.to)!);
+    for (const a of p.blocks.flatMap((b) => b.buttons ?? []))
+      if (a.kind === 'page') visit(site.pages.find((v) => v.id === a.to)!);
   }
   visit(site.pages[0]);
   return site.pages.filter((p) => !seen.has(p.id));

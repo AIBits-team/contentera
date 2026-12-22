@@ -2,7 +2,8 @@
   import { themes } from './visual';
   import { defaults, fonts, ranges, contrast, type Theme } from './catalog';
   let { value, save }: { value?: Theme; save: (v?: Theme) => void } = $props();
-  const t = $derived(value ?? defaults);
+  const t: Theme = $derived(value ?? defaults);
+  const look = $derived(value?.look ? { look: value.look } : {});
   const labels = {
     scale: 'Type scale (%)',
     space: 'Spacing',
@@ -20,7 +21,7 @@
     style:background={preset.paper}
     style:color={preset.ink}
     style:border-color={preset.accent}
-    onclick={() => save({ ...preset })}
+    onclick={() => save({ ...preset, ...look })}
   >
     {name}
   </button>{/each}
@@ -41,6 +42,14 @@
     {#each fonts as font (font)}<option>{font}</option>{/each}
   </select>
 </label>
+{#if value?.look}<label>
+    Body font<select
+      value={t.body ?? 'system-ui'}
+      onchange={(e) => save({ ...t, body: e.currentTarget.value })}
+    >
+      {#each fonts as font (font)}<option>{font}</option>{/each}
+    </select>
+  </label>{/if}
 {#each keys as key (key)}
   <label>
     {labels[key]} · {t[key]}<input
@@ -52,7 +61,7 @@
     />
   </label>
 {/each}
-<button onclick={() => save()}>Reset site theme</button>
+<button onclick={() => save(value?.look ? { ...defaults, ...look } : undefined)}>Reset site theme</button>
 
 <style>
   label {

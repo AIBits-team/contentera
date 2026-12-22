@@ -93,6 +93,8 @@
   /* The one accent. Fills use --accent; blue text, icons and focus rings use --link. */
   --accent: #0071e3;
   --accent-on: #ffffff;
+  /* Handles and outlines drawn over a website, where the site theme sets its own --accent */
+  --editor-accent: #0071e3;
   --accent-active: #0066cc;
   --link: light-dark(#0066cc, #69b6ff);
   --focus: var(--link);

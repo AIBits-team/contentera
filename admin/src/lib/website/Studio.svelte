@@ -48,6 +48,11 @@
   import DesignControls from './DesignControls.svelte';
   import ThemePanel from './ThemePanel.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
+  import SectionControls from './SectionControls.svelte';
+  import ButtonControls from './ButtonControls.svelte';
+  import UpgradeDesign from './UpgradeDesign.svelte';
+  import { modern, type Band } from './look';
+  import { pushers } from './buttons';
   import { devices, type Device, type Appearance } from './responsive';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
@@ -101,8 +106,15 @@
     part = $state(0),
     device = $state<Device>('Desktop'),
     drag = $state.raw<number | Kind | Block | number[] | null>(null);
+  const redesigned = $derived(modern(site.theme));
   const deviceWidth = $derived(
-    device === 'Phone' ? 390 : device === 'Tablet' ? 720 : (site.theme?.width ?? 1280)
+    device === 'Phone'
+      ? 390
+      : device === 'Tablet'
+        ? 720
+        : redesigned
+          ? Math.max(1280, site.theme!.width + 160)
+          : (site.theme?.width ?? 1280)
   );
   const scale = $derived(fit && available ? Math.min(1, available / deviceWidth) : zoom / 100);
   let mode = $state('A'),
@@ -147,6 +159,7 @@
       document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
     );
   }
+  // -1 is the widget cover, -2 the section background, others are widget entries.
   let mediaEntry = -1;
   function starter(types: Kind[]) {
     let first = 0;
@@ -217,6 +230,20 @@
   const entry = $derived(layoutRows[Math.min(r, layoutRows.length - 1)]);
   const grid = $derived(entry.grid);
   const cell = $derived(entry.group[Math.min(c, grid.counts.length - 1)]);
+  // The full-width section that holds the selected cell.
+  const strip = $derived(
+    layoutRows
+      .slice(0, cell.r + 1)
+      .filter((n) => n.siblings === page.grids)
+      .at(-1)!
+  );
+  function styleSection(value?: Band) {
+    change((s) => {
+      const target = s.pages[index].grids[strip.index];
+      if (value) target.band = value;
+      else delete target.band;
+    });
+  }
   function pick(x: Cell) {
     r = x.r;
     c = x.c;
@@ -674,7 +701,7 @@
 />
 {#snippet properties()}
   <strong>{current.kind} settings</strong>
-  {#if current.kind === 'Button'}
+  {#if current.kind === 'Button' && !redesigned}
     <label>
       Page action<select
         value={current.action ?? ''}
@@ -692,7 +719,7 @@
     <button onclick={() => connect(index, current.action ?? -1, undefined, true)}>
       {current.action === undefined ? 'Add link' : 'Edit link'}
     </button>
-  {:else}
+  {:else if current.kind !== 'Button'}
     <label>
       {current.kind === 'Image' ? 'Image title' : 'Heading'}<input
         value={current.heading}
@@ -707,6 +734,12 @@
           onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
       </label>{/if}
   {/if}
+  {#if redesigned && pushers.includes(current.kind)}{#key current.nodeId ?? part}<ButtonControls
+        block={current}
+        {page}
+        pages={site.pages}
+        save={(buttons) => update(part, { ...current, buttons, action: undefined })}
+      />{/key}{/if}
   <WidgetSettings block={current} save={(b) => update(part, b)} {media} />
   {#if current.kind === 'Header' || current.kind === 'Footer'}
     <button onclick={() => (dialog = 'share')}>
@@ -774,6 +807,13 @@
   >
     Remove
   </button>
+{/snippet}
+{#snippet refresh()}
+  {#if !redesigned}<div class="refresh">
+      <strong>New website design</strong>
+      <p>Full-width sections, matching colors and better phone layouts. Compare it before you switch.</p>
+      <button onclick={() => (dialog = 'upgrade')}>Compare designs</button>
+    </div>{/if}
 {/snippet}
 {#snippet toolbar()}
   <Handles value={appearance} save={styleWidget} />
@@ -984,6 +1024,7 @@
           />
         </label>
         <button class="primary" onclick={() => edit(index)}>Edit page</button>
+        {@render refresh()}
         <hr />
         <strong>Navigation links</strong>
         <p>Choose which pages this page links to.</p>
@@ -1353,10 +1394,19 @@
                   </details>
                 {/if}
               {:else}<small>Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
-            {:else if tab === 'Theme'}<ThemePanel
+            {:else if tab === 'Theme'}{@render refresh()}<ThemePanel
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
               />{:else if tab === 'Layout'}
+              {#if redesigned}<SectionControls
+                  grid={strip.grid}
+                  blocks={page.blocks.slice(strip.start, strip.start + strip.size)}
+                  theme={site.theme!}
+                  save={styleSection}
+                  image={() => media(-2)}
+                />
+                <hr />
+                <strong>Columns</strong>{/if}
               <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
               <div class="tiles">
                 {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
@@ -1557,9 +1607,10 @@
       review: 'Review website',
       checks: 'Website checks',
       templates: 'Template library',
-      history: 'Revision history'
+      history: 'Revision history',
+      upgrade: 'Upgrade design'
     }[dialog] ?? 'Website'}
-    size={['review', 'templates', 'history'].includes(dialog) ? 'lg' : 'md'}
+    size={['review', 'templates', 'history', 'upgrade'].includes(dialog) ? 'lg' : 'md'}
     onclose={() => {
       if (!busy) {
         dialog = '';
@@ -1570,6 +1621,20 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if dialog === 'templates'}
       <Templates {site} {index} brand={name} insert={addTemplate} create={createTemplate} />
+    {:else if dialog === 'upgrade'}
+      <UpgradeDesign
+        {site}
+        {name}
+        {index}
+        apply={(next) => {
+          apply(next);
+          if (!error) {
+            selected = settings = false;
+            pick(cells(page.grids)[0][0]);
+            notice = 'New design applied. Use Undo to go back.';
+          }
+        }}
+      />
     {:else if dialog === 'checks'}
       <Checks
         {site}
@@ -1652,7 +1717,9 @@
       <p>Recent library images. Visitors need public read access to the selected image.</p>
       {#each images as image, k (k)}{#if imageSource(image.thumbnail)}<button
             onclick={() =>
-              mediaEntry < 0
+              mediaEntry === -2
+                ? styleSection({ ...strip.grid.band, image: image.id })
+                : mediaEntry < 0
                 ? update(part, { ...current, image: image.id })
                 : update(part, {
                     ...current,
@@ -1991,6 +2058,16 @@
   }
   .error {
     color: var(--danger-fg);
+  }
+  .refresh {
+    padding: 14px;
+    margin: 12px 0;
+    border-radius: 12px;
+    background: var(--selected);
+  }
+  .refresh p {
+    margin: 4px 0 10px;
+    font-size: 13px;
   }
   .compare {
     display: flex;

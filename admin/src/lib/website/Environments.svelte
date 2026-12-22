@@ -23,7 +23,9 @@
     active: string;
     history: { id: string; at: string }[];
   };
-  type Build = { files: Record<string, string>; warnings: string[]; digest: string; active: string };
+  type Build = {
+    files: Record<string, string>;
+    fonts?: Record<string, string>; warnings: string[]; digest: string; active: string };
   let liveFeeds = $state(false);
   let mode = $state(untrack(() => initial)),
     pos = $state(untrack(() => index)),
@@ -130,12 +132,18 @@
         route = '/';
         chosen = '';
       } else if (action === 'preview') {
-        const result = await call<{ html: string; warnings: string[] }>('preview', {
+        const result = await call<{ html: string; fonts?: Record<string, string>; warnings: string[] }>('preview', {
           document: current,
           path: page.path
         });
         route = page.path;
-        build = { files: { [route]: result.html }, warnings: result.warnings, digest: '', active: '' };
+        build = {
+          files: { [route]: result.html },
+          fonts: result.fonts,
+          warnings: result.warnings,
+          digest: '',
+          active: ''
+        };
       } else {
         history = await call<History>(action, {
           release: chosen,
@@ -156,6 +164,12 @@
     } finally {
       busy = false;
     }
+  }
+  // The sandboxed frame cannot request files, so its fonts travel inside the page.
+  function embedded({ files, fonts }: Build) {
+    return (files[route] ?? '').replace(/url\('\/(font-[a-f0-9]{16}\.woff2)'\)/g, (rule, name) =>
+      fonts?.[name] ? "url('data:font/woff2;base64," + fonts[name] + "')" : rule
+    );
   }
   function switchMode(next: string) {
     mode = next;
@@ -284,8 +298,8 @@
               sandbox=""
               referrerpolicy="no-referrer"
               title="Rendered website"
-              srcdoc={'<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; base-uri &apos;none&apos;; form-action &apos;none&apos;">' +
-                build.files[route]}
+              srcdoc={'<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; font-src data:; base-uri &apos;none&apos;; form-action &apos;none&apos;">' +
+                embedded(build)}
             ></iframe>
           {:else}{#key page.id}<Page
                 theme={current.theme}

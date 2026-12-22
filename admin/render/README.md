@@ -53,3 +53,7 @@ Exports and staged releases retain reviewed snapshots. For local delivery, opt i
 Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. Uploaded photos are resized within 1920 by 1920 and converted to WebP when smaller. Animated media retains its original format.
 
 Run `pnpm test:render` followed by `pnpm audit:site` from admin with Chrome installed. The audit starts the starter site on a temporary port and checks mobile home and guides pages. These are lab measurements, separate from field performance on real websites.
+
+## Fonts
+
+Themes can use ten open fonts (SIL Open Font License 1.1). `render/builder.mjs` copies the Latin and Vietnamese files into the build. Each page declares only the families that it uses, and each release and export carries those files with `font-licenses.txt`. Visitors never contact a font service.

@@ -1,4 +1,4 @@
-import { fonts } from './catalog';
+import { fonts, fontStack } from './catalog';
 export type Face = {
   bold?: boolean;
   italic?: boolean;
@@ -46,7 +46,7 @@ export function faceStyle(f?: Face) {
         f.bold ? 'font-weight:800' : '',
         f.italic ? 'font-style:italic' : '',
         f.underline || f.href ? 'text-decoration:underline' : '',
-        f.font ? 'font-family:' + f.font : '',
+        f.font ? 'font-family:' + fontStack(f.font) : '',
         f.color ? 'color:' + f.color : ''
       ].join(';')
     : '';

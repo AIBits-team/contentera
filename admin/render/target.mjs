@@ -34,7 +34,7 @@ export class LocalTarget {
     try {
       const id = randomUUID(),
         release = { ...input, id };
-      if (!release.files['/']?.includes('<main>')) throw Error('Missing home');
+      if (!release.files['/']?.includes('<main')) throw Error('Missing home');
       await writeFile(this.dir + '/' + id + '.json', JSON.stringify(release), { flag: 'wx' });
       const verified = await this.read(id);
       if (JSON.stringify(verified) !== JSON.stringify(release)) throw Error('Verification failed');

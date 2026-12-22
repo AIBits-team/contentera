@@ -85,7 +85,7 @@
   button.handle {
     position: absolute;
     z-index: 6;
-    background: var(--accent);
+    background: var(--editor-accent);
     border: 2px solid white;
     box-shadow: 0 0 0 1px var(--accent-active);
     width: 20px;
@@ -126,14 +126,14 @@
   .guide {
     position: absolute;
     inset: 0 0 0 50%;
-    border-left: 1px dashed var(--accent);
+    border-left: 1px dashed var(--editor-accent);
     pointer-events: none;
     z-index: 7;
   }
   output {
     position: absolute;
     top: 42%;
-    background: var(--accent);
+    background: var(--editor-accent);
     color: white;
     padding: 6px;
     white-space: nowrap;

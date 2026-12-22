@@ -33,7 +33,7 @@ try {
         .filter((a) => a.score !== null && a.score < 1)
         .map((a) => a.id)
     );
-    if (report.runtimeError || scores.performance < 90 || scores.accessibility < 85 || scores.seo < 90 || report.audits["robots-txt"].score !== 1)
+    if (report.runtimeError || scores.performance < 95 || scores.accessibility < 100 || scores.seo < 90 || report.audits["robots-txt"].score !== 1)
       process.exitCode = 1;
   }
 } finally {

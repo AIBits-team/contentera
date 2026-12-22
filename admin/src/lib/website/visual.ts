@@ -1,5 +1,6 @@
 import { defaults, type Theme } from './catalog';
 import { locate, rows } from './grid';
+import { modern } from './look';
 import { parseSite, type Site } from './site';
 import type { Device } from './responsive';
 import { localModel } from '../agent/local';
@@ -23,7 +24,9 @@ export const themes: Record<string, Theme> = {
     ink: '#eef2ff',
     font: 'system-ui',
     shadow: 12
-  }
+  },
+  Cobalt: { ...defaults, accent: '#1f3bd6', ink: '#10163a', font: 'Manrope', radius: 18 },
+  Plum: { ...defaults, accent: '#7a2352', ink: '#2b1322', paper: '#fffafc', font: 'Fraunces', radius: 6 }
 };
 export async function design(
   site: Site,
@@ -43,7 +46,9 @@ export async function design(
     signal,
     tools: [],
     system:
-      'Return only a flat JSON design patch. Optional keys: palette (Cedar, Indigo, Vermilion or Midnight), align (left, center or right), padding (integer 0 to 160), size (heading px 10 to 112), width (percent 10 to 100). Only include requested changes. No markdown.',
+      'Return only a flat JSON design patch. Optional keys: palette (' +
+      Object.keys(themes).join(', ') +
+      '), align (left, center or right), padding (integer 0 to 160), size (heading px 10 to 112), width (percent 10 to 100). Only include requested changes. No markdown.',
     messages: [
       {
         role: 'user',
@@ -67,7 +72,7 @@ export async function design(
   if (palette !== undefined && (typeof palette !== 'string' || !Object.hasOwn(themes, palette)))
     throw Error('Unknown palette.');
   const theme = themes[palette];
-  if (target === 'Website' && theme) next.theme = { ...theme };
+  if (target === 'Website' && theme) next.theme = { ...theme, look: site.theme?.look };
   for (const p of next.pages) {
     if (target !== 'Website' && p !== page) continue;
     p.blocks.forEach((b, i) => {
@@ -76,6 +81,7 @@ export async function design(
       const style = { ...b.responsive?.[device] };
       if (theme) {
         b.color = theme.paper;
+        if (modern(site.theme) && target !== 'Website') b.settings = { ...b.settings, override: true };
         style.ink = theme.ink;
       }
       if (align !== undefined) style.align = align;

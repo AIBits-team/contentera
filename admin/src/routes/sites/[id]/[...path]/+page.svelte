@@ -1,5 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import '#lib/website/webfonts.ts';
+  import { modern } from '#lib/website/look.ts';
   import Page from '#lib/website/Page.svelte';
   import { publishedSite } from '#lib/website/delivery.ts';
   const id = $derived(page.params.id ?? '');
@@ -26,10 +28,14 @@
 {#await site}<p>Loading site…</p>{:then doc}
   {@const index = doc.pages.findIndex((p) => p.path === '/' + (page.params.path ?? ''))}
   {#if index >= 0}
-    <Page theme={doc.theme}
-      page={doc.pages[index]}
-      {index}
-      href={(target) => '/sites/' + id + doc.pages.find((p) => p.id === target)!.path}
-    />
+    <!-- A redesigned page brings its own header, main and footer areas. -->
+    <svelte:element this={modern(doc.theme) ? 'div' : 'main'}>
+      <Page
+        theme={doc.theme}
+        page={doc.pages[index]}
+        {index}
+        href={(target) => '/sites/' + id + doc.pages.find((p) => p.id === target)!.path}
+      />
+    </svelte:element>
   {:else}<p>Page not found.</p>{/if}
 {:catch}<p>This website is unavailable.</p>{/await}
