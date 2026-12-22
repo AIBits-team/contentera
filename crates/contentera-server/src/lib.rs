@@ -13,6 +13,7 @@ pub mod config;
 pub mod enforce;
 pub mod error;
 pub mod events;
+pub mod ext_ops;
 pub mod extract;
 pub mod flex;
 pub mod graphql;

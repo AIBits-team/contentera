@@ -35,7 +35,7 @@ mod service;
 pub use contentera_auth::AutonomyLevel;
 pub use error::{ChangeSetError, GateError, Result};
 pub use exec::MAX_INVERSE_ROWS;
-pub use exec::insert_row;
+pub use exec::{insert_row, read_typed_row};
 pub use ext::{
     ExtApplied, ExtCx, ExtPlan, OpHandler, OpHandlers, invalid as invalid_ext,
     payload as ext_payload,

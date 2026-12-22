@@ -268,13 +268,13 @@ impl OpHandler for SettingsOps {
 
     fn validate(&self, op: &str, payload: &Value) -> Result<ExtPlan, GateError> {
         let (def, value) = Self::parse(op, payload)?;
-        Ok(ExtPlan {
-            class: class_of(def),
-            summary: match value {
+        Ok(ExtPlan::new(
+            class_of(def),
+            match value {
                 Some(v) => format!("set setting '{}' to {v}", def.key),
                 None => format!("reset setting '{}' to its default", def.key),
             },
-        })
+        ))
     }
 
     async fn apply(

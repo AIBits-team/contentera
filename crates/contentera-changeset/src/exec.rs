@@ -156,6 +156,7 @@ impl Executor<'_> {
                 warnings: Vec::new(),
                 reversible: false,
                 steps: Vec::new(),
+                min_level: None,
             };
             // An extension operation: its handler says what it is.
             if let ChangeOp::Ext {
@@ -168,6 +169,7 @@ impl Executor<'_> {
                     Ok((handler, ext)) => {
                         plan.class = ext.class;
                         plan.summary = ext.summary;
+                        plan.min_level = ext.min_level;
                         plan.permission = handler.verdict(self.who, name, payload);
                     }
                     Err(e) => {
@@ -351,6 +353,8 @@ impl Executor<'_> {
                 let cx = ExtCx {
                     who: self.who,
                     change_set: self.change_set,
+                    snapshot: snapshot.clone(),
+                    stores: self.stores,
                 };
                 let done = handler.apply(conn, &cx, name, payload).await?;
                 plan.affected_rows = done.affected_rows;
@@ -899,6 +903,24 @@ async fn count_rows(conn: &mut PgConnection, collection: &str) -> Result<u64, Op
 
 /// Read one row with no permission scope (system read for the before-state),
 /// after locking it so it cannot change before the write.
+/// The row `key` of a typed collection (system read, row locked), for the
+/// before-state of an extension operation.
+pub async fn read_typed_row(
+    conn: &mut PgConnection,
+    snapshot: &SchemaSnapshot,
+    collection: &str,
+    key: Uuid,
+    fields: Option<&[String]>,
+) -> Result<Option<Record>, GateError> {
+    read_row(conn, snapshot, collection, key, fields)
+        .await
+        .map_err(|f| GateError {
+            status: 400,
+            code: f.code,
+            message: f.message,
+        })
+}
+
 async fn read_row(
     conn: &mut PgConnection,
     snapshot: &SchemaSnapshot,

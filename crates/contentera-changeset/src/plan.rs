@@ -87,6 +87,10 @@ pub struct OpPlan {
     /// Schema planner steps (with SQL) of a schema operation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<StepPreview>,
+    /// An extension operation that only this autonomy level (or a person)
+    /// applies, besides its class (scheduling a publication: `publish`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_level: Option<AutonomyLevel>,
 }
 
 /// The result of planning (dry-running) a change set.
@@ -306,7 +310,13 @@ fn needs_person(o: &OpPlan, level: AutonomyLevel) -> Option<String> {
             )),
             // An instant extension operation (a persisted query, a limit)
             // is covered like an instant schema step.
-            OpKind::Ext => None,
+            OpKind::Ext => match o.min_level {
+                Some(min) if level < min => Some(format!(
+                    "this operation needs autonomy level '{}'",
+                    min.as_str()
+                )),
+                _ => None,
+            },
             OpKind::Publish if level == AutonomyLevel::Publish => None,
             OpKind::Publish => Some("publishing needs autonomy level 'publish'".into()),
             // Destructive and permission operations are caught by the fixed
@@ -337,6 +347,7 @@ mod tests {
             warnings: vec![],
             reversible: true,
             steps: vec![],
+            min_level: None,
         }
     }
 
@@ -561,6 +572,14 @@ mod tests {
             );
             let p = plan(vec![op(OpKind::Ext, OpClass::Destructive, false)]);
             assert!(needs(&p, level), "{level:?}");
+            let mut o = op(OpKind::Ext, OpClass::Instant, false);
+            o.min_level = Some(AutonomyLevel::Publish);
+            let p = plan(vec![o]);
+            assert_eq!(
+                auto(&p, level),
+                level == Some(AutonomyLevel::Publish),
+                "{level:?}"
+            );
         }
         assert!(OpClass::Security > OpClass::Destructive && OpClass::Security < OpClass::Code);
     }

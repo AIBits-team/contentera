@@ -15,13 +15,13 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use contentera_auth::Accountability;
-use contentera_schema::OpClass;
+use contentera_auth::{Accountability, AutonomyLevel};
+use contentera_schema::{OpClass, SchemaSnapshot};
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{error::GateError, op::ChangeOp, plan::PermissionVerdict};
+use crate::{error::GateError, gate::Stores, op::ChangeOp, plan::PermissionVerdict};
 
 /// What an extension operation is, known before it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +30,25 @@ pub struct ExtPlan {
     pub class: OpClass,
     /// One line for lists and previews.
     pub summary: String,
+    /// The lowest autonomy level that applies an `instant` operation without
+    /// a person; `None` is `edit`, like an instant schema step. Scheduling a
+    /// publication needs `publish`.
+    pub min_level: Option<AutonomyLevel>,
+}
+
+impl ExtPlan {
+    pub fn new(class: OpClass, summary: impl Into<String>) -> Self {
+        ExtPlan {
+            class,
+            summary: summary.into(),
+            min_level: None,
+        }
+    }
+
+    pub fn min_level(mut self, level: AutonomyLevel) -> Self {
+        self.min_level = Some(level);
+        self
+    }
 }
 
 /// What running an extension operation did.
@@ -48,6 +67,10 @@ pub struct ExtCx<'a> {
     pub who: &'a Accountability,
     /// The set being applied, `None` in a dry run (which is rolled back).
     pub change_set: Option<Uuid>,
+    /// The schema as the run sees it (with the set's earlier schema steps).
+    pub snapshot: Arc<SchemaSnapshot>,
+    /// The run's other stores (the flex database), for item operations.
+    pub stores: &'a dyn Stores,
 }
 
 impl ExtCx<'_> {

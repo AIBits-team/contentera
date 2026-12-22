@@ -204,6 +204,26 @@ struct PublishArgs {
     reason: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleArgs {
+    id: String,
+    /// `Some(None)`: clear; absent: leave alone.
+    #[serde(default, deserialize_with = "some_value")]
+    publish_at: Option<Value>,
+    #[serde(default, deserialize_with = "some_value")]
+    unpublish_at: Option<Value>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// A present key, `null` included.
+fn some_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Ok(Some(Value::deserialize(d)?))
+}
+
 /// How many revisions `restore_version` looks through (one REST page).
 const RESTORE_WINDOW: u32 = 100;
 
@@ -513,6 +533,75 @@ pub fn derived(snap: &SchemaSnapshot, c: &CollectionDef) -> Vec<CapabilitySpec> 
             .requires(req(Action::Read))
             .rest(&["GET /items/{collection}/{id}/draft"]),
         );
+        specs.push(
+            CapabilitySpec::new(
+                &name("preview_publish"),
+                &format!("Check whether a {n} can be published"),
+                format!(
+                    "Whether one item of '{n}' can be published now, without changing anything: publishable: true, or \
+                     the error publishing it would give (permissions, missing required fields, its state).{about}"
+                ),
+                Effect::Read,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .requires(req(Action::Publish))
+            .rest(&["GET /items/{collection}/{id}/publish"]),
+        );
+        let when = |what: &str| {
+            json!({"type": ["string", "null"], "format": "date-time",
+                   "description": format!("When to {what} (RFC 3339, in the future); null clears it; omit to leave it alone.")})
+        };
+        specs.push(
+            CapabilitySpec::new(
+                &name("set_schedule"),
+                &format!("Schedule a {n}"),
+                format!(
+                    "Set or clear when one item of '{n}' is published (publish_at) and taken back (unpublish_at); \
+                     Contentera's scheduler does it at that time. Needs the publish permission; applies on its own \
+                     only at autonomy level 'publish'.{propose_note}{about}"
+                ),
+                Effect::Propose,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop(), "publish_at": when("publish it"),
+                                   "unpublish_at": when("take it back to draft"),
+                                   "title": title_prop(), "reason": reason_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .risk(RiskHint::Publish)
+            .requires(req(Action::Publish))
+            .rest(&[
+                "PUT /items/{collection}/{id}/schedule",
+                "DELETE /items/{collection}/{id}/schedule",
+            ]),
+        );
+        specs.push(
+            CapabilitySpec::new(
+                &name("drop_draft"),
+                &format!("Discard the pending draft of a {n}"),
+                format!(
+                    "Discard the pending draft version of a published item of '{n}' (ADR-017): the published content \
+                     stays as it is. Destructive (the pending edit is lost), so a person always approves.{propose_note}{about}"
+                ),
+                Effect::Propose,
+                json!({
+                    "type": "object",
+                    "properties": {"id": id_prop(), "title": title_prop(), "reason": reason_prop()},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            )
+            .risk(RiskHint::Destructive)
+            .requires(req(Action::Update))
+            .rest(&["DELETE /items/{collection}/{id}/draft"]),
+        );
     }
     specs
         .into_iter()
@@ -525,8 +614,8 @@ fn action_of(verb: &str) -> Option<Action> {
     Some(match verb {
         "search" | "get" | "count" | "versions" | "get_draft" => Action::Read,
         "create" => Action::Create,
-        "update" | "restore_version" => Action::Update,
-        "publish" | "unpublish" => Action::Publish,
+        "update" | "restore_version" | "drop_draft" => Action::Update,
+        "publish" | "unpublish" | "preview_publish" | "set_schedule" => Action::Publish,
         "delete" => Action::Delete,
         _ => return None,
     })
@@ -644,6 +733,59 @@ async fn derived_invoke(
                     .rest_get(cx.who, &format!("/items/{collection}/{id}/draft"))
                     .await?,
             )
+        }
+        "preview_publish" => {
+            let a: IdArgs = args::parse(&what, a)?;
+            let id = args::parse_id(&a.id)?;
+            // 204 when it can be published; the error publishing would give otherwise.
+            cx.reads
+                .rest_get(cx.who, &format!("/items/{collection}/{id}/publish"))
+                .await?;
+            data(json!({ "publishable": true }))
+        }
+        "set_schedule" => {
+            let a: ScheduleArgs = args::parse(&what, a)?;
+            let key = args::parse_id(&a.id)?;
+            if a.publish_at.is_none() && a.unpublish_at.is_none() {
+                return Err(ToolError::invalid_arguments(
+                    "give publish_at, unpublish_at or both (null clears one)",
+                ));
+            }
+            let mut payload = serde_json::Map::new();
+            payload.insert("collection".into(), json!(collection));
+            payload.insert("key".into(), json!(key));
+            if let Some(p) = a.publish_at {
+                payload.insert("publish_at".into(), json!(p));
+            }
+            if let Some(u) = a.unpublish_at {
+                payload.insert("unpublish_at".into(), json!(u));
+            }
+            Ok(Outcome::Propose {
+                title: a
+                    .title
+                    .unwrap_or_else(|| format!("Schedule item {key} of '{collection}'")),
+                reason: a.reason.unwrap_or_default(),
+                ops: vec![ChangeOp::Ext {
+                    domain: "items".into(),
+                    op: "schedule".into(),
+                    payload: Value::Object(payload),
+                }],
+            })
+        }
+        "drop_draft" => {
+            let a: PublishArgs = args::parse(&what, a)?;
+            let key = args::parse_id(&a.id)?;
+            Ok(Outcome::Propose {
+                title: a.title.unwrap_or_else(|| {
+                    format!("Discard the pending draft of item {key} of '{collection}'")
+                }),
+                reason: a.reason.unwrap_or_default(),
+                ops: vec![ChangeOp::Ext {
+                    domain: "items".into(),
+                    op: "discard_draft".into(),
+                    payload: json!({"collection": collection, "key": key}),
+                }],
+            })
         }
         "restore_version" => {
             let a: RestoreArgs = args::parse(&what, a)?;

@@ -31,6 +31,10 @@ fn changesets(
         }))
         .with(Arc::new(crate::persisted::GraphqlOps {
             audit: audit.clone(),
+        }))
+        .with(Arc::new(crate::ext_ops::RolesOps { auth: auth.clone() }))
+        .with(Arc::new(crate::ext_ops::ItemsOps {
+            enforcer: gate.clone(),
         }));
     ChangeSetService::new(schema.clone(), auth.clone(), Arc::new(gate)).with_handlers(handlers)
 }

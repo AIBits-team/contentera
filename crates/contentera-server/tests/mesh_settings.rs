@@ -486,3 +486,164 @@ async fn an_agent_manages_the_api_layer_and_a_security_setting_waits_for_a_perso
 
     env.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn schedules_drafts_and_roles_are_change_sets() {
+    let env = Env::new().await;
+    let (s, b) = env
+        .admin
+        .post(
+            "/schema/collections",
+            json!({"name": "post", "workflow": "draft_publish",
+                   "fields": [{"name": "title", "type": "string", "nullable": false}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (_, b) = env
+        .admin
+        .post("/items/post", json!({"title": "Notes"}))
+        .await;
+    let id = b["data"]["id"].as_str().unwrap().to_string();
+    let cap = admin_role(&env).await;
+    let (_, publisher) = agent(
+        &env,
+        json!({"name": "Publisher", "cap_role_id": cap, "autonomy_level": "publish"}),
+    )
+    .await;
+    let (_, editor) = agent(
+        &env,
+        json!({"name": "Editor", "cap_role_id": cap, "autonomy_level": "edit"}),
+    )
+    .await;
+
+    // Publish check: a read.
+    let v = invoke(&publisher, "items.post.preview_publish", json!({"id": id})).await;
+    assert_eq!(v["publishable"], true, "{v}");
+
+    // Scheduling needs autonomy level publish to apply alone.
+    let when = (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339();
+    let p = invoke(
+        &editor,
+        "items.post.set_schedule",
+        json!({"id": id, "publish_at": when}),
+    )
+    .await;
+    assert_eq!(p["applied"], false, "{p}");
+    assert_eq!(p["decision"]["outcome"], "needs_approval", "{p}");
+    let p = invoke(
+        &publisher,
+        "items.post.set_schedule",
+        json!({"id": id, "publish_at": when}),
+    )
+    .await;
+    assert_eq!(p["applied"], true, "{p}");
+    let set = p["id"].as_str().unwrap().to_string();
+    let (_, b) = env.admin.get(&format!("/items/post/{id}")).await;
+    assert!(b["data"]["publish_at"].is_string(), "{b}");
+    assert_eq!(b["data"]["status"], "draft", "{b}");
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{set}/undo"), json!({}))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (_, b) = env.admin.get(&format!("/items/post/{id}")).await;
+    assert!(b["data"]["publish_at"].is_null(), "undo clears it: {b}");
+
+    // Discarding a pending draft version is destructive: a person approves.
+    let (s, b) = env
+        .admin
+        .post(&format!("/items/post/{id}/publish"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, b) = env
+        .admin
+        .patch(&format!("/items/post/{id}"), json!({"title": "Notes v2"}))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _) = env.admin.get(&format!("/items/post/{id}/draft")).await;
+    assert_eq!(s, StatusCode::OK, "a pending draft exists");
+    let p = invoke(&publisher, "items.post.drop_draft", json!({"id": id})).await;
+    assert_eq!(p["applied"], false, "{p}");
+    assert_eq!(p["risk"], "destructive", "{p}");
+    let set = p["id"].as_str().unwrap();
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{set}/approve"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["data"]["status"], "applied", "{b}");
+    let (s, _) = env.admin.get(&format!("/items/post/{id}/draft")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "the draft is gone");
+    let (_, b) = env.admin.get(&format!("/items/post/{id}")).await;
+    assert_eq!(b["data"]["title"], "Notes", "{b}");
+
+    // Roles: security class, a person approves; undo brings a deleted role back.
+    let p = invoke(
+        &publisher,
+        "roles.create",
+        json!({"name": "Proofreaders", "app_access": true}),
+    )
+    .await;
+    assert_eq!(p["applied"], false, "{p}");
+    assert_eq!(p["risk"], "security", "{p}");
+    let set = p["id"].as_str().unwrap();
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{set}/approve"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, roles) = env.admin.get("/roles").await;
+    let role = roles["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "Proofreaders")
+        .expect("created")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    env.permissions(&role, json!([{"collection": "post", "action": "read"}]))
+        .await;
+    let p = invoke(
+        &publisher,
+        "roles.update",
+        json!({"id": role, "description": "Read posts"}),
+    )
+    .await;
+    let set = p["id"].as_str().unwrap();
+    env.admin
+        .post(&format!("/change-sets/{set}/approve"), json!({}))
+        .await;
+    let (_, b) = env.admin.get(&format!("/roles/{role}")).await;
+    assert_eq!(b["data"]["description"], "Read posts", "{b}");
+    let p = invoke(&publisher, "roles.delete", json!({"id": role})).await;
+    let set = p["id"].as_str().unwrap().to_string();
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{set}/approve"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, _) = env.admin.get(&format!("/roles/{role}")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, b) = env
+        .admin
+        .post(&format!("/change-sets/{set}/undo"), json!({}))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, b) = env.admin.get(&format!("/roles/{role}/permissions")).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        b["data"][0]["collection"], "post",
+        "permissions are back: {b}"
+    );
+    // An agent never changes its own role.
+    let p = invoke(
+        &publisher,
+        "roles.update",
+        json!({"id": cap, "description": "mine"}),
+    )
+    .await;
+    assert_eq!(p["decision"]["outcome"], "refused", "{p}");
+
+    env.cleanup().await;
+}

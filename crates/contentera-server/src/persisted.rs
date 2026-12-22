@@ -240,15 +240,15 @@ impl OpHandler for GraphqlOps {
 
     fn validate(&self, op: &str, payload: &Value) -> Result<ExtPlan, GateError> {
         Ok(match parse(op, payload)? {
-            Op::Add(q) => ExtPlan {
-                class: OpClass::Instant,
-                summary: format!("add GraphQL persisted query '{}'", q.name),
-            },
+            Op::Add(q) => ExtPlan::new(
+                OpClass::Instant,
+                format!("add GraphQL persisted query '{}'", q.name),
+            ),
             // Clients that run it by name or hash stop working.
-            Op::Drop(name) => ExtPlan {
-                class: OpClass::Destructive,
-                summary: format!("drop GraphQL persisted query '{name}'"),
-            },
+            Op::Drop(name) => ExtPlan::new(
+                OpClass::Destructive,
+                format!("drop GraphQL persisted query '{name}'"),
+            ),
         })
     }
 

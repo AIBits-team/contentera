@@ -91,36 +91,7 @@ const EXCLUDED: &[(&str, &str)] = &[
         "POST /items/{collection}/unpublish",
         "bulk direct write; one change set with several publish operations does it",
     ),
-    // Not yet expressible as change set operations (ChangeOp::Ext, M2 follow-up / M3).
-    (
-        "GET /items/{collection}/{id}/publish",
-        "a publish check; the plan of items.<collection>.publish reports the same",
-    ),
-    (
-        "DELETE /items/{collection}/{id}/draft",
-        "discarding a pending version needs an Ext operation (follow-up)",
-    ),
-    (
-        "PUT /items/{collection}/{id}/schedule",
-        "scheduling needs an Ext operation (follow-up)",
-    ),
-    (
-        "DELETE /items/{collection}/{id}/schedule",
-        "scheduling needs an Ext operation (follow-up)",
-    ),
     // Identities and credentials: Security class, people only (ADR-010).
-    (
-        "POST /roles",
-        "Security: managing roles needs an Ext operation with a person's approval (follow-up)",
-    ),
-    (
-        "PATCH /roles/{id}",
-        "Security: managing roles needs an Ext operation (follow-up)",
-    ),
-    (
-        "DELETE /roles/{id}",
-        "Security: managing roles needs an Ext operation (follow-up)",
-    ),
     ("POST /users", "Security: people manage people"),
     ("PATCH /users/{id}", "Security: people manage people"),
     ("DELETE /users/{id}", "Security: people manage people"),
