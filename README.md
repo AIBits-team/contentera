@@ -59,6 +59,12 @@ API is not stable, nothing is hardened for production, and no releases exist yet
   (`/omni`): encrypted channel credentials, per-channel rate limits and back-off, retries that do not duplicate, results
   recorded. Tested against local servers that follow each platform's API; not yet run against the real platforms
   ([docs/omni.md](https://github.com/AIBits-team/contentera-plan/blob/main/omni.md), [runbook](https://github.com/AIBits-team/contentera-plan/blob/main/omni-runbook.md)). Off until `CONTENTERA_OMNI_SECRET_KEY` is set.
+  To track clicks, set `CONTENTERA_OMNI_TRACKING_BASE` on the approving service to the externally reachable HTTPS API prefix
+  (for example, `https://cms.example.org/api`). Use `http://localhost:8081/api` only for tests on the same computer.
+  Keep the prefix reachable for the lifetime of published links. Unset it to stop creating new tracked links.
+  New approvals get one redirect per delivery for the **Link** field. URLs in message text stay unchanged.
+  Adapters must include the link in their outgoing payload. Analytics counts GET requests, including repeats and automated visits.
+  HEAD requests are excluded. No visitor identifiers are stored in the counters.
 - **JavaScript/TypeScript SDK** with generated types (`sdks/js`, not published yet).
 - **Local tooling.** docker compose for PostgreSQL, a no-Docker PostgreSQL script, `just`
   recipes, a server container image, and CI with PostgreSQL 16.

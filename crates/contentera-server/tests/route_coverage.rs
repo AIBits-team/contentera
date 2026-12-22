@@ -136,6 +136,8 @@ const EXCLUDED: &[(&str, &str)] = &[
         "Code: a person invokes an installed plugin; plugin capabilities come with M4/M5",
     ),
     // Omnichannel: its provider comes after the core engine (ADR-020).
+    ("GET /omni/clicks", "omnichannel provider: after core"),
+    ("GET /omni/c/{id}", "public delivery link redirect"),
     ("GET /omni/status", "omnichannel provider: after core"),
     ("GET /omni/integrations", "omnichannel provider: after core"),
     (

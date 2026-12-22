@@ -679,7 +679,9 @@ impl Omni {
                 "channel_ids names a channel that does not exist",
             ));
         }
-        let text = match (link, body.is_empty()) {
+        let tracked = self.tracked_link(link.as_deref(), Uuid::nil())?;
+        let effective = tracked.as_ref().map(|pair| &pair.0).or(link.as_ref());
+        let text = match (effective, body.is_empty()) {
             (Some(l), true) => l.clone(),
             (Some(l), false) => format!("{body}\n\n{l}"),
             (None, _) => body.to_string(),
@@ -957,6 +959,11 @@ impl Omni {
             .bind(format!("contentera-{delivery_id}"))
             .execute(&mut *tx)
             .await?;
+            let token = Uuid::new_v4();
+            if let Some((url, destination)) = self.tracked_link(post.link.as_deref(), token)? {
+                sqlx::query("INSERT INTO ochna_omni_links(token,delivery_id,public_url,destination) VALUES($1,$2,$3,$4)")
+                .bind(token).bind(delivery_id).bind(url).bind(destination).execute(&mut *tx).await?;
+            }
         }
         sqlx::query(
             "UPDATE ochna_omni_posts SET status = 'approved', approved_by = $2, approved_at = now(), \

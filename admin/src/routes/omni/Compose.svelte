@@ -5,8 +5,8 @@
   import { isoToLocalInput, localInputToIso, formatTimestamp } from '#lib/datetime.ts';
   import { limit, omni, type Channel, type Post } from '#lib/omni.ts';
   import { t } from '#lib/overview.ts';
-  let { channels, editing, submitted, source }: {
-    channels: Channel[]; editing?: Post; submitted: (post: Post) => void; source: Pick<URLSearchParams, 'get'>;
+  let { trackingBase, channels, editing, submitted, source }: {
+    trackingBase?:string|null; channels: Channel[]; editing?: Post; submitted: (post: Post) => void; source: Pick<URLSearchParams, 'get'>;
   } = $props();
   const original = untrack(() => editing);
   let message = $state(original?.body ?? '');
@@ -66,6 +66,11 @@
       </fieldset>
       <label>{t('Message')}<textarea required rows="5" bind:value={message}></textarea></label>
       <label>{t('Link')}<input type="url" bind:value={link} placeholder="https://" /></label>
+      {#if link && trackingBase}
+        {#if ['localhost','127.0.0.1','[::1]'].includes(new URL(trackingBase).hostname)}
+          <Alert tone="warn">Local test link only. Readers on other devices cannot open it. Configure a public tracking address before publishing externally.</Alert>
+        {:else}<small>Clicks on this link will be counted separately for each destination.</small>{/if}
+      {/if}
       <label>{t('Image or video URL')}<input type="url" bind:value={image} placeholder="https://" /></label>
       {#if image}<label>{t('Alternative text')}<input bind:value={alt} /></label>{/if}
       <label>{t('Schedule in local time')}<input type="datetime-local" step="1" bind:value={when} /></label>
@@ -78,7 +83,7 @@
     <section class="card">
       <h2>{t('Preview')}</h2>
       {#each targets as c (c.id)}
-        {@const length = Array.from(preview).length}
+        {@const length = Array.from(preview).length + (trackingBase && link ? trackingBase.length + "/omni/c/".length + 36 - Array.from(link).length : 0)}
         {@const max = limit(c, !!image)}
         <article>
           <strong>{c.name}</strong> <Badge tone={length > max ? 'warn' : 'neutral'}>{length} / {max}</Badge>

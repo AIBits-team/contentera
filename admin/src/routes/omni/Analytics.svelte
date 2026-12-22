@@ -1,9 +1,10 @@
 <script lang="ts">
   import WeeklyPosts from '#lib/components/WeeklyPosts.svelte';
   import { onMount } from 'svelte';
-  import { omni, type Post, type Channel } from '#lib/omni.ts';
+  import { omni, type Post, type Channel, type ClickReport } from '#lib/omni.ts';
   import { describeError } from '#lib/api/index.ts';
   let { channels, showChannels }: { channels: Channel[]; showChannels: boolean } = $props();
+  let clicks = $state<ClickReport>();
   let posts = $state<Post[]>([]),
     busy = $state(false),
     error = $state('');
@@ -11,7 +12,10 @@
     busy = true;
     error = '';
     try {
-      posts = await omni<Post[]>('posts', 'GET', undefined, { limit: '20', offset: '0' });
+      [posts, clicks] = await Promise.all([
+        omni<Post[]>('posts', 'GET', undefined, { limit: '20', offset: '0' }),
+        omni<ClickReport>('clicks')
+      ]);
     } catch (e) {
       error = describeError(e);
     } finally {
@@ -38,11 +42,41 @@
   );
 </script>
 
+{#if clicks && !error}
+  {@const report = clicks.report}
+  <section class="card clicks" aria-label="Click tracking">
+    <header>
+      <h2>Link clicks</h2>
+      <span>{clicks.enabled ? 'Tracking on' : 'Tracking off'}</span>
+    </header>
+    <strong data-testid="click-total">{report.total.toLocaleString()}</strong>
+    <p>All time · {report.links} tracked {report.links === 1 ? 'delivery' : 'deliveries'}</p>
+    <small>
+      Counts visits to the Link field, including repeat visits and automated requests. Links pasted into the
+      message are excluded.
+    </small>
+    {#if report.links}
+      <div class="charts">
+        {#each [{ name: 'Top posts by clicks', items: report.posts }, ...(showChannels ? [{ name: 'Top channels by clicks', items: report.channels.map( (c) => ({ ...c, label: channels.find((v) => v.id === c.id)?.name ?? 'Unavailable channel' }) ) }] : [])] as group (group.name)}
+          <article>
+            <h3>{group.name}</h3>
+            {#each group.items as item (item.id)}
+              <div class="metric"><span>{item.label}</span><b>{item.clicks.toLocaleString()}</b></div>
+              <div class="track" aria-hidden="true">
+                <i style:width={(100 * item.clicks) / Math.max(1, report.total) + '%'}></i>
+              </div>
+            {/each}
+          </article>
+        {/each}
+      </div>
+    {:else if clicks.enabled}<p>Include a link in a new post. Results appear after delivery.</p>{/if}
+  </section>
+{/if}
 <header>
   <h2>Publishing activity</h2>
   <button disabled={busy} onclick={refresh}>Refresh activity</button>
 </header>
-{#if !busy && !error}<WeeklyPosts {posts}/>{/if}
+{#if !busy && !error}<WeeklyPosts {posts} />{/if}
 {#if busy}<p role="status">Loading activity…</p>
 {:else if error}<p role="alert">{error}</p>
 {:else if !posts.length}<p class="card">No posts yet. Create a post to see publishing activity here.</p>
@@ -95,5 +129,30 @@
   }
   span::first-letter {
     text-transform: uppercase;
+  }
+  .clicks {
+    margin-bottom: 24px;
+  }
+  .clicks strong {
+    font-size: 42px;
+    letter-spacing: -0.04em;
+  }
+  .clicks header span {
+    color: var(--accent);
+    background: var(--selected);
+    border-radius: 22px;
+    padding: 6px 14px;
+  }
+  .clicks .charts {
+    display: grid;
+    margin-top: 20px;
+    align-items: start;
+  }
+  .clicks article {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .clicks .metric span {
+    flex: 1;
   }
 </style>
