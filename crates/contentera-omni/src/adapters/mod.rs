@@ -63,7 +63,7 @@ fn with_flags(mut out: Value, config: &Map<String, Value>) -> Result<Value> {
 impl Adapters {
     pub fn new(cfg: &OmniConfig) -> Result<Self> {
         Ok(Adapters {
-            http: Http::new(cfg.request_timeout).map_err(OmniError::Internal)?,
+            http: Http::guarded(cfg).map_err(OmniError::Internal)?,
             cfg: cfg.clone(),
         })
     }

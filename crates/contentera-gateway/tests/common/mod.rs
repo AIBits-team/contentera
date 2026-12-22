@@ -333,6 +333,8 @@ pub struct FakeState {
     pub version: i64,
     /// Requests other than `/ready`: (method, path, idempotency key).
     pub hits: Vec<(String, String, Option<String>)>,
+    /// The `X-Forwarded-For` lines of the last request other than `/ready`.
+    pub forwarded: Vec<String>,
     /// Hang up on every request but `/ready` without answering.
     pub drop_requests: bool,
 }
@@ -356,6 +358,7 @@ impl FakeNode {
             ready: true,
             version,
             hits: Vec::new(),
+            forwarded: Vec::new(),
             drop_requests: false,
         }));
         let conns: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::default();
@@ -410,6 +413,7 @@ async fn serve_conn(s: TcpStream, name: String, state: Arc<Mutex<FakeState>>) {
         let path = parts.next().unwrap_or_default().to_string();
         let mut len = 0usize;
         let mut key = None;
+        let mut forwarded = Vec::new();
         loop {
             let mut h = String::new();
             if r.read_line(&mut h).await.unwrap_or(0) == 0 {
@@ -424,6 +428,8 @@ async fn serve_conn(s: TcpStream, name: String, state: Arc<Mutex<FakeState>>) {
                     len = v.parse().unwrap_or(0);
                 } else if k == "idempotency-key" {
                     key = Some(v);
+                } else if k == "x-forwarded-for" {
+                    forwarded.push(v);
                 }
             }
         }
@@ -435,6 +441,7 @@ async fn serve_conn(s: TcpStream, name: String, state: Arc<Mutex<FakeState>>) {
             let mut st = state.lock().unwrap();
             if path != "/ready" {
                 st.hits.push((method.clone(), path.clone(), key.clone()));
+                st.forwarded = forwarded;
             }
             (st.ready, st.version, st.drop_requests)
         };

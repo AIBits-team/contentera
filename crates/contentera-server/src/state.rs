@@ -47,6 +47,8 @@ pub struct AppState {
     pub events: Option<Arc<crate::events::Events>>,
     /// `/metrics` counters.
     pub metrics: Arc<crate::metrics::Metrics>,
+    /// The proxies believed about the client's address (`X-Forwarded-For`).
+    pub trusted_proxies: Arc<[ipnet::IpNet]>,
     /// Set when the node starts to drain before it stops: `/ready` answers
     /// `503` so load balancers take it out of rotation.
     draining: Arc<std::sync::atomic::AtomicBool>,
@@ -84,6 +86,7 @@ impl AppState {
             role: crate::config::ServiceRole::All,
             events: None,
             metrics: Arc::new(crate::metrics::Metrics::default()),
+            trusted_proxies: Arc::from([]),
             draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
@@ -97,6 +100,12 @@ impl AppState {
     /// Publish change events through this connection.
     pub fn with_events(mut self, events: Option<Arc<crate::events::Events>>) -> Self {
         self.events = events;
+        self
+    }
+
+    /// Believe these proxies about the client's address.
+    pub fn with_trusted_proxies(mut self, proxies: &[ipnet::IpNet]) -> Self {
+        self.trusted_proxies = proxies.into();
         self
     }
 

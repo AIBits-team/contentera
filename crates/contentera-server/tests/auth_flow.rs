@@ -563,3 +563,48 @@ async fn weak_bootstrap_password_stops_startup() {
     );
     db.cleanup().await;
 }
+
+/// Behind a trusted proxy the login throttle counts by the client's address,
+/// and by nobody else's word.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_login_throttle_sees_the_client_behind_a_trusted_proxy() {
+    use axum::{body::Body, extract::ConnectInfo, http::Request};
+    use tower::ServiceExt;
+
+    let mut opts = test_options();
+    opts.trusted_proxies = vec!["10.0.0.0/8".parse().unwrap()];
+    let env = Env::with_options(opts).await;
+    let login = async |peer: &str, forwarded: &str, password: &str| {
+        let mut req = Request::post("/auth/login")
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", forwarded)
+            .body(Body::from(
+                json!({"email": ADMIN_EMAIL, "password": password}).to_string(),
+            ))
+            .unwrap();
+        let peer: std::net::SocketAddr = format!("{peer}:4000").parse().unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+        env.node.router.clone().oneshot(req).await.unwrap().status()
+    };
+    let attacker = "203.0.113.9";
+    for _ in 0..6 {
+        let s = login("10.0.0.1", attacker, "guess").await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+    // locked out, also through another proxy and with a forged first entry
+    for (peer, forwarded) in [
+        ("10.0.0.1", attacker),
+        ("10.0.0.2", attacker),
+        ("10.0.0.1", "198.51.100.1, 203.0.113.9"),
+        (attacker, "198.51.100.1"),
+    ] {
+        let s = login(peer, forwarded, ADMIN_PASSWORD).await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{peer} {forwarded}");
+    }
+    // the owner of the account is not
+    assert_eq!(
+        login("10.0.0.1", "198.51.100.1", ADMIN_PASSWORD).await,
+        StatusCode::OK
+    );
+    env.cleanup().await;
+}

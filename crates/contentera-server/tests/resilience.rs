@@ -218,16 +218,19 @@ async fn a_reconnected_schema_listener_catches_up_from_the_table() {
 /// must not wait for the pool's acquire timeout).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unreachable_database_is_503_and_ready_goes_red_quickly() {
-    let db = TestDb::create().await;
-    let node = db.node("n").await;
-    let admin = Client::admin(&node).await;
+    let env = Env::new().await;
+    let admin = &env.admin;
     let (s, _) = admin.post("/schema/collections", collection("thing")).await;
     assert_eq!(s, StatusCode::CREATED);
+    let role = env.role("reader").await;
+    env.permissions(&role, json!([{"collection": "thing", "action": "read"}]))
+        .await;
+    let (_, reader) = env.user("reader", Some(&role)).await;
 
     // `close` marks the pool closed at once (new acquires fail with `PoolClosed`)
     // and then waits for every connection to come back; the node's own
     // background tasks keep some, so do not wait for it.
-    let pool = node.service.pool().clone();
+    let pool = env.node.service.pool().clone();
     tokio::spawn(async move { pool.close().await });
     tokio::time::sleep(Duration::from_millis(100)).await;
     let started = Instant::now();
@@ -244,23 +247,27 @@ async fn an_unreachable_database_is_503_and_ready_goes_red_quickly() {
     assert_eq!(r.headers["retry-after"], "1");
     // GraphQL shares the mapper: a resolver error is HTTP 200 as usual in GraphQL,
     // carrying the same code and status in its extensions
-    let (s, body) = admin
-        .post(
-            "/graphql",
-            json!({"query": "{ thing_list { items { id } } }"}),
-        )
-        .await;
+    let query = json!({"query": "{ thing_list { items { id } } }"});
+    let (s, body) = reader.post("/graphql", query.clone()).await;
     assert_eq!(s, StatusCode::OK, "{body}");
     assert_eq!(
         body["errors"][0]["extensions"]["code"],
         "database_unavailable"
     );
     assert_eq!(body["errors"][0]["extensions"]["status"], 503);
-    let (s, ready) = Client::new(&node).get("/ready").await;
+    // An administrator's token is checked against the database first, so the
+    // request fails before GraphQL runs: the HTTP status says so, like a 401.
+    let (s, body) = admin.post("/graphql", query).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(
+        body["errors"][0]["extensions"]["code"],
+        "database_unavailable"
+    );
+    assert_eq!(body["errors"][0]["extensions"]["status"], 503);
+    let (s, ready) = env.anon.get("/ready").await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{ready}");
     assert!(started.elapsed() < Duration::from_secs(4));
-    drop(node);
-    db.cleanup().await;
+    env.cleanup().await;
 }
 
 /// The flex database being down (or not there yet) must not stop a node from

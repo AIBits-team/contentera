@@ -114,6 +114,14 @@ impl AuthService {
         if let Err(retry_after) = self.limiter.check(&key, ip).await {
             return Err(AuthError::TooManyAttempts { retry_after });
         }
+        // One key per address (no email). Without an address there is nothing
+        // to count by.
+        let ip_limiter = self.ip_limiter.as_ref().filter(|_| ip.is_some());
+        if let Some(l) = ip_limiter
+            && let Err(retry_after) = l.check("", ip).await
+        {
+            return Err(AuthError::TooManyAttempts { retry_after });
+        }
 
         let normalized = normalize_email(email).ok();
         let row = match &normalized {
@@ -135,6 +143,9 @@ impl AuthService {
 
         let Some(row) = row.filter(|r| password_ok && r.status == UserStatus::Active) else {
             self.limiter.record_failure(&key, ip).await;
+            if let Some(l) = ip_limiter {
+                l.record_failure("", ip).await;
+            }
             return Err(AuthError::InvalidCredentials);
         };
         self.limiter.record_success(&key, ip).await;
@@ -427,8 +438,10 @@ impl AuthService {
     /// (see [`bearer_from_header`]).
     ///
     /// JWTs are verified statelessly unless `revalidate_jwt` is set: a
-    /// suspended user's or demoted admin's access token remains accepted until
-    /// it expires (at most `access_ttl`). API tokens are always checked against
+    /// suspended user's access token remains accepted until it expires (at most
+    /// `access_ttl`), and so does the role in it. An administrator's JWT is
+    /// always checked against the database: in those minutes a demoted
+    /// administrator could give themselves the rights back for good. API tokens are always checked against
     /// the database (revocation, expiry, user status, current role).
     pub async fn verify_bearer(&self, token: &str) -> Result<Accountability> {
         let token = token.trim();
@@ -447,7 +460,7 @@ impl AuthService {
         {
             return Err(AuthError::TokenInvalid);
         }
-        if self.cfg.revalidate_jwt {
+        if self.cfg.revalidate_jwt || claims.admin {
             let mut conn = self.pool.acquire().await?;
             let user = auth_row_by_id(&mut conn, claims.sub)
                 .await?
