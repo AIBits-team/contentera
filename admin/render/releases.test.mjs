@@ -101,6 +101,33 @@ test('animated pages stay readable without scripts and decide conditions while l
   const visits = build({ ...site, visits: true });
   assert.match(visits[site.pages[3].path], /<html[^>]* data-visits>.*small\.js/s);
 });
+test('the next widgets work without scripts and contact nobody by themselves', () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const [home, guides, story] = site.pages;
+  const entries = [
+    { label: 'One', detail: 'yes', url: '', image: 'one' },
+    { label: 'Two', detail: 'no', url: '', image: '' }
+  ];
+  Object.assign(home.blocks[1], { nodeId: 'find-us', kind: 'Map', heading: 'Find us', settings: { place: '35.0116, 135.7681' } });
+  Object.assign(home.blocks[2], { kind: 'Section menu', settings: {} });
+  Object.assign(guides.blocks[1], { kind: 'Popup', settings: { wait: 5 } });
+  Object.assign(guides.blocks[2], { kind: 'Vimeo', settings: { url: 'https://vimeo.com/76979871' } });
+  Object.assign(story.blocks[1], { kind: 'Gallery', settings: { zoom: true, entries } });
+  Object.assign(story.blocks[2], { kind: 'Before and after', settings: { entries } });
+  const images = { one: { src: '/one.jpg', alt: 'One' } };
+  const files = compile(plan(site), { images, stories: [] }, 'runtime.mjs', {}, 'small.js');
+  for (const page of [home, guides, story]) {
+    assert.match(files[page.path], /src="\/small\.js"/);
+    assert.doesNotMatch(files[page.path], /runtime\.mjs|<iframe/);
+  }
+  assert.match(files[home.path], /href="https:\/\/www\.openstreetmap\.org\//);
+  assert.match(files[home.path], new RegExp('href="#' + home.blocks[1].nodeId + '"'));
+  assert.match(files[home.path], new RegExp(' id="' + home.blocks[1].nodeId + '"'));
+  assert.match(files[guides.path], /<dialog(?![^>]* open)[^>]* data-popup[^>]* data-wait="5"/);
+  assert.match(files[guides.path], /href="https:\/\/vimeo\.com\/76979871"/);
+  assert.match(files[story.path], /<a[^>]*href="\/one\.jpg"[^>]*data-full/);
+  assert.match(files[story.path], /<input type="range"/);
+});
 test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
   site.pages[4].blocks[0].kind = 'Modal';

@@ -3,7 +3,9 @@ export const targets = ['page', 'section', 'web', 'email', 'phone'] as const;
 export type Target = (typeof targets)[number];
 export type Action = { label: string; kind: Target; to: string; outline?: true };
 /** Widgets that can own buttons. */
-export const pushers = ['Hero', 'Button', 'Call to action', 'Newsletter', 'Text', 'Card', 'Flash banner'];
+export const pushers = ['Hero', 'Button', 'Call to action', 'Newsletter', 'Text', 'Card', 'Flash banner', 'Popup', 'Floating button'];
+/** Widgets that have buttons on the first design too. */
+export const always = ['Flash banner', 'Popup', 'Floating button'];
 
 const rules: Record<Target, (to: string) => boolean> = {
   page: (to) => /^[a-z0-9_-]{1,80}$/i.test(to),

@@ -174,7 +174,7 @@ const hosting = new Hosting(
   process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
 );
 const policy =
-  "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.openstreetmap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // Keys are immutable release objects. Old variants become collectible on activation.
 const variants = new WeakMap();
 const compress = promisify(gzip);

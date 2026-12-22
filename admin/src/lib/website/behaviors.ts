@@ -95,11 +95,22 @@ export function carousel(node: HTMLElement): Stop {
   };
 }
 
-/** YouTube is contacted only after the visitor presses play. */
-export function youtube(node: HTMLElement): Stop {
-  const link = node.querySelector('a');
-  const { video, start } = node.dataset;
-  if (!link || !video || !/^[\w-]{11}$/.test(video) || !claim(node)) return nothing;
+/** The player or map that belongs to a cover. Only these three services are possible. */
+export function outside({ video, start, vimeo, secret, lat, lon }: DOMStringMap) {
+  if (video && /^[\w-]{11}$/.test(video))
+    return 'https://www.youtube-nocookie.com/embed/' + video + '?autoplay=1&rel=0' + (start ? '&start=' + start : '');
+  if (vimeo && /^\d+$/.test(vimeo))
+    return 'https://player.vimeo.com/video/' + vimeo + '?autoplay=1&dnt=1' + (secret ? '&h=' + secret : '');
+  const [y, x] = [Number(lat), Number(lon)];
+  if (!lat || !lon || !Number.isFinite(y + x)) return;
+  const box = [x - 0.008, y - 0.004, x + 0.008, y + 0.004].map((n) => n.toFixed(5));
+  return 'https://www.openstreetmap.org/export/embed.html?bbox=' + box + '&layer=mapnik&marker=' + y + ',' + x;
+}
+/** Another service is contacted only after the visitor asks for it. */
+export function embed(node: HTMLElement): Stop {
+  const link = node.querySelector<HTMLElement>('[data-open]');
+  const source = outside(node.dataset);
+  if (!link || !source || !claim(node)) return nothing;
   const end = new AbortController();
   listen(end.signal)(link, 'click', (e) => {
     const { ctrlKey, metaKey, shiftKey } = e as MouseEvent;
@@ -111,8 +122,7 @@ export function youtube(node: HTMLElement): Stop {
     frame.allowFullscreen = true;
     // YouTube refuses players that hide which website they are on.
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.src =
-      'https://www.youtube-nocookie.com/embed/' + video + '?autoplay=1&rel=0' + (start ? '&start=' + start : '');
+    frame.src = source;
     link.replaceWith(frame);
     frame.focus();
   });
@@ -166,21 +176,23 @@ export function dismissed(closedAt: string | null, again: number, now: number) {
   const at = Number(closedAt);
   return !!closedAt && (again === 0 || now - at < again * day);
 }
+/** Whether a message stays away. With a time, notes that the visitor closed it then. */
+function closed(key: string, again: number, at?: number) {
+  try {
+    const store = again === 0 ? sessionStorage : localStorage;
+    if (at !== undefined) store.setItem('banner:' + key, String(at));
+    return dismissed(store.getItem('banner:' + key), again, Date.now());
+  } catch {
+    // Storage can be blocked. The message then simply returns on the next page.
+    return false;
+  }
+}
 export function banner(node: HTMLElement): Stop {
   if (!claim(node)) return nothing;
   const { key = '', from, until } = node.dataset;
   const again = Number(node.dataset.again ?? 7);
   const clock = node.querySelector('[data-clock]');
   const close = node.querySelector<HTMLElement>('[data-close]');
-  // Storage can be blocked. The message then simply returns on the next page.
-  const store = () => (again === 0 ? sessionStorage : localStorage);
-  const read = () => {
-    try {
-      return store().getItem('banner:' + key);
-    } catch {
-      return null;
-    }
-  };
   function update() {
     const now = Date.now();
     node.hidden = phase(from, until, now) !== 'on';
@@ -189,16 +201,12 @@ export function banner(node: HTMLElement): Stop {
   const shut = () => {
     node.dataset.closed = '';
   };
-  if (close && dismissed(read(), again, Date.now())) shut();
+  if (close && closed(key, again)) shut();
   const end = new AbortController();
   if (close) {
     close.hidden = false;
     listen(end.signal)(close, 'click', () => {
-      try {
-        store().setItem('banner:' + key, String(Date.now()));
-      } catch {
-        // Closing still works for this page.
-      }
+      closed(key, again, Date.now());
       shut();
     });
   }
@@ -212,12 +220,173 @@ export function banner(node: HTMLElement): Stop {
   };
 }
 
+/** Opens once after some time, and never over something the visitor already opened. */
+export function popup(node: HTMLDialogElement): Stop {
+  if (!claim(node)) return nothing;
+  const { key = '', from, until, wait } = node.dataset;
+  const again = Number(node.dataset.again ?? 7);
+  const end = new AbortController();
+  const on = listen(end.signal);
+  const timer = setTimeout(
+    () => {
+      if (
+        phase(from, until, Date.now()) === 'on' &&
+        !closed(key, again) &&
+        !node.closest('[data-away]') &&
+        !document.querySelector('dialog[open]')
+      )
+        node.showModal();
+    },
+    Number(wait ?? 8) * 1000
+  );
+  on(node, 'close', () => closed(key, again, Date.now()));
+  on(node, 'click', (e) => {
+    const target = e.target as HTMLElement;
+    // A press on the dark area around the message lands on the dialog itself.
+    if (target === node || target.closest('[data-close],a,.actions button')) node.close();
+  });
+  return {
+    destroy() {
+      end.abort();
+      clearTimeout(timer);
+    }
+  };
+}
+/** Lifts a button out of the page, so it stays in the corner of the screen. */
+export function float(node: HTMLElement): Stop {
+  if (!node.showPopover || !claim(node)) return nothing;
+  node.popover = 'manual';
+  node.showPopover();
+  return {
+    destroy() {
+      node.popover = null;
+    }
+  };
+}
+export function compare(node: HTMLElement): Stop {
+  const range = node.querySelector('input');
+  if (!range || !claim(node)) return nothing;
+  const end = new AbortController();
+  const move = () => node.style.setProperty('--at', range.value + '%');
+  listen(end.signal)(range, 'input', move);
+  move();
+  return { destroy: () => end.abort() };
+}
+/** A strip that moves by itself, with a second copy so it has no end. */
+export function marquee(node: HTMLElement): Stop {
+  const strip = node.querySelector<HTMLElement>('[data-strip]');
+  const pause = node.querySelector<HTMLElement>('[data-pause]');
+  if (!strip || !pause || calm() || !claim(node)) return nothing;
+  const end = new AbortController();
+  // Short strips repeat until they fill the screen.
+  const items = [...strip.children] as HTMLElement[];
+  const wide = items.reduce((sum, item) => sum + item.offsetWidth, 0);
+  const times = Math.min(12, Math.max(1, Math.ceil(node.clientWidth / Math.max(1, wide))));
+  const copies: Element[] = [];
+  for (let i = 1; i < times * 2; i++)
+    for (const item of items) {
+      const copy = item.cloneNode(true) as HTMLElement;
+      copy.ariaHidden = 'true';
+      copy.inert = true;
+      copies.push(copy);
+    }
+  strip.append(...copies);
+  node.style.setProperty('--time', Math.max(12, Math.round((wide * times) / 45)) + 's');
+  node.dataset.moving = '';
+  pause.hidden = false;
+  listen(end.signal)(pause, 'click', () => {
+    const stopped = node.toggleAttribute('data-stopped');
+    pause.setAttribute('aria-label', stopped ? 'Move the strip' : 'Stop the strip');
+  });
+  return {
+    destroy() {
+      end.abort();
+      copies.forEach((c) => c.remove());
+    }
+  };
+}
+/** Opens gallery pictures over the page. Without scripts each picture is a plain link. */
+export function zoom(node: HTMLElement): Stop {
+  const dialog = node.querySelector<HTMLDialogElement>('[data-viewer]');
+  const links = [...node.querySelectorAll<HTMLAnchorElement>('a[data-full]')];
+  const picture = dialog?.querySelector('img');
+  if (!dialog || !picture || !links.length || !claim(node)) return nothing;
+  const end = new AbortController();
+  const on = listen(end.signal);
+  const words = dialog.querySelector('[data-words]');
+  let at = 0;
+  const show = (i: number) => {
+    at = (i + links.length) % links.length;
+    const small = links[at].querySelector('img');
+    picture.src = links[at].href;
+    picture.alt = small?.alt ?? '';
+    if (words) words.textContent = (links[at].dataset.full || picture.alt) + ' · ' + (at + 1) + '/' + links.length;
+  };
+  links.forEach((link, i) =>
+    on(link, 'click', (e) => {
+      const { ctrlKey, metaKey, shiftKey } = e as MouseEvent;
+      if (ctrlKey || metaKey || shiftKey) return;
+      e.preventDefault();
+      show(i);
+      dialog.showModal();
+    })
+  );
+  on(dialog, 'click', (e) => {
+    const target = e.target as HTMLElement;
+    const step = target.closest<HTMLElement>('[data-step]');
+    if (step) show(at + Number(step.dataset.step));
+    else if (target === dialog || target.closest('[data-close]')) dialog.close();
+  });
+  on(dialog, 'keydown', (e) => {
+    const { key } = e as KeyboardEvent;
+    if (key === 'ArrowRight') show(at + 1);
+    if (key === 'ArrowLeft') show(at - 1);
+  });
+  return { destroy: () => end.abort() };
+}
+/** Marks the part of the page that the visitor is reading. */
+export function sections(node: HTMLElement): Stop {
+  const links = [...node.querySelectorAll<HTMLElement>('[data-to]')];
+  const page = node.closest('.site');
+  if (!page || !links.length || !claim(node)) return nothing;
+  const seen = new Set<string>();
+  const watch = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const id = (target as HTMLElement).dataset.node!;
+        if (isIntersecting) seen.add(id);
+        else seen.delete(id);
+      }
+      const now = links.find((link) => seen.has(link.dataset.to!));
+      for (const link of links)
+        if (link === now) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+    },
+    { rootMargin: '-30% 0px -60% 0px' }
+  );
+  for (const link of links) {
+    const part = page.querySelector('[data-node="' + link.dataset.to + '"]');
+    if (part) watch.observe(part);
+  }
+  return { destroy: () => watch.disconnect() };
+}
+
 const all: [string, (node: never) => Stop][] = [
   ['[data-banner]', banner],
   ['[data-carousel]', carousel],
-  ['[data-video]', youtube],
+  ['[data-embed]', embed],
+  ['[data-popup]', popup],
+  ['[data-float]', float],
+  ['[data-compare]', compare],
+  ['[data-marquee]', marquee],
+  ['[data-gallery]', zoom],
+  ['[data-sections]', sections],
   ['video[data-autoplay]', playback]
 ];
+/** Only these are complete while the rest of the page still loads. */
+export function banners(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('[data-banner]').forEach(banner);
+}
 export function start(root: ParentNode) {
   for (const [selector, run] of all)
     root.querySelectorAll(selector).forEach((node) => run(node as never));

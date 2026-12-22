@@ -63,7 +63,7 @@
   import ButtonControls from './ButtonControls.svelte';
   import UpgradeDesign from './UpgradeDesign.svelte';
   import { modern, type Band } from './look';
-  import { pushers } from './buttons';
+  import { always, pushers } from './buttons';
   import { devices, type Device, type Appearance } from './responsive';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
@@ -793,14 +793,14 @@
           onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
       </label>{/if}
   {/if}
-  {#if (redesigned || current.kind === 'Flash banner') && pushers.includes(current.kind)}{#key current.nodeId ?? part}<ButtonControls
+  {#if (redesigned || always.includes(current.kind)) && pushers.includes(current.kind)}{#key current.nodeId ?? part}<ButtonControls
         block={current}
         {page}
         pages={site.pages}
         save={(buttons) => update(part, { ...current, buttons, action: undefined })}
       />{/key}{/if}
-  <WidgetSettings block={current} save={(b) => update(part, b)} {media} fresh={redesigned} />
-  {#if ['Header', 'Footer', 'Flash banner'].includes(current.kind)}
+  <WidgetSettings block={current} {page} save={(b) => update(part, b)} {media} fresh={redesigned} />
+  {#if ['Header', 'Footer', ...always].includes(current.kind)}
     <button onclick={() => (dialog = 'share')}>
       {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
     </button>
@@ -836,7 +836,7 @@
     >
       Use theme background
     </button>{/if}
-  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube'].includes(current.kind)}<button onclick={() => media()}>
+  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}<button onclick={() => media()}>
       Choose cover
     </button>
     {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>

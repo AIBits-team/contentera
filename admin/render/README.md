@@ -76,9 +76,9 @@ Run `pnpm test:render` followed by `pnpm audit:site` from admin with Chrome inst
 
 ## Slides, players and flash banners
 
-Pages with a carousel (new design), a YouTube video, an autoplaying video or a flash banner load `site-*.js`, about 2 KB compressed, instead of the full Studio runtime. Without scripts, slides still scroll, the YouTube cover links to YouTube, videos keep their controls and banners follow the dates known at build time.
+Pages with a carousel (new design), a YouTube video, an autoplaying video, a flash banner, a Vimeo video, a map, a popup, a floating button, a section menu, a before and after slider, a moving logo strip or a full-screen gallery load `site-*.js`, about 5 KB compressed, instead of the full Studio runtime. Without scripts, slides still scroll, the YouTube cover links to YouTube, videos keep their controls and banners follow the dates known at build time.
 
-YouTube is contacted only after a visitor presses play, through youtube-nocookie.com. If your own server sends a Content Security Policy, allow `frame-src https://www.youtube-nocookie.com`. Local delivery already does.
+YouTube (through youtube-nocookie.com), Vimeo and OpenStreetMap are contacted only after a visitor presses play or Show map. If your own server sends a Content Security Policy, allow `frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.openstreetmap.org`. Local delivery already does.
 
 Flash banner dates are checked in the browser, so a banner starts and ends on time without a new release. A closed banner is remembered in the visitor's browser storage. The text of a scheduled banner is part of the public page before it starts, so keep secrets out of it.
 

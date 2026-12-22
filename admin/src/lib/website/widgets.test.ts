@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { banner, dismissed, phase, remaining, youtube } from './behaviors';
+import { banner, dismissed, phase, remaining, embed } from './behaviors';
 import { options } from './catalog';
 import { band } from './look';
 import { row } from './grid';
@@ -40,9 +40,9 @@ describe('YouTube addresses', () => {
   });
   it('contacts YouTube only after a press on play', () => {
     document.body.innerHTML =
-      '<div data-video="dQw4w9WgXcQ" data-start="5" data-title="Film"><a href="https://www.youtube.com/">Play</a></div>';
+      '<div data-video="dQw4w9WgXcQ" data-start="5" data-title="Film"><a data-open href="https://www.youtube.com/">Play</a></div>';
     const node = document.querySelector('div')!;
-    youtube(node);
+    embed(node);
     expect(document.querySelector('iframe')).toBeNull();
     node.querySelector('a')!.click();
     const frame = document.querySelector('iframe')!;
