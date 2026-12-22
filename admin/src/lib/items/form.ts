@@ -20,6 +20,8 @@ export interface FormField {
   unique: boolean;
   default: unknown;
   hasDefault: boolean;
+  /** What the field means, shown under its name. */
+  description?: string;
 }
 
 /** Raw value of one input: text, or boolean for a plain checkbox. */
@@ -53,7 +55,8 @@ export function buildFormFields(collection: Collection): FormField[] {
       required: !f.nullable && !hasDefault,
       unique: f.unique,
       default: f.default ?? null,
-      hasDefault
+      hasDefault,
+      ...(f.description ? { description: f.description } : {})
     };
   });
 }

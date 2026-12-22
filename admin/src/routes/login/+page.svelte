@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Logo from '#lib/components/Logo.svelte';
   import Showcase from './Showcase.svelte';
   import { theme } from '#lib/stores/theme.svelte.ts';
   let reveal = $state(false);
@@ -99,15 +100,7 @@
 
 <div class="login">
   <div class="brand">
-    <svg viewBox="0 0 24 24">
-      <path d="M19 5a9.5 9.5 0 1 0 0 14" /><circle
-        cx="12"
-        cy="12"
-        r="3.2"
-        fill="currentColor"
-        stroke="none"
-      />
-    </svg>Contentera
+    <Logo size={32} />Contentera
   </div>
   <Showcase />
   <div class="panel">
@@ -273,11 +266,6 @@
     stroke-linecap: round;
     stroke-linejoin: round;
     vertical-align: middle;
-  }
-  .brand svg {
-    width: 32px;
-    height: 32px;
-    stroke-width: 3.4;
   }
   .panel {
     display: grid;

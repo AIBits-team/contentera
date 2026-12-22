@@ -18,7 +18,7 @@
   .toaster {
     position: fixed;
     right: var(--space-4);
-    bottom: var(--space-4);
+    bottom: calc(var(--space-4) + var(--bottom-bar, 0px));
     z-index: var(--z-toast);
     display: grid;
     gap: var(--space-2);

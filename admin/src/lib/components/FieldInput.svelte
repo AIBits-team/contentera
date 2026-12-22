@@ -43,6 +43,7 @@
     {#if field.required}<span class="req" title="Required">required</span>{/if}
     {#if field.unique}<span class="req" title="Must be unique">unique</span>{/if}
   </label>
+  {#if field.description}<p class="about">{field.description}</p>{/if}
 
   {#if field.kind === 'textarea'}
     <textarea {id} rows={intro ? 2 : 8} placeholder={intro ? 'Introduce the main idea in a sentence or two…' : body ? 'Start writing here…' : ''} {disabled} value={text} oninput={(e) => set(e.currentTarget.value)} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? `${id}-err` : undefined}></textarea>
@@ -103,6 +104,7 @@
     font-weight: 600;
     font-size: var(--text-md);
   }
+  .about { margin:0; font-size:var(--text-sm); color:var(--text-muted); overflow-wrap:anywhere }
   .name::first-letter { text-transform: uppercase }
   .name { overflow-wrap:anywhere }
   .field :is(textarea, input:not([type=checkbox]), select) {

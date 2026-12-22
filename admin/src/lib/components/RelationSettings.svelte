@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ConnectionChoices from '#lib/setup/ConnectionChoices.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { DataTable, Dialog, type Column } from '#lib/components/kit/index.ts';
   import {
@@ -32,13 +31,12 @@
   import PlanView from './PlanView.svelte';
 
   interface Props {
-    guided?: boolean;
     collection: Collection;
     /** Every collection of the schema, to offer the targets. */
     collections: readonly Collection[];
   }
 
-  let { collection, collections, guided = false }: Props = $props();
+  let { collection, collections }: Props = $props();
 
   const columns: Column[] = [
     { key: 'name', label: 'Relation' },
@@ -256,14 +254,11 @@
 {#if formOpen}
   <Dialog
     open
-    title={guided ? 'Connect content' : saved ? 'Edit relation ' + saved.name : 'Add a relation to ' + collection.name}
+    title={saved ? 'Edit relation ' + saved.name : 'Add a relation to ' + collection.name}
     onclose={closeForm}
     testid="relation-dialog"
   >
     <div class="form">
-      {#if guided}
-        <ConnectionChoices bind:row {targets} source={collection.name} disabled={busy} saved={!!saved}/>
-      {:else}
       <strong>Each item in {collection.name} can link to {row.kind === 'many_to_many' ? 'multiple items' : 'one item'} in {row.target || 'another collection'}.</strong>
       <div class="field">
         <label for="rel-name">Relation name</label>
@@ -290,8 +285,7 @@
           {#each targets as target (target)}<option value={target}>{target}</option>{/each}
         </select>
       </div>
-      {/if}
-      <details open={!guided}>
+      <details open>
         <summary>Advanced settings</summary>
       <div class="field">
         <label for="rel-on-delete">On delete</label>
