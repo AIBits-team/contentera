@@ -9,6 +9,7 @@
 import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
+import { monitoringFlow } from './monitoring.mjs';
 import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { relationFlow } from './relations.mjs';
@@ -518,6 +519,8 @@ await step('dark colour scheme renders', async () => {
 });
 
 await step('developer overview, keyboard, mobile and axe in both themes', () => overviewFlow(page, shot));
+
+await step('health, logs and metrics: search, detail, alert rule, themes, phone and axe', () => monitoringFlow(page, shot));
 
 await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
 

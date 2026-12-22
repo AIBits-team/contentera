@@ -20,6 +20,7 @@
 import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
 import { developerFlow } from './developer.mjs';
+import { monitoringFlow } from './monitoring.mjs';
 import { overviewFlow } from './overview.mjs';
 import { relationFlow } from './relations.mjs';
 import { generatorFlow, websiteFlow } from './website.mjs';
@@ -262,6 +263,8 @@ await step('developer overview, keyboard, mobile and axe in both themes', async 
   await overviewFlow(page, shot);
   await page.getByText('roles.list', { exact: true }).waitFor();
 });
+
+await step('health, logs and metrics on live data', () => monitoringFlow(page, shot));
 
 await step('agent budgets, MCP connection, eval reports and axe', async () => {
   await developerFlow(page, shot, API);

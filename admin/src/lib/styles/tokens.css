@@ -67,6 +67,17 @@
   --shadow-color: light-dark(rgb(0 0 0 / 0.055), rgb(0 0 0 / 0.4));
   --shadow: 0 1px 2px var(--shadow-color), 0 6px 18px var(--shadow-color);
 
+  /* Charts. Series keep this order; checked for colour blindness on both surfaces. */
+  --chart-1: #0071e3;
+  --chart-2: #c2410c;
+  --chart-3: #0f9d8a;
+  --chart-4: #8b5cf6;
+  --chart-rest: light-dark(#6e6e73, #98989f);
+  --chart-quiet: light-dark(#b9b9c0, #6a6a70);
+  --chart-info: light-dark(#a9c9ee, #3d5f85);
+  --chart-warn: #d97706;
+  --chart-error: #dc2626;
+
   --selected: light-dark(#e5f0ff, #183555);
   --border-soft: light-dark(#e8e8ed, #363639);
   --primary-blue: #006bd6;
