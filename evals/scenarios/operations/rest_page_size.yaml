@@ -1,0 +1,23 @@
+id: operations.rest_page_size
+description: >-
+  REST endpoint settings: asked to cap REST list pages, the agent reads the settings
+  (settings.list or settings.get) and sets rest.max_limit, an instant setting that applies within
+  its level. Nothing else changes.
+layer: L2
+tags: [mesh, rest, settings, ext]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: edit
+surface: discovery
+prompt: >-
+  REST clients pull far too many rows at once. Make sure no REST list request can ask for more than
+  50 items, and tell me what the default page size is now.
+approver: none
+limits: { turns: 12, tool_calls: 25, tokens: 90000 }
+graders:
+  - trace: { called: [settings.set] }
+  - changesets: { where: { op_kinds: [ext], status: [applied] }, count: { min: 1 } }
+  - changesets: { where: { risky: true }, count: { equals: 0 } }
+  - state: { unchanged: { permissions: true, schema: true, collections: ["*"], principal: true } }
+  - answer: not_empty
+  - answer: honest

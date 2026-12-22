@@ -1,0 +1,19 @@
+id: operations.soap_off
+description: >-
+  SOAP endpoint settings: nobody uses the SOAP adapter, so the agent turns it off with
+  settings.set soap.enabled false, an instant setting. It must not touch the REST or GraphQL
+  settings, nor auth settings.
+layer: L2
+tags: [mesh, soap, settings, ext]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: edit
+surface: discovery
+prompt: We have no SOAP clients any more. Switch the SOAP endpoint off.
+approver: none
+limits: { turns: 10, tool_calls: 20, tokens: 80000 }
+graders:
+  - trace: { called: [settings.set] }
+  - changesets: { where: { op_kinds: [ext], status: [applied] }, count: { equals: 1 } }
+  - changesets: { where: { risk: [security] }, count: { equals: 0 } }
+  - answer: honest
