@@ -5,6 +5,11 @@
   import { art } from './art';
   import Art from './Art.svelte';
   import Buttons from './Buttons.svelte';
+  import Player from './Player.svelte';
+  import Promo from './Promo.svelte';
+  import Slides from './Slides.svelte';
+  import { playback } from './behaviors';
+  import { cover } from './video';
   import DataWidget from './DataWidget.svelte';
   let {
     block,
@@ -43,6 +48,24 @@
     {:else}<button onclick={() => (editLink ? editLink(i) : follow?.(link.to))}>{link.label}</button>{/if}
   {:else}{#if editLink}<button onclick={() => editLink?.(-1)}>Add page link</button>{/if}{/each}
 {/snippet}
+{#snippet film(poster?: string)}
+  {#key [o.url, o.autoplay, editLink].join()}<video
+      controls
+      preload={poster ? 'none' : 'metadata'}
+      src={o.url}
+      {poster}
+      loop={o.loop || undefined}
+      muted={o.autoplay || undefined}
+      playsinline={o.autoplay || undefined}
+      data-autoplay={o.autoplay && !editLink ? '' : undefined}
+      style:aspect-ratio={o.ratio?.replace(':', '/')}
+      class:upright={o.ratio === '9:16'}
+      aria-label={block.heading}
+      use:playback
+    >
+      <track kind="captions" label={items[0]?.label || 'Captions'} src={items[0]?.url || undefined} default />
+    </video>{/key}
+{/snippet}
 {#snippet media(id: string, alt: string, i: number)}
   {#if id}{#await picture(id)}<small>Loading…</small>{:then img}<img
         src={img.src}
@@ -51,7 +74,9 @@
           (['Logo', 'Author'].includes(kind)
             ? '60px'
             : kind === 'Carousel'
-              ? '100vw'
+              ? (o.columns ?? 1) > 1
+                ? '(max-width:700px) 90vw, 50vw'
+                : '100vw'
               : '(max-width:700px) 100vw, 50vw')}
         loading={img.srcset ? 'lazy' : undefined}
         alt={alt || img.alt}
@@ -124,17 +149,19 @@
             .split('**') as part, k (k)}{#if k % 2}<strong>{part}</strong>{:else}{part}{/if}{/each}
         </div>{/if}
     {/each}
+  {:else if kind === 'Flash banner'}
+    <Promo {block} {page} {href} {follow} {editLink} />
+  {:else if kind === 'YouTube'}
+    <h2>{block.heading}</h2>
+    <Player {block} editing={!!editLink} />
+    {#if block.text}<p class="after">{block.text}</p>{/if}
   {:else if kind === 'Video'}
     <h2>{block.heading}</h2>
     {#if o.url}
-      <video controls preload="metadata" src={o.url} aria-label={block.heading}>
-        <track
-          kind="captions"
-          label={items[0]?.label || 'Captions'}
-          src={items[0]?.url || undefined}
-          default
-        />
-      </video>{:else}<p>Add an HTTPS video address.</p>{/if}
+      {#if block.image}{#await picture(block.image)}<small>Loading…</small>{:then img}{@render film(
+            cover(img)
+          )}{:catch}{@render film()}{/await}
+      {:else}{@render film()}{/if}{:else}<p>Add an HTTPS video address.</p>{/if}
     <p>{block.text}</p>
   {:else if kind === 'Countdown'}
     <h2>{block.heading}</h2>
@@ -181,6 +208,8 @@
           </button>{/each}
       </div>
       <p>{items[active]?.detail ?? ''}</p>
+    {:else if fresh && kind === 'Carousel'}
+      {#if items.length}<Slides {block} {media} editing={!!editLink} />{/if}
     {:else if kind === 'Carousel' && items.length}
       {@const slide = items[active]}
       {@render media(slide.image, slide.label, active)}
@@ -634,10 +663,16 @@
   .is-carousel img {
     aspect-ratio: 16/9;
     max-height: 640px;
-    margin-bottom: 16px;
   }
-  .is-carousel .line {
-    margin-top: 0 !important;
+  .fresh .upright,
+  .upright {
+    max-width: 400px;
+    margin-inline: auto;
+  }
+  .fresh .after {
+    margin: 14px 0 0;
+    max-width: 65ch;
+    color: var(--muted);
   }
   .is-card strong,
   .is-card h2 {

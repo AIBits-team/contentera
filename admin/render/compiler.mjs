@@ -18,6 +18,8 @@ const registry = new Map(
       {
         group,
         interactive: feeds.includes(kind) || ['Modal', 'Tabs', 'Carousel', 'Countdown'].includes(kind),
+        // These need only the small site script.
+        light: ['YouTube', 'Flash banner'].includes(kind),
         dynamic: forms.includes(kind)
       }
     ])
@@ -66,11 +68,14 @@ export function plan(input) {
     const media = new Set();
     let stories = false;
     let interactive = false;
+    let light = false;
     const nodes = page.blocks.map((block, i) => {
       const spec = registry.get(block.kind);
       if (!spec || spec.dynamic) throw Error(block.kind + ' needs dynamic hosting.');
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
-      interactive ||= spec.interactive;
+      const slides = block.kind === 'Carousel' && modern(site.theme);
+      interactive ||= spec.interactive && !slides;
+      light ||= spec.light || slides || (block.kind === 'Video' && !!block.settings?.autoplay);
       stories ||= block.kind === 'Articles';
       for (const id of [block.image, ...(block.settings?.entries ?? []).map((e) => e.image)])
         if (id) {
@@ -85,7 +90,7 @@ export function plan(input) {
         media.add(band.image);
       }
     articles ||= stories;
-    return { props: { page, index, theme: site.theme }, interactive, nodes, media, stories, bindings };
+    return { props: { page, index, theme: site.theme }, interactive, light, nodes, media, stories, bindings };
   });
   const shared = new Map();
   for (const { props } of pages) {
@@ -184,14 +189,20 @@ export function initialIcon({ seo, pages }) {
     '</text></svg>'
   );
 }
-export function compile(tree, data, runtime, faces = {}) {
+/** Runs right after each flash banner, so a closed one never flashes. It leaves no trace in the page. */
+function timed(body, script) {
+  return body.replaceAll('</aside>', '</aside>' + script);
+}
+export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
   const { paths } = tree;
   const files = Object.create(null);
   let bytes = 0;
   useSnapshot(data);
   try {
-    for (const { props, interactive, media, stories, bindings } of tree.pages) {
-      const { head, body } = render(Page, { props: { ...props, href: (id) => paths[id] } });
+    for (const { props, interactive, light, media, stories, bindings } of tree.pages) {
+      const { head, body: markup } = render(Page, { props: { ...props, href: (id) => paths[id] } });
+      const script = '<script src="/' + small + '"></script>';
+      const body = light ? timed(markup, script) : markup;
       const state = interactive
         ? JSON.stringify({
             props,
@@ -234,6 +245,8 @@ export function compile(tree, data, runtime, faces = {}) {
             runtime +
             '"></script>'
           : '') +
+        // One copy is enough when a banner already loads it.
+        (light && body === markup ? script : '') +
         '</body></html>';
       bytes += Buffer.byteLength(html);
       if (bytes > 24000000) throw Error('Release exceeds 24 MB.');

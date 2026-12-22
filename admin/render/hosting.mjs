@@ -69,11 +69,19 @@ function worker(project, domain) {
   );
 }
 // Cloudflare reads this file for both Workers and Pages.
-const headers = ['img', 'icon', 'font', 'studio']
-  .map((kind) => '/' + kind + '-*\n  Cache-Control: ' + forever + '\n')
+// Endings are listed because a page can have an address such as /site-map.
+const headers = Object.entries({
+  img: ['webp', 'png', 'jpg', 'svg'],
+  icon: ['png', 'svg'],
+  font: ['woff2'],
+  site: ['js'],
+  studio: ['mjs']
+})
+  .flatMap(([kind, ends]) => ends.map((end) => '/' + kind + '-*.' + end))
+  .map((path) => path + '\n  Cache-Control: ' + forever + '\n')
   .join('');
 const caddy =
-  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path /img-* /icon-* /font-* /studio-*\n header @assets Cache-Control "' +
+  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path_regexp ^/(img|icon|font|site|studio)-[a-f0-9]+\\.[a-z0-9]+$\n header @assets Cache-Control "' +
   forever +
   '"\n handle_errors {\n  header Cache-Control no-cache\n  rewrite * /404.html\n  file_server\n }\n file_server\n}\n';
 export function bundle(release, { provider = 'static', project = '', domain = '' } = {}) {

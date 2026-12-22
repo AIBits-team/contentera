@@ -1,4 +1,4 @@
-import { staticDocument, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
+import { staticDocument, isRecent, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
 import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
@@ -44,7 +44,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   seo?: SiteSeo;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
@@ -59,7 +59,9 @@ export function section(kind: Kind, heading: string = kind): Block {
         ? '<style>.note{padding:24px;background:#183c33;color:white;border-radius:12px}</style><section class="note"><strong>Studio notes</strong><p>Make this your own.</p></section>'
         : kind === 'Hero'
           ? 'A local guide to quiet streets and riverside walks.'
-          : '',
+          : kind === 'Flash banner'
+            ? 'Free delivery this week.'
+            : '',
     color: kind === 'Hero' ? '#fcf1dd' : kind === 'Newsletter' ? '#194b40' : '#ffffff',
     ...(initial(kind) ? { settings: initial(kind) } : {}),
     image: ''
@@ -154,7 +156,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 6 ||
       site.version === 7 ||
       site.version === 8 ||
-      site.version === 9,
+      site.version === 9 ||
+      site.version === 10,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -259,6 +262,8 @@ export function parseSite(raw: unknown): Site {
   )
     result.version = 8;
   if (seo || pages.some((p) => p.seo)) result.version = 9;
+  if ([...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(isRecent))
+    result.version = 10;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'

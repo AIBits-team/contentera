@@ -49,6 +49,34 @@ test('the redesign ships landmarks, only its own fonts and theme colors, and ear
     assert.equal(written.get(name).subarray(0, 4).toString(), 'wOF2');
   assert.throws(() => publicFiles({ ...release, fonts: { '../x.woff2': '' } }));
 });
+test('slides, players and flash banners need only the small script', () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const [home, guides, story, letters, thanks] = site.pages;
+  const last = (page) => page.blocks[page.blocks.length - 2];
+  Object.assign(last(home), {
+    kind: 'Carousel',
+    settings: { entries: [{ label: 'One', detail: '', url: '', image: '' }], autoplay: true }
+  });
+  Object.assign(last(guides), {
+    kind: 'YouTube',
+    settings: { url: 'https://youtu.be/dQw4w9WgXcQ' }
+  });
+  Object.assign(last(story), { kind: 'Flash banner', settings: { until: '2020-01-01T00:00:00Z' } });
+  Object.assign(last(thanks), { kind: 'Tabs', settings: { entries: [] } });
+  Object.assign(letters.blocks[1], { settings: { override: true, variant: 'reverse' }, color: '#123456' });
+  const files = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js');
+  for (const page of [home, guides, story]) {
+    assert.match(files[page.path], /src="\/small\.js"/);
+    assert.doesNotMatch(files[page.path], /runtime\.mjs/);
+  }
+  assert.doesNotMatch(files[guides.path], /<iframe|youtube-nocookie/);
+  assert.match(files[story.path], /<aside[^>]* hidden/);
+  assert.match(files[story.path], /<\/aside><script src="\/small\.js">/);
+  assert.match(files[thanks.path], /runtime\.mjs/);
+  assert.doesNotMatch(files[letters.path], /<script/);
+  // A widget keeps its own background in the new design.
+  assert.match(files[letters.path], /<section[^>]*background:#123456/);
+});
 test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
   site.pages[4].blocks[0].kind = 'Modal';
@@ -223,7 +251,10 @@ test('portable archives preserve routes, include only required assets and valida
     // Each host answers /guide/trails without redirecting to another address.
     assert.ok(files[provider === 'pages' ? 'public/guide/trails.html' : 'public/guide/trails/index.html']);
     if (provider !== 'docker')
-      assert.match(Buffer.from(files['public/_headers']).toString(), /\/img-\*\n {2}Cache-Control: .*immutable/);
+      assert.match(
+        Buffer.from(files['public/_headers']).toString(),
+        /\/img-\*\.webp\n {2}Cache-Control: .*immutable/
+      );
     if (provider === 'workers')
       assert.ok(JSON.parse(Buffer.from(files['wrangler.json'])).routes[0].custom_domain);
     if (provider === 'docker') assert.match(Buffer.from(files.Caddyfile).toString(), /example.org/);

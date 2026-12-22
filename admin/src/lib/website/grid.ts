@@ -169,7 +169,7 @@ export function regions(grids: Grid[], blocks: Block[]) {
     r.size > 0 && blocks.slice(r.start, r.start + r.size).every((b) => kinds.includes(b.kind));
   let lead = 0,
     tail = roots.length;
-  while (lead < roots.length && holds(roots[lead], ['Header', 'Menu', 'Logo'])) lead++;
+  while (lead < roots.length && holds(roots[lead], ['Header', 'Menu', 'Logo', 'Flash banner'])) lead++;
   while (tail > lead && holds(roots[tail - 1], ['Footer'])) tail--;
   return { lead, tail };
 }

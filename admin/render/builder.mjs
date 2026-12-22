@@ -20,5 +20,16 @@ for (const ssr of [true, false]) {
     }
   });
 }
+// Slides, players and timed messages. A plain script, because a banner runs it before the page is complete.
+await build({
+  configFile: false,
+  build: {
+    lib: { entry: resolve('render/site.mjs'), formats: ['iife'], name: 'site', fileName: () => 'site.js' },
+    outDir: 'build-render',
+    emptyOutDir: false,
+    copyPublicDir: false,
+    minify: true
+  }
+});
 const { webfonts } = await import(resolve('build-render/compiler.js'));
 await collectFonts(Object.keys(webfonts), resolve('node_modules'), resolve('build-render/fonts'));
