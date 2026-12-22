@@ -1454,6 +1454,92 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
     );
 }
 
+/// Health, metric history, logs and alerts (ADR-033).
+fn monitoring_paths(paths: &mut Map<String, Value>) {
+    let object = |description: &str| {
+        json!({ "description": description, "content": json_content(json!({
+        "type": "object", "properties": { "data": { "type": "object" } }, "required": ["data"] })) })
+    };
+    let range = json!({ "name": "range", "in": "query", "schema": { "type": "string", "enum": ["1h", "24h", "7d"], "default": "24h" } });
+    let query = |name: &str, description: &str, schema: Value| json!({ "name": name, "in": "query", "description": description, "schema": schema });
+    let refused = |mut responses: Value| {
+        responses["401"] = error_response("authentication required");
+        responses["403"] = error_response("administrator access is required");
+        responses
+    };
+    paths.insert(
+        "/monitoring/health".into(),
+        json!({ "get": {
+            "operationId": "getHealth", "summary": "The state of the cluster: verdict, services, dependencies, alerts and agent use (administrators)", "tags": ["monitoring"],
+            "parameters": [range.clone()],
+            "responses": refused(json!({ "200": object("the state"), "400": error_response("invalid range") })),
+        } }),
+    );
+    paths.insert(
+        "/monitoring/metrics".into(),
+        json!({ "get": {
+            "operationId": "getMetrics", "summary": "Metrics over a period, next to the period before it (administrators)", "tags": ["monitoring"],
+            "parameters": [range, query("area", "only this area", json!({ "type": "string", "enum": ["speed", "agents", "data", "publishing"] }))],
+            "responses": refused(json!({ "200": object("the metrics"), "400": error_response("invalid range or area") })),
+        } }),
+    );
+    let line = json!({ "type": "object", "properties": {
+        "id": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
+        "node_id": { "type": "string" }, "service": { "type": "string" },
+        "level": { "type": "string", "enum": ["error", "warn", "info"] },
+        "target": { "type": "string" }, "message": { "type": "string" },
+        "trace_id": { "type": ["string", "null"] }, "fields": { "type": "object" },
+    }, "required": ["id", "at", "node_id", "service", "level", "target", "message", "trace_id", "fields"] });
+    paths.insert(
+        "/monitoring/logs".into(),
+        json!({ "get": {
+            "operationId": "listLogs", "summary": "Stored service logs, newest first (administrators)", "tags": ["monitoring"],
+            "parameters": [
+                query("level", "comma separated: error, warn, info", json!({ "type": "string" })),
+                query("q", "text in the message, the source or a field", json!({ "type": "string" })),
+                query("service", "the role of the node", json!({ "type": "string" })),
+                query("trace", "one request, by its X-Trace-Id", json!({ "type": "string" })),
+                query("since", "default: 24 hours before until", json!({ "type": "string", "format": "date-time" })),
+                query("until", "default: now", json!({ "type": "string", "format": "date-time" })),
+                query("before", "lines older than the one with this id", json!({ "type": "integer" })),
+                query("limit", "lines per page", json!({ "type": "integer", "minimum": 1, "maximum": 500, "default": 100 })),
+            ],
+            "responses": refused(json!({ "200": { "description": "the lines; meta.volume counts them over the period", "content": json_content(list_of(line)) },
+                "400": error_response("invalid parameter") })),
+        } }),
+    );
+    let rule = json!({ "metric": { "type": "string" }, "op": { "type": "string", "enum": ["above", "below"] },
+        "threshold": { "type": "number", "minimum": 0 }, "window_minutes": { "type": "integer", "enum": [5, 15, 60] } });
+    let mut patch = rule.clone();
+    patch["enabled"] = json!({ "type": "boolean" });
+    if let Some(p) = patch.as_object_mut() {
+        p.remove("metric");
+    }
+    paths.insert(
+        "/monitoring/alerts".into(),
+        json!({
+            "get": { "operationId": "listAlerts", "summary": "Alert rules and when they fired (administrators)", "tags": ["monitoring"],
+                "responses": refused(json!({ "200": object("the rules and the events") })) },
+            "post": { "operationId": "createAlert", "summary": "Add an alert rule (administrators who are people)", "tags": ["monitoring"],
+                "requestBody": { "required": true, "content": json_content(json!({ "type": "object", "properties": rule,
+                    "required": ["metric", "op", "threshold", "window_minutes"] })) },
+                "responses": refused(json!({ "201": object("the rule"), "400": error_response("invalid value"),
+                    "409": error_response("there are too many rules") })) },
+        }),
+    );
+    paths.insert(
+        "/monitoring/alerts/{id}".into(),
+        json!({ "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+            "patch": { "operationId": "updateAlert", "summary": "Change an alert rule; it is judged afresh (administrators who are people)", "tags": ["monitoring"],
+                "requestBody": { "required": true, "content": json_content(json!({ "type": "object", "properties": patch })) },
+                "responses": refused(json!({ "200": object("the rule"), "400": error_response("invalid value"),
+                    "404": error_response("no such alert") })) },
+            "delete": { "operationId": "deleteAlert", "summary": "Delete an alert rule (administrators who are people)", "tags": ["monitoring"],
+                "responses": refused(json!({ "204": { "description": "deleted" }, "404": error_response("no such alert") })) },
+        }),
+    );
+}
+
 /// Settings and GraphQL persisted queries (ADR-030).
 fn mesh_paths(paths: &mut Map<String, Value>) {
     let setting = json!({ "type": "object", "properties": {
@@ -1537,6 +1623,7 @@ pub fn build(snapshot: &SchemaSnapshot) -> Value {
     change_set_paths(&mut paths);
     agent_paths(&mut paths);
     mesh_paths(&mut paths);
+    monitoring_paths(&mut paths);
     omni_paths(&mut paths);
     paths.insert("/plugins/{name}/invoke".into(), json!({"post":{
         "summary":"Invoke an approved plugin with an administrator session",

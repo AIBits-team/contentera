@@ -34,6 +34,7 @@ pub mod expand;
 pub mod items;
 pub mod mesh;
 mod model;
+pub mod monitoring;
 pub mod omni;
 pub mod plugins;
 pub(crate) mod review_events;
@@ -60,8 +61,10 @@ fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
             HeaderName::from_static("mcp-name"),
             HeaderName::from_static(crate::idempotency::HEADER),
             HeaderName::from_static(SCHEMA_VERSION_HEADER),
+            HeaderName::from_static("traceparent"),
         ])
         .expose_headers([
+            HeaderName::from_static(crate::monitor::http::TRACE_HEADER),
             header::RETRY_AFTER,
             header::WWW_AUTHENTICATE,
             HeaderName::from_static(crate::idempotency::REPLAYED),
@@ -121,6 +124,7 @@ fn api_routes() -> Router<AppState> {
         .merge(plugins::routes())
         .merge(settings::routes())
         .merge(mesh::routes())
+        .merge(monitoring::routes())
         .merge(crate::graphql::routes())
         .merge(soap::routes())
 }
@@ -163,7 +167,13 @@ fn layered(
                 crate::idempotency::middleware,
             ));
     }
-    app = app.layer(TraceLayer::new_for_http());
+    app = app
+        // `observe` logs failures, with the route and the trace id
+        .layer(TraceLayer::new_for_http().on_failure(()))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::monitor::http::observe,
+        ));
     if !state.trusted_proxies.is_empty() {
         app = app.layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -233,7 +243,8 @@ async fn fresh_schema(State(st): State<AppState>, req: Request, next: Next) -> R
                 st.schema.ensure_fresh().await
             }
         };
-        match tokio::time::timeout(FRESHNESS_CHECK_BOUND, check).await {
+        let check = tokio::time::timeout(FRESHNESS_CHECK_BOUND, check);
+        match crate::monitor::http::phase("schema", check).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
                 tracing::debug!(error = %e, "schema version check failed; serving the current snapshot")

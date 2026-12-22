@@ -144,7 +144,10 @@ fn respond(status: StatusCode, code: &str, message: &str, details: Option<Value>
     if let Some(d) = details {
         err["details"] = d;
     }
-    (status, Json(json!({ "error": err }))).into_response()
+    let mut resp = (status, Json(json!({ "error": err }))).into_response();
+    resp.extensions_mut()
+        .insert(crate::monitor::http::ErrorCode(code.to_string()));
+    resp
 }
 
 impl IntoResponse for ApiError {

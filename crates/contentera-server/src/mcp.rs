@@ -42,6 +42,7 @@ use crate::{
     enforce::{Enforcer, ReadParams},
     error::ApiError,
     extract::authenticate,
+    monitor::http::{Interface, Outcome},
     state::AppState,
 };
 
@@ -591,6 +592,15 @@ impl Backend for ServerBackend {
     }
 
     async fn record_invoke(&self, who: &Accountability, e: InvokeRecord) {
+        if let Some(st) = &self.state {
+            let outcome = match e.outcome.as_str() {
+                "ok" | "change_set" => Outcome::Ok,
+                "internal_error" | "database_unavailable" => Outcome::Failed,
+                _ => Outcome::Refused,
+            };
+            let took = std::time::Duration::from_millis(e.duration_ms);
+            st.metrics.http.record(Interface::Tool, outcome, took);
+        }
         let activity =
             ActivityRecord::new(Actor::from_accountability(who), actions::CAPABILITY_INVOKE)
                 .ip(who.ip.clone())

@@ -49,7 +49,8 @@ pub(crate) async fn authenticate(
         .ok()
         .and_then(bearer_from_header)
         .ok_or(AuthError::TokenInvalid)?;
-    Ok(state.auth.verify_bearer_from(token, ip.as_deref()).await?)
+    let verify = state.auth.verify_bearer_from(token, ip.as_deref());
+    Ok(crate::monitor::http::phase("sign_in", verify).await?)
 }
 
 /// Any caller, possibly anonymous.

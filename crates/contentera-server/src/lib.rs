@@ -24,6 +24,7 @@ pub mod jobs;
 pub mod leader;
 pub mod mcp;
 pub mod metrics;
+pub mod monitor;
 pub mod openapi;
 pub mod persisted;
 pub mod routes;
@@ -200,6 +201,7 @@ pub struct Node {
     _hybrid_repair: Task,
     _relay: Task,
     _jobs: Task,
+    _monitor: Task,
     _schema_events: Task,
     _policy_announcements: Option<cluster::PolicyListener>,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
@@ -395,6 +397,7 @@ impl Node {
                 events.as_deref(),
             )))
             .with_trusted_proxies(&opts.trusted_proxies)
+            .with_monitoring(opts.monitoring.clone())
             .with_events(events.clone())
             .with_budgets(match (&valkey, &opts.valkey) {
                 (Some(v), Some(settings)) => {
@@ -429,11 +432,14 @@ impl Node {
                             async move {
                                 metrics.scheduler_pass();
                                 match enforcer.run_scheduled(chrono::Utc::now(), batch).await {
-                                    Ok(run) if run.total() > 0 => tracing::info!(
-                                        published = run.published,
-                                        unpublished = run.unpublished,
-                                        "scheduled publishing"
-                                    ),
+                                    Ok(run) if run.total() > 0 => {
+                                        metrics.published(run.published);
+                                        tracing::info!(
+                                            published = run.published,
+                                            unpublished = run.unpublished,
+                                            "scheduled publishing"
+                                        )
+                                    }
                                     Ok(_) => {}
                                     Err(e) => {
                                         tracing::warn!(error = ?e, "scheduled publishing failed")
@@ -521,6 +527,7 @@ impl Node {
             }
             .spawn()
         }));
+        let monitor = Task(monitor::spawn(state.clone()));
         let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
         tracing::info!(role = role.as_str(), "node role");
         Ok(Node {
@@ -540,6 +547,7 @@ impl Node {
             _hybrid_repair: hybrid_repair,
             _relay: relay,
             _jobs: job_runner,
+            _monitor: monitor,
             _schema_events: schema_events,
             _policy_announcements: policy_announcements,
             _omni_worker: omni_worker,
@@ -606,6 +614,7 @@ impl Node {
             _hybrid_repair: hybrid_repair,
             _relay: relay,
             _jobs: job_runner,
+            _monitor: monitor,
             _schema_events: schema_events,
             _policy_announcements: policy_announcements,
             _omni_worker: mut omni_worker,
@@ -616,6 +625,8 @@ impl Node {
         if let Some(v) = state.budgets.valkey_connection() {
             let _ = tokio::time::timeout(left() / 4, v.quit()).await;
         }
+        monitor.stop().await;
+        let _ = tokio::time::timeout(left() / 4, monitor::farewell(&state)).await;
         relay.stop().await;
         // Jobs in flight stop here; their leases run out and another worker
         // takes them over.

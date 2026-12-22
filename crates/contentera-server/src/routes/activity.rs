@@ -79,7 +79,7 @@ fn envelope<T: serde::Serialize>(rows: T, total: Option<i64>) -> Json<Value> {
     Json(body)
 }
 
-fn timestamp(raw: &str, what: &str) -> Result<DateTime<Utc>, ApiError> {
+pub(super) fn timestamp(raw: &str, what: &str) -> Result<DateTime<Utc>, ApiError> {
     DateTime::parse_from_rfc3339(raw)
         .map(|t| t.with_timezone(&Utc))
         .map_err(|_| ApiError::invalid_value(what, format!("{what} must be an RFC 3339 timestamp")))
