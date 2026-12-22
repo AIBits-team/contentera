@@ -1352,7 +1352,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
             "type": "object",
             "description": "One operation. kind: schema (with action create_collection | update_collection | drop_collection | add_field | update_field | drop_field | add_relation | update_relation | drop_relation | add_index | drop_index and the body of the matching /schema endpoint; add_index carries {collection, index} and is built inside the change set's transaction), item_create {collection, data, draft?}, item_update {collection, key, data, draft?}, item_delete {collection, key}, item_restore {collection, data} (administrators), permission {role, permissions}, publish {collection, key, unpublish?}, plugin_install {package}, plugin_remove {name, installation}.",
             "properties": {
-                "kind": { "type": "string", "enum": ["schema", "item_create", "item_update", "item_delete", "item_restore", "permission", "publish", "plugin_install", "plugin_remove"] },
+                "kind": { "type": "string", "enum": ["schema", "item_create", "item_update", "item_delete", "item_restore", "permission", "publish", "plugin_install", "plugin_remove", "ext"] },
                 "action": { "type": "string", "enum": ["create_collection", "update_collection", "drop_collection", "add_field", "update_field", "drop_field", "add_relation", "update_relation", "drop_relation", "add_index", "drop_index"] },
                 "collection": { "type": "string" },
                 "key": { "type": "string", "format": "uuid" },
@@ -1368,7 +1368,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
             "type": "object",
             "properties": {
                 "base_schema_version": { "type": "integer" },
-                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive", "code"] },
+                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive", "security", "code"] },
                 "valid": { "type": "boolean" },
                 "permitted": { "type": "boolean" },
                 "requires_human": { "type": "boolean" },
@@ -1378,7 +1378,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
                     "seq": { "type": "integer" },
                     "kind": { "type": "string" },
                     "summary": { "type": "string" },
-                    "class": { "type": "string", "enum": ["instant", "rewrite", "destructive", "code"] },
+                    "class": { "type": "string", "enum": ["instant", "rewrite", "destructive", "security", "code"] },
                     "affected_rows": { "type": "integer" },
                     "permission": { "type": "object", "properties": {
                         "allowed": { "type": "boolean" }, "reason": { "type": "string" } } },
@@ -1411,7 +1411,7 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
                 "title": { "type": "string" },
                 "reason": { "type": "string" },
                 "status": { "type": "string", "enum": ["proposed", "approved", "applied", "rejected", "failed", "undone", "superseded"] },
-                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive", "code"] },
+                "risk": { "type": "string", "enum": ["instant", "rewrite", "destructive", "security", "code"] },
                 "author": { "type": "object", "properties": {
                     "kind": { "type": "string", "enum": ["user", "api_token", "agent"] },
                     "id": { "type": "string", "format": "uuid" },
@@ -1454,12 +1454,89 @@ fn fixed_schemas(schemas: &mut Map<String, Value>) {
     );
 }
 
+/// Settings and GraphQL persisted queries (ADR-030).
+fn mesh_paths(paths: &mut Map<String, Value>) {
+    let setting = json!({ "type": "object", "properties": {
+        "key": { "type": "string" }, "group": { "type": "string", "enum": ["auth", "graphql", "rest", "soap"] },
+        "value": {}, "default": {}, "source": { "type": "string", "enum": ["stored", "default"] },
+        "type": { "type": "string", "enum": ["boolean", "integer"] },
+        "min": { "type": "integer" }, "max": { "type": "integer" },
+        "class": { "type": "string", "enum": ["instant", "security"] },
+        "description": { "type": "string" },
+    }, "required": ["key", "group", "value", "default", "source", "type", "class", "description"] });
+    let one = json!({ "type": "object", "properties": { "data": setting }, "required": ["data"] });
+    let key = json!({ "name": "key", "in": "path", "required": true, "schema": { "type": "string" }, "description": "the setting, for example rest.max_limit" });
+    paths.insert(
+        "/settings".into(),
+        json!({ "get": {
+            "operationId": "listSettings", "summary": "The runtime settings of the API layer and auth (administrators)", "tags": ["settings"],
+            "parameters": [{ "name": "group", "in": "query", "schema": { "type": "string", "enum": ["auth", "graphql", "rest", "soap"] } }],
+            "responses": {
+                "200": { "description": "the settings", "content": json_content(list_of(setting.clone())) },
+                "400": error_response("unknown group"),
+                "401": error_response("authentication required"),
+                "403": error_response("administrator access is required"),
+            },
+        } }),
+    );
+    paths.insert(
+        "/settings/{key}".into(),
+        json!({ "parameters": [key],
+            "get": { "operationId": "getSetting", "summary": "One setting (administrators)", "tags": ["settings"],
+                "responses": { "200": { "description": "the setting", "content": json_content(one.clone()) },
+                    "404": error_response("no such setting") } },
+            "put": { "operationId": "setSetting", "summary": "Set a setting (administrators who are people; agents propose settings.set)", "tags": ["settings"],
+                "requestBody": { "required": true, "content": json_content(json!({ "type": "object", "properties": { "value": {} }, "required": ["value"] })) },
+                "responses": { "200": { "description": "the setting", "content": json_content(one.clone()) },
+                    "400": error_response("invalid value"), "403": error_response("an administrator who is a person is required"),
+                    "404": error_response("no such setting") } },
+            "delete": { "operationId": "resetSetting", "summary": "Reset a setting to its default (administrators who are people)", "tags": ["settings"],
+                "responses": { "200": { "description": "the setting", "content": json_content(one) },
+                    "403": error_response("an administrator who is a person is required"),
+                    "404": error_response("no such setting") } },
+        }),
+    );
+    let query = json!({ "type": "object", "properties": {
+        "id": { "type": "string", "format": "uuid" }, "name": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "query": { "type": "string" },
+        "description": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" },
+        "created_by": { "type": "string", "format": "uuid" },
+    }, "required": ["id", "name", "sha256", "query", "created_at"] });
+    paths.insert(
+        "/graphql/persisted-queries".into(),
+        json!({
+            "get": { "operationId": "listPersistedQueries", "summary": "GraphQL persisted queries (administrators)", "tags": ["graphql"],
+                "responses": { "200": { "description": "the queries", "content": json_content(list_of(query.clone())) },
+                    "403": error_response("administrator access is required") } },
+            "post": { "operationId": "addPersistedQuery", "summary": "Store a GraphQL query under a name (administrators who are people; agents propose mesh.graphql.persisted_query.add)", "tags": ["graphql"],
+                "requestBody": { "required": true, "content": json_content(json!({ "type": "object", "properties": {
+                    "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$" }, "query": { "type": "string" }, "description": { "type": "string" },
+                }, "required": ["name", "query"] })) },
+                "responses": { "201": { "description": "stored", "content": json_content(json!({ "type": "object", "properties": { "data": query.clone() } })) },
+                    "400": error_response("the name or the query is not valid"),
+                    "403": error_response("an administrator who is a person is required"),
+                    "409": error_response("the name or the text is already stored") } },
+        }),
+    );
+    paths.insert(
+        "/graphql/persisted-queries/{name}".into(),
+        json!({ "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" }, "description": "the name, or the sha256 hash" }],
+            "get": { "operationId": "getPersistedQuery", "summary": "One GraphQL persisted query (administrators)", "tags": ["graphql"],
+                "responses": { "200": { "description": "the query", "content": json_content(json!({ "type": "object", "properties": { "data": query } })) },
+                    "404": error_response("not found") } },
+            "delete": { "operationId": "dropPersistedQuery", "summary": "Delete a GraphQL persisted query (administrators who are people)", "tags": ["graphql"],
+                "responses": { "204": { "description": "deleted" }, "404": error_response("not found") } },
+        }),
+    );
+}
+
 /// Build the whole document for one schema snapshot.
 pub fn build(snapshot: &SchemaSnapshot) -> Value {
     let mut paths = Map::new();
     fixed_paths(&mut paths);
     change_set_paths(&mut paths);
     agent_paths(&mut paths);
+    mesh_paths(&mut paths);
     omni_paths(&mut paths);
     paths.insert("/plugins/{name}/invoke".into(), json!({"post":{
         "summary":"Invoke an approved plugin with an administrator session",
