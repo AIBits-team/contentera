@@ -202,18 +202,18 @@ async fn late_joining_node_loads_current_schema() {
 
 // ------------------------------------------------------- the `mcp` role
 
-/// A throw-away `redis-server` (Valkey speaks the same protocol) on a free
-/// port, killed when dropped. `CONTENTERA_TEST_REDIS_SERVER` overrides the
-/// binary (default `/usr/bin/redis-server`).
-struct Redis {
+/// A throw-away `valkey-server` on a free port, killed when dropped.
+/// `CONTENTERA_TEST_VALKEY_SERVER` overrides the binary (default: the one on
+/// the `PATH`).
+struct ValkeyServer {
     child: std::process::Child,
     port: u16,
 }
 
-impl Redis {
-    async fn start() -> Redis {
-        let bin = std::env::var("CONTENTERA_TEST_REDIS_SERVER")
-            .unwrap_or_else(|_| "/usr/bin/redis-server".into());
+impl ValkeyServer {
+    async fn start() -> ValkeyServer {
+        let bin = std::env::var("CONTENTERA_TEST_VALKEY_SERVER")
+            .unwrap_or_else(|_| "valkey-server".into());
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -226,22 +226,22 @@ impl Redis {
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap_or_else(|e| {
-                panic!("cannot start {bin}: {e} (set CONTENTERA_TEST_REDIS_SERVER)")
+                panic!("cannot start {bin}: {e} (set CONTENTERA_TEST_VALKEY_SERVER)")
             });
-        let redis = Redis { child, port };
+        let server = ValkeyServer { child, port };
         let up = wait_until(Duration::from_secs(10), || async {
             tokio::net::TcpStream::connect(("127.0.0.1", port))
                 .await
                 .is_ok()
         })
         .await;
-        assert!(up.is_some(), "redis-server never listened on {port}");
-        redis
+        assert!(up.is_some(), "valkey-server never listened on {port}");
+        server
     }
 
     fn settings(&self) -> contentera_server::valkey::ValkeySettings {
         let mut s = contentera_server::valkey::ValkeySettings::new(format!(
-            "redis://127.0.0.1:{}",
+            "valkey://127.0.0.1:{}",
             self.port
         ));
         // one installation per test run: other tests may share the server
@@ -250,7 +250,7 @@ impl Redis {
     }
 }
 
-impl Drop for Redis {
+impl Drop for ValkeyServer {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -382,8 +382,8 @@ async fn agent(env: &Env, body: serde_json::Value) -> (String, String) {
 /// share one agent budget, and both see a schema change within the lease.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_mcp_nodes_share_budgets_and_see_schema_changes() {
-    let redis = Redis::start().await;
-    let valkey = redis.settings();
+    let server = ValkeyServer::start().await;
+    let valkey = server.settings();
     let mut opts = test_options();
     opts.valkey = Some(valkey.clone());
     let env = Env::with_options(opts).await;
@@ -537,13 +537,13 @@ async fn two_mcp_nodes_share_budgets_and_see_schema_changes() {
 /// flight completes before the server returns.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stopping_mcp_node_finishes_its_in_flight_calls() {
-    let redis = Redis::start().await;
+    let server = ValkeyServer::start().await;
     let env = Env::new().await;
     env.collection("post", json!([{"name": "title", "type": "string"}]))
         .await;
     let cap = admin_role(&env).await;
     let (_, bot) = agent(&env, json!({"name": "bot", "cap_role_id": cap})).await;
-    let pod = Pod::mcp(&env.db, "mcp-a", redis.settings()).await;
+    let pod = Pod::mcp(&env.db, "mcp-a", server.settings()).await;
 
     // Hold the call inside the database with a table lock.
     let url = env.db.url();
@@ -1184,8 +1184,8 @@ async fn login_throttle_sessions_and_permissions_hold_across_two_api_nodes() {
     let _ = b.shutdown(Duration::from_secs(5)).await;
     env.cleanup().await;
 
-    let redis = Redis::start().await;
-    let (env, b) = two_api_nodes(Some(redis.settings())).await;
+    let server = ValkeyServer::start().await;
+    let (env, b) = two_api_nodes(Some(server.settings())).await;
     let a = &env.node;
     let connected = wait_until(Duration::from_secs(5), || async {
         b.budgets()
@@ -1300,8 +1300,8 @@ async fn the_throttle_per_address_is_shared_and_counts_on_its_own() {
     use contentera_auth::{LoginLimiter, ThrottleConfig};
     use contentera_server::{cluster::ValkeyLoginThrottle, valkey::Valkey};
 
-    let redis = Redis::start().await;
-    let settings = redis.settings();
+    let server = ValkeyServer::start().await;
+    let settings = server.settings();
     let node = || {
         let valkey = std::sync::Arc::new(Valkey::connect(&settings).unwrap());
         let cfg = |free_failures| ThrottleConfig {

@@ -2,20 +2,20 @@
 #
 # Usage (from the repository root):
 #   docker compose -f infra/docker-compose.yml up -d --wait            # postgres only
-#   docker compose -f infra/docker-compose.yml --profile app up -d --build --wait   # postgres + the Contentera server image
-#   docker compose -f infra/docker-compose.yml --profile bus up -d --wait           # + NATS and Valkey (not used yet)
+#   docker compose -f infra/docker-compose.yml --profile app up -d --build --wait   # postgres, Valkey + the Contentera server image
+#   docker compose -f infra/docker-compose.yml --profile bus up -d --wait           # + NATS and Valkey
 #   docker compose -f infra/docker-compose.yml down                  # stop (keeps volumes)
 #   docker compose -f infra/docker-compose.yml down -v               # stop and DELETE volumes
 #
 # The `just dev-up` / `just dev-down` recipes wrap these commands.
 #
 # Profiles:
-#   (none)  postgres: the only backing service the server uses today.
+#   (none)  postgres: the only backing service the server needs.
 #   app     the Contentera server built from infra/Dockerfile (not needed when running
-#           the server on the host). Includes the admin on port 8081.
-#   bus     NATS JetStream and Valkey (plus nats-box, a shell with the `nats` CLI). The server does not connect to them yet (they are
-#           planned for the split deployment, ADR-004); start them only if you are
-#           working on that.
+#           the server on the host). Includes the admin on port 8081. Valkey runs with it and
+#           holds agent budgets, the login throttle and revoked sessions.
+#   bus     NATS JetStream and Valkey (plus nats-box, a shell with the `nats` CLI), for a server
+#           on the host or several nodes: set CONTENTERA_VALKEY_URL and CONTENTERA_NATS_URL there.
 #
 # SECURITY: credentials below are DEVELOPMENT DEFAULTS ONLY. Every published port is
 # bound to 127.0.0.1. Never reuse these values outside a local machine. The `app` service runs in
@@ -66,7 +66,7 @@ services:
       start_period: 5s
 
   valkey:
-    profiles: ["bus"]
+    profiles: ["app", "bus"]
     image: valkey/valkey:8
     restart: unless-stopped
     ports:
@@ -121,10 +121,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      valkey:
+        condition: service_healthy
     # See docs/configuration.md for every variable. The image sets CONTENTERA_BIND=0.0.0.0:8080
     # and has its own HEALTHCHECK on /health.
     environment:
       DATABASE_URL: postgres://${CONTENTERA_PG_USER:-contentera}:${CONTENTERA_PG_PASSWORD:-contentera}@postgres:5432/${CONTENTERA_PG_DB:-contentera}
+      # Set it to an empty value to count agent budgets in PostgreSQL instead.
+      CONTENTERA_VALKEY_URL: ${CONTENTERA_VALKEY_URL-valkey://valkey:6379}
       # Empty + CONTENTERA_DEV_INSECURE=1 => a random signing key per start (sessions end on restart).
       # For anything longer lived set a real secret (at least 32 bytes) and CONTENTERA_DEV_INSECURE=0.
       CONTENTERA_JWT_SECRET: ${CONTENTERA_JWT_SECRET:-}

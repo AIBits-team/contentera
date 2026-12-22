@@ -105,7 +105,7 @@ for the admin and the SDK.
 
 | Recipe | What it does |
 | ------ | ------------ |
-| `just dev-up` / `just dev-down` | Start / stop PostgreSQL with docker compose (`just dev-up-bus` adds NATS and Valkey, unused by the server for now; `just dev-up-app` also runs the server image) |
+| `just dev-up` / `just dev-down` | Start / stop PostgreSQL with docker compose (`just dev-up-bus` adds NATS and Valkey for a server on the host; `just dev-up-app` runs the server image with Valkey) |
 | `just dev-pg-start` / `just dev-pg-stop` | Start / stop a local non-docker PostgreSQL cluster |
 | `just run` | Run the server in development mode against the dev database |
 | `just test` | Run Rust tests with cargo-nextest, plus doctests (needs PostgreSQL) |
@@ -129,8 +129,9 @@ for the admin and the SDK.
 | `bench/` | Load and latency harness against a release server and a fresh PostgreSQL ([documentation](https://github.com/AIBits-team/contentera/wiki/Load-harness)) |
 | `conformance/` | Cross-protocol conformance suite: every scenario through REST, GraphQL and SOAP, with a generated report ([conformance/README.md](conformance/README.md)) |
 
-The stack: Rust, PostgreSQL 16, Svelte 5 / SvelteKit (admin, pnpm). NATS JetStream and Valkey
-are part of the design (ADR-004) and the compose file, but the server does not use them yet.
+The stack: Rust, PostgreSQL 16, Svelte 5 / SvelteKit (admin, pnpm). Valkey is optional
+(`CONTENTERA_VALKEY_URL`, set in the Docker stack): agent budgets, the login throttle and revoked
+sessions shared by all nodes. NATS JetStream is optional too (`CONTENTERA_NATS_URL`): change events.
 
 ## Documentation
 
