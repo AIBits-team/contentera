@@ -1006,3 +1006,67 @@ async fn credentials_never_reach_responses_logs_activity_or_errors() {
     }
     env.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tracked_delivery_redirects_count_only_get_and_attribute_the_channel() {
+    use axum::{body::Body, http::Method};
+    let p = Platforms::start().await;
+    let env = Env::with_options(p.options_with(true, |c| {
+        c.tracking_base = Some("https://cms.example/api".into())
+    }))
+    .await;
+    let channels = connect_all(&env, &p).await;
+    let destination = "https://example.com/trips?q=Kyoto#walk";
+    let (status, b) = env
+        .admin
+        .post(
+            "/omni/posts",
+            json!({"body":"Walk","channel_ids":channels,"link":destination,"approve":true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{b}");
+    let post = &b["data"]["id"];
+    let sent = wait_until(Duration::from_secs(12), || async {
+        let (_, report) = env.admin.get("/omni/clicks").await;
+        report["data"]["report"]["links"] == 3
+    })
+    .await;
+    assert!(sent.is_some());
+    let text = p.tg.messages()[0].text.clone().unwrap();
+    let path = text
+        .strip_prefix("Walk\n\nhttps://cms.example/api")
+        .unwrap();
+    assert!(path.starts_with("/omni/c/"));
+    for method in [Method::HEAD, Method::GET, Method::GET] {
+        let r = env
+            .anon
+            .request(
+                method,
+                &format!("{path}?url=https://other.example"),
+                &[],
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::FOUND);
+        assert_eq!(r.headers["location"], destination);
+        assert_eq!(r.headers["cache-control"], "no-store");
+    }
+    let (_, v) = env.admin.get("/omni/clicks").await;
+    let report = &v["data"]["report"];
+    assert_eq!(report["total"], 2, "{v}");
+    assert_eq!(report["channels"][0]["id"], channels[0]);
+    assert_eq!(report["channels"][0]["clicks"], 2);
+    assert_eq!(report["posts"][0]["id"], *post);
+    assert_eq!(
+        env.anon.get("/omni/clicks").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        env.anon
+            .get("/omni/c/00000000-0000-4000-8000-000000000001")
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    env.cleanup().await;
+}

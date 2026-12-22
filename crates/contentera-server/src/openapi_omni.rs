@@ -43,6 +43,8 @@ pub(super) fn omni_paths(paths: &mut Map<String, Value>) {
     let missing = || ("404", error_response("not found"));
     let t = |name: &str| json!([name]);
 
+    paths.insert("/omni/clicks".into(),json!({"get":{"operationId":"omniClicks","summary":"Lifetime tracked clicks and top posts and channels","tags":t("omni"),"responses":resp(vec![("200",ok("Click counts"))])}}));
+    paths.insert("/omni/c/{id}".into(),json!({"get":{"operationId":"omniClickRedirect","security":[],"summary":"Count a link visit and redirect to the approved destination","parameters":[id.clone()],"tags":t("omni"),"responses":{"302":{"description":"Approved link"},"404":error_response("Unknown tracking link")}}}));
     paths.insert(
         "/omni/status".into(),
         json!({ "get": { "operationId": "omniStatus", "summary": "Delivery counts and channels needing attention",

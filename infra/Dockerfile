@@ -38,6 +38,11 @@ RUN npm install -g wrangler@4.54.0 --omit=dev --no-audit --no-fund
 USER node
 
 FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
+# The gateway's libz-ng-sys build needs CMake and a C++ toolchain.
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake g++ make \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/

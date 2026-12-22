@@ -14,6 +14,8 @@ pub const FACEBOOK_API_VERSION: &str = "v25.0";
 
 #[derive(Debug, Clone)]
 pub struct OmniConfig {
+    /// Externally reachable API prefix. Absent keeps original links unchanged.
+    pub tracking_base: Option<String>,
     /// How often an idle worker looks for due deliveries (a `NOTIFY` wakes it earlier).
     pub poll_interval: Duration,
     /// How long a worker owns a delivery in state `sending`; after that the
@@ -53,6 +55,7 @@ pub struct OmniConfig {
 impl Default for OmniConfig {
     fn default() -> Self {
         OmniConfig {
+            tracking_base: None,
             poll_interval: Duration::from_secs(5),
             lease: Duration::from_secs(300),
             concurrency: 4,
@@ -141,7 +144,20 @@ impl OmniSettings {
         let vault = Vault::new(&key, previous.split(',').filter(|s| !s.trim().is_empty()))
             .map_err(|e| format!("CONTENTERA_OMNI_SECRET_KEY: {e}"))?;
         let d = OmniConfig::default();
+        let tracking_base = get("CONTENTERA_OMNI_TRACKING_BASE")
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| {
+                let u = url::Url::parse(v.trim()).map_err(|_|"Invalid CONTENTERA_OMNI_TRACKING_BASE")?;
+                let local = matches!(u.host_str(),Some("localhost"|"127.0.0.1"|"[::1]"));
+                if !(u.scheme()=="https" || (local && u.scheme()=="http"))
+                    || u.host().is_none() || !u.username().is_empty() || u.password().is_some()
+                    || u.query().is_some() || u.fragment().is_some(){
+                    return Err("Tracking base requires HTTPS (HTTP allowed on loopback), no credentials, query or fragment");
+                }
+                Ok(u.as_str().trim_end_matches('/').to_owned())
+            }).transpose()?;
         let config = OmniConfig {
+            tracking_base,
             poll_interval: secs(&get, "CONTENTERA_OMNI_POLL_SECS", d.poll_interval)?,
             lease: secs(&get, "CONTENTERA_OMNI_LEASE_SECS", d.lease)?,
             concurrency: number(&get, "CONTENTERA_OMNI_CONCURRENCY", d.concurrency)?,
@@ -209,6 +225,33 @@ mod tests {
     }
 
     const KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
+    #[test]
+    fn tracking_base_requires_a_secure_public_url_or_loopback() {
+        let settings = |base: &str| {
+            OmniSettings::from_lookup(lookup(&[
+                ("CONTENTERA_OMNI_SECRET_KEY", KEY),
+                ("CONTENTERA_OMNI_TRACKING_BASE", base),
+            ]))
+        };
+        assert_eq!(
+            settings("http://localhost:8081/api/")
+                .unwrap()
+                .unwrap()
+                .config
+                .tracking_base
+                .as_deref(),
+            Some("http://localhost:8081/api")
+        );
+        for base in [
+            "http://public.example",
+            "https://a:b@site.example",
+            "https://site.example?to=other",
+            "javascript:alert(1)",
+        ] {
+            assert!(settings(base).is_err());
+        }
+    }
 
     #[test]
     fn off_without_a_key_and_when_disabled() {

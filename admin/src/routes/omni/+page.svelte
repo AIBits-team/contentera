@@ -126,7 +126,7 @@
     <Channels {access} {channels} refresh={load} />
   {:else if tab === 'compose' && access.channels && (access.create_posts || editing)}
     {#key editing?.id}
-      <Compose {channels} {editing} {submitted} {source} />
+      <Compose trackingBase={status?.tracking_base} {channels} {editing} {submitted} {source} />
     {/key}
   {:else if tab === 'analytics' && access.posts}
     <Analytics {channels} showChannels={access.channels} />

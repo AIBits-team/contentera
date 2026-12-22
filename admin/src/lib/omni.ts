@@ -5,7 +5,11 @@ export type Access = {
   channels: boolean; create_channels: boolean; update_channels: boolean;
   posts: boolean; create_posts: boolean; publish: boolean;
 };
-export type Status = { access: Access; channels_needing_attention: number; custom_http: boolean };
+export type ClickReport = {
+  enabled: boolean;
+  report: {total:number;links:number;channels:{id:string;clicks:number}[];posts:{id:string;label:string;clicks:number}[]};
+};
+export type Status = { tracking_base?:string|null; access: Access; channels_needing_attention: number; custom_http: boolean };
 export type Adapter = { kind: string; max_text: number; max_caption: number; can_delete: boolean };
 export type Channel = {
   adapter?: Adapter;

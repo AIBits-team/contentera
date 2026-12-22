@@ -19,6 +19,7 @@ pub mod adapters;
 pub mod authz;
 pub mod backoff;
 pub mod channel;
+mod clicks;
 pub mod config;
 pub mod error;
 pub mod http;

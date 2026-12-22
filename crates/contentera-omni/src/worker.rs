@@ -231,8 +231,8 @@ impl Omni {
     /// (the lease then recovers the row); platform errors are recorded.
     pub async fn process(&self, c: Claimed) -> Result<()> {
         let post: Option<(Option<String>, String, Option<String>, serde_json::Value)> =
-            sqlx::query_as("SELECT title, body, link, media FROM ochna_omni_posts WHERE id = $1")
-                .bind(c.post_id)
+            sqlx::query_as("SELECT title, body, COALESCE(l.public_url,p.link), media FROM ochna_omni_posts p LEFT JOIN ochna_omni_links l ON l.delivery_id=$2 WHERE p.id=$1")
+                .bind(c.post_id).bind(c.delivery_id)
                 .fetch_optional(&self.pool)
                 .await?;
         let Some((title, body, link, media)) = post else {
