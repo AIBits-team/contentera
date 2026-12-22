@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     tone?: 'info' | 'ok' | 'warn' | 'danger';
@@ -19,6 +20,7 @@
 
   let { tone = 'info', title, ondismiss, actions, flush = false, children, testid }: Props = $props();
   const urgent = $derived(tone === 'danger' || tone === 'warn');
+  const GLYPH = { info: 'info', ok: 'check-circle', warn: 'warning', danger: 'x-circle' } as const;
 </script>
 
 <div
@@ -27,13 +29,14 @@
   role={urgent ? 'alert' : 'status'}
   data-testid={testid}
 >
+  <span class="glyph"><Icon name={GLYPH[tone]} /></span>
   <div class="content">
     {#if title}<p class="title">{title}</p>{/if}
     {@render children?.()}
   </div>
   {#if actions}<div class="alert-actions">{@render actions()}</div>{/if}
   {#if ondismiss}
-    <button type="button" class="close" aria-label="Dismiss" onclick={ondismiss}>×</button>
+    <button type="button" class="close" aria-label="Dismiss" onclick={ondismiss}><Icon name="close" size={16} /></button>
   {/if}
 </div>
 
@@ -46,6 +49,10 @@
   }
   .alert.flush {
     margin: 0;
+  }
+  .glyph {
+    padding-top: 1px;
+    --icon-accent: currentColor;
   }
   .content {
     flex: 1;
@@ -71,9 +78,12 @@
     background: none;
     border: 0;
     color: inherit;
-    padding: 0 var(--space-1);
-    font-size: var(--text-lg);
-    line-height: 1;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    min-height: 32px;
+    margin: -4px -8px -4px 0;
+    padding: 0;
   }
   .close:hover:not(:disabled) {
     background: none;

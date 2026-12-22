@@ -180,7 +180,7 @@
   .tabs button.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--accent-contrast);
+    color: var(--accent-on);
     font-weight: 600;
   }
   .mono {

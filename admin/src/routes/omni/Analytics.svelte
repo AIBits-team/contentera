@@ -107,7 +107,7 @@
   }
   .charts {
     display: grid;
-    gap: 18px;
+    gap: var(--panel-gap);
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   }
   section {
@@ -123,7 +123,7 @@
     border-radius: 12px;
   }
   i {
-    background: var(--accent);
+    background: var(--chart-1);
     height: 10px;
     border-radius: 12px;
   }
@@ -131,17 +131,21 @@
     text-transform: uppercase;
   }
   .clicks {
-    margin-bottom: 24px;
+    margin-bottom: var(--panel-gap);
   }
   .clicks strong {
-    font-size: 42px;
-    letter-spacing: -0.04em;
+    font-size: 40px;
+    line-height: 1;
+    letter-spacing: var(--tracking-heading);
+    font-variant-numeric: tabular-nums;
   }
   .clicks header span {
-    color: var(--accent);
+    color: var(--link);
     background: var(--selected);
-    border-radius: 22px;
-    padding: 6px 14px;
+    border-radius: 24px;
+    padding: 5px 10px;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
   }
   .clicks .charts {
     display: grid;

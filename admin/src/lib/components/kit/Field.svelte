@@ -52,7 +52,7 @@
 <style>
   .field {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-2);
   }
   .req {
     color: var(--danger-fg);

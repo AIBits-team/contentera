@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import { plain } from '#lib/studio/content.ts';
   import ArticlePreview from '#lib/components/ArticlePreview.svelte';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
@@ -312,7 +313,7 @@
   <div class="toolbar" role="search">
     <label class="search">
       <span class="visually-hidden">Search text fields</span>
-      <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <Icon name="search" />
       <input
         type="search"
         placeholder={articles ? 'Search articles…' : 'Search '+colLabel(name)+'…'}
@@ -454,7 +455,7 @@
               <td data-col={c} class:mono={typeOf.get(c) === 'uuid'} class:nowrap={typeOf.get(c) === 'timestamp'}>
                 {#if browse && c==='title'}
                   <div class="story">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h5"/></svg>
+                    <span class="avatar"><Icon name="articles" size={18} /></span>
                     <div>
                       <a href={editLink(row.id)}>{row.title || 'Untitled article'}</a>
                       {#if excerpt(row)}<small>{excerpt(row)}</small>{/if}
@@ -529,49 +530,44 @@
 
 <style>
   .statuses,.views,.results { display:flex; gap:5px; align-items:center; flex-wrap:wrap }
-  .statuses { border-bottom:1px solid var(--border); margin:0 0 20px }
-  .statuses button { background:none; border:none; border-bottom:3px solid transparent; border-radius:0; padding:12px 14px; color:var(--text-muted) }
-  .statuses button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600 }
-  .views { background:var(--surface-2); padding:4px; border-radius:12px }
-  .views button { border:0; background:transparent; padding:7px 13px; border-radius:9px }
-  .views button[aria-pressed=true] { background:var(--surface); color:var(--accent); box-shadow:var(--shadow) }
+  .statuses { margin:0 0 var(--space-4) }
+  .statuses button[aria-pressed=true] { background:var(--selected); border-color:transparent; color:var(--link); font-weight:600 }
+  .views { background:var(--surface-2); padding:3px; border-radius:var(--radius-2) }
+  .views button { border:0; background:transparent; min-height:38px; padding:0 14px; border-radius:9px }
+  .views button[aria-pressed=true] { background:var(--surface); color:var(--link); box-shadow:0 1px 4px rgb(0 0 0 / 0.13) }
   .results { margin:12px 0; gap:16px; overflow-wrap:anywhere; font-size:var(--text-sm) }
   .search { position:relative }
-  .search svg { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none }
-  svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
-  .toolbar .search input[type=search][data-testid] { padding:12px 14px 12px 42px; border-radius:12px }
-  .toolbar > button,.toolbar > select { height:44px; border-radius:10px }
-  .browse { border-radius:16px; box-shadow:var(--shadow) }
-  .browse table.data td { padding-block:17px }
-  .browse th { padding-block:14px; background:var(--surface-2) }
-  .browse th button::first-letter,.badge::first-letter { text-transform:uppercase }
+  .search :global(svg) { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none }
+  .toolbar .search input[type=search][data-testid] { padding:0 14px 0 44px; border-color:var(--border-soft) }
+  .browse table.data td { padding-block:14px }
+  .browse th button::first-letter { text-transform:uppercase }
   .browse td[data-col=title] { width:55%; min-width:14rem }
   .story { display:flex; align-items:center; gap:15px }
-  .story svg { background:color-mix(in srgb,var(--accent) 10%,transparent); color:var(--accent); width:40px; height:44px; flex:none; padding:9px; border-radius:11px }
+  .avatar { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:50%; background:var(--selected); color:var(--link) }
   .story div { min-width:0 }
-  .story a { text-decoration:none; color:var(--text); font-weight:650; font-size:1.03rem; overflow-wrap:anywhere }
-  .story a:hover { color:var(--accent) }
+  .story a { text-decoration:none; color:var(--text); font-weight:var(--weight-medium); overflow-wrap:anywhere }
+  .story a:hover { color:var(--link) }
   .story small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px }
   .story small,time,.peek { color:var(--text-muted); font-size:var(--text-sm) }
-  .peek { border:0; background:transparent; padding:8px }
-  .browse .row-actions a { text-decoration:none; display:inline-block; padding:7px 14px; border:1px solid var(--border); border-radius:9px; margin-left:6px; font-weight:600 }
-  .badge { display:inline-block; font-size:var(--text-sm); font-weight:600; padding:4px 10px; border-radius:30px; background:var(--surface-2) }
+  .peek { border-color:transparent; background:transparent; min-height:36px; padding:0 12px }
+  .browse .row-actions a { display:inline-flex; align-items:center; min-height:36px; margin-left:6px; padding:0 14px; border-radius:30px; background:var(--selected); color:var(--link); font-size:var(--text-sm); font-weight:500; text-decoration:none }
+  .badge { display:inline-block; font-size:var(--text-xs); font-weight:var(--weight-medium); line-height:1.2; padding:5px 10px; border-radius:24px; background:var(--surface-2) }
+  .badge::first-letter { text-transform:uppercase }
   .badge[data-status=published] { background:var(--ok-bg); color:var(--ok-fg) }
-  .badge[data-status=draft] { background:var(--warn-bg); color:var(--warn-fg) }
+  
   .checked { background:var(--info-bg) }
   @media(max-width:76rem) {
     .browse table,.browse tbody { display:block }
     .browse thead { display:none }
-    .browse tbody tr { display:flex; flex-wrap:wrap; align-items:center; padding:12px; border-bottom:1px solid var(--border) }
+    .browse tbody tr { display:flex; flex-wrap:wrap; align-items:center; padding:12px; border-bottom:1px solid var(--border-soft) }
     .browse table.data td { border:0; padding:6px; max-width:100% }
     .browse td[data-col=title] { flex:1 1 calc(100% - 44px); min-width:0 }
     .browse td[data-col=views]::after { content:' views' }
     .browse td.row-actions { margin-left:auto }
-    .story svg { display:none }
+    .avatar { display:none }
     .toolbar .search { flex-basis:100% }
     .toolbar > select { min-width:0; max-width:52%; flex:1 1 8rem }
     .toolbar .views { margin-left:auto }
-    .statuses button { padding:10px 7px; font-size:var(--text-sm) }
   }
 
   .toolbar {
@@ -598,10 +594,13 @@
   .columns summary {
     cursor: pointer;
     list-style: none;
-    padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-1);
+    min-height: var(--hit-min);
+    padding: 11px var(--space-4);
+    border: 1px solid var(--border-soft);
+    border-radius: 30px;
     background: var(--surface);
+    font-size: var(--text-control);
+    font-weight: 500;
   }
   .columns summary::-webkit-details-marker {
     display: none;
@@ -613,9 +612,9 @@
     margin-top: var(--space-1);
     padding: var(--space-3);
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-soft);
     border-radius: var(--radius-2);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-raised);
     min-width: 12rem;
     max-height: 20rem;
     overflow: auto;
@@ -651,11 +650,11 @@
     margin-bottom: var(--space-3);
     background: var(--info-bg);
     color: var(--info-fg);
-    border-radius: var(--radius-1);
+    border-radius: var(--radius-2);
   }
   .danger-outline {
     color: var(--danger-fg);
-    border-color: var(--danger-fg);
+    border-color: var(--border);
   }
   .small-note {
     font-size: var(--text-sm);
@@ -668,6 +667,7 @@
   button.th {
     background: none;
     border: 0;
+    min-height: 0;
     padding: 0;
     font: inherit;
     font-weight: 600;
@@ -708,18 +708,6 @@
     flex-wrap: wrap;
     margin-top: var(--space-3);
   }
-.statuses {border:0;gap:6px;margin-bottom:14px}
-.statuses button {border:0;border-radius:24px;background:var(--surface)}
-.statuses button[aria-pressed=true] {color:white;background:var(--primary-blue)}
-.toolbar[role=search] {background:var(--surface);border:1px solid var(--border-soft);padding:14px;border-radius:18px}
-.browse.table-wrap {border-color:var(--border-soft)}
-.browse table.data th {background:var(--surface);color:var(--text-muted)}
-.browse table.data tr:hover td {background:var(--selected)}
-.story svg {border-radius:50%;height:40px}
-.browse .row-actions a {background:var(--selected);color:var(--accent);border-radius:24px;padding:7px 14px;text-decoration:none}
-.browse .story svg{background:var(--selected);width:36px;height:36px}
-.browse.table-wrap table.data td {padding-block:14px}
-.browse.table-wrap table.data td .badge {border-radius:20px;padding:4px 10px}
-.browse .story a{font-size:1rem;letter-spacing:-.015em}
-.toolbar[role=search] .search input[type=search]{background:var(--surface-2);border-color:var(--border-soft)}
+  .toolbar[role=search] { padding:var(--space-4); border-radius:var(--radius-card); background:var(--surface); box-shadow:var(--shadow) }
+  .toolbar[role=search] .search input[type=search] { background:var(--surface-2) }
 </style>

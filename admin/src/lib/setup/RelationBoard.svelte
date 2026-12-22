@@ -2,7 +2,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Collection } from '#lib/api/index.ts';
-  import Icon from './Icon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
   import { connector, layout, type Point } from './board.ts';
   import { LINK_KINDS, newLink, pretty, storedOnOther, type Draft, type Link, type LinkKind } from './draft.ts';
 
@@ -173,7 +173,7 @@
     style:height="{place.card.h}px"
     style:--hue="var(--h-{hue})"
   >
-    <div class="t"><span class="tile"><Icon name={id === ME ? 'doc' : 'db'} /></span><b title={nameOf(id)}>{nameOf(id)}</b></div>
+    <div class="t"><span class="tile"><Icon name={id === ME ? 'articles' : 'data-model'} /></span><b title={nameOf(id)}>{nameOf(id)}</b></div>
     <div class="f">{fields.slice(0, 3).join(' · ') || 'No questions yet'}</div>
     <div class="ft">
       {#if id === ME}<button type="button" class="lnk" onclick={edit}>Edit form →</button>
@@ -191,7 +191,7 @@
       onpointercancel={() => (drag = null)}
       onclick={(e) => {
         if (e.detail === 0) tap(id); // the keyboard; a pointer ends in pointerup
-      }}><Icon name="plus" /></button
+      }}><Icon name="add" /></button
     >
   </div>
 {/snippet}
@@ -251,7 +251,7 @@
         {#each draft.links as l (l.key)}
           <li>
             <button type="button" aria-pressed={selected === String(l.key)} onclick={() => (selected = String(l.key))}>
-              <Icon name={l.outgoing ? 'right' : 'left'} /><span>{pretty(l.other)}</span><em>{l.label.trim() || LINK_KINDS[l.kind]}</em>
+              <Icon name={l.outgoing ? 'chevron-right' : 'chevron-left'} /><span>{pretty(l.other)}</span><em>{l.label.trim() || LINK_KINDS[l.kind]}</em>
             </button>
           </li>
         {/each}
@@ -291,7 +291,7 @@
         {#if problems[link.key]}<p class="err" id="link-err">{problems[link.key]}</p>{/if}
       </div>
       <div class="row">
-        <button type="button" class="btn" onclick={() => drop(link.key)}><Icon name="trash" /> Remove</button>
+        <button type="button" class="btn" onclick={() => drop(link.key)}><Icon name="delete" /> Remove</button>
         <button type="button" class="btn pri" onclick={() => (selected = '')}>Done</button>
       </div>
     </div>

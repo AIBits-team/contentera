@@ -90,7 +90,7 @@
 <style>
   .field {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-2);
     min-width: 0;
   }
   label {
@@ -101,21 +101,17 @@
   }
   .name {
     color: var(--text);
-    font-weight: 600;
+    font-weight: 500;
     font-size: var(--text-md);
   }
   .about { margin:0; font-size:var(--text-sm); color:var(--text-muted); overflow-wrap:anywhere }
   .name::first-letter { text-transform: uppercase }
   .name { overflow-wrap:anywhere }
   .field :is(textarea, input:not([type=checkbox]), select) {
-    padding: 12px 14px;
-    border-radius: 10px;
-    background:var(--bg);
+    padding: 10px 14px;
     line-height:1.65;
     min-width:0;
   }
-  .field :is(textarea,input,select):focus { background:var(--surface); border-color:var(--accent) }
-
   .field textarea { font:inherit; line-height:1.7 }
   .field textarea.mono { font-family:var(--font-mono) }
   .req {
@@ -143,7 +139,7 @@
     scroll-margin-top: 90px;
   }
   .field.heading input[type=text]:focus, .field:is(.intro,.body) textarea:focus {
-    outline: 2px solid color-mix(in srgb,var(--accent) 45%,transparent);
+    outline: 2px solid color-mix(in srgb,var(--focus) 45%,transparent);
     outline-offset: 6px;
   }
   .field.heading input[type=text] {
@@ -151,16 +147,16 @@
     min-width:0;
     min-height: 1.5em;
     font-size: clamp(1.65rem,3vw,2.4rem);
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -.04em;
     line-height: 1.2;
     resize: none;
   }
   .field.intro textarea { color:var(--text-muted); font-size:1.15rem; line-height:1.6; min-height:3.6em }
-  .field.body { padding-top:24px; border-top:1px solid var(--border) }
+  .field.body { padding-top:24px; border-top:1px solid var(--border-soft) }
   .field.body textarea { min-height:15rem }
-  .field:is(.heading,.intro,.body) .name { color:var(--text-muted); font-size:.82rem }
-  .field:is(.heading,.intro,.body):focus-within .name { color:var(--accent) }
+  .field:is(.heading,.intro,.body) .name { color:var(--text-muted); font-size:var(--text-sm) }
+  .field:is(.heading,.intro,.body):focus-within .name { color:var(--link) }
   .field .req { font-size:.75rem; font-weight:500; background:none; border:0; color:var(--text-muted); padding:0 }
   .field .req::before { content:'· '; }
   .field textarea::placeholder { color:var(--text-muted); opacity:.85 }

@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     open: boolean;
@@ -48,7 +49,7 @@
   <div class="head">
     <h2 id="{uid}-title">{title}</h2>
     {#if !hideClose}
-      <button type="button" class="close" aria-label="Close" onclick={onclose}>×</button>
+      <button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>
     {/if}
   </div>
   <div class="body">
@@ -62,42 +63,51 @@
 <style>
   dialog {
     width: 100%;
+    max-height: 90dvh;
+    overflow: auto;
     padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
+    border: 0;
+    border-radius: var(--radius-dialog);
     background: var(--surface);
     color: var(--text);
-    box-shadow: var(--shadow);
+    font-size: var(--text-md);
+    box-shadow: var(--shadow-raised);
   }
   dialog.sm {
     max-width: min(24rem, calc(100vw - 2rem));
   }
   dialog.md {
-    max-width: min(32rem, calc(100vw - 2rem));
+    max-width: min(32.5rem, calc(100vw - 2rem));
   }
   dialog.lg {
     max-width: min(48rem, calc(100vw - 2rem));
   }
   dialog::backdrop {
     background: var(--backdrop);
+    backdrop-filter: blur(5px);
   }
   .head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--space-3);
     padding: var(--space-5) var(--space-5) 0;
+    margin-bottom: var(--space-4);
   }
   .head h2 {
     flex: 1;
-    margin: 0 0 var(--space-3);
+    margin: 0;
   }
   .close {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--hit-min);
+    height: var(--hit-min);
+    margin: -8px -8px -8px 0;
+    padding: 0;
     border: 0;
+    border-radius: 50%;
     background: none;
-    padding: 0 var(--space-1);
-    font-size: var(--text-lg);
-    line-height: 1;
-    color: var(--text-muted);
   }
   .body {
     padding: 0 var(--space-5) var(--space-3);
@@ -105,46 +115,16 @@
   .body :global(p) {
     margin: 0 0 var(--space-3);
   }
-  .footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-5) var(--space-4);
-  }
-  dialog {
-    border-radius: 22px;
-    border: 1px solid var(--border-soft);
-    box-shadow: 0 24px 80px #0003;
-    max-height: 90dvh;
-    overflow: auto;
-  }
-  dialog::backdrop {
-    background: rgb(0 0 0 / 0.36);
-    backdrop-filter: blur(4px);
-  }
-  .head {
-    align-items: center;
-    margin-bottom: 18px;
-  }
-  .head h2 {
-    margin: 0;
-    font-size: 20px;
-    letter-spacing: -0.035em;
-  }
-  .head .close {
-    border-radius: 50%;
-    background: var(--surface-2);
-    width: 32px;
-    height: 32px;
-    flex: none;
-    color: var(--text);
-  }
-  .body :global(input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'])),
+  .body :global(input),
   .body :global(select),
   .body :global(textarea) {
-    background: var(--surface-2);
-    border-color: var(--border-soft);
-    border-radius: 10px;
     max-width: 100%;
+  }
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-5) var(--space-5);
   }
 </style>

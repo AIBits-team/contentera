@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { onMount } from 'svelte';
   import { api, ApiError, describeError, isMock } from '#lib/api/index.ts';
@@ -208,7 +209,7 @@
                 <label>Source<select aria-label={'Source ' + (i+1)} bind:value={row.source}>
                   {#each Object.entries(sources) as [key, label] (key)}<option value={key}>{label}</option>{/each}
                 </select></label>
-                <button type="button" class="remove" aria-label={'Remove field ' + (i+1)} disabled={rows.length===1} onclick={() => {rows.splice(i,1);changed();}}>×</button>
+                <button type="button" class="remove" aria-label={'Remove field ' + (i+1)} disabled={rows.length===1} onclick={() => {rows.splice(i,1);changed();}}><Icon name="close" size={16} /></button>
               </div>
               {#if row.source === 'literal'}
                 <label>Fixed text<input required={imported} bind:value={row.literal} /></label>
@@ -277,28 +278,29 @@
   .heading, .actions { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap }
   .heading { margin-bottom:1.3rem; overflow-wrap:anywhere }
   .heading h1,.heading h2,p { margin:0 }
-  .eyebrow { color:var(--accent); font-weight:700; font-size:var(--text-sm); margin-bottom:.3rem }
+  .eyebrow { color:var(--link); font-weight:600; font-size:var(--text-sm); margin-bottom:.3rem }
   fieldset { border:0; padding:0; margin:0; min-width:0 }
-  .columns { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(19rem,1fr); gap:1.25rem; align-items:start }
-  .stack { display:grid; gap:1rem; min-width:0 }
-  section { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-2); padding:1.25rem; min-width:0 }
-  h2 { font-size:1.05rem; display:flex; align-items:center; gap:.65rem }
-  h2 span { background:var(--surface-2); display:grid; place-items:center; border-radius:50%; width:1.6rem;height:1.6rem; font-size:.82rem }
-  label { display:grid; gap:.3rem; min-width:0; margin-top:.8rem; font-weight:600 }
-  input,select { width:100%; color:var(--text); font-size:var(--text-md); font-weight:400 }
+  .columns { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(19rem,1fr); gap:var(--panel-gap); align-items:start }
+  .stack { display:grid; gap:var(--panel-gap); min-width:0 }
+  section { background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow); padding:var(--space-5); min-width:0 }
+  h2 { display:flex; align-items:center; gap:.65rem }
+  h2 span { background:var(--surface-2); display:grid; place-items:center; border-radius:50%; width:1.6rem;height:1.6rem; font-size:var(--text-sm) }
+  label { display:grid; gap:.3rem; min-width:0; margin-top:.8rem }
+  input,select { width:100%; color:var(--text); font-weight:400 }
   .auth,.mapping,.endpoint { display:grid; gap:.65rem; align-items:end; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .mapping { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto }
   .endpoint { grid-template-columns:auto 1fr; align-items:center; gap:0 }
-  .endpoint b { background:var(--surface-2); color:var(--text); padding:.63rem; border-radius:4px 0 0 4px }
-  .remove { font-size:1.2rem; line-height:1; padding:.55rem .75rem }
+  .endpoint b { background:var(--surface-2); color:var(--text); display:grid; place-items:center; align-self:stretch; padding:0 .75rem; border:1px solid var(--border); border-right:0; border-radius:var(--radius-2) 0 0 var(--radius-2); font-size:var(--text-sm) }
+  .endpoint input { border-radius:0 var(--radius-2) var(--radius-2) 0 }
+  .remove { width:var(--hit-min); padding:0 }
   .link { margin-top:.85rem }
   aside { position:sticky; top:1rem; min-width:0 }
-  pre { background:var(--surface-2); padding:1rem; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:20rem; overflow:auto }
+  pre { background:var(--surface-2); padding:1rem; border-radius:var(--radius-2); white-space:pre-wrap; overflow-wrap:anywhere; max-height:20rem; overflow:auto }
   .hint { font-size:var(--text-sm); color:var(--text-muted); margin-top:.45rem }
   .actions { margin-top:1rem; justify-content:start; gap:.6rem }
   .actions .link { margin:0 }
-  .success { background:var(--ok-bg); color:var(--ok-fg); border-radius:4px; padding:.75rem; margin:1rem 0 }
-  summary { cursor:pointer; color:var(--accent) }
+  .success { background:var(--ok-bg); color:var(--ok-fg); border-radius:var(--radius-2); padding:.75rem; margin:1rem 0 }
+  summary { cursor:pointer; color:var(--link) }
   @media(max-width:1100px){ .columns { grid-template-columns:minmax(0,1fr) } aside {position:static} }
   @media(max-width:560px){ .auth {grid-template-columns:1fr} section {padding:.85rem} .mapping {grid-template-columns:minmax(0,1fr) auto} .mapping label:nth-child(2){grid-row:2} .remove{grid-row:1;grid-column:2} }
 </style>

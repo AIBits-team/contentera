@@ -41,7 +41,7 @@
   <h3>{category}</h3>
   {#each [...checks, ...measured].filter((f) => f.type === category) as finding, i (i)}
     <button onclick={() => open(finding)}>
-      <strong>{site.pages[finding.page].name} {finding.device ?? ''} ↗</strong>{finding.detail}
+      <strong>{site.pages[finding.page].name} {finding.device ?? ''}</strong>{finding.detail}
     </button>
   {:else}<p>No issues detected by these checks.</p>{/each}
 {/each}
@@ -70,7 +70,7 @@
   }
   strong {
     display: block;
-    color: var(--accent);
+    color: var(--link);
   }
   button {
     width: 100%;

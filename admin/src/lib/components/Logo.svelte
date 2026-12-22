@@ -1,10 +1,16 @@
-<!-- The Contentera mark. Every screen uses this one; static/favicon.svg draws the same shape. -->
+<!-- The Contentera mark: an open ring with an accent dot. Every screen uses this one; static/favicon.svg draws the same shape. -->
 <script lang="ts">
   let { size = 30 }: { size?: number } = $props();
 </script>
 
-<svg class="logo" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
-  <path d="M29 9A15 15 0 1 0 29 23L22 19A7 7 0 1 1 22 13Z" /><circle cx="27" cy="16" r="3" />
+<svg class="logo" width={size} height={size} viewBox="192 192 640 640" aria-hidden="true">
+  <path
+    d="M659.8 335.8A230 230 0 1 0 659.8 688.2"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="96"
+    stroke-linecap="round"
+  /><circle cx="730" cy="512" r="58" fill="var(--icon-accent)" />
 </svg>
 
 <style>

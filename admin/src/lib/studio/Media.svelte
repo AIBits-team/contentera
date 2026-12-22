@@ -185,7 +185,7 @@
       onclick={() => picker.click()}
       disabled={busy || disabled}
     >
-      <strong>↑ Upload or drop an image</strong>
+      <strong>Upload or drop an image</strong>
       <small>JPG, PNG or WebP · up to 10 MB</small>
     </button>
     {#if full}
@@ -296,8 +296,8 @@
 <style>
   .shelf {
     padding: 18px;
-    border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow);
     background: var(--surface);
     align-self: start;
     min-width: 0;
@@ -312,7 +312,7 @@
   .head button {
     border: 0;
     padding: 4px;
-    color: var(--accent);
+    color: var(--link);
     font-size: var(--text-sm);
   }
   .upload {
@@ -323,7 +323,7 @@
     margin: 16px 0;
     border: 1px dashed var(--accent);
     background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-    color: var(--accent);
+    color: var(--link);
     padding: 20px 8px;
     font-size: 14px;
   }

@@ -76,7 +76,7 @@
 <style>
   header, .endpoint { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); flex-wrap:wrap; }
   h2 { margin:0; font-size:var(--text-lg); }
-  .endpoint { padding:var(--space-3) 0; border-top:1px solid var(--border); }
+  .endpoint { padding:var(--space-3) 0; border-top:1px solid var(--border-soft); }
   .endpoint:last-child { padding-bottom:0; }
   .muted { font-size:var(--text-sm); }
   code { overflow-wrap:anywhere; }

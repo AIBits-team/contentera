@@ -14,7 +14,7 @@
     width: 1.25rem;
     height: 1.25rem;
     border: 2px solid var(--border);
-    border-top-color: var(--accent);
+    border-top-color: var(--link);
     border-radius: 50%;
     animation: spin 800ms linear infinite;
   }

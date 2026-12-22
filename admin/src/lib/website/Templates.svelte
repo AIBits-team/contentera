@@ -109,7 +109,7 @@
     margin: 0 0 8px;
   }
   button[aria-pressed='true'] {
-    color: var(--accent);
+    color: var(--link);
     border-color: var(--accent);
     background: var(--surface-2);
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import { api } from '../api';
   import { entry, repeatable, forms, feeds, nav, type Options, type Entry } from './catalog';
   import type { Block } from './site';
@@ -63,9 +64,9 @@
           >
             Clear image
           </button>{/if}{/if}
-      <button disabled={!i} aria-label="Move entry up" onclick={() => move(i, i - 1)}>↑</button>
+      <button disabled={!i} aria-label="Move entry up" onclick={() => move(i, i - 1)}><Icon name="chevron-up" size={16} /></button>
       <button disabled={i === items.length - 1} aria-label="Move entry down" onclick={() => move(i, i + 1)}>
-        ↓
+        <Icon name="chevron-down" size={16} />
       </button>
       <button onclick={() => patch({ entries: items.filter((_, j) => j !== i) })}>Remove entry</button>
     </details>

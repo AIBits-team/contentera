@@ -4,7 +4,7 @@ export async function websiteFlow(page, shot) {
   const click = (name) => btn(name).first().click();
   await click('Preview setup');
   await click('Create website collection');
-  await click('＋ Start manually');
+  await click('Start manually');
   await click('Open storyboard');
   await btn('Open Home').waitFor();
   const dismiss = btn('Dismiss');
@@ -95,7 +95,7 @@ export async function websiteFlow(page, shot) {
   assert.equal(await size.inputValue(),'31');
   await click('Reset Phone styles');
   await click('Desktop');
-  await click('✦ Ask AI');
+  await click('Ask AI');
   await page.getByLabel('Ask AI',{exact:true}).waitFor();
   await click('Close assistant');
 
@@ -122,7 +122,7 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   await click('Header');
   await click('Header · 2');
-  await click('⚙ Settings');
+  await click('Settings');
   await click('Share across pages');
   await click('Apply shared component');
   await click('Detach');
@@ -131,7 +131,7 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   await click('Signup');
   await click('Signup · 2');
-  await click('⚙ Settings');
+  await click('Settings');
   await page.getByLabel('Response collection').selectOption({label:'articles'});
   await click('Done');
   await page.locator('.canvas input[type=email]').fill('reader@example.com');
@@ -142,7 +142,7 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   await click('Collection list');
   await click('Collection list · 2');
-  await click('⚙ Settings');
+  await click('Settings');
   await page.getByLabel('Title field').waitFor();
   await click('Done');
   await page.getByLabel('Search content').fill('Kyoto');
@@ -160,7 +160,7 @@ export async function websiteFlow(page, shot) {
   await page.getByLabel('Column widths').fill('3 6 3');
   await click('Add grid');
   await btn('Heading').dragTo(page.locator('.grid .cell').nth(2));
-  await click('⚙ Settings');
+  await click('Settings');
   await page.locator('.options input').first().fill('A new day');
   await click('Done');
   await mode.selectOption('C');
@@ -180,7 +180,7 @@ export async function websiteFlow(page, shot) {
   await click('Move grid up');
   await click('Undo');
   await click('Heading · 2');
-  await click('⚙ Settings');
+  await click('Settings');
   await page.getByLabel('Template name').fill('Story heading');
   await click('Save to library');
   await click('Layout');
@@ -214,8 +214,8 @@ export async function websiteFlow(page, shot) {
   await size.fill('29');
   await size.press('Tab');
   await click('Desktop');
-  await click('← Map');
-  await click('▷ Test flow');
+  await click('Map');
+  await click('Test flow');
   for (const label of ['Explore guides', 'Read article', 'Join newsletter', 'Continue']) await click(label + ' →');
   await page.getByRole('heading', { name: 'Thank you', exact: true }).waitFor();
   await click('Exit preview');
@@ -285,14 +285,14 @@ export async function generatorFlow(page, origin) {
     await btn('Open in Studio').click();
     await btn('Open Home').click();
     await page.getByRole('textbox',{name:'Heading 2',exact:true}).fill('A hand-edited headline');
-    await btn('← Map').click();
-    await btn('▷ Test flow').click();
+    await btn('Map').click();
+    await btn('Test flow').click();
     await btn('About →').click();
     await page.getByRole('heading',{name:'Welcome to About'}).waitFor();
     const visitor = page.locator('.visit');
     const originalSize = page.viewportSize();
     await page.setViewportSize({width:390,height:660});
-    for (const action of ['← Back', 'Start over']) {
+    for (const action of ['Back', 'Start over']) {
       await visitor.evaluate(el => el.scrollTop = el.scrollHeight);
       assert.ok(await visitor.evaluate(el => el.scrollTop > 0));
       await btn(action).click();

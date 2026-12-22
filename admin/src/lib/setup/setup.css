@@ -48,7 +48,7 @@
   p {
     margin: 0;
   }
-  .i {
+  .icon {
     width: 20px;
     height: 20px;
     flex: none;
@@ -98,7 +98,7 @@
     border: 0;
     border-radius: 6px;
     background: none;
-    color: var(--accent);
+    color: var(--link);
     font-weight: var(--weight-strong);
     text-decoration: none;
   }
@@ -126,7 +126,7 @@
     background: var(--border-soft);
   }
   .steps li.done + li::before {
-    background: var(--primary-blue);
+    background: var(--accent);
   }
   .steps button,
   .stp {
@@ -153,14 +153,14 @@
     background: var(--surface-2);
     font-size: 13px;
   }
-  .dot .i {
+  .dot .icon {
     width: 14px;
     height: 14px;
     stroke-width: 2.6;
   }
   .steps li:is(.cur, .done) .dot {
-    background: var(--primary-blue);
-    border-color: var(--primary-blue);
+    background: var(--accent);
+    border-color: var(--accent);
     color: white;
   }
 
@@ -183,7 +183,7 @@
     font-weight: var(--weight-strong);
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--accent);
+    color: var(--link);
   }
   .sub {
     font-size: 17px;
@@ -208,14 +208,14 @@
     background: var(--surface-2);
   }
   .btn.pri {
-    background: var(--primary-blue);
-    border-color: var(--primary-blue);
+    background: var(--accent);
+    border-color: var(--accent);
     color: white;
   }
   .btn.pri:hover:not(:disabled) {
-    background: #0066cc;
+    background: var(--accent-active);
   }
-  .btn .i {
+  .btn .icon {
     width: 18px;
     height: 18px;
   }
@@ -231,7 +231,7 @@
     border: 0;
     border-radius: 10px;
     background: transparent;
-    color: light-dark(#5c5c61, #b4b4bb);
+    color: var(--text-2);
     font-weight: var(--weight-strong);
   }
   .seg button[aria-pressed='true'] {
@@ -254,7 +254,7 @@
     width: 260px;
     max-width: 100%;
   }
-  .search .i {
+  .search .icon {
     position: absolute;
     left: 12px;
     top: 12px;
@@ -307,7 +307,7 @@
     color: var(--hue);
     background: color-mix(in oklab, var(--hue), transparent 86%);
   }
-  .tile .i {
+  .tile .icon {
     width: 26px;
     height: 26px;
   }
@@ -327,12 +327,12 @@
     display: grid;
     color: var(--text-muted);
   }
-  .tpl .go .i {
+  .tpl .go .icon {
     width: 18px;
     height: 18px;
   }
   .tpl:hover .go {
-    color: var(--accent);
+    color: var(--link);
   }
   .more {
     margin-top: 28px;
@@ -383,7 +383,7 @@
   .err {
     margin-top: 6px;
     font-size: 13px;
-    color: light-dark(#b42318, #ff8a80);
+    color: var(--danger);
   }
   .qh {
     display: flex;
@@ -410,7 +410,7 @@
     padding: 10px;
     border: 1px solid var(--border-soft);
     border-radius: 14px;
-    background: light-dark(#fbfbfd, #28282b);
+    background: var(--surface-warm);
   }
   .q.drag {
     opacity: 0.5;
@@ -494,7 +494,7 @@
     transition: transform var(--duration-fast);
   }
   .sw input:checked {
-    background: var(--primary-blue);
+    background: var(--accent);
   }
   .sw input:checked::after {
     transform: translateX(16px);
@@ -517,7 +517,7 @@
     border: 1px dashed var(--accent);
     border-radius: 14px;
     background: transparent;
-    color: var(--accent);
+    color: var(--link);
     font-weight: var(--weight-strong);
   }
   .add:hover {
@@ -538,7 +538,7 @@
   }
   .chip:hover {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--link);
   }
   .opts {
     display: grid;
@@ -624,7 +624,7 @@
     font-size: 14px;
   }
   .req {
-    color: light-dark(#b42318, #ff8a80);
+    color: var(--danger);
   }
   .rt {
     display: flex;
@@ -681,7 +681,7 @@
     pointer-events: none;
   }
   .ln.cur {
-    stroke: var(--primary-blue);
+    stroke: var(--accent);
     stroke-width: 2.5;
   }
   .ln.sel {
@@ -694,7 +694,7 @@
     cursor: pointer;
   }
   .tmp {
-    stroke: var(--primary-blue);
+    stroke: var(--accent);
     stroke-width: 2.5;
     stroke-dasharray: 6 6;
   }
@@ -713,9 +713,9 @@
     min-width: 0;
   }
   .mcard.me {
-    border-color: var(--primary-blue);
+    border-color: var(--accent);
     box-shadow:
-      0 0 0 4px color-mix(in oklab, var(--primary-blue), transparent 84%),
+      0 0 0 4px color-mix(in oklab, var(--accent), transparent 84%),
       var(--raised);
   }
   .mcard .t {
@@ -729,7 +729,7 @@
     height: 32px;
     border-radius: 9px;
   }
-  .mcard .tile .i {
+  .mcard .tile .icon {
     width: 18px;
     height: 18px;
   }
@@ -766,13 +766,13 @@
     place-items: center;
     border: 2px solid var(--surface);
     border-radius: 50%;
-    background: var(--primary-blue);
+    background: var(--accent);
     color: white;
     cursor: crosshair;
     touch-action: none;
   }
   .plus:hover {
-    background: #0066cc;
+    background: var(--accent-active);
   }
   .plus::before {
     content: '';
@@ -780,13 +780,13 @@
     inset: -8px;
     border-radius: 50%;
   }
-  .plus .i {
+  .plus .icon {
     width: 14px;
     height: 14px;
     stroke-width: 2.6;
   }
   .plus.pending {
-    box-shadow: 0 0 0 5px color-mix(in oklab, var(--primary-blue), transparent 60%);
+    box-shadow: 0 0 0 5px color-mix(in oklab, var(--accent), transparent 60%);
   }
   .elab {
     position: absolute;
@@ -801,11 +801,11 @@
   }
   .elab.cur {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--link);
   }
   .elab.sel {
-    background: var(--primary-blue);
-    border-color: var(--primary-blue);
+    background: var(--accent);
+    border-color: var(--accent);
     color: white;
   }
   .hint {
@@ -832,14 +832,14 @@
     padding: 10px 12px;
     border: 1px solid var(--border-soft);
     border-radius: 12px;
-    background: light-dark(#fbfbfd, #28282b);
+    background: var(--surface-warm);
     text-align: left;
   }
   .cl button[aria-pressed='true'] {
     border-color: var(--accent);
     background: var(--selected);
   }
-  .cl .i {
+  .cl .icon {
     width: 16px;
     height: 16px;
   }
@@ -951,10 +951,10 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: var(--primary-blue);
+    background: var(--accent);
     color: white;
   }
-  .fin .ok .i {
+  .fin .ok .icon {
     width: 34px;
     height: 34px;
     stroke-width: 2.4;
@@ -1003,7 +1003,7 @@
   }
   .bar-err {
     padding-bottom: 0;
-    color: light-dark(#b42318, #ff8a80);
+    color: var(--danger);
     overflow-wrap: anywhere;
   }
   .toast {

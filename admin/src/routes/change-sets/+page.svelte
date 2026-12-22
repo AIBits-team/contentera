@@ -211,12 +211,9 @@
     font-size: var(--text-sm);
   }
 .queue {display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
-.queue button {border:0;border-radius:24px;background:var(--surface)}
-.queue button[aria-pressed=true] {background:var(--primary-blue);color:white}
-.filters {background:var(--surface);padding:18px;border-radius:18px;border:1px solid var(--border-soft)}
-.table-wrap {border-radius:18px;box-shadow:var(--shadow)}
+.queue button[aria-pressed=true] {background:var(--selected);border-color:transparent;color:var(--link);font-weight:600}
+.filters {background:var(--surface);padding:var(--space-4) var(--space-5);border-radius:var(--radius-card);box-shadow:var(--shadow)}
 table.data td {padding-block:18px}
-td a {color:var(--text);text-decoration:none}
-td a:hover {color:var(--accent)}
-tr[data-status=proposed] td:first-child {border-left:4px solid var(--accent)}
+td a {color:var(--text);font-weight:var(--weight-medium);text-decoration:none}
+td a:hover {color:var(--link)}
 </style>

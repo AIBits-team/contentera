@@ -1,5 +1,7 @@
 /** Navigation helpers (pure). */
 
+import type { IconName } from '#lib/components/icons.ts';
+
 export const LOGIN_PATH = '/login';
 export const HOME_PATH = '/home';
 
@@ -44,12 +46,10 @@ export function portalForPath(path: string): Portal {
   return 'user';
 }
 
-export type NavIconName = 'home' | 'spark' | 'doc' | 'send' | 'check' | 'db' | 'plus' | 'bot' | 'shield' | 'user' | 'key' | 'book' | 'calendar' | 'chart' | 'screen' | 'pulse' | 'list';
-
 export interface NavLink {
   href: string;
   label: string;
-  icon: NavIconName;
+  icon: IconName;
 }
 
 export interface NavGroup {
@@ -65,55 +65,55 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
       title: '',
       links: [
         { href: USER_HOME, label: 'Home', icon: 'home' },
-        { href: '/agent', label: 'Assistant', icon: 'spark' },
-        { href: '/change-sets', label: 'Reviews', icon: 'check' }
+        { href: '/agent', label: 'Assistant', icon: 'assistant' },
+        { href: '/change-sets', label: 'Reviews', icon: 'reviews' }
       ]
     }
   ],
   after: [
     { title: 'Publishing', links: [
-      {href:'/omni?view=compose',label:'Compose',icon:'send'},
-      {href:'/omni?view=schedule',label:'Schedule',icon:'calendar'},
-      {href:'/omni?view=analytics',label:'Analytics',icon:'chart'}
+      {href:'/omni?view=compose',label:'Compose',icon:'compose'},
+      {href:'/omni?view=schedule',label:'Schedule',icon:'schedule'},
+      {href:'/omni?view=analytics',label:'Analytics',icon:'analytics'}
     ] },
-    { title: 'Channels', links: [{ href: '/omni', label: 'Omni', icon: 'send' }, { href: '/integrations', label: 'Integrations', icon: 'send' }] },
+    { title: 'Channels', links: [{ href: '/omni', label: 'Omni', icon: 'publish' }, { href: '/integrations', label: 'Integrations', icon: 'globe' }] },
 
   ]
 };
 
 export const DEVELOPER_GROUPS: NavGroup[] = [
-  { title: '', links: [{ href: DEVELOPER_HOME, label: 'Overview', icon: 'doc' }] },
+  { title: '', links: [{ href: DEVELOPER_HOME, label: 'Overview', icon: 'overview' }] },
   {
     title: 'Monitoring',
     links: [
-      { href: '/developer/health', label: 'Health', icon: 'pulse' },
-      { href: '/developer/logs', label: 'Logs', icon: 'list' },
-      { href: '/developer/metrics', label: 'Metrics', icon: 'chart' }
+      { href: '/developer/health', label: 'Health', icon: 'check-circle' },
+      { href: '/developer/logs', label: 'Logs', icon: 'field-choice' },
+      { href: '/developer/metrics', label: 'Metrics', icon: 'analytics' }
     ]
   },
   {
     title: 'Build',
     links: [
-      { href: '/', label: 'Data model', icon: 'db' },
-      { href: '/collections/new', label: 'New collection', icon: 'plus' }
+      { href: '/', label: 'Data model', icon: 'data-model' },
+      { href: '/collections/new', label: 'New collection', icon: 'add' }
     ]
   },
   {
     title: 'Agents and MCP',
     links: [
-      { href: '/agents', label: 'Agents', icon: 'bot' },
-      { href: '/developer/mcp', label: 'MCP servers', icon: 'db' },
-      { href: '/developer/evals', label: 'Evals', icon: 'check' }
+      { href: '/agents', label: 'Agents', icon: 'agents' },
+      { href: '/developer/mcp', label: 'MCP servers', icon: 'connect' },
+      { href: '/developer/evals', label: 'Evals', icon: 'star' }
     ]
   },
   {
     title: 'Access',
     links: [
-      { href: '/roles', label: 'Roles & permissions', icon: 'shield' },
+      { href: '/roles', label: 'Roles & permissions', icon: 'settings' },
       { href: '/users', label: 'Users', icon: 'user' },
-      { href: '/developer/secrets', label: 'Secrets', icon: 'key' },
-      { href: '/tokens', label: 'API tokens', icon: 'key' }
+      { href: '/developer/secrets', label: 'Secrets', icon: 'lock' },
+      { href: '/tokens', label: 'API tokens', icon: 'link' }
     ]
   },
-  { title: 'Help', links: [{ href: '/kit', label: 'Component kit', icon: 'book' }] }
+  { title: 'Help', links: [{ href: '/kit', label: 'Component kit', icon: 'template' }] }
 ];

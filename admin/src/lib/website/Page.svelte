@@ -456,15 +456,15 @@
     touch-action: none;
     width: 16px;
     padding: 4px 0;
-    background: #5844d9;
+    background: var(--accent);
     color: white;
     border: none;
     border-radius: 6px;
   }
   .grip:hover,
   .grip:focus-visible {
-    background: #282154;
-    box-shadow: 0 0 0 3px #907afc55;
+    background: var(--accent-active);
+    box-shadow: 0 0 0 3px var(--selected);
   }
   .slot {
     max-width: 100%;
@@ -480,7 +480,7 @@
   }
   .editing .cell {
     position: relative;
-    outline: 1px dashed #a69ae7;
+    outline: 1px dashed var(--chart-2);
     outline-offset: -1px;
     padding: 5px;
     gap: 0;
@@ -490,8 +490,8 @@
   }
   .slot,
   .end {
-    background: #f1efff;
-    color: #4832ad;
+    background: var(--selected);
+    color: var(--link);
     font-size: 11px;
     padding: 5px;
     border: none;
@@ -502,14 +502,14 @@
   }
   .chosen > .slot,
   .over {
-    background: #5b44cb;
+    background: var(--accent);
     color: white;
   }
   section + .line {
     height: var(--gap);
   }
   .before {
-    box-shadow: inset 0 5px #6244ff;
+    box-shadow: inset 0 5px var(--accent);
   }
   .line {
     height: 5px;
@@ -612,7 +612,7 @@
     object-position: center var(--focus);
   }
   .active {
-    outline: 3px solid #8265fa;
+    outline: 3px solid var(--accent);
     outline-offset: -3px;
   }
   .selector {
@@ -620,7 +620,7 @@
     left: 0;
     top: 0;
     padding: 4px 9px;
-    background: #5844d9;
+    background: var(--accent);
     color: white;
     border: 0;
     font-size: 11px;
@@ -641,7 +641,7 @@
     font-size: clamp(14px, 1.65cqw, 18px);
   }
   [contenteditable]:hover {
-    outline: 1px dashed #907afc;
+    outline: 1px dashed var(--accent);
   }
   .copy[contenteditable]:empty:before {
     content: 'Add text…';
@@ -720,7 +720,7 @@
     white-space: nowrap;
   }
   .clean .cell.chosen:not(.filled) > .slot {
-    background: #5b44cb;
+    background: var(--accent);
     color: white;
   }
   .clean .filled > .slot,
@@ -738,11 +738,11 @@
     display: none;
   }
   .clean.dragging .cell {
-    outline: 1px dashed #8270fe;
+    outline: 1px dashed var(--accent);
   }
   .clean.dragging .cell.over {
-    outline: 3px solid #7762e3;
-    background: #e7e4ff;
+    outline: 3px solid var(--accent);
+    background: var(--selected);
   }
   .clean.dragging .selector {
     pointer-events: none;
@@ -754,7 +754,7 @@
   .clean .cell:not(.filled) > .slot {
     width: 100%;
     min-height: 48px;
-    border: 1px dashed #a29adf;
+    border: 1px dashed var(--chart-2);
   }
   .clean section {
     padding-top: 0;
@@ -766,21 +766,21 @@
     opacity: 0.32;
   }
   .editing section:hover {
-    outline: 2px solid #9180ff;
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
   .editing section.before {
-    box-shadow: inset 0 5px #6955ea;
+    box-shadow: inset 0 5px var(--accent);
   }
   .editing section.after {
-    box-shadow: inset 0 -5px #6955ea;
+    box-shadow: inset 0 -5px var(--accent);
   }
   .editing section:is(.before, .after)::after {
     content: 'Insert here';
     position: absolute;
     left: 40%;
     color: white;
-    background: #5944ce;
+    background: var(--accent);
     font: 12px system-ui;
     padding: 4px 8px;
     border-radius: 6px;

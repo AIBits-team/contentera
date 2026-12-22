@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import { onMount } from 'svelte';
   import { api, describeError, type Item, type PlanStep } from '#lib/api/index.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
@@ -106,11 +107,11 @@
     }}
   />
 {:else}
-  <header><a href="/home">‹&nbsp;Contentera</a><strong>Website Studio</strong><ThemeToggle /></header>
+  <header><a href="/home"><Icon name="chevron-left" size={18} />Contentera</a><strong>Website Studio</strong><ThemeToggle /></header>
   <div class="start">
     <div class="heading">
       <h1>Website Studio</h1>
-      {#if ready}<button onclick={() => (manual = true)}> ＋ Start manually </button>{/if}
+      {#if ready}<button onclick={() => (manual = true)}><Icon name="add" />Start manually</button>{/if}
     </div>
     {#if error}<p role="alert">{error}</p>
       <button onclick={() => run(list)}>Retry</button>{/if}
@@ -228,9 +229,14 @@
     background: var(--surface);
     border-bottom: 1px solid var(--border-soft);
     padding: 12px 4%;
-    font-size: 14px;
+    font-size: var(--text-control);
+    min-height: 68px;
   }
   header a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--hit-min);
     text-decoration: none;
     color: var(--text);
   }
@@ -243,20 +249,19 @@
     padding: 0 24px 48px;
   }
   h1 {
-    font-size: clamp(30px, 4vw, 40px);
     margin: 0;
-    letter-spacing: -0.04em;
+  }
+  .heading {
+    margin-bottom: var(--space-5);
   }
   .heading input {
     width: min(220px, 100%);
-    border-radius: 12px;
   }
   .card {
     display: flex;
     gap: 16px;
     align-items: end;
     flex-wrap: wrap;
-    padding: 18px;
     margin-bottom: 28px;
   }
   .projects {
@@ -270,13 +275,12 @@
     min-width: 0;
     overflow: hidden;
     background: var(--surface);
-    border: 1px solid var(--border-soft);
-    border-radius: 18px;
+    border-radius: var(--radius-card);
     box-shadow: var(--shadow);
   }
   .tile {
     container-type: inline-size;
-    aspect-ratio: 2;
+    aspect-ratio: 1.85;
     overflow: hidden;
     background: white;
     color: #191919;
@@ -304,9 +308,15 @@
     position: absolute;
     inset: 0;
   }
-  .entry:focus-within,
+  .entry:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .entry {
+    transition: box-shadow var(--duration-normal);
+  }
   .entry:hover {
-    outline: 2px solid var(--accent);
+    box-shadow: var(--shadow-raised);
   }
   .entry small {
     display: block;
@@ -315,9 +325,9 @@
     margin-top: 4px;
   }
   em {
-    font: 500 12px var(--font-sans);
+    font: var(--weight-medium) var(--text-xs) var(--font-sans);
     background: var(--surface-2);
-    border-radius: 30px;
+    border-radius: 24px;
     padding: 5px 10px;
     text-transform: capitalize;
   }
@@ -339,12 +349,5 @@
   }
   .manual button {
     justify-self: start;
-  }
-  .start .heading h1 {
-    font-size: clamp(30px, 3.5vw, 48px);
-    letter-spacing: -0.05em;
-  }
-  .heading button {
-    border-radius: 30px;
   }
 </style>

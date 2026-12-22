@@ -50,10 +50,20 @@
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: var(--space-4);
+    gap: var(--panel-gap);
   }
   .card h2 {
     margin: 0 0 var(--space-1);
+  }
+  .card h2::first-letter {
+    text-transform: uppercase;
+  }
+  .card h2 a {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .card h2 a:hover {
+    color: var(--link);
   }
   .card p {
     margin: 0 0 var(--space-3);

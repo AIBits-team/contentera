@@ -10,11 +10,11 @@
 <style>
   .badge {
     display: inline-block;
-    padding: 0 var(--space-2);
-    border-radius: 999px;
-    font-size: var(--text-sm);
-    font-weight: 600;
-    line-height: 1.6;
+    padding: 5px 10px;
+    border-radius: 24px;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    line-height: 1.2;
     white-space: nowrap;
   }
   .ok {

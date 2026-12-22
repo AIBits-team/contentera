@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import Studio from '#lib/studio/Studio.svelte';
   import Media from '#lib/studio/Media.svelte';
   import Reading from '#lib/studio/Reading.svelte';
@@ -178,8 +179,8 @@
   class:live={studioEnabled && layout==='Live preview' && !preview} onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${collection.name} item` : `Edit ${collection.name} item`}>
   <div class="toolbar">
     <div class="tabs" role="group" aria-label="Entry view">
-      <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>Edit</button>
-      <button type="button" aria-pressed={preview} onclick={()=>preview=true}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
+      <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><Icon name="edit" size={18} />Edit</button>
+      <button type="button" aria-pressed={preview} onclick={()=>preview=true}><Icon name="eye" size={18} />Preview</button>
     </div>
     {#if studioEnabled && !preview}
       <select aria-label="Writing mode" bind:value={layout}>
@@ -299,8 +300,8 @@
   .cover {position:relative}
   .cover:has(img) > button {position:absolute;right:12px;top:12px;background:var(--surface)}
   .cover figure { margin:0 }
-  .cover img { display:block;width:100%;max-height:260px;object-fit:cover;border-radius:14px }
-  .cover button { padding:6px 10px;font-size:14px;color:var(--accent);background:transparent;border:none }
+  .cover img { display:block;width:100%;max-height:260px;object-fit:cover;border-radius:var(--radius-2) }
+  .cover button { color:var(--link);background:transparent;border:none }
 
   .page-grid { display:grid; gap:18px; grid-template-columns:minmax(0,1fr); align-items:start }
   .paper { min-width:0 }
@@ -317,26 +318,25 @@
   }
 
   form { min-width:0; grid-template-columns:minmax(0,1fr); container-type:inline-size }
-  .paper { border:1px solid var(--border); background:var(--surface); border-radius:18px;  box-shadow:var(--shadow) }
+  .paper { background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow) }
   .toolbar,.tabs { display:flex; align-items:center; gap:10px }
   .toolbar { position:sticky; top:0; z-index:2; flex-wrap:wrap; justify-content:space-between; padding:10px 0; background:var(--bg) }
-  .toolbar button { display:inline-flex; align-items:center; gap:7px; border-radius:10px }
-  .toolbar svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round }
+  .toolbar button { display:inline-flex; align-items:center; gap:var(--space-2) }
   .state::before { content:'✓'; color:var(--ok-fg); margin-right:5px }
   .state.dirty::before { content:'●'; color:var(--warn-fg) }
   .metrics { border-top:1px solid var(--border); padding-top:16px; margin-top:20px; font-size:var(--text-sm); color:var(--text-muted) }
   .paper { padding:clamp(20px,4vw,52px); padding-bottom:24px }
-  @container (max-width:380px) { .toolbar svg { display:none } .toolbar button { font-size:.85rem } }
+  @container (max-width:380px) { .toolbar button :global(svg) { display:none } }
 
-  .tabs { padding:4px; gap:2px; border-radius:12px; background:var(--surface-2) }
-  .tabs button { padding:7px 14px; background:transparent; border:0; border-radius:9px; color:var(--text-muted); font-weight:600 }
-  .tabs button[aria-pressed=true] { color:var(--accent); background:var(--surface); box-shadow:var(--shadow) }
+  .tabs { padding:3px; gap:4px; border-radius:var(--radius-2); background:var(--surface-2) }
+  .tabs button { min-height:38px; padding:0 14px; background:transparent; border:0; border-radius:9px }
+  .tabs button[aria-pressed=true] { color:var(--link); background:var(--surface); box-shadow:0 1px 4px rgb(0 0 0 / 0.13) }
   .state,summary { font-size:var(--text-sm); color:var(--text-muted) }
   .state { margin-left:auto }
   summary { cursor:pointer; padding:6px 0 }
   article { overflow-wrap:anywhere; max-width:65ch; margin:auto; width:100% }
-  .kicker { color:var(--accent); text-transform:uppercase; letter-spacing:.12em; font-weight:700; font-size:12px; margin:0 0 14px }
-  h2 { font-size:clamp(1.65rem,3vw,2.35rem); letter-spacing:-.035em }
+  .kicker { color:var(--link); font-weight:600; font-size:var(--text-sm); margin:0 0 14px }
+  h2 { font-size:clamp(1.65rem,3vw,2.35rem); letter-spacing:var(--tracking-heading) }
   .reading { margin-top:20px; line-height:1.75; font-size:1.05rem }
   .reading strong { display:block; font-size:var(--text-sm); color:var(--text-muted) }
   .reading strong::first-letter { text-transform:uppercase }
@@ -377,18 +377,13 @@
   .danger-outline {
     margin-left: auto;
     color: var(--danger-fg);
-    border-color: var(--danger-fg);
+    border-color: var(--border);
   }
 .paper-head {display:flex;align-items:center;gap:12px;color:var(--text-muted);font-size:var(--text-sm);margin-bottom:22px;flex-wrap:wrap}
 .paper-head strong,.paper-head span {text-transform:capitalize;overflow-wrap:anywhere}
-.paper-head span {color:var(--accent);background:var(--selected);padding:4px 12px;border-radius:99px}
+.paper-head span {color:var(--link);background:var(--selected);padding:5px 10px;border-radius:24px;font-size:var(--text-xs)}
 .paper-head small {margin-left:auto}
-form .toolbar {background:var(--surface);padding:10px 14px;border-radius:18px;border:1px solid var(--border-soft);box-shadow:var(--shadow);margin-bottom:16px}
-form .toolbar button.primary {border-radius:99px}
-form .paper {border-color:var(--border-soft);border-radius:22px}
+form .toolbar {gap:var(--space-2);padding:var(--space-2) var(--space-3);margin-bottom:var(--space-4);border-radius:var(--radius-card);background:var(--surface);box-shadow:var(--shadow)}
 form .state {margin-left:auto}
-.paper .fields :global(input:not([type=checkbox],[type=radio],[type=color],[type=range])),.paper .fields :global(textarea){border-radius:12px;border-color:var(--border-soft);background:var(--surface-2)}
-.paper .fields :global(input:focus),.paper .fields :global(textarea:focus){background:var(--surface)}
-.paper-head span{font-weight:600}
-form .toolbar{gap:8px}
+.paper-head span{font-weight:var(--weight-medium)}
 </style>

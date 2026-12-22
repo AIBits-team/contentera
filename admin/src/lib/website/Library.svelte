@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { groups, legacy } from './catalog';
   import { generated, section, parseBlock, kinds, type Block, type Kind } from './site';
@@ -127,7 +128,7 @@
   {#each ['All', 'Favorites', ...Object.keys(groups)] as name (name)}<option>{name}</option>{/each}
 </select>
 <div class="actions">
-  <button onclick={() => open('AI')}>✦ AI</button><button onclick={() => open('JSON')}>JSON</button><button
+  <button onclick={() => open('AI')}><Icon name="spark" size={16} />AI</button><button onclick={() => open('JSON')}>JSON</button><button
     onclick={() => open('Starters')}
   >
     Starters
@@ -150,7 +151,7 @@
         aria-pressed={favorites.includes(kind)}
         onclick={() => star(kind)}
       >
-        {favorites.includes(kind) ? '★' : '☆'}
+        <Icon name="star" size={16} />
       </button>
     </div>
   {:else}<small>No matches in {category}.</small>{/each}
@@ -247,7 +248,10 @@
     border: none;
   }
   .star[aria-pressed='true'] {
-    color: var(--accent);
+    color: var(--link);
+  }
+  .star[aria-pressed='true'] :global(svg) {
+    fill: currentColor;
   }
   .actions {
     display: flex;

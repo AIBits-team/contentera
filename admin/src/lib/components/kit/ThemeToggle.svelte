@@ -1,5 +1,6 @@
 <!-- System / light / dark switch, stored per browser. -->
 <script lang="ts">
+  import Icon from '../Icon.svelte';
   import { THEME_CHOICES, theme, type ThemeChoice } from '#lib/stores/theme.svelte.ts';
 
   const labels: Record<ThemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -7,17 +8,7 @@
 </script>
 
 <span class="theme-toggle" title={labels[theme.choice] + ' theme'}>
-  <svg
-    aria-hidden="true"
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.7"
-  >
-    <path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z" />
-  </svg>
+  <Icon name={theme.choice === 'light' ? 'sun' : 'moon'} />
   <label for="{uid}-theme" class="visually-hidden">Colour theme</label>
   <select
     id="{uid}-theme"
@@ -40,13 +31,13 @@
     display: inline-grid;
     place-items: center;
     position: relative;
-    width: 36px;
-    height: 36px;
+    width: var(--hit-min);
+    height: var(--hit-min);
     flex: none;
     border-radius: 50%;
   }
   .theme-toggle:hover {
-    background: var(--selected);
+    background: var(--border-soft);
   }
   .theme-toggle:focus-within {
     outline: 2px solid var(--focus);

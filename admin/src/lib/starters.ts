@@ -1,11 +1,11 @@
 import type { FieldType } from './api/types';
-import type { SetupIcon } from './setup/Icon.svelte';
+import type { IconName } from './components/icons.ts';
 
 export interface Starter {
   key: string;
   title: string;
   subtitle: string;
-  icon: SetupIcon;
+  icon: IconName;
   hue: 'blue' | 'green' | 'orange' | 'purple' | 'pink' | 'gray';
   /** A name such a collection could have, shown as a hint. */
   example: string;
@@ -20,7 +20,7 @@ export const starters: readonly Starter[] = [
     key: 'articles',
     title: 'Articles',
     subtitle: 'Title, summary and story',
-    icon: 'doc',
+    icon: 'articles',
     hue: 'blue',
     example: 'Blog posts',
     bg: '#eeeaff',
@@ -35,7 +35,7 @@ export const starters: readonly Starter[] = [
     key: 'products',
     title: 'Products',
     subtitle: 'Name, price and description',
-    icon: 'bag',
+    icon: 'alias',
     hue: 'green',
     example: 'Shop items',
     bg: '#dff4eb',
@@ -50,7 +50,7 @@ export const starters: readonly Starter[] = [
     key: 'events',
     title: 'Events',
     subtitle: 'Event name, date and location',
-    icon: 'calendar',
+    icon: 'schedule',
     hue: 'orange',
     example: 'Workshops',
     bg: '#ffebdc',
@@ -65,7 +65,7 @@ export const starters: readonly Starter[] = [
     key: 'team_members',
     title: 'Team members',
     subtitle: 'Name, role and bio',
-    icon: 'person',
+    icon: 'user',
     hue: 'purple',
     example: 'Our team',
     bg: '#e0efff',
@@ -94,7 +94,7 @@ export const starters: readonly Starter[] = [
     key: 'blank',
     title: 'Start from scratch',
     subtitle: 'Choose your own questions',
-    icon: 'plus',
+    icon: 'add',
     hue: 'gray',
     example: 'Recipes',
     bg: '#edeff4',

@@ -15,6 +15,6 @@
 
 <style>
   .description {
-    margin: var(--space-1) 0 0;
+    margin: var(--space-2) 0 0;
   }
 </style>
