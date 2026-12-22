@@ -190,7 +190,7 @@ impl Mastodon {
             .map_err(|e| ChannelError::new(format!("media url {e}")))?;
         let download = self
             .http
-            .send(self.http.get(&media.url), &[&self.token])
+            .download(&media.url, &[&self.token], self.max_media_bytes)
             .await?;
         if !download.is_success() {
             return Err(ChannelError {
@@ -199,13 +199,6 @@ impl Mastodon {
                     "the media could not be downloaded (HTTP {})",
                     download.status
                 ))
-            });
-        }
-        if download.body.len() > self.max_media_bytes {
-            return Err(ChannelError {
-                // Not a platform answer: a status that classifies as permanent.
-                status: Some(413),
-                ..ChannelError::new("the media file is too large")
             });
         }
         let content_type = download
