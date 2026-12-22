@@ -44,6 +44,9 @@ pub mod actions {
     pub const DELIVERY_RETRY: &str = "omni.delivery_retry";
     pub const DELIVERY_CANCEL: &str = "omni.delivery_cancel";
     pub const DELIVERY_UNPUBLISH: &str = "omni.delivery_unpublish";
+    pub const METRICS_REFRESH: &str = "omni.metrics_refresh";
+    pub const METRICS_UNAVAILABLE: &str = "omni.metrics_unavailable";
+    pub const ANALYTICS_EXPORT: &str = "omni.analytics_export";
 }
 
 pub(crate) const CHANNELS_COLLECTION: &str = "ochna_omni_channels";
@@ -109,7 +112,10 @@ impl Omni {
             .filter(|kind| *kind != Kind::CustomHttp || !self.cfg.custom_endpoints.is_empty())
             .map(|kind| {
                 let caps = Adapters::capabilities(kind, &Value::Null);
+                let metrics = Adapters::metrics_support(kind);
                 json!({
+                    "post_metrics": metrics.post,
+                    "account_metrics": metrics.account,
                     "kind": kind,
                     "max_text": caps.max_text,
                     "max_caption": caps.max_caption,
@@ -502,6 +508,18 @@ impl Omni {
         if patch.rate_per_minute.is_some() || patch.burst.is_some() {
             changed.push("rate");
         }
+        let monthly_reads = match patch.metrics_monthly_reads {
+            Some(Some(n)) if !(0..=10_000_000).contains(&n) => {
+                return Err(OmniError::invalid(
+                    "metrics_monthly_reads must be between 0 and 10000000",
+                ));
+            }
+            Some(v) => {
+                changed.push("metrics_monthly_reads");
+                v
+            }
+            None => current.metrics_monthly_reads,
+        };
         if changed.is_empty() {
             return Err(OmniError::invalid("nothing to update"));
         }
@@ -517,6 +535,10 @@ impl Omni {
              backoff_until = CASE WHEN $9 THEN NULL ELSE backoff_until END, \
              consecutive_failures = CASE WHEN $9 THEN 0 ELSE consecutive_failures END, \
              last_error = CASE WHEN $9 THEN NULL ELSE last_error END, \
+             metrics_status = CASE WHEN $9 THEN 'ok' ELSE metrics_status END, \
+             metrics_error = CASE WHEN $9 THEN NULL ELSE metrics_error END, \
+             metrics_backoff_until = CASE WHEN $9 THEN NULL ELSE metrics_backoff_until END, \
+             metrics_monthly_reads = $10, \
              updated_at = now() WHERE id = $1 RETURNING {CHANNEL_COLUMNS}"
         )))
         .bind(id)
@@ -528,6 +550,7 @@ impl Omni {
         .bind(rate)
         .bind(burst)
         .bind(patch.credentials_given())
+        .bind(monthly_reads)
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| unique_name_error(e, "a channel with this name already exists"))?;
@@ -555,6 +578,7 @@ impl Omni {
             Ok(info) => Ok(sqlx::query_as(AssertSqlSafe(format!(
                 "UPDATE ochna_omni_channels SET account_label = $2, last_ok_at = now(), last_error = NULL, \
                  status = CASE WHEN status = 'credentials_invalid' THEN 'active' ELSE status END, \
+                 metrics_status = 'ok', metrics_error = NULL, \
                  updated_at = now() WHERE id = $1 RETURNING {CHANNEL_COLUMNS}"
             )))
             .bind(id)
@@ -679,7 +703,7 @@ impl Omni {
                 "channel_ids names a channel that does not exist",
             ));
         }
-        let tracked = self.tracked_link(link.as_deref(), Uuid::nil())?;
+        let tracked = self.tracked_link(link.as_deref(), Uuid::nil(), None)?;
         let effective = tracked.as_ref().map(|pair| &pair.0).or(link.as_ref());
         let text = match (effective, body.is_empty()) {
             (Some(l), true) => l.clone(),
@@ -960,7 +984,16 @@ impl Omni {
             .execute(&mut *tx)
             .await?;
             let token = Uuid::new_v4();
-            if let Some((url, destination)) = self.tracked_link(post.link.as_deref(), token)? {
+            let kind: Option<(String,)> =
+                sqlx::query_as("SELECT kind FROM ochna_omni_channels WHERE id = $1")
+                    .bind(channel)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let kind = kind.and_then(|(k,)| Kind::parse(&k));
+            let campaign = id.to_string();
+            if let Some((url, destination)) =
+                self.tracked_link(post.link.as_deref(), token, Some((kind, &campaign)))?
+            {
                 sqlx::query("INSERT INTO ochna_omni_links(token,delivery_id,public_url,destination) VALUES($1,$2,$3,$4)")
                 .bind(token).bind(delivery_id).bind(url).bind(destination).execute(&mut *tx).await?;
             }

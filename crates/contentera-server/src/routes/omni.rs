@@ -13,8 +13,8 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use contentera_omni::{
-    Access, Caller, ChannelPatch, DeliveryFilter, NewChannel, NewPost, Omni, OmniError, Paging,
-    PostFilter, PostPatch,
+    Access, CSV_COLUMNS, Caller, ChannelPatch, DeliveryFilter, GroupBy, NewChannel, NewPost, Omni,
+    OmniError, Paging, PostFilter, PostPatch, SummaryQuery,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,6 +30,15 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/omni/status", get(status))
         .route("/omni/clicks", get(clicks))
+        .route("/omni/analytics/summary", get(analytics_summary))
+        .route("/omni/analytics/export", get(analytics_export))
+        .route("/omni/analytics/items", get(analytics_items))
+        .route("/omni/analytics/channels/{id}", get(analytics_channel))
+        .route("/omni/posts/{id}/analytics", get(post_analytics))
+        .route(
+            "/omni/deliveries/{id}/metrics/refresh",
+            post(refresh_metrics),
+        )
         .route("/omni/c/{id}", get(redirect))
         .route("/omni/integrations/test", post(test_integration))
         .route("/omni/integrations", get(integrations))
@@ -141,13 +150,25 @@ async fn clicks(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<
 async fn redirect(
     State(st): State<AppState>,
     Path(id): Path<String>,
-    method: axum::http::Method,
+    req: axum::extract::Request,
 ) -> Result<impl axum::response::IntoResponse, ApiError> {
+    // The address and browser only feed a keyed hash; neither is stored.
+    let ip = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip().to_string());
+    let user_agent = req
+        .headers()
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.chars().take(512).collect::<String>());
+    let visit = contentera_omni::Visit {
+        count: req.method() == axum::http::Method::GET,
+        ip,
+        user_agent,
+    };
     let target = omni(&st)?
-        .redirect_link(
-            parse_uuid(&id, "tracking link")?,
-            method == axum::http::Method::GET,
-        )
+        .redirect_link(parse_uuid(&id, "tracking link")?, visit)
         .await
         .map_err(omni_error)?
         .ok_or_else(|| ApiError::not_found("Unknown tracking link"))?;
@@ -160,6 +181,141 @@ async fn redirect(
             ("x-robots-tag", "noindex, nofollow".into()),
         ],
     ))
+}
+
+// --------------------------------------------------------------- analytics
+
+async fn analytics_summary(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    ApiQuery(q): ApiQuery<SummaryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.analytics_read, "read omni analytics")?;
+    Ok(data(
+        engine.analytics_summary(&q).await.map_err(omni_error)?,
+    ))
+}
+
+/// One CSV field: quoted when needed, and a leading `=`, `+`, `-` or `@`
+/// neutralised so a spreadsheet does not run it as a formula.
+fn csv_field(v: &Value) -> String {
+    let s = match v {
+        Value::Null => return String::new(),
+        Value::String(s) => s.clone(),
+        other => return other.to_string(),
+    };
+    let s = if s.starts_with(['=', '+', '-', '@']) {
+        format!("'{s}")
+    } else {
+        s
+    };
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s
+    }
+}
+
+async fn analytics_export(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    ApiQuery(q): ApiQuery<SummaryQuery>,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    let (engine, access, caller) = ctx(&st, &who)?;
+    need(access.analytics_read, "export omni analytics")?;
+    let summary = engine.analytics_summary(&q).await.map_err(omni_error)?;
+    let mut out = CSV_COLUMNS.join(",");
+    out.push('\n');
+    for row in summary["rows"].as_array().into_iter().flatten() {
+        let line: Vec<String> = CSV_COLUMNS.iter().map(|c| csv_field(&row[*c])).collect();
+        out.push_str(&line.join(","));
+        out.push('\n');
+    }
+    engine
+        .record_analytics_export(&caller, &q)
+        .await
+        .map_err(omni_error)?;
+    Ok((
+        StatusCode::OK,
+        [
+            ("content-type", "text/csv; charset=utf-8"),
+            (
+                "content-disposition",
+                "attachment; filename=\"omni-analytics.csv\"",
+            ),
+            ("cache-control", "no-store"),
+        ],
+        out,
+    ))
+}
+
+async fn analytics_items(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    ApiQuery(mut q): ApiQuery<SummaryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.analytics_read, "read omni analytics")?;
+    if q.source_collection.is_none() || q.source_item.is_none() {
+        return Err(unprocessable(
+            "source_collection and source_item are required",
+        ));
+    }
+    if q.from.is_none() {
+        q.from = Some(Utc::now() - chrono::Duration::days(366) + chrono::Duration::minutes(1));
+    }
+    q.group_by = GroupBy::Channel;
+    Ok(data(
+        engine.analytics_summary(&q).await.map_err(omni_error)?,
+    ))
+}
+
+async fn analytics_channel(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.analytics_read, "read omni analytics")?;
+    Ok(data(
+        engine
+            .channel_analytics(parse_uuid(&id, "channel")?)
+            .await
+            .map_err(omni_error)?,
+    ))
+}
+
+async fn post_analytics(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let (engine, access, _) = ctx(&st, &who)?;
+    need(access.analytics_read, "read omni analytics")?;
+    Ok(data(
+        engine
+            .post_analytics(parse_uuid(&id, "post")?)
+            .await
+            .map_err(omni_error)?,
+    ))
+}
+
+async fn refresh_metrics(
+    Authed(who): Authed,
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let (engine, access, caller) = ctx(&st, &who)?;
+    need(
+        access.analytics_read && access.publish && !who.is_agent(),
+        "refresh omni metrics",
+    )?;
+    let out = engine
+        .refresh_metrics(&caller, parse_uuid(&id, "delivery")?)
+        .await
+        .map_err(omni_error)?;
+    Ok((StatusCode::ACCEPTED, data(out)))
 }
 
 async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -181,6 +337,7 @@ async fn status(Authed(who): Authed, State(st): State<AppState>) -> Result<Json<
             "posts": access.posts_read,
             "create_posts": access.posts_create,
             "publish": access.publish,
+            "analytics": access.analytics_read,
         },
     })))
 }
@@ -613,4 +770,20 @@ async fn unpublish_delivery(
             .await
             .map_err(omni_error)?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_field;
+    use serde_json::json;
+
+    #[test]
+    fn csv_fields_are_quoted_and_never_formulas() {
+        assert_eq!(csv_field(&json!(null)), "");
+        assert_eq!(csv_field(&json!(12)), "12");
+        assert_eq!(csv_field(&json!("plain")), "plain");
+        assert_eq!(csv_field(&json!("a, \"b\"")), "\"a, \"\"b\"\"\"");
+        assert_eq!(csv_field(&json!("=HYPERLINK(1)")), "'=HYPERLINK(1)");
+        assert_eq!(csv_field(&json!("-2+3")), "'-2+3");
+    }
 }

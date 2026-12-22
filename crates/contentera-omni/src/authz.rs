@@ -8,6 +8,7 @@
 //! | `ochna_omni_channels` | connect a channel | list / get | edit, validate, re-key | remove |
 //! | `ochna_omni_posts` | write a post (it only proposes) | list / get posts and deliveries | edit, cancel | unused |
 //! | `ochna_omni_publish` | unused | unused | **the publish ability**: approve, reject, reschedule, retry, unpublish | unused |
+//! | `ochna_omni_analytics` | unused | read post and channel metrics, summaries, CSV (ADR-034) | unused | unused |
 //!
 //! Administrators have everything. Field lists, row filters, validation and
 //! presets of these permissions are NOT evaluated (there are no items to
@@ -26,6 +27,7 @@ use crate::model::Caller;
 pub const CHANNELS: &str = "ochna_omni_channels";
 pub const POSTS: &str = "ochna_omni_posts";
 pub const PUBLISH: &str = "ochna_omni_publish";
+pub const ANALYTICS: &str = "ochna_omni_analytics";
 
 /// What one caller may do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,6 +40,8 @@ pub struct Access {
     pub posts_create: bool,
     pub posts_update: bool,
     pub publish: bool,
+    /// Read metrics (ADR-034). A metrics refresh also needs `publish`.
+    pub analytics_read: bool,
 }
 
 impl Access {
@@ -60,6 +64,7 @@ impl Access {
                     .autonomy
                     .map(|level| level.allows(AutonomyLevel::Publish))
                     .unwrap_or(true),
+            analytics_read: allow(ANALYTICS, Action::Read),
         }
     }
 
@@ -121,11 +126,22 @@ mod tests {
     }
 
     #[test]
+    fn analytics_is_its_own_permission() {
+        let role = Uuid::new_v4();
+        let policy = PolicyEngine::from_records(vec![perm(role, POSTS, Action::Read)]);
+        let who = Accountability::user(Uuid::new_v4(), Some(role), false, true);
+        assert!(!Access::resolve(&who, &policy).analytics_read);
+        let policy = PolicyEngine::from_records(vec![perm(role, ANALYTICS, Action::Read)]);
+        let a = Access::resolve(&who, &policy);
+        assert!(a.analytics_read && !a.posts_read);
+    }
+
+    #[test]
     fn admins_have_everything_and_anonymous_nothing() {
         let policy = PolicyEngine::new();
         let admin = Accountability::user(Uuid::new_v4(), Some(Uuid::new_v4()), true, true);
         let a = Access::resolve(&admin, &policy);
-        assert!(a.channels_create && a.posts_create && a.publish);
+        assert!(a.channels_create && a.posts_create && a.publish && a.analytics_read);
         assert!(!Access::resolve(&Accountability::anonymous(), &policy).any());
     }
 }

@@ -8,6 +8,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+
+use crate::metrics::{MetricValue, MetricsSupport, PostMetrics};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -232,4 +234,28 @@ pub trait Channel: Send + Sync {
 
     /// Decide what to do after `error`.
     fn classify_error(&self, error: &ChannelError) -> ErrorClass;
+
+    /// Which metrics this adapter reads (ADR-034). `NONE` by default.
+    fn metrics_support(&self) -> MetricsSupport {
+        MetricsSupport::NONE
+    }
+
+    /// Read the metrics of published posts, at most `metrics_support().batch`
+    /// ids per call. A post the platform no longer has is left out. A missing
+    /// permission is an error with `credentials_invalid`.
+    async fn fetch_post_metrics(
+        &self,
+        _external_ids: &[String],
+    ) -> Result<Vec<PostMetrics>, ChannelError> {
+        Err(ChannelError::new(
+            "this platform adapter reads no post metrics",
+        ))
+    }
+
+    /// Read account metrics (followers).
+    async fn fetch_account_metrics(&self) -> Result<Vec<MetricValue>, ChannelError> {
+        Err(ChannelError::new(
+            "this platform adapter reads no account metrics",
+        ))
+    }
 }

@@ -1037,23 +1037,51 @@ async fn tracked_delivery_redirects_count_only_get_and_attribute_the_channel() {
         .strip_prefix("Walk\n\nhttps://cms.example/api")
         .unwrap();
     assert!(path.starts_with("/omni/c/"));
-    for method in [Method::HEAD, Method::GET, Method::GET] {
+    let browser = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148";
+    let preview = "TelegramBot (like TwitterBot)";
+    // The destination is tagged for the channel and the post (UTM).
+    let tagged = format!(
+        "https://example.com/trips?q=Kyoto&utm_source=telegram&utm_medium=social&utm_campaign={}#walk",
+        post.as_str().unwrap()
+    );
+    for (method, ua) in [
+        (Method::HEAD, browser),
+        (Method::GET, browser),
+        (Method::GET, browser),
+        (Method::GET, preview),
+    ] {
         let r = env
             .anon
             .request(
                 method,
                 &format!("{path}?url=https://other.example"),
-                &[],
+                &[("user-agent", ua)],
                 Body::empty(),
             )
             .await;
         assert_eq!(r.status, StatusCode::FOUND);
-        assert_eq!(r.headers["location"], destination);
+        assert_eq!(r.headers["location"], tagged.as_str());
         assert_eq!(r.headers["cache-control"], "no-store");
     }
     let (_, v) = env.admin.get("/omni/clicks").await;
     let report = &v["data"]["report"];
-    assert_eq!(report["total"], 2, "{v}");
+    assert_eq!(
+        report["total"], 2,
+        "HEAD and the preview fetch are not clicks: {v}"
+    );
+    assert_eq!(report["previews"], 1, "{v}");
+    assert_eq!(report["days"][0]["clicks"], 2, "{v}");
+    assert_eq!(
+        report["days"][0]["unique_visitors"], 1,
+        "the same browser twice: {v}"
+    );
+    // No address or browser string is stored, only a 32-byte keyed hash.
+    let hashes: Vec<(Vec<u8>,)> = sqlx::query_as("SELECT visitor FROM ochna_omni_click_visitors")
+        .fetch_all(&env.db.pool(2).await)
+        .await
+        .unwrap();
+    assert_eq!(hashes.len(), 1);
+    assert_eq!(hashes[0].0.len(), 32);
     assert_eq!(report["channels"][0]["id"], channels[0]);
     assert_eq!(report["channels"][0]["clicks"], 2);
     assert_eq!(report["posts"][0]["id"], *post);
@@ -1068,5 +1096,184 @@ async fn tracked_delivery_redirects_count_only_get_and_attribute_the_channel() {
             .0,
         StatusCode::NOT_FOUND
     );
+    env.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn analytics_routes_need_their_own_permission_and_export_csv() {
+    use axum::{body::Body, http::Method};
+    let p = Platforms::start().await;
+    let env = Env::with_options(p.options(true)).await;
+    let channels = connect_all(&env, &p).await;
+    let ms = channels[2].clone();
+    let (s, b) = env
+        .admin
+        .post(
+            "/omni/posts",
+            json!({"body": "Numbers, please", "channel_ids": [ms], "approve": true,
+                   "source_collection": "article", "source_item": "42"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let post = b["data"]["id"].as_str().unwrap().to_string();
+    let sent = wait_until(Duration::from_secs(12), || async {
+        let (_, v) = env.admin.get(&format!("/omni/posts/{post}")).await;
+        v["data"]["deliveries"][0]["state"] == "sent"
+    })
+    .await;
+    assert!(sent.is_some());
+    let (_, v) = env.admin.get(&format!("/omni/posts/{post}")).await;
+    let delivery = v["data"]["deliveries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ext = v["data"]["deliveries"][0]["external_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ms.set_counts(&ext, 7, 2, 1);
+
+    // The administrator asks for a read now; the worker does it.
+    let (s, b) = env
+        .admin
+        .post(
+            &format!("/omni/deliveries/{delivery}/metrics/refresh"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{b}");
+    let read = wait_until(Duration::from_secs(12), || async {
+        let (_, v) = env
+            .admin
+            .get(&format!("/omni/posts/{post}/analytics"))
+            .await;
+        v["data"]["deliveries"][0]["metrics"]["reactions"] == 7
+    })
+    .await;
+    assert!(read.is_some());
+    let (s, b) = env
+        .admin
+        .post(
+            &format!("/omni/deliveries/{delivery}/metrics/refresh"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+
+    let (_, st) = env.admin.get("/omni/status").await;
+    assert_eq!(st["data"]["access"]["analytics"], true);
+    let (s, v) = env
+        .admin
+        .get("/omni/analytics/summary?group_by=channel")
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["data"]["totals"]["engagements"], 10);
+    assert_eq!(v["data"]["rows"][0]["label"], "Mastodon");
+    let (s, v) = env
+        .admin
+        .get("/omni/analytics/items?source_collection=article&source_item=42")
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["data"]["totals"]["reactions"], 7);
+    assert_eq!(
+        env.admin
+            .get("/omni/analytics/items?source_collection=article")
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let (s, v) = env
+        .admin
+        .get(&format!("/omni/analytics/channels/{ms}"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["data"]["post_metrics"],
+        json!(["reactions", "shares", "comments"])
+    );
+    assert_eq!(
+        env.admin
+            .get("/omni/analytics/summary?group_by=month")
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let r = env
+        .admin
+        .request(
+            Method::GET,
+            "/omni/analytics/export?group_by=post",
+            &[],
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/csv")
+    );
+    let csv = String::from_utf8(r.body.clone()).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines[0], contentera_omni::CSV_COLUMNS.join(","));
+    assert_eq!(lines.len(), 2, "{csv}");
+    assert!(
+        lines[1].starts_with(&format!("{post},Numbers, please,"))
+            || lines[1].starts_with(&format!("{post},\"Numbers, please\",")),
+        "{csv}"
+    );
+    assert!(lines[1].contains(",,,7,1,2,,,,10,"), "{csv}");
+
+    // Permissions: post readers do not see numbers; analytics readers do but
+    // cannot refresh; anonymous callers get 401.
+    let posts_only = role_with(
+        &env,
+        "posts-reader",
+        json!([{"collection": "ochna_omni_posts", "action": "read"}]),
+    )
+    .await;
+    let analyst = role_with(
+        &env,
+        "analyst",
+        json!([{"collection": "ochna_omni_analytics", "action": "read"}]),
+    )
+    .await;
+    let (_, reader) = env.user("reader", Some(&posts_only)).await;
+    let (_, analyst) = env.user("analyst", Some(&analyst)).await;
+    let routes = [
+        "/omni/analytics/summary".to_string(),
+        "/omni/analytics/export".to_string(),
+        "/omni/analytics/items?source_collection=article&source_item=42".to_string(),
+        format!("/omni/analytics/channels/{ms}"),
+        format!("/omni/posts/{post}/analytics"),
+    ];
+    for route in &routes {
+        assert_eq!(
+            env.anon.get(route).await.0,
+            StatusCode::UNAUTHORIZED,
+            "{route}"
+        );
+        assert_eq!(reader.get(route).await.0, StatusCode::FORBIDDEN, "{route}");
+        assert_eq!(analyst.get(route).await.0, StatusCode::OK, "{route}");
+    }
+    let refresh = format!("/omni/deliveries/{delivery}/metrics/refresh");
+    assert_eq!(
+        env.anon.post(&refresh, json!({})).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        analyst.post(&refresh, json!({})).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ochna_activity WHERE action IN ('omni.analytics_export', 'omni.metrics_refresh')",
+    )
+    .fetch_one(&env.db.pool(2).await)
+    .await
+    .unwrap();
+    assert_eq!(n, 3, "one refresh and two exports");
     env.cleanup().await;
 }

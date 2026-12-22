@@ -50,6 +50,10 @@ pub struct OmniConfig {
     pub media_poll_interval: Duration,
     /// Largest media file downloaded for Mastodon or YouTube.
     pub max_media_bytes: usize,
+    /// Read platform metrics of sent posts in the worker (ADR-034).
+    pub metrics: bool,
+    /// Shortest time between two refreshes of one delivery's metrics.
+    pub metrics_refresh_interval: Duration,
 }
 
 impl Default for OmniConfig {
@@ -75,6 +79,8 @@ impl Default for OmniConfig {
             publishing_mock_base: None,
             media_poll_interval: Duration::from_secs(2),
             max_media_bytes: 16 * 1024 * 1024,
+            metrics: true,
+            metrics_refresh_interval: Duration::from_secs(15 * 60),
         }
     }
 }
@@ -175,6 +181,7 @@ impl OmniSettings {
                 .map(|_| number::<u32>(&get, "CONTENTERA_OMNI_RATE_PER_MINUTE", 1))
                 .transpose()?,
             allow_insecure_urls: flag(&get, "CONTENTERA_OMNI_ALLOW_INSECURE_URLS", false),
+            metrics: flag(&get, "CONTENTERA_OMNI_METRICS", true),
             telegram_api_base: get("CONTENTERA_OMNI_TELEGRAM_API_BASE")
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(d.telegram_api_base),
@@ -196,6 +203,7 @@ impl OmniSettings {
             publishing_mock_base: None,
             media_poll_interval: d.media_poll_interval,
             max_media_bytes: number(&get, "CONTENTERA_OMNI_MAX_MEDIA_BYTES", d.max_media_bytes)?,
+            metrics_refresh_interval: d.metrics_refresh_interval,
         };
         if config.backoff_cap < config.backoff_base {
             return Err(

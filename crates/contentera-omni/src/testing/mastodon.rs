@@ -21,6 +21,9 @@ pub struct MastoStatus {
     pub media_ids: Vec<String>,
     pub idempotency_key: Option<String>,
     pub deleted: bool,
+    pub favourites: u64,
+    pub reblogs: u64,
+    pub replies: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -34,7 +37,8 @@ pub struct MastoMedia {
 struct State {
     base: Mutex<String>,
     token: Mutex<String>,
-    scopes: Vec<String>,
+    scopes: Mutex<Vec<String>>,
+    followers: Mutex<u64>,
     max_characters: usize,
     statuses: Mutex<Vec<MastoStatus>>,
     media: Mutex<HashMap<String, MastoMedia>>,
@@ -83,6 +87,8 @@ impl State {
         let token = token.unwrap_or_default();
         let scope = |s: &str| -> bool {
             self.scopes
+                .lock()
+                .unwrap()
                 .iter()
                 .any(|x| x == s || (s.starts_with("write:") && x == "write"))
         };
@@ -95,7 +101,8 @@ impl State {
                 }
                 json_response(
                     200,
-                    json!({ "id": "1", "username": "mockuser", "acct": "mockuser" }),
+                    json!({ "id": "1", "username": "mockuser", "acct": "mockuser",
+                            "followers_count": *self.followers.lock().unwrap() }),
                 )
             }
             ("GET", ["api", "v2", "instance"]) => json_response(
@@ -224,6 +231,9 @@ impl State {
                     media_ids,
                     idempotency_key: key.clone(),
                     deleted: false,
+                    favourites: 0,
+                    reblogs: 0,
+                    replies: 0,
                 };
                 let out = status_json(&status, &base);
                 self.statuses.lock().unwrap().push(status);
@@ -234,6 +244,22 @@ impl State {
                         .insert(format!("{token}:{k}"), (id, Instant::now()));
                 }
                 json_response(200, out)
+            }
+            ("GET", ["api", "v1", "statuses", id]) => {
+                if !scope("read:statuses") {
+                    return m_err(403, "This action is outside the authorized scopes");
+                }
+                let statuses = self.statuses.lock().unwrap();
+                match statuses.iter().find(|s| s.id == *id && !s.deleted) {
+                    Some(s) => {
+                        let mut v = status_json(s, &base);
+                        v["favourites_count"] = json!(s.favourites);
+                        v["reblogs_count"] = json!(s.reblogs);
+                        v["replies_count"] = json!(s.replies);
+                        json_response(200, v)
+                    }
+                    None => m_err(404, "Record not found"),
+                }
             }
             ("DELETE", ["api", "v1", "statuses", id]) => {
                 if !scope("write:statuses") {
@@ -310,11 +336,13 @@ impl MockMastodon {
         let state = Arc::new(State {
             base: Mutex::default(),
             token: Mutex::new(token.into()),
-            scopes: vec![
+            scopes: Mutex::new(vec![
                 "write:statuses".into(),
                 "write:media".into(),
                 "read:accounts".into(),
-            ],
+                "read:statuses".into(),
+            ]),
+            followers: Mutex::new(0),
             max_characters: 500,
             statuses: Mutex::default(),
             media: Mutex::default(),
@@ -357,6 +385,39 @@ impl MockMastodon {
         *self.state.async_media_polls.lock().unwrap() = n;
     }
     /// Statuses that exist (not deleted).
+    /// Set what the instance reports for a status (favourites, boosts, replies).
+    pub fn set_counts(&self, id: &str, favourites: u64, reblogs: u64, replies: u64) {
+        if let Some(s) = self
+            .state
+            .statuses
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|s| s.id == id)
+        {
+            s.favourites = favourites;
+            s.reblogs = reblogs;
+            s.replies = replies;
+        }
+    }
+
+    pub fn set_followers(&self, n: u64) {
+        *self.state.followers.lock().unwrap() = n;
+    }
+
+    /// Replace the token's scopes (to test a missing permission).
+    pub fn set_scopes(&self, scopes: &[&str]) {
+        *self.state.scopes.lock().unwrap() = scopes.iter().map(|s| s.to_string()).collect();
+    }
+
+    /// `GET /api/v1/statuses/:id` requests (metric reads).
+    pub fn metric_reads(&self) -> usize {
+        self.requests()
+            .iter()
+            .filter(|r| r.method == "GET" && r.path.starts_with("/api/v1/statuses/"))
+            .count()
+    }
+
     pub fn statuses(&self) -> Vec<MastoStatus> {
         self.state
             .statuses
