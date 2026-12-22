@@ -10,6 +10,13 @@
   import Environments from './Environments.svelte';
   let environment = $state('');
   import Checks from './Checks.svelte';
+  import MotionPanel from './MotionPanel.svelte';
+  import VisitorTester from './VisitorTester.svelte';
+  import { play, type Audience } from './animate';
+  import type { Motion } from './motion';
+  // The visitor that Test flow pretends to be.
+  let audience = $state.raw<Audience>({});
+  let replays = $state(0);
   import Templates from './Templates.svelte';
   import { insertSection, templatePage, type pageTemplates, type sections } from './templates';
   import ThemeToggle from '../components/kit/ThemeToggle.svelte';
@@ -75,6 +82,7 @@
     ['Widgets', 'add'],
     ['Layout', 'overview'],
     ['Design', 'edit'],
+    ['Animation', 'clock'],
     ['Theme', 'sun']
   ];
   let {
@@ -136,6 +144,14 @@
     if (patch) responsive[device] = { ...appearance, ...patch };
     else delete responsive[device];
     update(part, { ...current, responsive });
+  }
+  let stopMotion = () => {};
+  /** Shows one animation on the canvas, without waiting for its trigger or conditions. */
+  async function perform(m: Motion) {
+    stopMotion();
+    await tick();
+    const node = document.querySelector<HTMLElement>('.canvas section.active');
+    if (node) stopMotion = play(node, m);
   }
   function showDesign() {
     inspector = true;
@@ -1355,7 +1371,7 @@
               </div>
             {/if}
             <div class="tabs">
-              {#each ['Design', 'Layout', 'Widgets', 'Theme'] as t (t)}<button
+              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Theme'] as t (t)}<button
                   aria-pressed={tab === t}
                   onclick={() => (tab = t)}
                 >
@@ -1424,6 +1440,17 @@
                   </details>
                 {/if}
               {:else}<small>Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
+            {:else if tab === 'Animation'}
+              {#if selected}
+                <strong>{current.kind}</strong>
+                {#key page.id + part + current.kind}<MotionPanel
+                    block={current}
+                    save={(b) => update(part, b)}
+                    play={perform}
+                    visits={!!site.visits}
+                    allow={(on) => change((s) => (s.visits = on || undefined))}
+                  />{/key}
+              {:else}<small>Select an element on the canvas or in Layers to animate it.</small>{/if}
             {:else if tab === 'Theme'}{@render refresh()}<ThemePanel
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
@@ -1584,38 +1611,62 @@
       </div>
     {:else}
       <div class="visit" bind:this={visitor}>
-        <div class="tools">
-          <button
-            disabled={!history.length}
-            onclick={() => {
-              index = history.at(-1)!;
-              history = history.slice(0, -1);
+        <div class="visitbar">
+          <div class="tools">
+            <button
+              disabled={!history.length}
+              onclick={() => {
+                index = history.at(-1)!;
+                history = history.slice(0, -1);
+                visitor?.scrollTo(0, 0);
+              }}
+            >
+              <Icon name="chevron-left" size={16} />Back
+            </button>
+            <small>{[...history, index].map((i) => site.pages[i].name).join(' → ')}</small>
+            <button
+              onclick={() => {
+                index = 0;
+                history = [];
+                visitor?.scrollTo(0, 0);
+              }}
+            >
+              Start over
+            </button>
+          </div>
+          <VisitorTester
+            value={audience}
+            visits={!!site.visits}
+            change={(a) => (audience = a)}
+            replay={() => {
               visitor?.scrollTo(0, 0);
+              replays++;
             }}
-          >
-            <Icon name="chevron-left" size={16} />Back
-          </button>
-          <small>{[...history, index].map((i) => site.pages[i].name).join(' → ')}</small>
-          <button
-            onclick={() => {
-              index = 0;
-              history = [];
-              visitor?.scrollTo(0, 0);
-            }}
-          >
-            Start over
-          </button>
+          />
         </div>
-        <Page
-          theme={site.theme}
-          {page}
-          {index}
-          follow={(id) => {
-            history = [...history, index];
-            index = site.pages.findIndex((p) => p.id === id);
-            visitor?.scrollTo(0, 0);
-          }}
-        />
+        {#key page.id + replays + JSON.stringify(audience)}<div
+            class="screen"
+            class:phone={audience.screen === 'Phone'}
+            class:tablet={audience.screen === 'Tablet'}
+          >
+            <Page
+              theme={site.theme}
+              {page}
+              {index}
+              device={audience.screen === 'Desktop' ? '' : audience.screen}
+              play={{
+                screen: 'Desktop',
+                campaign: '',
+                ...audience,
+                visitor: site.visits ? (audience.visitor ?? 'first') : undefined
+              }}
+              follow={(id) => {
+                history = [...history, index];
+                index = site.pages.findIndex((p) => p.id === id);
+                visitor?.scrollTo(0, 0);
+              }}
+            />
+          </div>{/key}
       </div>
     {/if}
   </div>
@@ -2068,6 +2119,25 @@
     max-width: 1200px;
     margin: auto;
   }
+  .screen {
+    max-width: 100%;
+    margin: 0 auto;
+  }
+  .screen.phone {
+    width: 390px;
+  }
+  .screen.tablet {
+    width: 720px;
+  }
+  .visitbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin-bottom: 16px;
+  }
+  .visitbar .tools {
+    position: static;
+  }
   .tools {
     justify-content: space-between;
     padding: 14px 0;
@@ -2318,6 +2388,9 @@
     .canvas,
     .visit {
       padding: 0 8px 80px;
+    }
+    .visitbar {
+      position: static;
     }
     .compare {
       display: block;
@@ -2614,7 +2687,7 @@
     background: var(--surface-2);
     border-radius: 14px;
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
   .work .tabs button {
     background: transparent;
