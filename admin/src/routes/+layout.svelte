@@ -10,9 +10,9 @@
   import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
   import Toaster from '#lib/components/kit/Toaster.svelte';
   import VersionBanner from '#lib/components/VersionBanner.svelte';
-  import type { NavIconName } from '#lib/nav.ts';
+  import type { IconName } from '#lib/components/icons.ts';
   import Logo from '#lib/components/Logo.svelte';
-  import NavIcon from '#lib/components/NavIcon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
   import {
     DEVELOPER_GROUPS,
     DEVELOPER_HOME,
@@ -84,12 +84,12 @@
   const routes = $derived(
     [...USER_GROUPS.before, ...USER_GROUPS.after, ...(auth.isAdmin ? DEVELOPER_GROUPS : [])]
       .flatMap((g) => g.links)
-      .concat([{ href: '/website', label: 'Website Studio', icon: 'screen' }])
+      .concat([{ href: '/website', label: 'Website Studio', icon: 'website-studio' }])
       .concat(
         (live.schema?.collections ?? []).map((c) => ({
           label: c.name,
           href: '/content/' + c.name,
-          icon: 'doc' as const
+          icon: 'articles' as const
         }))
       )
   );
@@ -128,13 +128,13 @@
   }}
 />
 
-{#snippet links(title: string, items: { href: string; label: string; icon: NavIconName }[])}
+{#snippet links(title: string, items: { href: string; label: string; icon: IconName }[])}
   <h2 class="nav-title">{title || 'Workspace'}</h2>
   <ul>
     {#each items as item (item.href)}
       <li>
         <a href={item.href} aria-current={active(item.href) ? 'page' : undefined}>
-          <NavIcon name={item.icon} />{item.label}
+          <Icon name={item.icon} active={active(item.href)} />{item.label}
         </a>
       </li>
     {/each}
@@ -209,7 +209,7 @@
                 {@const href = `/content/${c.name}`}
                 <li>
                   <a {href} aria-current={isActivePath(href, path) ? 'page' : undefined}>
-                    <NavIcon name="doc" />{c.name}
+                    <Icon name="articles" active={isActivePath(href, path)} /><span class="name">{c.name}</span>
                   </a>
                 </li>
               {/each}
@@ -221,9 +221,9 @@
           <p class="muted small">Loading…</p>
         {/if}
 
-        <ul><li><a href="/website"><NavIcon name="screen" />Website Studio</a></li></ul>
+        <ul><li><a href="/website"><Icon name="website-studio" />Website Studio</a></li></ul>
         {#if auth.isAdmin}<ul>
-            <li><a href="/?manage=1" aria-label="Manage data model"><NavIcon name="db" />Data model</a></li>
+            <li><a href="/?manage=1" aria-label="Manage data model"><Icon name="data-model" />Data model</a></li>
           </ul>{/if}
         {#each USER_GROUPS.after as group (group.title)}
           {@render links(group.title, group.links)}
@@ -241,6 +241,9 @@
       </div>
     </nav>
 
+    {#if menuOpen}
+      <button type="button" class="scrim" aria-label="Close navigation" onclick={() => (menuOpen = false)}></button>
+    {/if}
     <div class="content">
       <header>
         <button
@@ -253,13 +256,13 @@
           Menu
         </button>
         <div class="crumb">
-          <span>{portal === 'user' ? 'Workspace' : 'Developer'}</span>&nbsp;›&nbsp;<strong>
+          <span>{portal === 'user' ? 'Workspace' : 'Developer'}</span><Icon name="chevron-right" size={16} /><strong>
             {activeLabel}
           </strong>
         </div>
         <div class="meta">
           <button class="find" aria-keyshortcuts="Control+K Meta+K" onclick={search}>
-            Search&nbsp;<kbd aria-hidden="true">⌘ K</kbd>
+            <Icon name="search" size={18} /><span>Search</span><kbd aria-hidden="true">⌘ K</kbd>
           </button>
           <span class="muted schema-meta" data-testid="schema-meta">
             {#if live.schema}
@@ -272,17 +275,7 @@
           <ConnectionStatus />
           <ThemeToggle />
           <a class="bell" href="/change-sets" aria-label="Review notifications">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              aria-hidden="true"
-            >
-              <path d="M5 16V10a7 7 0 0 1 14 0v6l2 2H3zM10 21h4" />
-            </svg>
+            <Icon name="bell" />
           </a>
           <span class="user" data-testid="current-user">
             <span class="avatar" aria-hidden="true">
@@ -314,164 +307,263 @@
 
 {#if searching && signedIn}
   <Dialog open title="Search workspace" onclose={() => (searching = false)}>
-    <label>
+    <label class="finder">
       Pages and collections<input type="search" placeholder="Find a workspace page…" bind:value={query} />
     </label>
     <div class="results">
       {#each routes.filter((r) => r.label
           .toLowerCase()
           .includes(query.trim().toLowerCase())) as item (item.href)}
-        <a href={item.href} onclick={() => (searching = false)}><NavIcon name={item.icon} />{item.label}</a>
+        <a href={item.href} onclick={() => (searching = false)}><Icon name={item.icon} />{item.label}</a>
       {:else}<p>No matching pages or collections.</p>{/each}
     </div>
   </Dialog>{/if}
 
 <style>
-  .app:has(:global(.writing.focus)),
-  .app:has(:global(.writing.live)) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .app:has(:global(.writing.focus)) #sidebar,
-  .app:has(:global(.writing.live)) #sidebar,
-  .app:has(:global(.writing.focus)) header,
-  .app:has(:global(.writing.live)) header {
-    display: none;
-  }
-
-  main.guided {
-    padding: 0;
-    margin: 0;
-    max-width: none;
-    width: 100%;
-  }
   .app {
     display: grid;
     grid-template-columns: 15rem minmax(0, 1fr);
-    min-height: 100vh;
+    min-height: 100dvh;
   }
   .content {
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
-  header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-5);
-    flex-wrap: wrap;
+
+  /* The writing studio takes the whole window in its focus and live modes. */
+  .app:has(:global(.writing.focus)),
+  .app:has(:global(.writing.live)) {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .meta {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    font-size: var(--text-sm);
-    flex-wrap: wrap;
-  }
-  .user {
-    display: inline-flex;
-    gap: var(--space-2);
-    align-items: center;
-  }
-  .menu-toggle {
+  .app:has(:global(.writing.focus)) nav,
+  .app:has(:global(.writing.live)) nav,
+  .app:has(:global(.writing.focus)) header,
+  .app:has(:global(.writing.live)) header {
     display: none;
   }
 
+  /* Sidebar */
   nav {
     position: sticky;
     top: 0;
     align-self: start;
-    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
     overflow-y: auto;
-    padding: var(--space-5) 0 var(--space-4);
+    padding: 0 var(--space-4) var(--space-4);
     background: var(--surface);
     border-right: 1px solid var(--border-soft);
-    --nav-text: var(--text);
-    --nav-muted: var(--text-muted);
-    --nav-hover: var(--surface-2);
-    --nav-switch-bg: var(--surface-2);
-    --nav-switch-on-bg: var(--surface);
-    --nav-switch-on-text: var(--accent);
-    --nav-brand: var(--text);
-    color: var(--nav-text);
   }
   .brand {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 0 var(--space-5) var(--space-4);
-    font-size: var(--text-lg);
-    font-weight: var(--weight-bold);
-    color: var(--nav-brand);
+    padding: 22px var(--space-2) 20px;
+    font: var(--weight-bold) 22px var(--display-font);
+    letter-spacing: -0.04em;
+    color: var(--text);
     text-decoration: none;
   }
   .switch {
     display: flex;
-    margin: 0 var(--space-4) var(--space-4);
-    padding: 4px;
-    border-radius: var(--radius-pill);
-    background: var(--nav-switch-bg);
+    flex: none;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--radius-2);
+    background: var(--surface-2);
   }
   .switch a {
     flex: 1;
-    text-align: center;
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-pill);
-    color: var(--nav-muted);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-strong);
+    display: grid;
+    place-items: center;
+    min-height: 38px;
+    border-radius: 9px;
+    color: var(--text);
+    font-size: var(--text-control);
+    font-weight: 500;
     text-decoration: none;
   }
   .switch a[aria-current='true'] {
-    background: var(--nav-switch-on-bg);
-    color: var(--nav-switch-on-text);
-    box-shadow: 0 2px 8px rgb(17 24 39 / 0.14);
+    background: var(--surface);
+    color: var(--link);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.13);
   }
   .nav-title {
-    font-size: 0.6875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--nav-muted);
-    margin: var(--space-4) 0 var(--space-1);
-    padding: 0 var(--space-5);
+    margin: 20px var(--space-4) var(--space-2);
+    font: 600 var(--text-sm) var(--font-sans);
+    letter-spacing: 0;
+    color: var(--text-muted);
   }
   nav ul {
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    gap: 2px;
   }
   nav li a {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    min-height: 2.5rem;
-    padding: 0 var(--space-5);
-    color: var(--nav-text);
+    gap: 12px;
+    min-height: var(--hit-min);
+    margin-bottom: 4px;
+    padding: var(--space-2) 14px;
+    border-radius: 10px;
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: 450;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
     text-decoration: none;
-    font-weight: 500;
     overflow-wrap: anywhere;
   }
+  nav li a :global(svg) {
+    color: var(--link);
+  }
   nav li a:hover {
-    background: var(--nav-hover);
+    background: var(--border-soft);
   }
   nav li a[aria-current='page'] {
     background: var(--selected);
-    color: var(--accent);
+    color: var(--link);
     font-weight: var(--weight-strong);
   }
-  .small {
-    font-size: var(--text-sm);
-    margin: 0 var(--space-5);
+  .name {
+    display: inline-block;
   }
-  main {
-    max-width: 80rem;
-    width: 100%;
-    margin: 0 auto;
-    padding: var(--space-3) var(--space-5) var(--space-5);
+  .name::first-letter {
+    text-transform: uppercase;
+  }
+  .small {
+    margin: 0 var(--space-4);
+    font-size: var(--text-sm);
+  }
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--selected);
+    color: var(--link);
+    font-size: var(--text-control);
+    font-weight: var(--weight-strong);
+  }
+  .profile {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: auto;
+    padding: var(--space-4) var(--space-2) 0;
+    border-top: 1px solid var(--border-soft);
+    font-size: var(--text-control);
+    overflow-wrap: anywhere;
+  }
+  .profile small {
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* Header: the one translucent surface */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 68px;
+    padding: var(--space-3) var(--page-pad);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--border-soft);
+    font-size: var(--text-control);
+  }
+  .menu-toggle {
+    display: none;
+  }
+  .crumb {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     min-width: 0;
+    color: var(--text-muted);
+  }
+  .crumb strong {
+    color: var(--text);
+    font-weight: var(--weight-strong);
+  }
+  .crumb strong::first-letter {
+    text-transform: uppercase;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+  }
+  .find {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: var(--space-2);
+    color: var(--text-muted);
+    border-radius: var(--radius-pill);
+  }
+  kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font: var(--text-xs) var(--font-mono);
+  }
+  .bell {
+    display: grid;
+    place-items: center;
+    width: var(--hit-min);
+    height: var(--hit-min);
+    border-radius: 50%;
+    color: var(--text);
+  }
+  .bell:hover {
+    background: var(--border-soft);
+  }
+  .meta .user .who,
+  .meta .user .tag {
+    display: none;
+  }
+  .meta [data-testid='sign-out'] {
+    border-color: transparent;
+    background: transparent;
+    white-space: nowrap;
+  }
+  .meta [data-testid='sign-out']:hover {
+    background: var(--border-soft);
+  }
+  /* A dot is enough while the server answers; trouble is written out. */
+  .meta :global(.status.online) {
+    gap: 0;
+    padding: 0 var(--space-2);
+    border: 0;
+    background: none;
+    font-size: 0;
+  }
+  .meta .schema-meta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  main {
+    width: 100%;
+    min-width: 0;
+    max-width: calc(1280px + 2 * var(--page-pad));
+    margin: 0 auto;
+    padding: var(--space-5) var(--page-pad) 48px;
   }
   main:focus {
     outline: none;
@@ -480,6 +572,12 @@
     max-width: 30rem;
     padding-top: var(--space-6);
   }
+  main.guided {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
   .mock-bar,
   .offline-bar {
     padding: var(--space-2) var(--space-5);
@@ -490,8 +588,9 @@
     color: var(--info-fg);
   }
   .mock-bar button {
+    min-height: 0;
     margin-left: var(--space-3);
-    padding: 0 var(--space-3);
+    padding: 2px var(--space-3);
     font-size: var(--text-sm);
   }
   .offline-bar {
@@ -499,197 +598,108 @@
     color: var(--danger-fg);
   }
 
-  @media (max-width: 52rem) {
-    .app {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    header {
-      padding: var(--space-3);
-    }
-    .menu-toggle {
-      display: inline-block;
-    }
-    .schema-meta {
-      display: none;
-    }
-    nav {
-      display: none;
-      position: static;
-      height: auto;
-      border-radius: 0;
-    }
-    nav.open {
-      display: block;
-    }
-    main {
-      padding: var(--space-3);
-    }
-  }
-  nav li a {
-    margin: 0 12px;
-    border-radius: 10px;
-    padding: 0 12px;
-    font-size: 14px;
-  }
-  header {
-    background: var(--surface);
-    border-bottom: 1px solid var(--border-soft);
-    min-height: 62px;
-  }
-  .crumb,
-  .find {
-    font-size: 14px;
-    color: var(--text-muted);
-  }
-  .crumb strong {
-    color: var(--text);
-  }
-  .meta {
-    gap: 12px;
-  }
-  .find {
-    border: 0;
-    background: var(--surface-2);
-    border-radius: 10px;
-    padding: 8px 12px;
-  }
-  .avatar {
+  .finder {
     display: grid;
-    place-items: center;
-    border-radius: 50%;
-    width: 30px;
-    height: 30px;
-    background: var(--selected);
-    color: var(--accent);
-    font-weight: 700;
+    gap: var(--space-2);
+  }
+  .finder input {
+    width: 100%;
   }
   .results {
     display: grid;
     max-height: 48vh;
+    margin-top: var(--space-3);
     overflow: auto;
   }
   .results a {
     display: flex;
-    gap: 12px;
     align-items: center;
-    padding: 12px;
+    gap: var(--space-3);
+    min-height: var(--hit-min);
+    padding: 0 var(--space-3);
     border-radius: 10px;
-    text-decoration: none;
     color: var(--text);
+    text-decoration: none;
+  }
+  .results a :global(svg) {
+    color: var(--link);
   }
   .results a:hover {
     background: var(--selected);
   }
-  .content main {
-    padding-top: 28px;
+
+  @media (max-width: 1000px) {
+    .app {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .menu-toggle {
+      display: block;
+    }
+    nav {
+      display: none;
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: var(--z-drawer);
+      width: 15rem;
+      padding-top: 76px;
+    }
+    nav.open {
+      display: flex;
+    }
+    /* The header, with the button that closes the menu, stays above the open menu. */
+    nav.open ~ .content header {
+      z-index: calc(var(--z-drawer) + 1);
+    }
+    .scrim {
+      position: fixed;
+      inset: 0;
+      z-index: calc(var(--z-drawer) - 1);
+      width: 100%;
+      border: 0;
+      border-radius: 0;
+      background: var(--backdrop);
+    }
+    .scrim:hover:not(:disabled),
+    .scrim:active:not(:disabled) {
+      background: var(--backdrop);
+      transform: none;
+    }
   }
-  @media (max-width: 1340px) {
-    .crumb {
+  @media (min-width: 1000.01px) {
+    .scrim {
       display: none;
     }
   }
-  @media (max-width: 720px) {
-    .avatar,
+  @media (max-width: 640px) {
+    .crumb,
+    .user,
     .find kbd {
       display: none;
     }
+    /* Out of sight, still the button's name */
+    .find span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    header {
+      gap: var(--space-1);
+      padding-inline: var(--space-4);
+    }
     .meta {
-      gap: 6px;
+      gap: 0;
     }
-    .content main {
-      padding: 14px;
+    .find {
+      margin: 0;
+      padding: 0 12px;
+      border-color: transparent;
+      background: transparent;
+      color: var(--text);
     }
-  }
-  @media (min-width: 52.01rem) {
-    nav#sidebar {
-      display: flex;
-      flex-direction: column;
-    }
-  }
-  nav#sidebar li a {
-    min-height: 40px;
-    font-weight: 500;
-  }
-  nav#sidebar li a :global(svg) {
-    color: var(--accent);
-  }
-  .profile {
-    margin: auto 16px 0;
-    padding: 18px 0 0;
-    border-top: 1px solid var(--border-soft);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 14px;
-    overflow-wrap: anywhere;
-  }
-  .profile small {
-    display: block;
-    color: var(--text-muted);
-  }
-  .content header {
-    background: var(--bg);
-    min-height: 68px;
-  }
-  .meta .find {
-    background: var(--surface);
-    border-radius: 32px;
-    border: 1px solid var(--border-soft);
-  }
-  .meta .user .who,
-  .meta .user .tag {
-    display: none;
-  }
-  .meta .schema-meta {
-    font-size: 11px;
-  }
-  .meta [data-testid='sign-out'] {
-    border: none;
-    background: transparent;
-    font-size: 13px;
-  }
-  .bell {
-    display: grid;
-    place-items: center;
-    color: var(--text);
-    width: 32px;
-    height: 34px;
-  }
-  .meta :global(.status.online) {
-    font-size: 0;
-    border: 0;
-    padding: 0;
-    gap: 0;
-    background: none;
-  }
-  .meta .schema-meta {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  @media (min-width: 52.01rem) {
-    .content .crumb {
-      display: block;
-    }
-  }
-  @media (max-width: 720px) {
-    .content header {
-      gap: 6px;
-      padding: 8px;
-    }
-    .meta .find {
-      padding: 7px 10px;
-    }
-    .meta [data-testid='sign-out'] {
-      padding: 6px;
-    }
-    .meta .user {
-      display: none;
-    }
-    .meta .bell {
-      width: 22px;
+    main {
+      padding-inline: var(--space-4);
     }
   }
 </style>

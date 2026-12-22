@@ -61,7 +61,7 @@
   }
   .controls button[aria-pressed='true'] {
     background: var(--accent);
-    color: var(--accent-fg, #fff);
+    color: var(--accent-on);
   }
   .views {
     display: grid;
@@ -74,8 +74,8 @@
     height: min(46dvh, 560px);
     margin-top: 8px;
     overflow: auto;
-    background: #fff;
-    border: 1px solid var(--border);
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
     border-radius: 12px;
   }
   .paper {

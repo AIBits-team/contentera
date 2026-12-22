@@ -35,15 +35,6 @@
     background: var(--surface);
     overflow: hidden;
   }
-  li[data-class='rewrite'] {
-    border-left: 4px solid var(--warn-fg);
-  }
-  li[data-class='destructive'] {
-    border-left: 4px solid var(--danger-fg);
-  }
-  li[data-class='instant'] {
-    border-left: 4px solid var(--ok-fg);
-  }
   .head {
     display: flex;
     justify-content: space-between;

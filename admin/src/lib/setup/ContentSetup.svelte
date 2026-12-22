@@ -10,7 +10,7 @@
   import { starters, type Starter } from '#lib/starters.ts';
   import { live } from '#lib/stores/live.svelte.ts';
   import EntryPreview from './EntryPreview.svelte';
-  import Icon from './Icon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
   import RelationBoard from './RelationBoard.svelte';
   import {
     ANSWER_TYPES,
@@ -336,7 +336,7 @@
               <button type="button" class="tpl" style:--hue="var(--h-{t.hue})" onclick={() => pick(t)}>
                 <span class="tile"><Icon name={t.icon} /></span>
                 <b>{t.title}</b>
-                <span class="go"><Icon name="open" /></span>
+                <span class="go"><Icon name="chevron-right" /></span>
                 <span class="d">{t.subtitle}</span>
               </button>
             {/each}
@@ -448,7 +448,7 @@
                     >
                     <span class="acts">
                       <button type="button" class="ib" data-act="up" aria-label="Move question {i + 1} up" disabled={i === 0} onclick={() => move(i, i - 1, 'up')}
-                        ><Icon name="up" /></button
+                        ><Icon name="chevron-up" /></button
                       >
                       <button
                         type="button"
@@ -456,10 +456,10 @@
                         data-act="down"
                         aria-label="Move question {i + 1} down"
                         disabled={i === draft.questions.length - 1}
-                        onclick={() => move(i, i + 1, 'down')}><Icon name="down" /></button
+                        onclick={() => move(i, i + 1, 'down')}><Icon name="chevron-down" /></button
                       >
                       <button type="button" class="ib" data-act="remove" aria-label="Remove question {i + 1}" onclick={() => removeQuestion(i)}
-                        ><Icon name="trash" /></button
+                        ><Icon name="delete" /></button
                       >
                     </span>
                     {#if problem}<p class="err" id="q-err-{q.key}">{problem}</p>{/if}
@@ -469,7 +469,7 @@
             {:else}
               <div class="qe">Add a question for each detail you want to collect.</div>
             {/if}
-            <button type="button" class="add" onclick={() => addQuestion()}><Icon name="plus" /> Add question</button>
+            <button type="button" class="add" onclick={() => addQuestion()}><Icon name="add" /> Add question</button>
             {#if problems.fields}<p class="err">{problems.fields}</p>{/if}
             {#if draft.questions.length < 5 && suggestions.length}
               <div class="sug">
@@ -577,11 +577,11 @@
       {#if error}<p class="bar-err" role="alert">{error}</p>{/if}
       <div class="bar-in">
         <button type="button" class="btn" disabled={busy} onclick={() => go(step - 1)}
-          ><Icon name="left" /> {step === 1 ? 'Templates' : 'Edit form'}</button
+          ><Icon name="chevron-left" /> {step === 1 ? 'Templates' : 'Edit form'}</button
         >
         {#if step === 1}
           <span class="st">{plural(draft.questions.length, 'question')} · {required} required · {plural(draft.links.length, 'connection')}</span>
-          <button type="button" class="btn pri" disabled={busy} onclick={review}>{busy ? 'Checking…' : 'Review form'} <Icon name="right" /></button>
+          <button type="button" class="btn pri" disabled={busy} onclick={review}>{busy ? 'Checking…' : 'Review form'} <Icon name="chevron-right" /></button>
         {:else}
           <button type="button" class="btn pri" disabled={busy} onclick={create} data-testid="apply"
             >{busy ? 'Creating…' : requiresConfirmation(plan) ? applyLabel(plan) : 'Create collection'}</button

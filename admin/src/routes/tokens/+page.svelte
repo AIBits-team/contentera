@@ -264,7 +264,7 @@
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: var(--radius-1);
+    border-radius: var(--radius-2);
     overflow-wrap: anywhere;
     user-select: all;
   }

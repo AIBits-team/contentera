@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import { onMount } from 'svelte';
   import { art } from '#lib/website/art.ts';
   const slides = [
@@ -39,19 +40,17 @@
           </div>
         </div>
         <div class="float format">
-          <b>Heading ⌄</b><strong>B</strong><em>I</em><svg viewBox="0 0 24 24">
+          <b>Heading</b><strong>B</strong><em>I</em><svg viewBox="0 0 24 24">
             <path d="M3 5H21M3 10H14M3 15H21M3 20H14" />
           </svg>
         </div>
         <div class="float ai">
-          <svg viewBox="0 0 24 24">
-            <path d="M10 3Q10 13 1 13Q10 13 10 23Q10 13 19 13Q10 13 10 3M19 1V7M16 4H22" />
-          </svg>Ask AI
+          <Icon name="spark" />Ask AI
         </div>
         <svg class="pointer" viewBox="0 0 32 32"><path d="M3 2L28 17L17 19L12 29Z" /></svg>
       {:else if index === 1}
         <div class="window sample">
-          <strong>✦ AI Assistant</strong>
+          <strong>AI Assistant</strong>
           <div class="bubble">Write an introduction to Kyoto’s gardens.</div>
           <div class="reply">
             <img src={art[1]} alt="" /><b>A quieter Kyoto</b>Follow mossy paths to hidden gardens, where
@@ -99,19 +98,12 @@
   aside {
     position: relative;
     overflow: hidden;
-    border-radius: 22px;
-    background: radial-gradient(ellipse at 45% 45%, #6565ea 0, #4542ae 42%, #212165 83%, #1a1a52);
-    color: white;
+    border-radius: var(--radius-hero);
+    background: var(--ink);
+    color: var(--ink-text);
     display: grid;
     place-items: center;
     min-height: 650px;
-  }
-  aside:before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(#ffffff30 0.85px, transparent 1px) 0 0/22px 22px;
-    mask-image: linear-gradient(transparent, #000 30%, #000 65%, transparent);
   }
   svg {
     width: 19px;
@@ -132,11 +124,11 @@
   }
   .window {
     box-shadow:
-      0 28px 65px #110b5559,
-      0 0 0 1px #ffffff66;
+      0 28px 65px rgb(0 0 0 / 0.5),
+      0 0 0 1px rgb(255 255 255 / 0.2);
     border-radius: 3.5cqw;
-    background: #fffaf3;
-    color: #1f342f;
+    background: #ffffff;
+    color: #1d1d1f;
     overflow: hidden;
   }
   nav {
@@ -149,7 +141,7 @@
   }
   nav strong {
     margin-right: auto;
-    font: bold 4cqw Georgia;
+    font: bold 4cqw var(--display-font);
     letter-spacing: -0.18cqw;
   }
   img {
@@ -160,13 +152,13 @@
   }
   .copy {
     padding: 6cqw 7cqw 7cqw;
-    font: bold 8.7cqw Georgia;
+    font: bold 8.7cqw var(--display-font);
     letter-spacing: -0.4cqw;
   }
   .copy span {
     position: relative;
     display: inline-block;
-    outline: 2px solid #6355eb;
+    outline: 2px solid var(--accent);
     padding: 0.6cqw 1.5cqw;
     margin-left: -1.5cqw;
   }
@@ -175,7 +167,7 @@
     width: 2cqw;
     height: 2cqw;
     background: white;
-    border: 1.5px solid #6355eb;
+    border: 1.5px solid var(--accent);
     left: -1.1cqw;
     top: -1.1cqw;
   }
@@ -199,24 +191,24 @@
     left: 73%;
     width: 8cqw;
     height: 8cqw;
-    fill: #6255ea;
+    fill: var(--accent);
     stroke: white;
-    filter: drop-shadow(0 2px 3px #28235740);
+    filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.25));
   }
   .float {
     display: flex;
     align-items: center;
     gap: 3.3cqw;
     background: white;
-    color: #35334a;
+    color: #1d1d1f;
     position: absolute;
     border-radius: 2.6cqw;
-    box-shadow: 0 10px 28px #18164c35;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
     padding: 2.7cqw 3.6cqw;
     font-size: 3cqw;
     font-weight: 600;
   }
-  .float svg {
+  .float :global(svg) {
     width: 4cqw;
     height: 4cqw;
   }
@@ -227,21 +219,23 @@
   }
   .format b {
     font-size: 3cqw;
-    border-right: 1px solid #ddd;
+    border-right: 1px solid #e8e8ed;
     padding-right: 3cqw;
   }
   .ai {
     right: -7%;
     top: 21%;
-    color: #5044ce;
     gap: 1.7cqw;
+  }
+  .ai :global(svg) {
+    color: var(--accent);
   }
   .caption {
     position: absolute;
     bottom: 6%;
     text-align: center;
     font-size: 14px;
-    color: #dcdcff;
+    color: var(--ink-muted);
   }
   .caption strong {
     display: block;
@@ -290,14 +284,14 @@
     padding: 6cqw;
     font-size: 3cqw;
     background: white;
-    color: #202237;
+    color: #1d1d1f;
   }
   .sample strong {
     font-size: 5cqw;
   }
   .bubble {
     margin: 5cqw 0 4cqw auto;
-    background: #e8e7ff;
+    background: #e5f0ff;
     padding: 3cqw;
     border-radius: 3cqw;
     width: 85%;
@@ -308,14 +302,14 @@
   }
   .reply b {
     display: block;
-    font: bold 5cqw Georgia;
+    font: bold 5cqw var(--display-font);
     margin: 3cqw 0 1cqw;
   }
   .row {
     display: flex;
     align-items: center;
     gap: 3cqw;
-    border-top: 1px solid #ddd;
+    border-top: 1px solid #e8e8ed;
     padding: 4cqw 0;
     font-weight: 600;
   }
@@ -330,13 +324,13 @@
   .row span {
     margin-left: auto;
     border-radius: 6cqw;
-    background: #edecff;
+    background: #e5f0ff;
     padding: 1cqw 2cqw;
     font-size: 2.4cqw;
   }
   .row:first-of-type span {
-    background: #dcfce7;
-    color: #14532d;
+    background: #e5f7ec;
+    color: #146438;
   }
   .scene {
     max-width: clamp(370px, 58dvh, 550px);

@@ -17,17 +17,25 @@
     toasts,
     type Column
   } from '#lib/components/kit/index.ts';
+  import Icon from '#lib/components/Icon.svelte';
+  import { ICONS, type IconName } from '#lib/components/icons.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
   const colours = [
     'bg',
     'surface',
     'surface-2',
+    'surface-warm',
     'border',
+    'border-soft',
     'text',
+    'text-2',
     'text-muted',
     'accent',
-    'focus',
+    'link',
+    'selected',
+    'ink',
+    'navy',
     'ok-bg',
     'ok-fg',
     'warn-bg',
@@ -37,6 +45,7 @@
     'info-bg',
     'info-fg'
   ];
+  const icons = Object.keys(ICONS) as IconName[];
   const spaces = [1, 2, 3, 4, 5, 6];
 
   let name = $state('');
@@ -87,7 +96,7 @@
 
 <nav class="toc card" aria-label="Kit contents">
   <ul>
-    {#each ['Tokens', 'Button', 'Field', 'Alert', 'Toast', 'Dialog', 'DataTable', 'EmptyState', 'Badge', 'Spinner', 'PageHeader', 'Accessibility'] as s (s)}
+    {#each ['Tokens', 'Icon', 'Button', 'Field', 'Alert', 'Toast', 'Dialog', 'DataTable', 'EmptyState', 'Badge', 'Spinner', 'PageHeader', 'Accessibility'] as s (s)}
       <li><a href="#kit-{s.toLowerCase()}">{s}</a></li>
     {/each}
   </ul>
@@ -107,6 +116,19 @@
   <ul class="spaces">
     {#each spaces as n (n)}
       <li><span class="bar" style="width: var(--space-{n})"></span><code>--space-{n}</code></li>
+    {/each}
+  </ul>
+</section>
+
+<section id="kit-icon" aria-labelledby="kit-icon-h">
+  <h2 id="kit-icon-h">Icon</h2>
+  <p>
+    The only icons in the admin, drawn on a 24 px grid. They are decorative: the button or link carries the words or
+    an <code>aria-label</code>. <code>active</code> gives the filled version for the current navigation item.
+  </p>
+  <ul class="icons">
+    {#each icons as name (name)}
+      <li><Icon {name} /><code>{name}</code></li>
     {/each}
   </ul>
 </section>
@@ -319,6 +341,7 @@
     margin: 0;
   }
   .swatches,
+  .icons,
   .spaces {
     list-style: none;
     padding: 0;
@@ -327,6 +350,7 @@
     gap: var(--space-2);
   }
   .swatches li,
+  .icons li,
   .spaces li {
     display: flex;
     align-items: center;

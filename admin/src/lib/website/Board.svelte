@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import { onMount } from 'svelte';
   import Page from './Page.svelte';
   import type { Site, WebPage } from './site';
@@ -147,7 +148,7 @@
     <svg width="1" height="1" aria-hidden="true">
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-          <path d="M0 0L8 4L0 8" fill="var(--accent)" />
+          <path d="M0 0L8 4L0 8" fill="var(--link)" />
         </marker>
       </defs>
       {#each wires as w, k (k)}
@@ -176,8 +177,8 @@
         style:top={w.y + 'px'}
         onclick={() => connect(w.i, w.j)}
       >
-        <span aria-hidden="true">✎</span>
-        {w.label}
+        <Icon name="edit" size={12} />
+        <span>{w.label}</span>
       </button>
     {/each}
     {#each pages as p, i (p.id)}
@@ -195,9 +196,9 @@
             onpointerdown={(e) => start(e, i, 'card')}
             onclick={() => pick(i)}
           >
-            <span>{i ? '▤' : '⌂'}</span><strong>{p.name}<small>{p.path}</small></strong>
+            <Icon name={i ? 'articles' : 'home'} size={18} /><strong>{p.name}<small>{p.path}</small></strong>
           </button>
-          <button aria-label={'Settings for ' + p.name} onclick={() => settings(i)}>•••</button>
+          <button aria-label={'Settings for ' + p.name} onclick={() => settings(i)}><Icon name="more" size={18} /></button>
         </div>
         <div class="thumb">
           <!-- shortcut: each card renders live widgets (fetches and timers); use static previews if large boards get slow -->
@@ -205,11 +206,11 @@
           <button aria-label={'Open ' + p.name} onclick={() => open(i)}></button>
         </div>
         <div class="row">
-          <button onclick={() => connect(i)}>↗ {p.links.length} links</button><button
+          <button onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} links</button><button
             class="accent"
             onclick={() => open(i)}
           >
-            Edit page ↗
+            Edit page<Icon name="chevron-right" size={16} />
           </button>
         </div>
         <button
@@ -232,7 +233,7 @@
         {l.label} → {pages.find((q) => q.id === l.to)?.name}
       </button>
     {/each}
-    <button class="accent" onclick={() => connect(current)}>＋ Add connection</button>
+    <button class="accent" onclick={() => connect(current)}><Icon name="add" size={16} />Add connection</button>
   </details>
   <div class="hint">{pages.length} pages · Drag background to pan</div>
   <div class="zoom">
@@ -282,7 +283,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 15px;
-    box-shadow: 0 5px 20px #23253b0c;
+    box-shadow: var(--shadow);
   }
   .node {
     width: 258px;
@@ -290,7 +291,7 @@
     padding: 8px;
   }
   .active {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 3px;
   }
   .row,
@@ -317,10 +318,6 @@
     width: 195px;
     cursor: grab;
     touch-action: none;
-  }
-  .grip span {
-    color: var(--accent);
-    font-size: 20px;
   }
   .grip strong,
   small {
@@ -361,13 +358,13 @@
     border: none;
   }
   .thumb button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: -3px;
   }
   .strand,
   .hit {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--link);
     stroke-width: 2;
     opacity: 0.45;
   }
@@ -382,7 +379,7 @@
     cursor: pointer;
   }
   .hit:hover {
-    stroke: var(--accent);
+    stroke: var(--link);
     opacity: 0.15;
   }
   .world .edge {
@@ -394,7 +391,7 @@
     z-index: 1;
   }
   .world .edge:is(:hover, :focus-visible) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
   }
   .connections {
     position: absolute;
@@ -427,27 +424,33 @@
     top: 100px;
     right: -11px;
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-on);
     padding: 0;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    min-height: 24px;
+    height: 24px;
     border-radius: 50%;
     cursor: crosshair;
     touch-action: none;
   }
   .accent,
   .edge {
-    color: var(--accent);
+    color: var(--link);
   }
   .edge {
     transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
     max-width: 138px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: block;
+    min-height: 28px;
     white-space: nowrap;
     font-size: 11px;
     padding: 4px 8px;
+  }
+  .edge span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .zoom {
     position: absolute;
@@ -478,14 +481,14 @@
     box-shadow: var(--shadow);
   }
   .node {
-    box-shadow: 0 5px 16px #12141a12;
+    box-shadow: var(--shadow);
     border-radius: 18px;
   }
   .active {
     outline-offset: -1px;
   }
   .active .grip {
-    color: var(--accent);
+    color: var(--link);
   }
   @media (min-width: 951px) {
     .board {
@@ -511,7 +514,7 @@
   }
   .board .node {
     border-radius: 17px;
-    box-shadow: 0 5px 22px rgb(0 0 0 / 8%);
+    box-shadow: var(--shadow);
   }
   .board .zoom {
     border-radius: 36px;
@@ -519,7 +522,7 @@
     border: 1px solid var(--border-soft);
   }
   .board .port {
-    background: var(--primary-blue);
-    color: white;
+    background: var(--accent);
+    color: var(--accent-on);
   }
 </style>

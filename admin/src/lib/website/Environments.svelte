@@ -197,7 +197,7 @@
     {#if mode === 'Preview' && !build}<button onclick={() => (pinned = !pinned)}>
         {pinned ? 'Expand' : 'Pin beside editor'}
       </button>{/if}
-    <button aria-label="Close environments" onclick={close}>Close ×</button>
+    <button aria-label="Close environments" onclick={close}>Close</button>
   </header>
   {#if busy}<p role="status">Checking release…</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
@@ -227,7 +227,7 @@
             Replace local live site
           </button>{/if}
       {:else if local}
-        <a href={live} target="_blank" rel="noreferrer">Open live site ↗</a>
+        <a href={live} target="_blank" rel="noreferrer">Open live site</a>
         {#if loaded.published}<button class="primary" disabled={busy} onclick={() => act('review')}>
             Review published build
           </button>{/if}
@@ -323,9 +323,9 @@
     display: flex;
     flex-direction: column;
     overflow: auto;
-    padding: 14px;
-    gap: 10px;
-    box-shadow: 0 12px 48px #1116;
+    padding: 20px;
+    gap: 12px;
+    box-shadow: var(--shadow-raised);
   }
   .pinned {
     inset: 12vh 0 0 auto;
@@ -341,7 +341,7 @@
     gap: 8px;
   }
   header {
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--border-soft);
     padding-bottom: 12px;
   }
   span {
@@ -354,7 +354,7 @@
   }
   button[aria-pressed='true'] {
     color: white;
-    background: #5842ba;
+    background: var(--accent);
   }
   p {
     margin: 0;
@@ -364,7 +364,7 @@
     flex: 1;
     min-height: 320px;
     overflow: auto;
-    background: #85849b25;
+    background: var(--bg);
     padding: 10px;
   }
   .paper {

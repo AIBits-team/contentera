@@ -63,7 +63,7 @@
   const lines = $derived<ChartLine[]>(
     !metric ? []
       : metric.lines.length > 1
-        ? metric.lines.map((l) => ({ label: l.label, color: COLORS[l.key] ?? 'var(--chart-rest)', points: l.points }))
+        ? metric.lines.map((l) => ({ label: l.label, color: COLORS[l.key] ?? 'var(--chart-rest)', dashed: l.key === 'soap', points: l.points }))
         : [{ label: metric.lines[0]?.label ?? 'All', color: 'var(--chart-1)', points: metric.points, wash: true }]
   );
   const times = $derived(
@@ -185,7 +185,7 @@
           <p class="muted nothing">Nothing was measured in this period.</p>
         {:else}
           {#if lines.length > 1}
-            <div class="legend">{#each lines as l (l.label)}<span><i style:background={l.color}></i>{l.label}</span>{/each}</div>
+            <div class="legend">{#each lines as l (l.label)}<span><i class:dashed={l.dashed} style:background={l.color}></i>{l.label}</span>{/each}</div>
           {/if}
           <LineChart
             label="{metricName(metric.id)} over time"
@@ -259,14 +259,14 @@
   .stack { display:grid; gap:20px; font-variant-numeric:tabular-nums; }
   .stack > * { min-width:0; }
   .tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px; }
-  .tile, .panel { background:var(--surface); border:1px solid var(--border-soft); border-radius:20px; box-shadow:var(--shadow); padding:24px; }
+  .tile, .panel { background:var(--surface); border:1px solid transparent; border-radius:var(--radius-card); box-shadow:var(--shadow); padding:24px; }
   .tile { display:flex; flex-direction:column; align-items:stretch; gap:4px; text-align:left; color:var(--text); white-space:normal; height:auto; padding:20px 24px; }
   .tile[aria-pressed='true'] { border-color:var(--chart-1); box-shadow:0 0 0 1px var(--chart-1); }
   .tile strong { font-size:1.625rem; line-height:1.2; letter-spacing:-.03em; }
   .tile svg { width:100%; height:32px; margin-top:auto; color:var(--chart-quiet); }
   .tile[aria-pressed='true'] svg { color:var(--chart-1); }
   .tile path { fill:none; stroke:currentColor; stroke-width:2; vector-effect:non-scaling-stroke; }
-  .panel h2 { margin:0; font-size:1.25rem; letter-spacing:-.02em; }
+  .panel h2 { margin:0; font-size:var(--text-lg); }
   .head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 20px; margin-bottom:12px; }
   small { font-size:var(--text-sm); color:var(--text-muted); font-weight:400; }
   form { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:16px; margin-bottom:16px; border-radius:var(--radius-2); background:var(--surface-2); }
@@ -276,7 +276,8 @@
   .legend { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:var(--text-sm); color:var(--text-muted); }
   .legend span, .source { display:inline-flex; align-items:center; gap:8px; }
   .legend i, .source i { width:14px; height:3px; border-radius:2px; }
-  .panel :global(.table-wrap) { position:relative; border:0; border-radius:0; }
+  .legend i.dashed { border-radius:0; mask-image:repeating-linear-gradient(to right,#000 0 4px,transparent 4px 5px); }
+  .panel :global(.table-wrap) { background:none; border-radius:0; box-shadow:none; }
   .row-actions { display:inline-flex; gap:8px; }
   @media (max-width:1000px) { .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   @media (max-width:700px) { .tiles { gap:12px; } .tile, .panel { padding:18px; } }

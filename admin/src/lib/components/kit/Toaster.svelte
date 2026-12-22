@@ -1,14 +1,17 @@
 <!-- Renders the toast store. Mounted once, in the root layout. -->
 <script lang="ts">
+  import Icon from '../Icon.svelte';
   import { toasts } from '#lib/stores/toasts.svelte.ts';
+  const GLYPH = { info: 'info', ok: 'check-circle', warn: 'warning', danger: 'x-circle' } as const;
 </script>
 
 <div class="toaster" aria-live="polite" aria-relevant="additions" data-testid="toaster">
   {#each toasts.items as t (t.id)}
     <div class="toast {t.tone}" role={t.tone === 'danger' ? 'alert' : undefined} data-testid="toast" data-tone={t.tone}>
+      <span class="glyph"><Icon name={GLYPH[t.tone]} /></span>
       <span class="message">{t.message}</span>
       <button type="button" class="close" aria-label="Dismiss notification" onclick={() => toasts.dismiss(t.id)}
-        >×</button
+        ><Icon name="close" size={16} /></button
       >
     </div>
   {/each}
@@ -32,20 +35,24 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-2);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-soft);
     background: var(--surface);
     color: var(--text);
-    box-shadow: var(--shadow);
-    border-left: 4px solid var(--info-fg);
+    font-size: var(--text-md);
+    box-shadow: var(--shadow-raised);
   }
-  .toast.ok {
-    border-left-color: var(--ok-fg);
+  .glyph {
+    padding-top: 1px;
+    color: var(--link);
   }
-  .toast.warn {
-    border-left-color: var(--warn-fg);
+  .ok .glyph {
+    color: var(--ok-fg);
   }
-  .toast.danger {
-    border-left-color: var(--danger-fg);
+  .warn .glyph {
+    color: var(--warn-fg);
+  }
+  .danger .glyph {
+    color: var(--danger-fg);
   }
   .message {
     flex: 1;
@@ -55,8 +62,12 @@
   .close {
     border: 0;
     background: none;
-    padding: 0 var(--space-1);
-    line-height: 1.5;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    min-height: 32px;
+    margin: -4px -8px -4px 0;
+    padding: 0;
     color: var(--text-muted);
   }
 </style>

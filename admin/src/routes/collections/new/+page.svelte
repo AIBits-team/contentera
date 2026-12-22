@@ -512,7 +512,7 @@
     {/if}
   </form>
   <aside class="card entry" aria-label="Entry preview">
-    <small>ENTRY PREVIEW</small>
+    <small>Entry preview</small>
     <h2>{name.replaceAll('_',' ') || 'New collection'}</h2>
     <p class="muted">Example only. Sample answers won’t be saved.</p>
     {#each rows as row (row.key)}
@@ -585,16 +585,15 @@
 <style>
   .advanced summary { cursor:pointer; padding-block:10px }
   .starters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:14px; margin:20px 0 32px }
-  .starters button { padding:6px 6px 16px; border-radius:16px; background:var(--surface); display:grid; align-content:start; gap:8px; text-align:left; white-space:normal }
-  .starters button:hover { border-color:var(--accent); box-shadow:0 6px 18px #42389518 }
-  .starters img { width:100%; height:110px; border-radius:11px }
+  .starters button { padding:6px 6px 16px; border-color:transparent; border-radius:var(--radius-card); background:var(--surface); box-shadow:var(--shadow); font-weight:400; display:grid; align-content:start; gap:8px; text-align:left; white-space:normal }
+  .starters button:hover { background:var(--surface); box-shadow:var(--shadow-raised) }
+  .starters img { width:100%; height:110px; border-radius:var(--radius-2) }
   .starters strong,.starters span { margin:0 8px }
   .starters span,small { color:var(--text-muted); font-size:var(--text-sm) }
   .builder { display:grid; gap:24px; align-items:start; container-type:inline-size }
   .builder form,.entry { min-width:0; overflow-wrap:anywhere }
-  .entry { border-top:3px solid var(--accent) }
   .entry h2,.entry strong { text-transform:capitalize }
-  .answer { padding:12px; border:1px solid var(--border); border-radius:8px; margin:6px 0 18px; color:var(--text-muted) }
+  .answer { padding:12px; border:1px solid var(--border); border-radius:var(--radius-2); margin:6px 0 18px; color:var(--text-muted) }
   .long { min-height:80px }
   @media (min-width: 78rem) {
     .builder { grid-template-columns:minmax(0,1fr) minmax(240px,27%) }
@@ -607,7 +606,7 @@
   .row > * { min-width:0 }
   .row select { max-width:100% }
   .notes { grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)) }
-  .row { border-bottom:1px solid var(--border); padding-bottom:10px }
+  .row { border-bottom:1px solid var(--border-soft); padding-bottom:10px }
   form { grid-template-columns:minmax(0,1fr) }
   form {
     display: grid;
@@ -619,10 +618,11 @@
     max-width: 24rem;
   }
   fieldset {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
+    border: 0;
+    border-radius: var(--radius-card);
     background: var(--surface);
-    padding: var(--space-4);
+    box-shadow: var(--shadow);
+    padding: var(--space-5);
     display: grid;
     gap: var(--space-3);
     min-width: 0;
@@ -630,9 +630,12 @@
   fieldset > button {
     justify-self: start;
   }
+  /* Floated, so the panel has no notch where a legend would cut its edge. */
   legend {
-    padding: 0 var(--space-2);
-    font-weight: 600;
+    float: left;
+    padding: 0;
+    font: 600 var(--text-card) / 1.12 var(--display-font);
+    letter-spacing: var(--tracking-heading);
   }
   .rows {
     display: grid;
@@ -711,7 +714,7 @@
     margin-top: var(--space-5);
   }
   .card.ok {
-    border-color: var(--ok-fg);
+    background: var(--ok-bg);
   }
   .rel-row {
     grid-template-columns: minmax(8rem, 2fr) minmax(8rem, 1fr) minmax(8rem, 1fr) minmax(7rem, 1fr) 6rem auto;

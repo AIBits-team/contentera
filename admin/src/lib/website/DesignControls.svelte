@@ -133,7 +133,7 @@
     flex-basis: 44%;
   }
   .line button[aria-pressed='true'] {
-    background: #5842ba;
+    background: var(--accent);
     color: white;
   }
 </style>

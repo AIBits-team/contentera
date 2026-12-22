@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import { onMount } from 'svelte';
   import { Editor, type JSONContent } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
@@ -253,11 +254,11 @@
     {@const ed = editor}
     <fieldset {disabled}>
       <div class="tools" role="group" aria-label="Formatting">
-        <button type="button" aria-label="Undo" onclick={() => ed.chain().focus().undo().run()}>↶</button>
-        <button type="button" aria-label="Redo" onclick={() => ed.chain().focus().redo().run()}>↷</button>
+        <button type="button" aria-label="Undo" onclick={() => ed.chain().focus().undo().run()}><Icon name="undo" size={18} /></button>
+        <button type="button" aria-label="Redo" onclick={() => ed.chain().focus().redo().run()}><span class="redo"><Icon name="undo" size={18} /></span></button>
         {@render formatting(ed)}
         <button type="button" onclick={() => media?.show()}>Image</button>
-        <button type="button" aria-expanded={menu} onclick={() => (menu = !menu)}>＋ Insert</button>
+        <button type="button" aria-expanded={menu} onclick={() => (menu = !menu)}><Icon name="add" size={16} />Insert</button>
       </div>
       {#if menu}
         <div class="tools choices" role="group" aria-label="Insert block">
@@ -354,8 +355,8 @@
       {/if}
       {#if inTable}
         <div class="tools">
-          <button type="button" onclick={() => ed.chain().focus().addRowAfter().run()}>＋ Row</button>
-          <button type="button" onclick={() => ed.chain().focus().addColumnAfter().run()}>＋ Column</button>
+          <button type="button" onclick={() => ed.chain().focus().addRowAfter().run()}><Icon name="add" size={16} />Row</button>
+          <button type="button" onclick={() => ed.chain().focus().addColumnAfter().run()}><Icon name="add" size={16} />Column</button>
           <button type="button" onclick={() => ed.chain().focus().deleteTable().run()}>Remove table</button>
         </div>
       {/if}
@@ -430,7 +431,11 @@
   button:hover:not(:disabled),
   button.active {
     background: var(--surface);
-    color: var(--accent);
+    color: var(--link);
+  }
+  .redo {
+    display: block;
+    transform: scaleX(-1);
   }
   .host {
     margin: 0;
@@ -439,7 +444,7 @@
   .host :global(.tiptap) {
     min-height: 230px;
     outline: none;
-    padding: 0 6px;
+    padding: 0 6px 0 26px;
   }
   .host :global(p.is-editor-empty:first-child::before) {
     content: attr(data-placeholder);

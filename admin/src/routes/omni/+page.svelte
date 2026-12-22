@@ -153,13 +153,21 @@
   }
   .actions[role='group'] {
     background: var(--surface);
-    padding: 8px;
-    border: 1px solid var(--border-soft);
-    border-radius: 18px;
-    margin-bottom: 18px;
+    width: fit-content;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--radius-2);
+    margin-bottom: var(--panel-gap);
   }
   .actions :global(button[aria-pressed]) {
+    min-height: 38px;
     border: 0;
-    border-radius: 24px;
+    border-radius: 9px;
+    background: transparent;
+  }
+  .actions :global(button[aria-pressed='true']) {
+    background: var(--selected);
+    color: var(--link);
+    font-weight: 600;
   }
 </style>

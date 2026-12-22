@@ -123,5 +123,5 @@
   label { display:grid; gap:.4rem; min-width:0; }
   input, select { width:100%; min-width:0; }
   .row, .actions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; overflow-wrap:anywhere; }
-  .row { justify-content:space-between; padding:1rem 0; border-bottom:1px solid var(--border); }
+  .row { justify-content:space-between; padding:1rem 0; border-bottom:1px solid var(--border-soft); }
 </style>

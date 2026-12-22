@@ -123,7 +123,7 @@
     justify-items: center;
     padding: 5px 2px;
     font-size: 12px;
-    border-radius: 12px;
+    border-radius: var(--radius-2);
   }
   .swatches button[aria-pressed='true'] {
     outline: 2px solid var(--accent);
@@ -134,7 +134,7 @@
     width: 100%;
     height: 32px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-1);
     font-weight: 600;
   }
   small,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Logo from '#lib/components/Logo.svelte';
+  import Icon from '#lib/components/Icon.svelte';
   import Showcase from './Showcase.svelte';
   import { theme } from '#lib/stores/theme.svelte.ts';
   let reveal = $state(false);
@@ -110,13 +111,7 @@
       aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
       onclick={() => theme.set(dark ? 'light' : 'dark')}
     >
-      {#if dark}<svg viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="4" /><path
-            d="M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.5 6.5M17.5 17.5L19 19M19 5L17.5 6.5M6.5 17.5L5 19"
-          />
-        </svg>{:else}<svg viewBox="0 0 24 24">
-          <path d="M20 14A9 9 0 0 1 10 4a9 9 0 1 0 10 10Z" />
-        </svg>{/if}
+      {#if dark}<Icon name="sun" size={18} />{:else}<Icon name="moon" size={18} />{/if}
     </button>
     <section>
       <h1>Welcome back</h1>
@@ -136,9 +131,7 @@
         <div class="field">
           <label for="login-email">Email</label>
           <div class="control">
-            <svg viewBox="0 0 24 24">
-              <rect x="2" y="4" width="20" height="16" rx="3" /><path d="M3 6L12 13L21 6" />
-            </svg><input
+            <Icon name="user" size={18} /><input
               placeholder="you@example.com"
               id="login-email"
               type="email"
@@ -153,11 +146,7 @@
         <div class="field">
           <label for="login-password">Password</label>
           <div class="control">
-            <svg viewBox="0 0 24 24">
-              <rect x="4" y="10" width="16" height="12" rx="3" /><path
-                d="M7 10V7a5 5 0 0 1 10 0V10M12 15V17"
-              />
-            </svg><input
+            <Icon name="lock" size={18} /><input
               placeholder="Enter your password"
               id="login-password"
               type={reveal ? 'text' : 'password'}
@@ -168,15 +157,7 @@
               aria-describedby={error ? 'login-error' : undefined}
             />
             <button id="eye" type="button" onclick={() => (reveal = !reveal)}>
-              <span class="sr">{reveal ? 'Hide password' : 'Show password'}</span><svg
-                viewBox="0 0 24 24"
-              >
-                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" /><circle cx="12" cy="12" r="3" /><path
-                  id="slash"
-                  d="M3 3L21 21"
-                  opacity={reveal ? 1 : 0}
-                />
-              </svg>
+              <span class="sr">{reveal ? 'Hide password' : 'Show password'}</span><Icon name="eye" size={20} />
             </button>
           </div>
         </div>
@@ -193,11 +174,7 @@
         </div>
 
         <button type="submit" class="primary" disabled={busy || locked} data-testid="login-submit">
-          {busy ? 'Signing in…' : locked ? `Wait ${wait} s` : 'Sign in'}{#if !busy && !locked}<svg
-              viewBox="0 0 24 24"
-            >
-              <path d="M4 12H20M13 5L20 12L13 19" />
-            </svg>{/if}
+          {busy ? 'Signing in…' : locked ? `Wait ${wait} s` : 'Sign in'}{#if !busy && !locked}<Icon name="chevron-right" size={18} />{/if}
         </button>
       </form>
       <details>
@@ -236,7 +213,7 @@
     margin: 0;
     background: var(--surface);
     color: var(--text);
-    font: 15px/1.5 var(--font-sans);
+    font-size: var(--text-md);
     position: relative;
     min-height: 100dvh;
     display: grid;
@@ -252,20 +229,10 @@
     left: 56px;
     top: 49px;
     font-size: 23px;
-    font-weight: 750;
-    letter-spacing: -0.9px;
-    color: white;
+    font-weight: var(--weight-strong);
+    letter-spacing: var(--tracking-heading);
+    color: var(--ink-text);
     z-index: 1;
-  }
-  svg {
-    width: 19px;
-    height: 19px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    vertical-align: middle;
   }
   .panel {
     display: grid;
@@ -278,10 +245,7 @@
     width: min(100%, 394px);
   }
   h1 {
-    font-size: 36px;
-    letter-spacing: -1.55px;
     margin: 0;
-    line-height: 1.2;
   }
   .intro {
     color: var(--text-muted);
@@ -291,7 +255,7 @@
     position: relative;
     color: var(--text-muted);
   }
-  .control > svg {
+  .control > :global(svg) {
     position: absolute;
     left: 15px;
     top: 15px;
@@ -303,7 +267,7 @@
     width: 100%;
     height: 50px;
     padding: 0 46px;
-    border-radius: 10px;
+    border-radius: var(--radius-2);
   }
   input::placeholder {
     color: var(--text-muted);
@@ -336,15 +300,15 @@
     position: absolute;
     top: 22px;
     right: 26px;
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--border);
+    width: var(--hit-min);
+    height: var(--hit-min);
+    border: 1px solid var(--border-soft);
     border-radius: 50%;
   }
   label {
     color: var(--text);
     font-size: 14px;
-    font-weight: 600;
+    font-weight: var(--weight-medium);
     display: block;
     margin: 20px 0 8px;
   }
@@ -356,13 +320,9 @@
     height: 42px;
   }
   .primary {
-    background: var(--accent);
-    color: var(--accent-contrast);
     width: 100%;
-    font-weight: 650;
     height: 50px;
     margin: 26px 0 20px;
-    border-radius: 10px;
   }
   details {
     text-align: center;
@@ -370,10 +330,10 @@
     color: var(--text-muted);
   }
   summary {
-    color: var(--accent);
+    color: var(--link);
     cursor: pointer;
     list-style: none;
-    font-weight: 550;
+    font-weight: var(--weight-medium);
   }
   summary::-webkit-details-marker {
     display: none;
@@ -381,7 +341,7 @@
   details div {
     padding: 12px;
     background: var(--bg);
-    border-radius: 10px;
+    border-radius: var(--radius-2);
     margin-top: 12px;
   }
 
@@ -394,7 +354,15 @@
     overflow-wrap: anywhere;
   }
   .demo ul {
-    padding-left: 18px;
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+  }
+  .demo .link {
+    display: inline;
+    min-height: 24px;
+    padding: 0;
+    font-size: inherit;
   }
   section {
     min-width: 0;
@@ -405,7 +373,7 @@
       padding: 0;
     }
     .brand {
-      color: var(--accent);
+      color: var(--text);
       left: 24px;
       top: 26px;
       font-size: 21px;
@@ -416,9 +384,6 @@
     }
     #theme {
       right: 22px;
-    }
-    h1 {
-      font-size: 32px;
     }
   }
 </style>

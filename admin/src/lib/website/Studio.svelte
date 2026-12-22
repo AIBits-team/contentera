@@ -4,6 +4,8 @@
   import { api, describeError, type Item } from '../api';
   import { library } from '../studio/media';
   import { imageSource } from '../studio/content';
+  import Icon from '../components/Icon.svelte';
+  import type { IconName } from '../components/icons.ts';
   import Dialog from '../components/kit/Dialog.svelte';
   import Environments from './Environments.svelte';
   let environment = $state('');
@@ -68,6 +70,12 @@
     type Kind
   } from './site';
   import { loadSite, saveSite, checkCurrent, snapshots, type Loaded } from './storage';
+  const rail: [string, IconName][] = [
+    ['Widgets', 'add'],
+    ['Layout', 'overview'],
+    ['Design', 'edit'],
+    ['Theme', 'sun']
+  ];
   let {
     initial,
     initialSite,
@@ -811,7 +819,7 @@
   <Handles value={appearance} save={styleWidget} />
   <div class="floating" class:dragging={drag !== null} use:float>
     <div class="quick">
-      <button onclick={() => (settings = !settings)} aria-expanded={settings}>⚙ Settings</button>
+      <button onclick={() => (settings = !settings)} aria-expanded={settings}><Icon name="settings" size={16} />Settings</button>
       <button aria-label="Design selected widget" onclick={showDesign}>Design</button>
       {#if ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<button
           aria-label="Format text"
@@ -824,13 +832,13 @@
           Aa
         </button>{/if}
       {#if mode !== 'C'}
-        <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}>↑</button>
+        <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}><Icon name="chevron-up" size={16} /></button>
         <button
           aria-label="Move down"
           disabled={part === page.blocks.length - 1}
           onclick={() => move(part, part + 1)}
         >
-          ↓
+          <Icon name="chevron-down" size={16} />
         </button>
         <button
           onclick={() =>
@@ -848,8 +856,8 @@
           Copy
         </button>
       {/if}
-      <button onclick={ask}>✦ AI</button>
-      <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}>×</button>
+      <button onclick={ask}><Icon name="spark" size={16} />AI</button>
+      <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}><Icon name="close" size={16} /></button>
     </div>
     {#if typePopup && !settings && ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<div
         class="types"
@@ -872,7 +880,7 @@
 
 <div class="studio" class:wideview={wide}>
   <header>
-    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites">‹</button>
+    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites"><Icon name="chevron-left" size={22} /></button>
     {#if view === 'editor'}<button
         onclick={() => {
           view = 'board';
@@ -882,7 +890,7 @@
           panel = '';
         }}
       >
-        ← Map
+        <Icon name="chevron-left" size={16} />Map
       </button>{/if}
     {#if view === 'editor'}<b class="name">{name}</b><select
         class="switcher"
@@ -914,8 +922,8 @@
           Exit preview
         </button>
       {:else}
-        <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo">↶</button>
-        <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo">↷</button>
+        <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo"><Icon name="undo" size={18} /></button>
+        <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo"><span class="redo"><Icon name="undo" size={18} /></span></button>
         <ThemeToggle />
         {#if loaded}<label class="autosave">
             <input
@@ -942,7 +950,7 @@
           <button disabled={busy || saving} onclick={() => (environment = 'Live site')}>
             Live site
           </button>{/if}
-        <button disabled={busy} onclick={test}>▷ Test flow</button>
+        <button disabled={busy} onclick={test}>Test flow</button>
         {#if dirty}<button class="primary" disabled={busy || saving} onclick={save}>Save draft</button>
         {:else if pending}<button
             class="primary"
@@ -955,7 +963,7 @@
             Review
           </button>
         {:else if loaded}<a href={'/sites/' + loaded.id} target="_blank" rel="noreferrer">
-            Public site ↗
+            Public site<Icon name="external" size={16} />
           </a>{/if}
       {/if}
     </div>
@@ -989,8 +997,8 @@
         <select aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
-        <button onclick={() => (boardAI = !boardAI)} aria-expanded={boardAI}>✦ Ask AI</button>
-        <button onclick={() => openPage()}>＋ Page</button>
+        <button onclick={() => (boardAI = !boardAI)} aria-expanded={boardAI}><Icon name="spark" size={16} />Ask AI</button>
+        <button onclick={() => openPage()}><Icon name="add" size={16} />Page</button>
       </div>
       <aside class="pageinfo">
         <small>Page {index + 1} of {site.pages.length}</small>
@@ -1036,11 +1044,11 @@
         <hr />
         <strong>Edit connections</strong>
         {#each page.links as l, j (j)}<button class="route" onclick={() => connect(index, j)}>
-            {l.label} ›
+            <Icon name="link" size={16} />{l.label}
           </button>{/each}
         <button onclick={() => connect(index)}>Connect</button>
         <hr />
-        <button onclick={() => openPage()}>＋ Add page</button>
+        <button onclick={() => openPage()}><Icon name="add" size={16} />Add page</button>
         <p>Drag a page to move it. Drag its + handle to another page to connect them.</p>
       </aside>
       {#if boardAI}<div class="board-ai">
@@ -1055,9 +1063,9 @@
             aria-pressed={layers}
             onclick={() => (layers = !layers)}
           >
-            ▱
+            <Icon name="collections" size={18} />
           </button>
-          {#each ['Widgets', 'Layout', 'Design', 'Theme'] as tool, i (tool)}<button
+          {#each rail as [tool, icon] (tool)}<button
               title={tool}
               aria-label={'Open ' + tool}
               aria-pressed={inspector && tab === tool}
@@ -1066,15 +1074,15 @@
                 tab = tool;
               }}
             >
-              {['＋', '▦', '◩', '◉'][i]}
+              <Icon name={icon} size={18} />
             </button>{/each}
-          <button title="Assistant" aria-label="Open assistant" onclick={ask}>✦</button>
+          <button title="Assistant" aria-label="Open assistant" onclick={ask}><Icon name="spark" size={18} /></button>
         </nav>
         {#if layers || panel === 'layers'}
           <aside class="pages" class:open={panel === 'layers'}>
             <button class="mobile" onclick={() => (panel = '')}>Close</button>
             <div class="sideheading">
-              <strong>Pages</strong><button aria-label="Add page" onclick={() => openPage()}>＋</button>
+              <strong>Pages</strong><button aria-label="Add page" onclick={() => openPage()}><Icon name="add" size={16} /></button>
             </div>
             {#each site.pages as item, i (item.id)}
               <button class="pagepick" aria-pressed={i === index} onclick={() => edit(i)}>{item.name}</button>
@@ -1087,7 +1095,7 @@
                 if (matchMedia('(max-width:920px)').matches) panel = 'style';
               }}
             >
-              ＋ Browse widgets
+              <Icon name="add" size={16} />Browse widgets
             </button>
             <hr />
             <strong>Layers</strong>
@@ -1131,21 +1139,21 @@
                           panel = '';
                         }}
                       >
-                        <span title={b.heading}>⠿ {b.kind} · {b.heading.slice(0, 18)}</span>
+                        <span title={b.heading}>{b.kind} · {b.heading.slice(0, 18)}</span>
                       </button>
                       <button
                         aria-label={'Move section ' + (i + 1) + ' up'}
                         disabled={!i}
                         onclick={() => move(i, i - 1)}
                       >
-                        ↑
+                        <Icon name="chevron-up" size={16} />
                       </button>
                       <button
                         aria-label={'Move section ' + (i + 1) + ' down'}
                         disabled={i === page.blocks.length - 1}
                         onclick={() => move(i, i + 1)}
                       >
-                        ↓
+                        <Icon name="chevron-down" size={16} />
                       </button>
                     </div>
                   {/each}
@@ -1169,7 +1177,7 @@
                 else layers = !layers;
               }}
             >
-              ☰
+              <Icon name="collections" size={16} />
             </button>
             <label>
               Editing tools<select
@@ -1187,7 +1195,7 @@
               </select>
             </label>
 
-            <button onclick={() => (dialog = 'section')}>＋ Section</button>
+            <button onclick={() => (dialog = 'section')}><Icon name="add" size={16} />Section</button>
             {#each devices as option (option)}<button
                 aria-pressed={device === option}
                 onclick={() => {
@@ -1269,7 +1277,7 @@
               >
                 {Math.round(scale * 100)}%
               </button>
-              <button aria-label="Zoom in" disabled={scale >= 2} onclick={() => resizeView(10)}>＋</button>
+              <button aria-label="Zoom in" disabled={scale >= 2} onclick={() => resizeView(10)}><Icon name="add" size={16} /></button>
               <button aria-pressed={fit} onclick={() => (fit = true)}>Fit</button>
               <button
                 aria-label={wide ? 'Exit fullscreen' : 'Fullscreen'}
@@ -1279,12 +1287,12 @@
                 {wide ? '↙' : '⛶'}
               </button>
             </div>
-            <button class="ask" onclick={ask}>✦ Ask AI</button>
+            <button class="ask" onclick={ask}><Icon name="spark" size={16} />Ask AI</button>
           </div>
         </div>
         {#if panel === 'ai'}
           <div class="designer">
-            <button aria-label="Close assistant" onclick={() => (panel = '')}>×</button>
+            <button aria-label="Close assistant" onclick={() => (panel = '')}><Icon name="close" size={16} /></button>
             {#key page.id + ':' + part + device}<Assistant
                 {device}
                 {site}
@@ -1513,7 +1521,7 @@
                         if (name) change((s) => (s.widgets![i].name = name));
                       }}
                     >
-                      ✎
+                      <Icon name="edit" size={16} />
                     </button>
                     <button
                       aria-label={'Remove ' + w.name}
@@ -1522,7 +1530,7 @@
                           change((s) => s.widgets!.splice(i, 1));
                       }}
                     >
-                      ×
+                      <Icon name="close" size={16} />
                     </button>
                   </div>
                 {/if}{:else}<small>Open widget settings to save your first template.</small>{/each}
@@ -1535,7 +1543,7 @@
             {#each page.links as l, i (i)}<button onclick={() => connect(index, i)}>
                 {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
               </button>{/each}
-            <button onclick={() => connect(index)}>＋ Link</button>
+            <button onclick={() => connect(index)}><Icon name="add" size={16} />Link</button>
             <small>
               The first action appears on the first section. A newsletter section can show the second action.
             </small>
@@ -1553,7 +1561,7 @@
               visitor?.scrollTo(0, 0);
             }}
           >
-            ← Back
+            <Icon name="chevron-left" size={16} />Back
           </button>
           <small>{[...history, index].map((i) => site.pages[i].name).join(' → ')}</small>
           <button
@@ -1846,7 +1854,7 @@
   .tabs button[aria-pressed='true'],
   .tools button[aria-pressed='true'] {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--accent-on);
   }
   .floating.dragging {
     pointer-events: none;
@@ -1862,9 +1870,9 @@
   }
   .quick {
     display: flex;
-    background: #252541;
+    background: var(--ink-chip);
     border-radius: 10px;
-    box-shadow: 0 6px 22px #10102c33;
+    box-shadow: var(--shadow-raised);
   }
   .quick button {
     background: transparent;
@@ -1873,7 +1881,7 @@
     padding: 8px;
   }
   .quick button:hover {
-    background: #494569;
+    background: var(--ink-border);
   }
   .options {
     width: min(270px, 80vw);
@@ -1883,7 +1891,7 @@
     border-radius: 12px;
     border: 1px solid var(--border);
     padding: 14px;
-    box-shadow: 0 12px 36px #12173233;
+    box-shadow: var(--shadow-raised);
   }
   .options label {
     display: block;
@@ -1898,6 +1906,9 @@
   }
 
   .studio {
+    --control-min: 40px;
+    --button-radius: 10px;
+    font-size: var(--text-control);
     height: 100dvh;
     display: flex;
     flex-direction: column;
@@ -1924,10 +1935,8 @@
   }
   .brand {
     background: var(--accent);
-    color: var(--bg);
-    font-weight: 800;
-    font-size: 20px;
-    padding: 6px 12px;
+    color: var(--accent-on);
+        padding: 6px 12px;
   }
   .actions {
     margin-left: auto;
@@ -2119,7 +2128,7 @@
   }
   .pagepick[aria-pressed='true'] {
     background: var(--surface-2);
-    color: var(--accent);
+    color: var(--link);
   }
   .layer button:first-child {
     white-space: nowrap;
@@ -2155,7 +2164,7 @@
     display: block;
     margin: 20px 0 0 auto;
     background: var(--accent);
-    color: var(--accent-contrast);
+    color: var(--accent-on);
     z-index: 8;
     border-radius: 24px;
     padding: 12px 22px;
@@ -2169,10 +2178,9 @@
     max-height: 80%;
     overflow: auto;
     padding: 16px;
-    border: 1px solid var(--border);
     background: var(--surface);
-    border-radius: 18px;
-    box-shadow: 0 12px 48px #10122844;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-raised);
   }
   .expanded .designer {
     right: 14px;
@@ -2258,7 +2266,7 @@
       position: absolute;
       inset: 12% 0 0;
       z-index: 4;
-      box-shadow: 0 -5px 30px #0002;
+      box-shadow: var(--shadow-raised);
     }
     .bar {
       inset: 12px 6px auto;
@@ -2329,7 +2337,7 @@
   }
   .zoomtools button[aria-pressed='true'] {
     background: var(--surface-2);
-    color: var(--accent);
+    color: var(--link);
   }
   .autosave {
     display: flex;
@@ -2409,7 +2417,7 @@
       border: 0;
     }
     .rail button[aria-pressed='true'] {
-      background: var(--primary-blue);
+      background: var(--accent);
       color: white;
     }
     .wideview .rail {
@@ -2460,7 +2468,7 @@
     margin-left: auto;
   }
   .bar button[aria-pressed='true'] {
-    background: var(--primary-blue);
+    background: var(--accent);
     border-color: transparent;
     color: white;
   }
@@ -2497,14 +2505,20 @@
     flex: none;
     width: 16px;
     height: 16px;
-    accent-color: var(--primary-blue);
+    accent-color: var(--accent);
   }
   .pageinfo .destination {
     display: flex;
     gap: 10px;
     align-items: center;
   }
+  .redo {
+    display: block;
+    transform: scaleX(-1);
+  }
   .pageinfo .route {
+    justify-content: flex-start;
+    width: 100%;
     border: 0;
     text-align: left;
   }
@@ -2547,7 +2561,7 @@
     border-bottom: 1px solid var(--border-soft);
   }
   .studio .actions button {
-    border-radius: 24px;
+    border-radius: var(--radius-pill);
   }
   .work .pages,
   .work .inspector {
@@ -2561,7 +2575,7 @@
     padding: 10px;
   }
   .work .pagepick[aria-pressed='true'] {
-    color: var(--accent);
+    color: var(--link);
     background: var(--selected);
   }
   .work .inspector .tabs {
@@ -2581,7 +2595,7 @@
   }
   .work .tabs button[aria-pressed='true'] {
     background: var(--surface);
-    color: var(--accent);
+    color: var(--link);
     box-shadow: var(--shadow);
   }
   .work .tools button {

@@ -241,16 +241,15 @@
 
   .workspace { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) minmax(270px,30%); align-items:start }
   aside { min-width:0; display:grid; gap:16px; overflow-wrap:anywhere }
-  .workspace section { gap:16px; border-radius:18px; padding:22px; justify-items:stretch }
+  .workspace section { gap:16px; padding:var(--space-5); justify-items:stretch }
   .workspace section > :global(button) { width:100% }
-  h2 { margin:0; font-size:1.08rem }
+  h2 { margin:0; font-size:var(--text-card) }
   .status { display:flex; justify-content:space-between; align-items:center }
-  .tag { color:var(--accent); text-transform:capitalize; padding:4px 11px; background:color-mix(in srgb,var(--accent) 10%,transparent); border:0 }
+  .tag { color:var(--link); text-transform:capitalize; background:var(--selected) }
   .tag::before { content:'●'; font-size:10px; margin-right:6px }
   .muted { font-size:var(--text-sm) }
   .workspace aside { padding-top:10px }
-  .workspace section > details { border-top:1px solid var(--border); padding-top:14px }
-  .workspace section > :global(button) { border-radius:10px }
+  .workspace section > details { border-top:1px solid var(--border-soft); padding-top:14px }
 
   p { margin:0 }
   details { min-width:0; font-size:var(--text-sm) }
@@ -266,20 +265,19 @@
   .review { width: 100%; overflow-wrap: anywhere; }
   .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .timing { display:flex; gap:12px; flex-wrap:wrap }
-  .timing legend { font-weight:650; margin-bottom:10px }
-  .timing label { padding:10px 16px; border:1px solid var(--border); border-radius:12px; cursor:pointer }
-  .timing label:has(:checked) { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 7%,transparent) }
+  .timing legend { font-weight:600; margin-bottom:10px }
+  .timing label { padding:10px 16px; border:1px solid var(--border); border-radius:var(--radius-2); cursor:pointer }
+  .timing label:has(:checked) { border-color:var(--accent); background:var(--selected) }
   .timing input { width:auto; accent-color:var(--accent) }
   .comparing { grid-template-columns:minmax(0,1fr) }
   .comparing section { display:flex; flex-wrap:wrap; align-items:center }
   .comparing .status { margin-left:auto; gap:8px }
   .comparing section > :global(button) { width:auto; font-size:var(--text-sm) }
   .shortcut { margin-bottom:14px; justify-content:flex-end }
-  .shortcut button { color:var(--accent); font-weight:600 }
+  .shortcut button { color:var(--link); font-weight:600 }
   .review { display:grid; gap:12px; min-width:0 }
   .versions { margin-block:8px; min-width:0 }
-  section:focus { scroll-margin-block:90px; outline:2px solid var(--accent) }
-.workspace section.card {border:1px solid var(--border-soft);border-radius:20px;padding:22px}
-.workspace .status strong {background:var(--selected);color:var(--accent);border:0;border-radius:18px;text-transform:capitalize;padding:5px 12px}
-.workspace .timing {padding:16px;background:var(--surface-2);border-radius:14px}
+  section:focus { scroll-margin-block:90px; outline:2px solid var(--focus) }
+.workspace .status strong {background:var(--selected);color:var(--link);border:0;border-radius:24px;text-transform:capitalize;padding:5px 10px;font-size:var(--text-xs);font-weight:var(--weight-medium)}
+.workspace .timing {padding:16px;background:var(--surface-2);border-radius:var(--radius-2)}
 </style>

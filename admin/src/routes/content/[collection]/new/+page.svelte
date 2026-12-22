@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -15,7 +16,7 @@
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href="/content/{name}">← {name.replaceAll('_',' ')}</a>
+  <a class="back" href="/content/{name}"><Icon name="chevron-left" size={16} />{name.replaceAll('_',' ')}</a>
 </nav>
 <h1>New entry</h1>
 

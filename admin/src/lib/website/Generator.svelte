@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
   import Orbit from '../components/Orbit.svelte';
   import { beforeNavigate } from '$app/navigation';
@@ -111,7 +112,7 @@
 <section class="wizard" class:planning={!!plan || busy} aria-label="AI website generator">
   {#if !plan && !busy}<div class="orbit"><Orbit /></div>{/if}
   <div class="banner">
-    <strong>✦ Website assistant</strong><small>
+    <strong>Website assistant</strong><small>
       {checking ? 'Checking local AI…' : model ? 'Local · ' + model : 'Local AI unavailable'}
     </small>
   </div>
@@ -172,12 +173,12 @@
             disabled={i === 0 || plan.pages.length <= 2}
             onclick={() => removePage(i)}
           >
-            ×
+            <Icon name="close" size={16} />
           </button>
         </div>
       {/each}
       <button disabled={plan.pages.length >= 8} onclick={() => plan?.pages.push({ name: '', goal: '' })}>
-        ＋ Add page
+        <Icon name="add" size={16} />Add page
       </button>
       <details>
         <summary>
@@ -219,7 +220,7 @@
           disabled={i >= done}
           onclick={() => (preview = i)}
         >
-          {i < done ? '✓ ' : ''}{p.name}
+          {#if i < done}<Icon name="check" size={16} />{/if}{p.name}
         </button>{/each}
     </div>
     {#if done}
@@ -282,7 +283,7 @@
     border-radius: 18px;
     background: var(--surface);
     padding: clamp(16px, 4vw, 32px);
-    margin: 24px 0;
+    margin: 0 0 24px;
   }
   .banner,
   .actions {
@@ -293,7 +294,7 @@
     justify-content: space-between;
   }
   .banner strong {
-    color: var(--accent);
+    color: var(--link);
   }
   .actions {
     justify-content: flex-start;
@@ -304,7 +305,7 @@
   }
   .actions button[aria-pressed='true'] {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--link);
   }
   h2 {
     margin: 22px 0 10px;
@@ -343,7 +344,7 @@
     min-width: 0;
   }
   .node span {
-    color: var(--accent);
+    color: var(--link);
     font-weight: bold;
   }
   details {
@@ -430,21 +431,21 @@
     }
   }
   .wizard:not(.planning) {
-    background: #07132c;
+    background: var(--navy);
     color: white;
-    border-radius: 24px;
+    border-radius: var(--radius-hero);
     padding-block: 28px;
   }
   .wizard:not(.planning) .banner {
     background: none;
-    color: #d9e7ff;
+    color: var(--navy-text);
     padding: 0;
   }
   .wizard:not(.planning) .banner strong {
-    color: #9ccfff;
+    color: var(--navy-text);
   }
   .wizard:not(.planning) :is(small, label) {
-    color: #d9e7ff;
+    color: var(--navy-text);
   }
   .wizard:not(.planning) textarea {
     color: var(--text);

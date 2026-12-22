@@ -185,15 +185,15 @@
 </ConfirmDialog>
 
 <style>
-  .split { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); align-items:start; }
+  .split { display:grid; gap:var(--panel-gap); grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); align-items:start; }
   h2 { margin:0; }
   .card { overflow-wrap:anywhere; }
   header, .actions { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.75rem 0; }
   header { justify-content:space-between; }
   select { width:auto; }
   label, textarea, input { display:block; margin:.75rem 0; width:100%; }
-  .post { display:grid; text-align:left; width:100%; gap:.3rem; margin:.5rem 0; padding:.8rem; white-space:normal; overflow-wrap:anywhere; }
-  .post[aria-pressed=true] { border-color:var(--accent); }
+  .post { display:grid; text-align:left; width:100%; gap:.3rem; margin:.5rem 0; padding:var(--space-3) var(--space-4); border-radius:var(--radius-2); font-size:var(--text-md); font-weight:400; white-space:normal; overflow-wrap:anywhere; }
+  .post[aria-pressed=true] { background:var(--selected); border-color:transparent; }
   .message { white-space:pre-wrap; }
-  article { border-top:1px solid var(--border); }
+  article { border-top:1px solid var(--border-soft); }
 </style>

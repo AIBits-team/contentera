@@ -50,13 +50,13 @@
     padding: 0;
   }
   li button {
-    min-width: 2.25rem;
+    min-width: var(--hit-min);
     padding: var(--space-1) var(--space-2);
   }
   button.current {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--accent-contrast);
+    color: var(--accent-on);
     font-weight: 600;
   }
   li span {

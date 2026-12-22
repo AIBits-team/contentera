@@ -134,7 +134,7 @@
   }
   .item {
     padding: 8px 0;
-    border-block-end: 1px solid var(--border);
+    border-block-end: 1px solid var(--border-soft);
   }
   label,
   small {
@@ -160,7 +160,7 @@
   }
   p {
     margin: 8px 0;
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--danger-fg);
   }
 </style>

@@ -74,7 +74,7 @@
   svg {
     display: block;
     margin: 2px auto;
-    color: var(--accent);
+    color: var(--link);
     max-width: 100%;
   }
 </style>

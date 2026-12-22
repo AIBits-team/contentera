@@ -34,7 +34,6 @@
 <style>
   section {
     min-width: 0;
-    padding: 22px;
   }
   header,
   .bars {
@@ -48,13 +47,17 @@
     font-size: var(--text-lg);
     margin: 0;
   }
+  header {
+    min-height: var(--hit-min);
+  }
   a {
     color: var(--text);
     text-decoration: none;
     background: var(--surface-2);
-    border-radius: 30px;
-    padding: 6px 10px;
-    font-size: 12px;
+    border-radius: 24px;
+    padding: 5px 10px;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
   }
   .bars {
     align-items: flex-end;
@@ -67,13 +70,17 @@
     gap: 6px;
     justify-items: center;
     flex: 1;
-    font-size: 12px;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   i {
     width: 77%;
     max-width: 57px;
-    background: linear-gradient(#65b6ff, #006bd6);
+    background: var(--chart-1);
     border-radius: 4px 4px 0 0;
+  }
+  small {
+    font-size: var(--text-sm);
   }
   small,
   span {

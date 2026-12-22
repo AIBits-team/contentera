@@ -18,14 +18,14 @@
     right: var(--space-5);
     bottom: calc(var(--space-5) + var(--bottom-bar, 0px));
     z-index: 10;
+    font-size: var(--text-md);
     display: flex;
     align-items: center;
     gap: var(--space-4);
     padding: var(--space-3) var(--space-4);
     background: var(--info-bg);
     color: var(--info-fg);
-    border: 1px solid var(--info-fg);
     border-radius: var(--radius-2);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-raised);
   }
 </style>

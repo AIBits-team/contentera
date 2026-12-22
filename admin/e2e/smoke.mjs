@@ -180,8 +180,8 @@ await step('admin signs in and is sent to the original target', async () => {
 
 await step('sidebar lists the collections', async () => {
   await page.getByTestId('collection-list').waitFor();
-  const items = await page.getByTestId('collection-list').getByRole('link').allInnerTexts();
-  expect(items.join(',') === 'articles,tags,authors,books', `got ${items}`);
+  const items = await page.getByTestId('collection-list').getByRole('link').allTextContents();
+  expect(items.map((t) => t.trim()).join(',') === 'articles,tags,authors,books', `got ${items}`);
 });
 
 await step('items table: server-side paging with total_count (starting on page 2 from the login redirect)', async () => {

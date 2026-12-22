@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { isMock } from '../api';
   import { availableModel } from '../agent/local';
@@ -100,7 +101,7 @@
 
 <div class:float={!scope} class="agent">
   {#if scope}
-    <strong>✦ Ask AI</strong>
+    <strong>Ask AI</strong>
     <label>
       Task<select bind:value={target} disabled={busy}>
         <option value="Rewrite">
@@ -131,7 +132,7 @@
       void send();
     }}
   >
-    <span>✦</span>
+    <span><Icon name="spark" size={20} /></span>
     <input
       aria-label="Ask AI"
       disabled={busy}
@@ -150,7 +151,7 @@
     </small>{/if}
   <div class="actions">
     {#if !scope}
-      <button onclick={add}>＋ Page</button>
+      <button onclick={add}><Icon name="add" size={16} />Page</button>
       <button onclick={audit}>Check paths</button>
       {#if model}<button onclick={() => (message = 'Create an About page and link it from Home.')}>
           Suggest About page
@@ -215,10 +216,9 @@
     transform: translateX(-50%);
     width: min(560px, 95%);
     background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 10px 16px;
+    padding: 12px 16px;
     border-radius: 19px;
-    box-shadow: 0 8px 40px #3124581a;
+    box-shadow: var(--shadow-raised);
     height: auto;
     max-height: 60%;
     overflow: auto;
@@ -240,8 +240,7 @@
     border-radius: 18px;
   }
   form span {
-    font-size: 24px;
-    color: var(--accent);
+    color: var(--link);
   }
   form input {
     border: 0;

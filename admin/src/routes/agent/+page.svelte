@@ -417,7 +417,7 @@
   .layout {
     display: grid;
     grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-    gap: var(--space-4);
+    gap: var(--panel-gap);
     align-items: start;
   }
   @media (max-width: 52rem) {
@@ -434,7 +434,7 @@
     font-size: var(--text-md);
   }
   .name {
-    font-weight: 700;
+    font-weight: 600;
     margin: 0;
   }
   dl {
@@ -507,7 +507,7 @@
   }
   .who {
     font-size: var(--text-sm);
-    font-weight: 700;
+    font-weight: 600;
   }
   .actions-detail {
     margin-top: var(--space-2);
@@ -519,8 +519,7 @@
   .proposal {
     margin-top: var(--space-3);
     padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--accent);
+    border: 1px solid var(--border-soft);
     border-radius: var(--radius-2);
     background: var(--surface-2);
   }
@@ -545,9 +544,8 @@
     align-items: center;
     flex-wrap: wrap;
   }
-.chat .send {background:#06080d;padding:22px;border-radius:22px;color:white}
-.chat .send label {color:white}
-.chat .send .muted {color:#ccc}
-.chat .send textarea {border-radius:20px;padding:14px;color:var(--text);background:var(--surface)}
-.layout section.card{border-color:var(--border-soft);border-radius:20px}
+.chat .send {background:var(--ink);padding:var(--space-5);border-radius:var(--radius-card);color:var(--ink-text)}
+.chat .send label {color:var(--ink-text)}
+.chat .send .muted {color:var(--ink-muted)}
+.chat .send textarea {border-color:transparent;color:var(--text);background:var(--surface)}
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import NewField from '#lib/components/NewField.svelte';
   let adding=$state('');
   import { tick } from 'svelte';
@@ -117,7 +118,7 @@
           </div>
           <div class="field-actions">
             <a href="/content/{col.name}">Browse items</a>
-            {#if auth.isAdmin && modeOf(col)==='typed'}<button class="primary" onclick={()=>adding=col.name}>＋ Add field</button>{/if}
+            {#if auth.isAdmin && modeOf(col)==='typed'}<button class="primary" onclick={()=>adding=col.name}><Icon name="add" size={16} />Add field</button>{/if}
           </div>
         </div>
         {#if hasFlexPart(col.mode)}<p class="muted" data-testid="flex-summary">{flexSummary(col)}</p>{/if}
@@ -172,7 +173,7 @@
 
 <style>
   .views { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px }
-  .views [aria-pressed=true] { color:var(--accent); border-color:var(--accent) }
+  .views [aria-pressed=true] { color:var(--link); font-weight:600 }
   .card label { display:block; margin-bottom:16px }
   .col-head {
     display: flex;
@@ -187,25 +188,24 @@
   }
   .list {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--panel-gap);
   }
-.lookup {width:min(100%,32rem);padding:12px 16px;margin-bottom:18px;border-radius:14px}
-  .views {background:var(--surface-2); width:fit-content; padding:4px;border-radius:14px;border:1px solid var(--border-soft)}
-  .views button {border:none;background:transparent}
-  .views button[aria-pressed=true] {background:var(--surface);box-shadow:var(--shadow)}
-  .list .card {padding:clamp(14px,2vw,26px);border-color:var(--border-soft);min-width:0}
+.lookup {width:min(100%,32rem);margin-bottom:var(--space-4)}
+  .views {background:var(--surface-2); width:fit-content; padding:3px;border-radius:var(--radius-2);background:var(--surface)}
+  .views button {min-height:38px;border:none;border-radius:9px;background:transparent}
+  .views button[aria-pressed=true] {background:var(--selected)}
+  .list .card {min-width:0}
   .col-head,.col-title {flex-wrap:wrap;overflow-wrap:anywhere}
   .col-title h2::first-letter {text-transform:uppercase}
   .col-title small {color:var(--text-muted)}
-  .col-head a {text-decoration:none;font-weight:600}
+  .col-head a:not(.button) {font-size:var(--text-control);font-weight:500;text-decoration:none}
 .model-tools {display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:8px}
 .model-tools label {font-size:var(--text-sm)}
 .field-list {list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:10px}
-.field-list li {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px;background:var(--surface-2);border-radius:14px;overflow-wrap:anywhere;font-size:var(--text-sm)}
-.field-list strong {width:100%;font-size:1rem}
+.field-list li {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px;background:var(--surface-2);border-radius:var(--radius-2);overflow-wrap:anywhere;font-size:var(--text-sm)}
+.field-list strong {width:100%;font-size:var(--text-md);font-weight:var(--weight-medium)}
 .field-list strong::first-letter {text-transform:uppercase}
 .field-list span {color:var(--text-muted)}
-.field-list small {background:var(--surface);color:var(--accent);padding:4px 9px;border-radius:14px}
+.field-list small {background:var(--surface);color:var(--link);padding:4px 9px;border-radius:24px;font-size:var(--text-xs);font-weight:var(--weight-medium)}
 .field-actions{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-.field-actions button{padding:7px 16px}
 </style>

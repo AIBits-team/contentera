@@ -16,7 +16,7 @@
 </div>
 
 <style>
-  .segmented { display:inline-flex; flex-wrap:wrap; gap:2px; padding:4px; border-radius:24px; background:var(--surface); border:1px solid var(--border-soft); }
-  button { min-height:36px; padding:0 16px; border:0; border-radius:var(--radius-pill); background:transparent; color:var(--text-muted); font-size:.875rem; font-weight:var(--weight-strong); white-space:nowrap; }
-  button[aria-pressed='true'] { background:var(--selected); color:var(--accent); }
+  .segmented { display:inline-flex; flex-wrap:wrap; gap:4px; padding:3px; border-radius: 24px; background:var(--surface); border:1px solid var(--border-soft); }
+  button { min-height:36px; padding:0 16px; border:0; border-radius: 24px; background:transparent; color:var(--text); font-size:var(--text-control); font-weight:500; white-space:nowrap; }
+  button[aria-pressed='true'] { background:var(--selected); color:var(--link); }
 </style>

@@ -60,7 +60,7 @@
   dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:0 }
   dl > div { padding:18px; border:1px solid var(--border); border-radius:14px; background:var(--surface) }
   dt { font-size:var(--text-sm); font-weight:650; color:var(--text-muted) }
-  .pending dt { color:var(--accent) }
+  .pending dt { color:var(--link) }
   dd { margin:12px 0 0; line-height:1.7; font-size:1rem; overflow:auto }
   dd:not(.prose) { white-space:pre-wrap }
   dd :global(del) { color:var(--danger-fg); background:var(--danger-bg) }

@@ -8,6 +8,8 @@
     /** A CSS colour. */
     color: string;
     points: (number | null)[];
+    /** Broken line, for series whose colours are close. */
+    dashed?: boolean;
     /** Fill under the line (one line at most). */
     wash?: boolean;
     /** Background information, such as the period before. */
@@ -81,7 +83,7 @@
         {/if}
       {/each}
       {#each drawn as l (l.label)}
-        <path class:quiet={l.quiet} d={l.line || 'M0 0'} stroke={l.color} />
+        <path class:quiet={l.quiet} class:dashed={l.dashed} d={l.line || 'M0 0'} stroke={l.color} />
       {/each}
     </svg>
     {#each drawn as l (l.label)}
@@ -114,11 +116,12 @@
   .grid span { position:absolute; right:100%; top:-9px; margin-right:10px; font-size:.75rem; line-height:18px; color:var(--text-muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
   svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
   svg path[stroke] { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+  svg path.dashed { stroke-dasharray:6 5; }
   .dot { position:absolute; width:6px; height:6px; margin:-3px; border-radius:50%; }
   .limit { position:absolute; left:0; right:0; border-top:1.5px dashed var(--text-muted); pointer-events:none; }
   .limit span { position:absolute; left:4px; bottom:3px; font-size:.75rem; color:var(--text-muted); background:var(--surface); padding:0 4px; border-radius:4px; }
   .cross { position:absolute; top:0; bottom:0; border-left:1px solid var(--text-muted); pointer-events:none; }
-  .tip { position:absolute; top:8px; margin-left:10px; padding:10px 14px; background:var(--surface); border:1px solid var(--border-soft); border-radius:var(--radius-2); box-shadow:var(--shadow); font-size:var(--text-sm); white-space:nowrap; pointer-events:none; z-index:2; }
+  .tip { position:absolute; top:8px; margin-left:10px; padding:10px 14px; background:var(--surface); border:1px solid var(--border-soft); border-radius:var(--radius-2); box-shadow:var(--shadow-raised); font-size:var(--text-sm); white-space:nowrap; pointer-events:none; z-index:2; }
   .tip.flip { transform:translateX(-100%); margin-left:-10px; }
   .row { display:flex; align-items:center; gap:8px; }
   .row i { width:12px; height:2px; }

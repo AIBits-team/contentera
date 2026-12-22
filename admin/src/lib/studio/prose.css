@@ -16,7 +16,7 @@
 .prose blockquote {
   margin: 1em 0;
   padding-left: 1em;
-  border-left: 4px solid var(--accent);
+  border-left: 3px solid var(--border);
   font:
     italic 1.3rem/1.6 Georgia,
     serif;
@@ -64,5 +64,5 @@
   cursor: pointer;
 }
 .prose .ProseMirror-selectednode {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
 }

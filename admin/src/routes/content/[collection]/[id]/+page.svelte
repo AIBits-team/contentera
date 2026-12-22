@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -56,7 +57,7 @@
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href={listUrl}>← {name.replaceAll('_',' ')}</a>
+  <a class="back" href={listUrl}><Icon name="chevron-left" size={16} />{name.replaceAll('_',' ')}</a>
   {#if item && collection}<a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
 </nav>
 <h1>{name==='articles'?'Edit article':'Edit entry'}</h1>

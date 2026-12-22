@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import { followReviews } from '#lib/api/events.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { page } from '$app/state';
@@ -148,7 +149,7 @@
   <title>{set ? set.title : 'Change set'} · Contentera admin</title>
 </svelte:head>
 
-<p class="back"><a href="/change-sets">&larr; All change sets</a></p>
+<p class="back"><a href="/change-sets"><Icon name="chevron-left" size={16} />All change sets</a></p>
 
 {#if error}
   <Alert tone="danger" testid="detail-error">

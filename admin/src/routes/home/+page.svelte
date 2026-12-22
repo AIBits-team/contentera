@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
   import WeeklyPosts from '#lib/components/WeeklyPosts.svelte';
   import { omni, listChannels, type ClickReport, type Status, type Post, type Channel } from '#lib/omni.ts';
   let clicks = $state<ClickReport>();
@@ -105,6 +106,7 @@
       ask(prompt);
     }}
   >
+    <span class="lead"><Icon name="spark" /></span>
     <label for="home-ask">{t('Ask the assistant')}</label>
     <textarea
       id="home-ask"
@@ -117,9 +119,9 @@
       }}></textarea>
     <div class="ask-row">
       <span class="muted small">{t('Every change comes back as a proposal for you to review.')}</span>
-      <Button variant="primary" type="submit" disabled={!prompt.trim()} data-testid="home-send">
-        {t('Ask')}
-      </Button>
+      <button class="go" type="submit" aria-label={t('Ask')} disabled={!prompt.trim()} data-testid="home-send">
+        <Icon name="chevron-right" />
+      </button>
     </div>
   </form>
   <ul class="chips" aria-label={t('Suggestions')} data-testid="home-suggestions">
@@ -134,7 +136,7 @@
     <div class="head">
       <h2 id="needs-h">{t('Needs your review')}</h2>
       {#if needs.length}
-        <Button href="/change-sets" variant="link" size="sm" data-testid="needs-all">
+        <Button href="/change-sets" variant="link" data-testid="needs-all">
           {t('Review')}
           {needs.length}
           {needs.length === 1 ? t('change set') : t('change sets')}
@@ -158,9 +160,13 @@
       <ul class="rows" data-testid="needs-list">
         {#each needs as set (set.id)}
           <li>
-            <a href="/change-sets/{set.id}" data-testid="needs-item"><strong>{set.title}</strong></a>
-            <span class="muted small">{authorLabel(set)} · {formatTimestamp(set.created_at)}</span>
+            <span class="avatar"><Icon name="reviews" size={18} /></span>
+            <div>
+              <a href="/change-sets/{set.id}" data-testid="needs-item"><strong>{set.title}</strong></a>
+              <span class="muted small">{authorLabel(set)} · {formatTimestamp(set.created_at)}</span>
+            </div>
             <ClassBadge cls={set.risk} />
+            <span class="go-on"><Icon name="chevron-right" size={16} /></span>
           </li>
         {/each}
       </ul>
@@ -171,6 +177,7 @@
   <section class="card" aria-labelledby="recent-h">
     <div class="head">
       <h2 id="recent-h">{t('Recent conversations')}</h2>
+      <Button href="/agent" variant="link" data-testid="open-assistant">{t('Open the assistant')}</Button>
     </div>
     {#if recent.length === 0}
       <EmptyState
@@ -182,240 +189,249 @@
       <ul class="rows" data-testid="recent-list">
         {#each recent as conversation (conversation.id)}
           <li>
-            <a href="/agent?conversation={conversation.id}" data-testid="recent-item">
-              <strong>{conversation.title}</strong>
-            </a>
-            <span class="muted small">{formatTimestamp(conversation.updatedAt)}</span>
+            <span class="avatar"><Icon name="assistant" size={18} /></span>
+            <div>
+              <a href="/agent?conversation={conversation.id}" data-testid="recent-item">
+                <strong>{conversation.title}</strong>
+              </a>
+              <span class="muted small">{formatTimestamp(conversation.updatedAt)}</span>
+            </div>
+            <span class="go-on"><Icon name="chevron-right" size={16} /></span>
           </li>
         {/each}
       </ul>
     {/if}
-    <Button href="/agent" data-testid="open-assistant">{t('Open the assistant')}</Button>
   </section>
   {#if posts}<section class="card rank">
-      <h2>Top channels by clicks</h2>
+      <div class="head">
+        <h2>Top channels by clicks</h2>
+        <Button href="/omni?view=analytics" variant="link">Open analytics</Button>
+      </div>
       {#each ranked as c (c.id)}<p>{c.name}<b>{c.total}</b></p>{:else}<p class="muted">
           No tracked deliveries to show.
         </p>{/each}
-      <a href="/omni?view=analytics">Open analytics</a>
     </section>{/if}
 </div>
 
 <style>
   .hero {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    margin-bottom: var(--space-5);
-  }
-  h1 {
-    margin: 0;
-    text-align: center;
-    font-size: var(--text-2xl, 1.75rem);
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-lg);
-  }
-  .ask {
-    display: grid;
-    gap: var(--space-2);
-    width: 100%;
-    max-width: 54rem;
-    padding: var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-  }
-  .ask textarea {
-    width: 100%;
-    resize: vertical;
-  }
-  .ask-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    max-width: 54rem;
-  }
-  .chip {
-    border-radius: 999px;
-  }
-  .columns {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: var(--space-4);
-    align-items: start;
-  }
-  @media (max-width: 60rem) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .card {
-    display: grid;
-    gap: var(--space-3);
-  }
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-  .rows {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .rows li {
-    display: grid;
-    gap: var(--space-1);
-    justify-items: start;
-  }
-  .small {
-    font-size: var(--text-sm);
-  }
-  .orbit {
-    display: none;
-  }
-  .hero {
-    background: linear-gradient(115deg, var(--surface) 50%, var(--selected));
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-card);
+    position: relative;
     isolation: isolate;
     overflow: hidden;
-    position: relative;
-    padding: clamp(16px, 3vw, 40px);
-  }
-  .ask {
-    box-shadow: var(--shadow);
-  }
-  .ask textarea {
-    background: transparent;
-    border: 0;
-  }
-  @media (min-width: 1100px) {
-    .hero {
-      padding-right: 32%;
-      align-items: flex-start;
-    }
-    .hero h1 {
-      text-align: left;
-      font-size: clamp(28px, 2.7vw, 40px);
-      line-height: 1.1;
-    }
-    .chips {
-      justify-content: start;
-    }
-    .orbit {
-      position: absolute;
-      display: block;
-      top: 0;
-      bottom: 0;
-      right: 0;
-      width: 30%;
-      z-index: -1;
-    }
-  }
-  .hero {
-    background: #030405;
-    color: white;
-    border-radius: 28px;
+    display: flex;
+    flex-direction: column;
     align-items: flex-start;
-    gap: 20px;
+    margin-bottom: var(--panel-gap);
+    padding: clamp(28px, 3.5vw, 52px);
+    border-radius: var(--radius-hero);
+    background: var(--ink);
+    color: var(--ink-text);
   }
   .hero h1 {
-    letter-spacing: -0.05em;
-    text-align: left;
-    color: white;
+    margin: 0;
+    max-width: 62%;
+    font-size: var(--text-hero);
+    line-height: 1.08;
+    letter-spacing: var(--tracking-hero);
   }
   .hero h1 span {
     display: block;
-    font-weight: 400;
-    font-size: 18px;
-    letter-spacing: 0;
-    margin-top: 12px;
-    color: #ddd;
+    margin: 12px 0 24px;
+    color: var(--ink-muted);
+    font: 400 var(--text-card) / 1.3 var(--font-sans);
+    letter-spacing: var(--tracking-body);
   }
-  .hero .orbit {
-    width: 46%;
-    transform: scale(1.35);
+  .orbit {
+    position: absolute;
+    top: 0;
     right: 0;
+    width: 48%;
+    height: 100%;
+    z-index: -1;
     pointer-events: none;
+    mask-image: linear-gradient(to right, transparent, #000 38%);
   }
-  .hero .ask {
+  .orbit :global(svg) {
+    transform: scale(1.35);
+  }
+  .ask {
     display: flex;
     align-items: center;
-    padding: 6px 8px 6px 22px;
-    border-radius: 36px;
-    color: var(--text);
+    gap: 10px;
+    width: min(62%, 580px);
+    padding: 6px 6px 6px 20px;
+    border-radius: var(--radius-pill);
     background: var(--surface);
-    gap: 8px;
+    color: var(--text);
   }
-  .hero .ask label,
-  .ask-row span {
+  .ask:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .lead {
+    color: var(--link);
+  }
+  .ask label,
+  .ask-row span.muted {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
     height: 1px;
     overflow: hidden;
   }
-  .hero .ask textarea {
+  .ask textarea {
+    flex: 1;
     resize: none;
-    min-height: 0;
-    padding: 9px 2px;
+    padding: 10px 2px;
+    border: 0;
+    background: transparent;
   }
-  .ask-row {
-    flex: none;
+  .ask textarea:focus-visible {
+    outline: none;
+  }
+  .go {
+    display: grid;
+    place-items: center;
+    width: var(--hit-min);
+    height: var(--hit-min);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-on);
+  }
+  .go:hover:not(:disabled) {
+    background: var(--accent-active);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    max-width: 62%;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    list-style: none;
   }
   .chips .chip {
-    color: #fff;
-    background: #14171d;
-    border-color: #42444b;
-    font-size: 12px;
+    border-color: var(--ink-border);
+    background: var(--ink-chip);
+    color: var(--ink-text);
+    font-size: var(--text-sm);
+  }
+  .chips .chip:hover {
+    background: var(--ink-border);
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: var(--panel-gap);
+  }
+  .card {
+    min-width: 0;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: var(--hit-min);
+    margin-bottom: var(--space-2);
+  }
+  .head h2 {
+    margin: 0;
+  }
+  .head :global(a.button.link) {
+    margin-right: calc(-1 * var(--space-3));
+  }
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .rows li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--border-soft);
+    font-size: var(--text-md);
+  }
+  .rows li:hover {
+    background: var(--surface-warm);
+  }
+  .rows li > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .rows a {
+    display: block;
+    color: var(--text);
+    text-decoration: none;
+  }
+  /* The whole row opens the item. */
+  .rows a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .rows strong {
+    font-weight: var(--weight-medium);
+  }
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--selected);
+    color: var(--link);
+  }
+  .go-on {
+    color: var(--meta);
+    transition: transform var(--duration-normal) var(--ease);
+  }
+  .rows li:hover .go-on {
+    transform: translateX(3px);
+  }
+  .small {
+    font-size: var(--text-sm);
   }
   .rank p {
     display: flex;
     justify-content: space-between;
+    margin: 0;
+    padding: 10px 0;
   }
-  .columns .card {
-    padding: 22px;
-    min-width: 0;
-    border-color: var(--border-soft);
+  .rank b {
+    font-weight: var(--weight-strong);
+    font-variant-numeric: tabular-nums;
   }
-  .rows li {
-    border-bottom: 1px solid var(--border-soft);
-    padding: 12px 0;
-  }
-  .rows li a {
-    color: var(--text);
-    text-decoration: none;
-  }
-  @media (min-width: 1100px) {
-    .hero {
-      padding-right: 43%;
-    }
-    .hero h1 {
-      font-size: clamp(32px, 3.2vw, 48px);
-    }
-  }
-  @media (min-width: 961px) {
+
+  @media (max-width: 1080px) {
     .columns {
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ask {
+      width: 100%;
+    }
+    .chips {
+      max-width: none;
+    }
+  }
+  @media (max-width: 640px) {
+    .hero h1 {
+      max-width: 9em;
+    }
+    .orbit {
+      opacity: 0.4;
+    }
+    .avatar {
+      display: none;
     }
   }
 </style>

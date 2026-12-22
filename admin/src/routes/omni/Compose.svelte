@@ -97,7 +97,7 @@
 {/if}
 
 <style>
-  .split { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap:1rem; align-items:start; }
+  .split { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap:var(--panel-gap); align-items:start; }
   form, label { display:grid; gap:.5rem; min-width:0; }
   form { gap:1rem; }
   h2 { margin:0; }
@@ -107,13 +107,8 @@
   .card { overflow-wrap:anywhere; }
   article { margin:1rem 0; background:var(--surface-2); border-radius:var(--radius-2); padding:1rem; }
   p { white-space:pre-wrap; }
-  .split .card {border-radius:20px;padding:clamp(16px,2vw,28px);border-color:var(--border-soft)}
-  .choice {background:var(--surface-2);padding:8px 14px;border-radius:18px}
-  .choice:has(:checked){background:var(--selected);color:var(--accent)}
-  .split textarea{padding:16px;line-height:1.6;border-radius:14px}
-  .split section {background:linear-gradient(145deg,var(--surface),var(--selected))}
-.split form.card :is(input:not([type=checkbox]),textarea){background:var(--surface-2);border-color:var(--border-soft)}
+  .choice {background:var(--surface-2);padding:8px 14px;border-radius:var(--radius-pill)}
+  .choice:has(:checked){background:var(--selected);color:var(--link)}
 .split form.card fieldset{border:none;padding:0}
-.split form.card label{font-weight:550}
 .split form.card .choice{font-weight:400}
 </style>

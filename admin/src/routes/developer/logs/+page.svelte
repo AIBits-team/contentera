@@ -327,12 +327,12 @@
   .stack { display:grid; gap:20px; font-variant-numeric:tabular-nums; }
   .stack > * { min-width:0; }
   .live { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; background:var(--chart-quiet); }
-  .live.on { background:#16a34a; }
+  .live.on { background:var(--ok); }
   .filters { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
   .filters input { flex:1 1 14rem; min-height:44px; border-radius:var(--radius-pill); padding-inline:18px; }
   .filters select { min-height:44px; border-radius:var(--radius-pill); }
-  .panel { background:var(--surface); border:1px solid var(--border-soft); border-radius:20px; box-shadow:var(--shadow); padding:24px; }
-  .panel h2 { margin:0; font-size:1.25rem; letter-spacing:-.02em; overflow-wrap:anywhere; }
+  .panel { background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow); padding:24px; }
+  .panel h2 { margin:0; font-size:var(--text-lg); overflow-wrap:anywhere; }
   .head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 20px; margin-bottom:14px; }
   .levels { display:flex; flex-wrap:wrap; gap:8px; }
   .levels button { display:inline-flex; align-items:center; gap:8px; min-height:36px; border:1px solid var(--border-soft); border-radius:var(--radius-pill); background:transparent; color:var(--text-muted); font-size:var(--text-sm); padding:0 14px; }
@@ -349,9 +349,10 @@
   .split.open { grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); }
   .list { padding:12px; }
   .entry { width:100%; min-height:58px; height:auto; display:flex; align-items:center; gap:14px; padding:10px 12px; border:0; border-bottom:1px solid var(--border-soft); border-radius:0; background:transparent; color:var(--text); text-align:left; white-space:normal; }
-  .entry:hover { background:var(--surface-2); }
+  .entry:hover { background:var(--surface-warm); }
   .entry[aria-pressed='true'] { background:var(--selected); border-radius:12px; border-color:transparent; }
   .entry time { flex:none; font:var(--text-sm) var(--font-mono); color:var(--text-muted); }
+  .entry[aria-pressed='true'] :is(time, small) { color:var(--text-2); }
   .entry .level { flex:0 0 5.25rem; }
   .what { flex:1; min-width:0; }
   .what b { display:block; font-weight:500; overflow-wrap:anywhere; }
