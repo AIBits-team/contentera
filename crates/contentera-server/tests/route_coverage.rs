@@ -169,24 +169,8 @@ const EXCLUDED: &[(&str, &str)] = &[
     // Omni analytics (ADR-034): the read capability comes with AN6; refresh
     // stays a person's action (platform reads can cost money).
     (
-        "GET /omni/analytics/summary",
-        "omni analytics: capability in AN6",
-    ),
-    (
         "GET /omni/analytics/export",
         "omni analytics: CSV download for people",
-    ),
-    (
-        "GET /omni/analytics/items",
-        "omni analytics: capability in AN6",
-    ),
-    (
-        "GET /omni/analytics/channels/{id}",
-        "omni analytics: capability in AN6",
-    ),
-    (
-        "GET /omni/posts/{id}/analytics",
-        "omni analytics: capability in AN6",
     ),
     (
         "POST /omni/deliveries/{id}/metrics/refresh",

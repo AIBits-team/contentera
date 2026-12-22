@@ -199,6 +199,7 @@ pub(crate) fn rest_only(state: AppState) -> Router {
         .merge(agents::routes())
         .merge(settings::routes())
         .merge(mesh::routes())
+        .merge(omni::routes())
         .fallback(no_such_route)
         .with_state(state)
 }

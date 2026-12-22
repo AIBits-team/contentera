@@ -95,6 +95,68 @@ async fn role_with(env: &Env, name: &str, perms: Value) -> String {
     role
 }
 
+/// One MCP JSON-RPC call at `/mcp`; the JSON-RPC result.
+async fn mcp(c: &Client, method: &str, params: Value) -> Value {
+    use axum::{body::Body, http::Method};
+    let headers = [
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        ("mcp-protocol-version", "2025-11-25"),
+        ("host", "localhost:8080"),
+    ];
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let r = c
+        .request(Method::POST, "/mcp", &headers, Body::from(msg.to_string()))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{method}");
+    let body = r.json();
+    assert!(body.get("error").is_none(), "{method}: {body}");
+    body["result"].clone()
+}
+
+/// `invoke` of one capability: (is an error, structured content).
+async fn invoke(c: &Client, capability: &str, args: Value) -> (bool, Value) {
+    let res = mcp(
+        c,
+        "tools/call",
+        json!({"name": "invoke", "arguments": {"name": capability, "arguments": args}}),
+    )
+    .await;
+    (res["isError"] == true, res["structuredContent"].clone())
+}
+
+/// Capability names `find_capabilities` shows the caller for `query`.
+async fn find(c: &Client, query: &str) -> Vec<String> {
+    let res = mcp(
+        c,
+        "tools/call",
+        json!({"name": "find_capabilities", "arguments": {"query": query, "limit": 50}}),
+    )
+    .await;
+    res["structuredContent"]["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// An agent of the administrator capped by `role`, with its token.
+async fn agent_with(env: &Env, name: &str, role: &str) -> Client {
+    let (s, b) = env
+        .admin
+        .post("/agents", json!({"name": name, "cap_role_id": role}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["data"]["id"].as_str().unwrap();
+    let (s, t) = env
+        .admin
+        .post(&format!("/agents/{id}/tokens"), json!({"name": "run"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    Client::bearer(&env.node, t["data"]["token"].as_str().unwrap())
+}
+
 fn code(b: &Value) -> &str {
     b["error"]["code"].as_str().unwrap_or("<none>")
 }
@@ -1275,5 +1337,75 @@ async fn analytics_routes_need_their_own_permission_and_export_csv() {
     .await
     .unwrap();
     assert_eq!(n, 3, "one refresh and two exports");
+
+    // Agents read the same numbers over MCP (AN6), only with the analytics
+    // permission, and get the REST answer.
+    let analyst_role = role_with(
+        &env,
+        "agent-analyst",
+        json!([{"collection": "ochna_omni_analytics", "action": "read"}]),
+    )
+    .await;
+    let agent = agent_with(&env, "Numbers", &analyst_role).await;
+    let names = [
+        "omni.analytics.summary.get",
+        "omni.analytics.item.get",
+        "omni.analytics.post.get",
+        "omni.analytics.channel.get",
+    ];
+    let hits = find(&agent, "omni analytics engagement").await;
+    for n in names {
+        assert!(hits.iter().any(|h| h == n), "{n} not in {hits:?}");
+    }
+    let (err, v) = invoke(
+        &agent,
+        "omni.analytics.summary.get",
+        json!({"group_by": "channel"}),
+    )
+    .await;
+    assert!(!err, "{v}");
+    let text = v.to_string();
+    assert!(text.contains("\"engagements\":10"), "{text}");
+    assert!(text.contains("Mastodon"), "{text}");
+    let (err, v) = invoke(
+        &agent,
+        "omni.analytics.item.get",
+        json!({"source_collection": "article", "source_item": "42"}),
+    )
+    .await;
+    assert!(!err && v.to_string().contains("\"reactions\":7"), "{v}");
+    let (err, v) = invoke(
+        &agent,
+        "omni.analytics.item.get",
+        json!({"source_collection": "article"}),
+    )
+    .await;
+    assert!(err, "source_item is required: {v}");
+    let (err, v) = invoke(&agent, "omni.analytics.post.get", json!({"id": post})).await;
+    assert!(!err && v.to_string().contains(&delivery), "{v}");
+    let (err, v) = invoke(&agent, "omni.analytics.channel.get", json!({"id": ms})).await;
+    assert!(!err && v.to_string().contains("post_metrics"), "{v}");
+    let (err, v) = invoke(
+        &agent,
+        "omni.analytics.summary.get",
+        json!({"group_by": "month"}),
+    )
+    .await;
+    assert!(err, "{v}");
+
+    // Without the permission the capabilities are not shown and a call is
+    // refused.
+    let plain = agent_with(&env, "Posts only", &posts_only).await;
+    let hits = find(&plain, "omni analytics engagement").await;
+    assert!(!hits.iter().any(|h| h.starts_with("omni.")), "{hits:?}");
+    for n in names {
+        let (err, v) = invoke(
+            &plain,
+            n,
+            json!({"id": post, "source_collection": "article", "source_item": "42"}),
+        )
+        .await;
+        assert!(err, "{n}: {v}");
+    }
     env.cleanup().await;
 }
