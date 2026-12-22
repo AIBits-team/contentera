@@ -14,6 +14,7 @@
   import Logo from '#lib/components/Logo.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import {
+    DATA_MODEL_LINK,
     DEVELOPER_GROUPS,
     DEVELOPER_HOME,
     HOME_PATH,
@@ -84,7 +85,6 @@
   const routes = $derived(
     [...USER_GROUPS.before, ...USER_GROUPS.after, ...(auth.isAdmin ? DEVELOPER_GROUPS : [])]
       .flatMap((g) => g.links)
-      .concat([{ href: '/website', label: 'Website Studio', icon: 'website-studio' }])
       .concat(
         (live.schema?.collections ?? []).map((c) => ({
           label: c.name,
@@ -196,7 +196,7 @@
         <p class="muted small">No access to the admin app.</p>
       {:else if portal === 'user'}
         {#each USER_GROUPS.before as group (group.title)}
-          {@render links(group.title, group.links)}
+          {@render links(group.title, auth.isAdmin ? [...group.links, DATA_MODEL_LINK] : group.links)}
         {/each}
 
         <h2 class="nav-title">Content</h2>
@@ -221,10 +221,6 @@
           <p class="muted small">Loading…</p>
         {/if}
 
-        <ul><li><a href="/website"><Icon name="website-studio" />Website Studio</a></li></ul>
-        {#if auth.isAdmin}<ul>
-            <li><a href="/" aria-label="Manage data model"><Icon name="data-model" />Data model</a></li>
-          </ul>{/if}
         {#each USER_GROUPS.after as group (group.title)}
           {@render links(group.title, group.links)}
         {/each}
