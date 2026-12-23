@@ -27,7 +27,6 @@ pub mod config;
 pub mod error;
 pub mod http;
 pub mod metrics;
-mod migrate;
 pub mod model;
 mod secret_ref;
 mod service;
@@ -47,7 +46,6 @@ pub use channel::{
 pub use config::{OmniConfig, OmniSettings};
 pub use error::{OmniError, Result};
 pub use metrics::{Metric, MetricValue, MetricsSupport, PostMetrics};
-pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use model::*;
 pub use secret_ref::{canonical_destination, consumer};
 pub use service::{Omni, actions};

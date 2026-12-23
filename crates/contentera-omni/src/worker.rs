@@ -21,7 +21,8 @@
 use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
-use sqlx::{AssertSqlSafe, postgres::PgListener};
+use contentera_connect::Signals;
+use sqlx::AssertSqlSafe;
 use tokio::{sync::Notify, task::JoinSet};
 use uuid::Uuid;
 
@@ -33,7 +34,7 @@ use crate::{
     error::{OmniError, Result},
     http::truncate,
     model::Claimed,
-    service::{DELIVERIES_COLLECTION, NOTIFY_CHANNEL, Omni, actions},
+    service::{DELIVERIES_COLLECTION, Omni, actions},
 };
 
 fn secs_pg(d: Duration) -> f64 {
@@ -44,7 +45,7 @@ impl Omni {
     /// Return deliveries whose worker vanished to the queue as "outcome
     /// unknown" (or fail them when out of attempts). Returns how many.
     pub async fn reap(&self) -> Result<usize> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         let rows: Vec<(Uuid, Uuid, Uuid, i32, String)> = sqlx::query_as(
             "UPDATE ochna_omni_deliveries d SET \
                failures = failures + 1, \
@@ -73,7 +74,7 @@ impl Omni {
             .execute(&mut *tx)
             .await?;
             if state == "failed" {
-                self.log(
+                self.log_on(
                     &mut tx,
                     contentera_audit::Actor::system(),
                     None,
@@ -97,7 +98,7 @@ impl Omni {
 
     /// Take the next due delivery, or `None`. See the module documentation.
     pub async fn claim_next(&self, node: &str) -> Result<Option<Claimed>> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         let mut limited: Vec<Uuid> = Vec::new();
         for _ in 0..32 {
             let cand: Option<(Uuid, Uuid, Uuid, bool)> = sqlx::query_as(
@@ -125,7 +126,7 @@ impl Omni {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
-                self.log(
+                self.log_on(
                     &mut tx,
                     contentera_audit::Actor::system(),
                     None,
@@ -233,7 +234,7 @@ impl Omni {
         let post: Option<(Option<String>, String, Option<String>, serde_json::Value)> =
             sqlx::query_as("SELECT title, body, COALESCE(l.public_url,p.link), media FROM ochna_omni_posts p LEFT JOIN ochna_omni_links l ON l.delivery_id=$2 WHERE p.id=$1")
                 .bind(c.post_id).bind(c.delivery_id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(self.db.pool())
                 .await?;
         let Some((title, body, link, media)) = post else {
             return self
@@ -306,7 +307,7 @@ impl Omni {
             "SELECT kind, config, credentials FROM ochna_omni_channels WHERE id = $1",
         )
         .bind(channel_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.db.pool())
         .await?
         .ok_or(OmniError::NotFound("channel"))?;
         let kind =
@@ -399,7 +400,7 @@ impl Omni {
         p: &Published,
         recovered: bool,
     ) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         let updated = sqlx::query(
             "UPDATE ochna_omni_deliveries SET state = 'sent', external_id = $2, external_url = $3, sent_at = now(), \
              locked_by = NULL, locked_until = NULL, ambiguous = false, last_error_class = NULL, last_error = NULL, \
@@ -434,7 +435,7 @@ impl Omni {
                 Some(&p.external_id),
             )
             .await?;
-            self.log(
+            self.log_on(
                 &mut tx,
                 contentera_audit::Actor::system(),
                 None,
@@ -467,7 +468,7 @@ impl Omni {
         class: ErrorClass,
     ) -> Result<()> {
         let message = truncate(&e.message, 500);
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         let fence = "WHERE id = $1 AND state = 'sending' AND attempt = $2 AND locked_by = $3";
         let owned: bool;
         let mut final_failure = false;
@@ -620,7 +621,7 @@ impl Omni {
         )
         .await?;
         if owned && final_failure {
-            self.log(
+            self.log_on(
                 &mut tx,
                 contentera_audit::Actor::system(),
                 None,
@@ -650,7 +651,7 @@ impl Omni {
 
     /// Wait without counting the attempt as a failure.
     async fn defer(&self, c: &Claimed, delay: Duration, class: &str, message: &str) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         sqlx::query(
             "UPDATE ochna_omni_deliveries SET state = 'queued', next_attempt_at = now() + make_interval(secs => $4), \
              locked_by = NULL, locked_until = NULL, last_error_class = $5, last_error = $6, last_error_at = now(), \
@@ -671,7 +672,7 @@ impl Omni {
     }
 
     async fn fail_unknown_outcome(&self, c: &Claimed, message: &str) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         let owned = sqlx::query(
             "UPDATE ochna_omni_deliveries SET state = 'failed', locked_by = NULL, locked_until = NULL, \
              last_error_class = 'outcome_unknown', last_error = $4, last_error_at = now(), updated_at = now() \
@@ -695,7 +696,7 @@ impl Omni {
         )
         .await?;
         if owned {
-            self.log(
+            self.log_on(
                 &mut tx,
                 contentera_audit::Actor::system(),
                 None,
@@ -741,19 +742,19 @@ impl Omni {
         }
     }
 
-    /// Start the background worker: wakes on `NOTIFY contentera_omni` and on a
-    /// poll interval. Dropping the handle stops it (in-flight deliveries
+    /// Start the background worker: wakes when there is something to deliver and
+    /// on a poll interval. Dropping the handle stops it (in-flight deliveries
     /// that do not finish are recovered by their lease).
     pub fn spawn_worker(&self, node: String) -> WorkerHandle {
         let stop = Arc::new(Notify::new());
         let me = self.clone();
         let stop2 = stop.clone();
         let task = tokio::spawn(async move {
-            let mut listener = connect_listener(&me).await;
+            let mut signals = delivery_signals(&me).await;
             loop {
                 // The pool is shutting down: stop, and give the LISTEN
-                // connection back (`PgPool::close` waits for it).
-                if me.pool.is_closed() {
+                // connection back (closing waits for it).
+                if me.db.pool().is_closed() {
                     return;
                 }
                 if let Err(e) = me.tick(&node).await {
@@ -766,19 +767,13 @@ impl Omni {
                 if let Err(e) = me.purge_click_visitors().await {
                     tracing::warn!(error = %e, "purging old click visitor hashes failed");
                 }
-                if listener.is_none() {
-                    listener = connect_listener(&me).await;
+                if signals.is_none() {
+                    signals = delivery_signals(&me).await;
                 }
                 let wait = async {
-                    match listener.as_mut() {
-                        Some(l) => {
-                            if let Ok(Err(e)) =
-                                tokio::time::timeout(me.cfg.poll_interval, l.recv()).await
-                                && !matches!(e, sqlx::Error::PoolClosed)
-                            {
-                                tracing::warn!(error = %e, "omni worker lost its LISTEN connection");
-                                tokio::time::sleep(Duration::from_secs(1)).await;
-                            }
+                    match signals.as_mut() {
+                        Some(s) => {
+                            let _ = tokio::time::timeout(me.cfg.poll_interval, s.next()).await;
                         }
                         None => tokio::time::sleep(me.cfg.poll_interval).await,
                     }
@@ -801,18 +796,11 @@ enum Resolution {
     Proceed,
 }
 
-async fn connect_listener(omni: &Omni) -> Option<PgListener> {
-    let mut l = match PgListener::connect_with(&omni.pool).await {
-        Ok(l) => l,
+async fn delivery_signals(omni: &Omni) -> Option<Signals> {
+    match omni.db.delivery_signals().await {
+        Ok(signals) => Some(signals),
         Err(e) => {
-            tracing::warn!(error = %e, "omni worker cannot LISTEN, polling only");
-            return None;
-        }
-    };
-    match l.listen(NOTIFY_CHANNEL).await {
-        Ok(()) => Some(l),
-        Err(e) => {
-            tracing::warn!(error = %e, "omni worker cannot LISTEN, polling only");
+            tracing::warn!(error = %e, "omni worker cannot wait for signals, polling only");
             None
         }
     }

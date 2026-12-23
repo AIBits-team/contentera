@@ -1037,6 +1037,7 @@ dependencies = [
  "contentera-auth",
  "contentera-connect",
  "contentera-omni",
+ "contentera-query",
  "getrandom 0.4.4",
  "http-body",
  "reqwest",

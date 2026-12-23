@@ -5,9 +5,15 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use contentera_audit::ActivityRecord;
-use contentera_connect::ActivityLog;
+use contentera_connect::{
+    ActivityLog, PostgresConnector, Session,
+    omni::{
+        ChannelSecretRow, ChannelWrite, NewChannelRow, NewDeliveryRow, NewPostRow, PostChange,
+        Requeue, TrackedLink,
+    },
+};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
@@ -20,9 +26,6 @@ use crate::{
     secret_ref::canonical_destination,
     vault::Vault,
 };
-
-/// The `NOTIFY` channel that wakes workers.
-pub const NOTIFY_CHANNEL: &str = "contentera_omni";
 
 pub const MAX_BODY_CHARS: usize = 20_000;
 pub const MAX_CHANNELS_PER_POST: usize = 20;
@@ -58,20 +61,20 @@ pub(crate) const DELIVERIES_COLLECTION: &str = "ochna_omni_deliveries";
 /// one. Holds no HTTP-server types.
 #[derive(Clone)]
 pub struct Omni {
-    pub(crate) pool: PgPool,
+    pub(crate) db: PostgresConnector,
     pub(crate) vault: Arc<Vault>,
     pub(crate) cfg: Arc<OmniConfig>,
     pub(crate) adapters: Adapters,
     pub(crate) audit: ActivityLog,
 }
 
-fn sel(table: &str, columns: &str, tail: &str) -> AssertSqlSafe<String> {
-    // Only called with this crate's constants.
-    AssertSqlSafe(format!("SELECT {columns} FROM {table} {tail}"))
-}
-
 fn page(p: Paging) -> (i64, i64) {
     (p.limit.clamp(0, 500), p.offset.max(0))
+}
+
+/// Something was looked up that has to be there.
+fn found<T>(what: &'static str, row: Option<T>) -> Result<T> {
+    row.ok_or(OmniError::NotFound(what))
 }
 
 fn actor_json(caller: &Caller) -> Value {
@@ -93,11 +96,13 @@ fn platform_error(e: ChannelError) -> OmniError {
 impl Omni {
     /// Migrate and build the engine on `pool`.
     pub async fn start(pool: PgPool, vault: Vault, cfg: OmniConfig) -> Result<Omni> {
-        crate::migrate(&pool).await?;
+        contentera_connect::omni::migrate(&pool)
+            .await
+            .map_err(|e| OmniError::Internal(e.to_string()))?;
         let adapters = Adapters::new(&cfg)?;
         let omni = Omni {
             audit: ActivityLog::new(pool.clone()),
-            pool,
+            db: PostgresConnector::new(pool),
             vault: Arc::new(vault),
             cfg: Arc::new(cfg),
             adapters,
@@ -143,18 +148,14 @@ impl Omni {
         &self.audit
     }
 
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
+    pub fn db(&self) -> &PostgresConnector {
+        &self.db
     }
 
     /// Re-seal credentials that were sealed with a previous key (after a key
     /// rotation). Rows that cannot be opened are left alone and logged.
     async fn reencrypt_credentials(&self) -> Result<()> {
-        let rows: Vec<(Uuid, String)> =
-            sqlx::query_as("SELECT id, credentials FROM ochna_omni_channels")
-                .fetch_all(&self.pool)
-                .await?;
-        for (id, env) in rows {
+        for (id, env) in self.db.sealed_credentials().await? {
             if env.starts_with("sm1.") {
                 self.vault.load(id, &env).await?;
                 continue;
@@ -162,16 +163,7 @@ impl Omni {
             if self.vault.managed() {
                 let value = self.vault.open(id, &env)?;
                 let reference = self.vault.save(id, &value).await?;
-                let count = sqlx::query(
-                    "UPDATE ochna_omni_channels SET credentials=$2 WHERE id=$1 AND credentials=$3",
-                )
-                .bind(id)
-                .bind(reference)
-                .bind(env)
-                .execute(&self.pool)
-                .await?
-                .rows_affected();
-                if count != 1 {
+                if !self.db.reseal_credentials(id, &env, &reference).await? {
                     return Err(OmniError::Vault(
                         "channel changed during migration, retry startup".into(),
                     ));
@@ -187,12 +179,7 @@ impl Omni {
                 .and_then(|v| self.vault.seal(id, &v))
             {
                 Ok(new) => {
-                    sqlx::query("UPDATE ochna_omni_channels SET credentials = $2 WHERE id = $1 AND credentials = $3")
-                        .bind(id)
-                        .bind(new)
-                        .bind(env)
-                        .execute(&self.pool)
-                        .await?;
+                    self.db.reseal_credentials(id, &env, &new).await?;
                     tracing::info!(channel = %id, "re-encrypted channel credentials with the current key");
                 }
                 Err(_) => {
@@ -203,18 +190,32 @@ impl Omni {
         Ok(())
     }
 
-    pub(crate) async fn notify(&self, conn: &mut PgConnection) -> Result<()> {
-        sqlx::query("SELECT pg_notify($1, 'wake')")
-            .bind(NOTIFY_CHANNEL)
-            .execute(conn)
-            .await?;
-        Ok(())
+    /// Add what `caller` did to the activity log, in the same transaction.
+    async fn log(
+        &self,
+        session: &mut Session,
+        caller: &Caller,
+        action: &str,
+        collection: &str,
+        key: Uuid,
+        summary: Value,
+    ) -> Result<()> {
+        let activity = ActivityRecord::new(caller.actor, action)
+            .item(collection, key.to_string())
+            .ip(caller.ip.clone())
+            .summary(summary);
+        session
+            .record(None, activity)
+            .await
+            .map_err(|e| OmniError::Internal(e.to_string()))
     }
 
+    /// Like [`log`](Self::log), for the code that still has its own
+    /// transaction.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn log(
+    pub(crate) async fn log_on(
         &self,
-        conn: &mut PgConnection,
+        conn: &mut sqlx::PgConnection,
         actor: contentera_audit::Actor,
         ip: Option<String>,
         action: &str,
@@ -234,48 +235,15 @@ impl Omni {
         Ok(())
     }
 
-    async fn log_c(
-        &self,
-        conn: &mut PgConnection,
-        caller: &Caller,
-        action: &str,
-        collection: &str,
-        key: Uuid,
-        summary: Value,
-    ) -> Result<()> {
-        self.log(
-            conn,
-            caller.actor,
-            caller.ip.clone(),
-            action,
-            collection,
-            key,
-            summary,
-        )
-        .await
-    }
-
     // ------------------------------------------------------------ channels
 
     pub async fn list_channels(&self, paging: Paging) -> Result<Vec<ChannelRecord>> {
         let (limit, offset) = page(paging);
-        Ok(sqlx::query_as(sel(
-            "ochna_omni_channels",
-            CHANNEL_COLUMNS,
-            "ORDER BY lower(name) LIMIT $1 OFFSET $2",
-        ))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&self.pool)
-        .await?)
+        Ok(self.db.channels(limit, offset).await?)
     }
 
     pub async fn get_channel(&self, id: Uuid) -> Result<ChannelRecord> {
-        sqlx::query_as(sel("ochna_omni_channels", CHANNEL_COLUMNS, "WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(OmniError::NotFound("channel"))
+        found("channel", self.db.channel(id).await?)
     }
 
     fn check_rate(
@@ -368,26 +336,23 @@ impl Omni {
         let (rate, burst) = self.check_rate(kind, &config, new.rate_per_minute, new.burst)?;
         let id = Uuid::new_v4();
         let sealed = self.vault.save(id, &new.credentials).await?;
-        let mut tx = self.pool.begin().await?;
-        let row: ChannelRecord = sqlx::query_as(AssertSqlSafe(format!(
-            "INSERT INTO ochna_omni_channels \
-             (id, kind, name, config, credentials, account_label, rate_per_minute, burst, bucket_tokens, last_ok_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, now(), $9) RETURNING {CHANNEL_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(kind.as_str())
-        .bind(&name)
-        .bind(&config)
-        .bind(&sealed)
-        .bind(&label)
-        .bind(rate)
-        .bind(burst)
-        .bind(actor_json(caller))
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| unique_name_error(e, "a channel with this name already exists"))?;
-        self.log_c(
-            &mut tx,
+        let mut session = self.db.session().await?;
+        let row = session
+            .add_channel(&NewChannelRow {
+                id,
+                kind: kind.as_str().to_string(),
+                name: name.clone(),
+                config,
+                credentials: sealed,
+                account_label: label,
+                rate_per_minute: rate,
+                burst,
+                created_by: actor_json(caller),
+            })
+            .await?
+            .ok_or_else(name_taken)?;
+        self.log(
+            &mut session,
             caller,
             actions::CHANNEL_CREATE,
             CHANNELS_COLLECTION,
@@ -395,22 +360,20 @@ impl Omni {
             json!({ "kind": kind.as_str(), "name": name }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         Ok(row)
     }
 
     /// The stored credentials: may hold references, see [`Self::usable`].
     async fn channel_secret(&self, id: Uuid) -> Result<(Kind, Value, Value)> {
-        let (kind, config, sealed): (String, Value, String) = sqlx::query_as(
-            "SELECT kind, config, credentials FROM ochna_omni_channels WHERE id = $1",
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(OmniError::NotFound("channel"))?;
+        let ChannelSecretRow {
+            kind,
+            config,
+            credentials,
+        } = found("channel", self.db.channel_secret(id).await?)?;
         let kind =
             Kind::parse(&kind).ok_or_else(|| OmniError::Internal("unknown channel kind".into()))?;
-        Ok((kind, config, self.vault.load(id, &sealed).await?))
+        Ok((kind, config, self.vault.load(id, &credentials).await?))
     }
 
     /// Change a channel. New credentials or config are validated against the
@@ -527,36 +490,26 @@ impl Omni {
             Some(_) => Some(self.vault.save(id, &creds).await?),
             None => None,
         };
-        let mut tx = self.pool.begin().await?;
-        let row: ChannelRecord = sqlx::query_as(AssertSqlSafe(format!(
-            "UPDATE ochna_omni_channels SET name = $2, status = $3, config = $4, \
-             credentials = COALESCE($5, credentials), account_label = $6, rate_per_minute = $7, burst = $8, \
-             bucket_tokens = LEAST(bucket_tokens, $8::float8), \
-             backoff_until = CASE WHEN $9 THEN NULL ELSE backoff_until END, \
-             consecutive_failures = CASE WHEN $9 THEN 0 ELSE consecutive_failures END, \
-             last_error = CASE WHEN $9 THEN NULL ELSE last_error END, \
-             metrics_status = CASE WHEN $9 THEN 'ok' ELSE metrics_status END, \
-             metrics_error = CASE WHEN $9 THEN NULL ELSE metrics_error END, \
-             metrics_backoff_until = CASE WHEN $9 THEN NULL ELSE metrics_backoff_until END, \
-             metrics_monthly_reads = $10, \
-             updated_at = now() WHERE id = $1 RETURNING {CHANNEL_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(&name)
-        .bind(&status)
-        .bind(&config)
-        .bind(&sealed)
-        .bind(&label)
-        .bind(rate)
-        .bind(burst)
-        .bind(patch.credentials_given())
-        .bind(monthly_reads)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| unique_name_error(e, "a channel with this name already exists"))?;
+        let mut session = self.db.session().await?;
+        let row = session
+            .write_channel(
+                id,
+                &ChannelWrite {
+                    name,
+                    status,
+                    config,
+                    credentials: sealed,
+                    account_label: label,
+                    rate_per_minute: rate,
+                    burst,
+                    metrics_monthly_reads: monthly_reads,
+                },
+            )
+            .await?
+            .ok_or_else(name_taken)?;
         // Never put values in the log: only which settings changed.
-        self.log_c(
-            &mut tx,
+        self.log(
+            &mut session,
             caller,
             actions::CHANNEL_UPDATE,
             CHANNELS_COLLECTION,
@@ -564,8 +517,8 @@ impl Omni {
             json!({ "changed": changed }),
         )
         .await?;
-        self.notify(&mut tx).await?;
-        tx.commit().await?;
+        session.signal_deliveries().await?;
+        session.commit().await?;
         Ok(row)
     }
 
@@ -575,59 +528,31 @@ impl Omni {
         let creds = self.usable(kind, &config, &creds).await?;
         let adapter = self.adapters.build(kind, &config, &creds)?;
         match adapter.validate_credentials().await {
-            Ok(info) => Ok(sqlx::query_as(AssertSqlSafe(format!(
-                "UPDATE ochna_omni_channels SET account_label = $2, last_ok_at = now(), last_error = NULL, \
-                 status = CASE WHEN status = 'credentials_invalid' THEN 'active' ELSE status END, \
-                 metrics_status = 'ok', metrics_error = NULL, \
-                 updated_at = now() WHERE id = $1 RETURNING {CHANNEL_COLUMNS}"
-            )))
-            .bind(id)
-            .bind(info.display_name)
-            .fetch_one(&self.pool)
-            .await?),
+            Ok(info) => {
+                let channel = self.db.set_channel_valid(id, &info.display_name).await?;
+                found("channel", channel)
+            }
             Err(e) => {
-                let msg = truncate(&e.message, 500);
-                sqlx::query(
-                    "UPDATE ochna_omni_channels SET last_error = $2, last_error_at = now(), \
-                     status = CASE WHEN $3 AND status = 'active' THEN 'credentials_invalid' ELSE status END, \
-                     updated_at = now() WHERE id = $1",
-                )
-                .bind(id)
-                .bind(&msg)
-                .bind(e.credentials_invalid)
-                .execute(&self.pool)
-                .await?;
+                let message = truncate(&e.message, 500);
+                self.db
+                    .set_channel_failed(id, &message, e.credentials_invalid)
+                    .await?;
                 Err(platform_error(e))
             }
         }
     }
 
     pub async fn delete_channel(&self, caller: &Caller, id: Uuid) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
-        let found: Option<(String,)> =
-            sqlx::query_as("SELECT name FROM ochna_omni_channels WHERE id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let (name,) = found.ok_or(OmniError::NotFound("channel"))?;
-        let used: (i64,) = sqlx::query_as(
-            "SELECT (SELECT count(*) FROM ochna_omni_deliveries WHERE channel_id = $1) \
-                  + (SELECT count(*) FROM ochna_omni_posts WHERE $1 = ANY (channel_ids) AND status = 'pending_approval')",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if used.0 > 0 {
+        let mut session = self.db.session().await?;
+        let name = found("channel", session.lock_channel(id).await?)?;
+        if session.is_channel_used(id).await? {
             return Err(OmniError::conflict(
                 "the channel has posts or deliveries; disable it instead (its history is kept)",
             ));
         }
-        sqlx::query("DELETE FROM ochna_omni_channels WHERE id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        self.log_c(
-            &mut tx,
+        session.drop_channel(id).await?;
+        self.log(
+            &mut session,
             caller,
             actions::CHANNEL_DELETE,
             CHANNELS_COLLECTION,
@@ -635,7 +560,7 @@ impl Omni {
             json!({ "name": name }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         Ok(())
     }
 
@@ -644,7 +569,7 @@ impl Omni {
     /// Check the content of a post against every target channel.
     async fn validate_post(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         channel_ids: &[Uuid],
         body: &str,
         link: &Option<String>,
@@ -692,12 +617,7 @@ impl Omni {
                 return Err(OmniError::invalid("media url must be an http(s) URL"));
             }
         }
-        let channels: Vec<(Uuid, String, String, Value)> = sqlx::query_as(
-            "SELECT id, name, kind, config FROM ochna_omni_channels WHERE id = ANY($1)",
-        )
-        .bind(channel_ids)
-        .fetch_all(&mut *conn)
-        .await?;
+        let channels = session.channel_targets(channel_ids).await?;
         if channels.len() != channel_ids.len() {
             return Err(OmniError::invalid(
                 "channel_ids names a channel that does not exist",
@@ -710,10 +630,11 @@ impl Omni {
             (Some(l), false) => format!("{body}\n\n{l}"),
             (None, _) => body.to_string(),
         };
-        for (_, name, kind, config) in channels {
-            let kind =
-                Kind::parse(&kind).ok_or_else(|| OmniError::Internal("unknown kind".into()))?;
-            let caps = Adapters::capabilities(kind, &config);
+        for channel in channels {
+            let name = channel.name;
+            let kind = Kind::parse(&channel.kind)
+                .ok_or_else(|| OmniError::Internal("unknown kind".into()))?;
+            let caps = Adapters::capabilities(kind, &channel.config);
             crate::adapters::validate_media(kind, media, &self.cfg).map_err(OmniError::invalid)?;
             if kind == Kind::YouTube && body.trim().is_empty() {
                 return Err(OmniError::invalid(
@@ -788,88 +709,59 @@ impl Omni {
             return Err(OmniError::invalid("title is longer than 200 characters"));
         }
         let id = Uuid::new_v4();
-        let mut tx = self.pool.begin().await?;
-        self.validate_post(&mut tx, &new.channel_ids, &new.body, &new.link, &new.media)
-            .await?;
-        let row: PostRecord = sqlx::query_as(AssertSqlSafe(format!(
-            "INSERT INTO ochna_omni_posts (id, title, body, link, media, channel_ids, publish_at, \
-             source_collection, source_item, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
-             RETURNING {POST_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(&title)
-        .bind(&new.body)
-        .bind(&new.link)
-        .bind(serde_json::to_value(&new.media).map_err(|e| OmniError::Internal(e.to_string()))?)
-        .bind(&new.channel_ids)
-        .bind(new.publish_at)
-        .bind(&new.source_collection)
-        .bind(&new.source_item)
-        .bind(actor_json(caller))
-        .fetch_one(&mut *tx)
+        let mut session = self.db.session().await?;
+        self.validate_post(
+            &mut session,
+            &new.channel_ids,
+            &new.body,
+            &new.link,
+            &new.media,
+        )
         .await?;
-        self.log_c(
-            &mut tx,
+        let source = new
+            .source_collection
+            .as_ref()
+            .map(|c| json!({ "collection": c, "item": new.source_item }));
+        let row = session
+            .add_post(&NewPostRow {
+                id,
+                title,
+                body: new.body,
+                link: new.link,
+                media: media_json(&new.media)?,
+                channel_ids: new.channel_ids,
+                publish_at: new.publish_at,
+                source_collection: new.source_collection,
+                source_item: new.source_item,
+                created_by: actor_json(caller),
+            })
+            .await?;
+        self.log(
+            &mut session,
             caller,
             actions::POST_CREATE,
             POSTS_COLLECTION,
             id,
             json!({
-                "channels": new.channel_ids,
-                "publish_at": new.publish_at,
-                "source": new.source_collection.as_ref().map(|c| json!({"collection": c, "item": new.source_item})),
+                "channels": row.channel_ids,
+                "publish_at": row.publish_at,
+                "source": source,
             }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         Ok(row)
     }
 
     pub async fn get_post(&self, id: Uuid) -> Result<PostDetail> {
-        let post: PostRecord =
-            sqlx::query_as(sel("ochna_omni_posts", POST_COLUMNS, "WHERE id = $1"))
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or(OmniError::NotFound("post"))?;
-        let deliveries = sqlx::query_as(sel(
-            "ochna_omni_deliveries",
-            DELIVERY_COLUMNS,
-            "WHERE post_id = $1 ORDER BY created_at, id",
-        ))
-        .bind(id)
-        .fetch_all(&self.pool)
-        .await?;
+        let post = found("post", self.db.post(id).await?)?;
+        let deliveries = self.db.post_deliveries(id).await?;
         Ok(PostDetail { post, deliveries })
     }
 
     pub async fn list_posts(&self, filter: &PostFilter, paging: Paging) -> Result<Vec<PostRecord>> {
         let (limit, offset) = page(paging);
-        Ok(sqlx::query_as(sel(
-            "ochna_omni_posts",
-            POST_COLUMNS,
-            "WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR source_collection = $2) \
-             AND ($3::text IS NULL OR source_item = $3) ORDER BY created_at DESC, id LIMIT $4 OFFSET $5",
-        ))
-        .bind(&filter.status)
-        .bind(&filter.source_collection)
-        .bind(&filter.source_item)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    async fn lock_post(&self, conn: &mut PgConnection, id: Uuid) -> Result<PostRecord> {
-        sqlx::query_as(sel(
-            "ochna_omni_posts",
-            POST_COLUMNS,
-            "WHERE id = $1 FOR UPDATE",
-        ))
-        .bind(id)
-        .fetch_optional(conn)
-        .await?
-        .ok_or(OmniError::NotFound("post"))
+        Ok(self.db.posts(filter, limit, offset).await?)
     }
 
     /// Edit a post that is still waiting for approval.
@@ -879,8 +771,8 @@ impl Omni {
         id: Uuid,
         patch: PostPatch,
     ) -> Result<PostRecord> {
-        let mut tx = self.pool.begin().await?;
-        let cur = self.lock_post(&mut tx, id).await?;
+        let mut session = self.db.session().await?;
+        let cur = found("post", session.lock_post(id).await?)?;
         if cur.status != "pending_approval" {
             return Err(OmniError::conflict(format!(
                 "a post that is {} can no longer be edited",
@@ -900,23 +792,23 @@ impl Omni {
         let channels = patch.channel_ids.unwrap_or_else(|| cur.channel_ids.clone());
         let publish_at = patch.publish_at.unwrap_or(cur.publish_at);
         Self::check_schedule(publish_at)?;
-        self.validate_post(&mut tx, &channels, &body, &link, &media)
+        self.validate_post(&mut session, &channels, &body, &link, &media)
             .await?;
-        let row: PostRecord = sqlx::query_as(AssertSqlSafe(format!(
-            "UPDATE ochna_omni_posts SET title = $2, body = $3, link = $4, media = $5, channel_ids = $6, \
-             publish_at = $7, updated_at = now() WHERE id = $1 RETURNING {POST_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(&title)
-        .bind(&body)
-        .bind(&link)
-        .bind(serde_json::to_value(&media).map_err(|e| OmniError::Internal(e.to_string()))?)
-        .bind(&channels)
-        .bind(publish_at)
-        .fetch_one(&mut *tx)
-        .await?;
-        self.log_c(
-            &mut tx,
+        let row = session
+            .change_post(
+                id,
+                &PostChange {
+                    title,
+                    body,
+                    link,
+                    media: media_json(&media)?,
+                    channel_ids: channels,
+                    publish_at,
+                },
+            )
+            .await?;
+        self.log(
+            &mut session,
             caller,
             actions::POST_UPDATE,
             POSTS_COLLECTION,
@@ -924,8 +816,13 @@ impl Omni {
             json!({}),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         Ok(row)
+    }
+
+    /// How long after its time a delivery is still worth sending.
+    fn max_age(&self) -> ChronoDuration {
+        ChronoDuration::from_std(self.cfg.max_age).unwrap_or(ChronoDuration::days(1))
     }
 
     fn require_publish(caller: &Caller) -> Result<()> {
@@ -947,8 +844,8 @@ impl Omni {
         note: Option<String>,
     ) -> Result<PostDetail> {
         Self::require_publish(caller)?;
-        let mut tx = self.pool.begin().await?;
-        let post = self.lock_post(&mut tx, id).await?;
+        let mut session = self.db.session().await?;
+        let post = found("post", session.lock_post(id).await?)?;
         if post.status != "pending_approval" {
             return Err(OmniError::conflict(format!(
                 "the post is {}, not pending approval",
@@ -956,59 +853,41 @@ impl Omni {
             )));
         }
         // The channels may have been removed or disabled since the post was written.
-        let found: Vec<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ochna_omni_channels WHERE id = ANY($1)")
-                .bind(&post.channel_ids)
-                .fetch_all(&mut *tx)
-                .await?;
-        if found.len() != post.channel_ids.len() {
+        let targets = session.channel_targets(&post.channel_ids).await?;
+        if targets.len() != post.channel_ids.len() {
             return Err(OmniError::conflict("a target channel no longer exists"));
         }
-        let max_age = ChronoDuration::from_std(self.cfg.max_age).unwrap_or(ChronoDuration::days(1));
-        for channel in &post.channel_ids {
-            let delivery_id = Uuid::new_v4();
-            sqlx::query(
-                "INSERT INTO ochna_omni_deliveries \
-                 (id, post_id, channel_id, max_attempts, next_attempt_at, deadline, idempotency_key) \
-                 VALUES ($1, $2, $3, $4, COALESCE($5, now()), COALESCE($5, now()) + $6, $7) \
-                 ON CONFLICT (post_id, channel_id) DO NOTHING",
-            )
-            .bind(delivery_id)
-            .bind(id)
-            .bind(channel)
-            .bind(self.cfg.max_attempts)
-            .bind(post.publish_at)
-            .bind(max_age)
-            // Stored with the row, before any call: the platform sees this key.
-            .bind(format!("contentera-{delivery_id}"))
-            .execute(&mut *tx)
-            .await?;
+        let campaign = id.to_string();
+        for channel in targets {
+            let delivery = Uuid::new_v4();
             let token = Uuid::new_v4();
-            let kind: Option<(String,)> =
-                sqlx::query_as("SELECT kind FROM ochna_omni_channels WHERE id = $1")
-                    .bind(channel)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            let kind = kind.and_then(|(k,)| Kind::parse(&k));
-            let campaign = id.to_string();
-            if let Some((url, destination)) =
-                self.tracked_link(post.link.as_deref(), token, Some((kind, &campaign)))?
-            {
-                sqlx::query("INSERT INTO ochna_omni_links(token,delivery_id,public_url,destination) VALUES($1,$2,$3,$4)")
-                .bind(token).bind(delivery_id).bind(url).bind(destination).execute(&mut *tx).await?;
-            }
+            let link = self.tracked_link(
+                post.link.as_deref(),
+                token,
+                Some((Kind::parse(&channel.kind), &campaign)),
+            )?;
+            session
+                .add_delivery(&NewDeliveryRow {
+                    id: delivery,
+                    post_id: id,
+                    channel_id: channel.id,
+                    max_attempts: self.cfg.max_attempts,
+                    publish_at: post.publish_at,
+                    max_age: self.max_age(),
+                    idempotency_key: format!("contentera-{delivery}"),
+                    link: link.map(|(public_url, destination)| TrackedLink {
+                        token,
+                        public_url,
+                        destination,
+                    }),
+                })
+                .await?;
         }
-        sqlx::query(
-            "UPDATE ochna_omni_posts SET status = 'approved', approved_by = $2, approved_at = now(), \
-             decision_note = $3, updated_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .bind(actor_json(caller))
-        .bind(&note)
-        .execute(&mut *tx)
-        .await?;
-        self.log_c(
-            &mut tx,
+        session
+            .decide_post(id, "approved", &actor_json(caller), note.as_deref())
+            .await?;
+        self.log(
+            &mut session,
             caller,
             actions::POST_APPROVE,
             POSTS_COLLECTION,
@@ -1016,8 +895,8 @@ impl Omni {
             json!({ "channels": post.channel_ids, "publish_at": post.publish_at, "note": note }),
         )
         .await?;
-        self.notify(&mut tx).await?;
-        tx.commit().await?;
+        session.signal_deliveries().await?;
+        session.commit().await?;
         self.get_post(id).await
     }
 
@@ -1028,25 +907,19 @@ impl Omni {
         note: Option<String>,
     ) -> Result<PostRecord> {
         Self::require_publish(caller)?;
-        let mut tx = self.pool.begin().await?;
-        let post = self.lock_post(&mut tx, id).await?;
+        let mut session = self.db.session().await?;
+        let post = found("post", session.lock_post(id).await?)?;
         if post.status != "pending_approval" {
             return Err(OmniError::conflict(format!(
                 "the post is {}, not pending approval",
                 post.status
             )));
         }
-        let row: PostRecord = sqlx::query_as(AssertSqlSafe(format!(
-            "UPDATE ochna_omni_posts SET status = 'rejected', decision_note = $2, approved_by = $3, \
-             approved_at = now(), updated_at = now() WHERE id = $1 RETURNING {POST_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(&note)
-        .bind(actor_json(caller))
-        .fetch_one(&mut *tx)
-        .await?;
-        self.log_c(
-            &mut tx,
+        let row = session
+            .decide_post(id, "rejected", &actor_json(caller), note.as_deref())
+            .await?;
+        self.log(
+            &mut session,
             caller,
             actions::POST_REJECT,
             POSTS_COLLECTION,
@@ -1054,44 +927,32 @@ impl Omni {
             json!({ "note": note }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         Ok(row)
     }
 
     /// Cancel a post: nothing further is sent. Deliveries already sent stay
     /// (use `unpublish`); one that is being sent right now may still finish.
     pub async fn cancel_post(&self, caller: &Caller, id: Uuid) -> Result<PostDetail> {
-        let mut tx = self.pool.begin().await?;
-        let post = self.lock_post(&mut tx, id).await?;
+        let mut session = self.db.session().await?;
+        let post = found("post", session.lock_post(id).await?)?;
         if !matches!(post.status.as_str(), "pending_approval" | "approved") {
             return Err(OmniError::conflict(format!(
                 "the post is already {}",
                 post.status
             )));
         }
-        let cancelled: Vec<(Uuid,)> = sqlx::query_as(
-            "UPDATE ochna_omni_deliveries SET state = 'cancelled', updated_at = now() \
-             WHERE post_id = $1 AND state = 'queued' RETURNING id",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE ochna_omni_posts SET status = 'cancelled', updated_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        self.log_c(
-            &mut tx,
+        let cancelled = session.cancel_post(id).await?;
+        self.log(
+            &mut session,
             caller,
             actions::POST_CANCEL,
             POSTS_COLLECTION,
             id,
-            json!({ "cancelled_deliveries": cancelled.len() }),
+            json!({ "cancelled_deliveries": cancelled }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         self.get_post(id).await
     }
 
@@ -1104,31 +965,16 @@ impl Omni {
     ) -> Result<PostDetail> {
         Self::require_publish(caller)?;
         Self::check_schedule(publish_at)?;
-        let mut tx = self.pool.begin().await?;
-        let post = self.lock_post(&mut tx, id).await?;
+        let mut session = self.db.session().await?;
+        let post = found("post", session.lock_post(id).await?)?;
         if !matches!(post.status.as_str(), "pending_approval" | "approved") {
             return Err(OmniError::conflict(format!("the post is {}", post.status)));
         }
-        sqlx::query(
-            "UPDATE ochna_omni_posts SET publish_at = $2, updated_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .bind(publish_at)
-        .execute(&mut *tx)
-        .await?;
-        let max_age = ChronoDuration::from_std(self.cfg.max_age).unwrap_or(ChronoDuration::days(1));
-        sqlx::query(
-            "UPDATE ochna_omni_deliveries SET next_attempt_at = COALESCE($2, now()), \
-             deadline = COALESCE($2, now()) + $3, updated_at = now() \
-             WHERE post_id = $1 AND state = 'queued' AND attempt = 0",
-        )
-        .bind(id)
-        .bind(publish_at)
-        .bind(max_age)
-        .execute(&mut *tx)
-        .await?;
-        self.log_c(
-            &mut tx,
+        session
+            .reschedule_post(id, publish_at, self.max_age())
+            .await?;
+        self.log(
+            &mut session,
             caller,
             actions::POST_RESCHEDULE,
             POSTS_COLLECTION,
@@ -1136,8 +982,8 @@ impl Omni {
             json!({ "publish_at": publish_at }),
         )
         .await?;
-        self.notify(&mut tx).await?;
-        tx.commit().await?;
+        session.signal_deliveries().await?;
+        session.commit().await?;
         self.get_post(id).await
     }
 
@@ -1149,38 +995,12 @@ impl Omni {
         paging: Paging,
     ) -> Result<Vec<DeliveryRecord>> {
         let (limit, offset) = page(paging);
-        Ok(sqlx::query_as(sel(
-            "ochna_omni_deliveries",
-            DELIVERY_COLUMNS,
-            "WHERE ($1::uuid IS NULL OR post_id = $1) AND ($2::uuid IS NULL OR channel_id = $2) \
-             AND ($3::text IS NULL OR state = $3) ORDER BY created_at DESC, id LIMIT $4 OFFSET $5",
-        ))
-        .bind(filter.post_id)
-        .bind(filter.channel_id)
-        .bind(&filter.state)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&self.pool)
-        .await?)
+        Ok(self.db.deliveries(filter, limit, offset).await?)
     }
 
     pub async fn get_delivery(&self, id: Uuid) -> Result<DeliveryDetail> {
-        let delivery: DeliveryRecord = sqlx::query_as(sel(
-            "ochna_omni_deliveries",
-            DELIVERY_COLUMNS,
-            "WHERE id = $1",
-        ))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(OmniError::NotFound("delivery"))?;
-        let attempts = sqlx::query_as(
-            "SELECT id, attempt, node, started_at, finished_at, outcome, http_status, error_class, message \
-             FROM ochna_omni_attempts WHERE delivery_id = $1 ORDER BY id",
-        )
-        .bind(id)
-        .fetch_all(&self.pool)
-        .await?;
+        let delivery = found("delivery", self.db.delivery(id).await?)?;
+        let attempts = self.db.delivery_attempts(id).await?;
         Ok(DeliveryDetail { delivery, attempts })
     }
 
@@ -1195,32 +1015,17 @@ impl Omni {
         allow_duplicate: bool,
     ) -> Result<DeliveryDetail> {
         Self::require_publish(caller)?;
-        let mut tx = self.pool.begin().await?;
-        let d: DeliveryRecord = sqlx::query_as(sel(
-            "ochna_omni_deliveries",
-            DELIVERY_COLUMNS,
-            "WHERE id = $1 FOR UPDATE",
-        ))
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(OmniError::NotFound("delivery"))?;
+        let mut session = self.db.session().await?;
+        let d = found("delivery", session.lock_delivery(id).await?)?;
         if d.state != "failed" {
             return Err(OmniError::conflict(format!(
                 "the delivery is {}, only a failed one can be retried",
                 d.state
             )));
         }
-        let post_status: (String,) =
-            sqlx::query_as("SELECT status FROM ochna_omni_posts WHERE id = $1")
-                .bind(d.post_id)
-                .fetch_one(&mut *tx)
-                .await?;
-        if post_status.0 != "approved" {
-            return Err(OmniError::conflict(format!(
-                "the post is {}",
-                post_status.0
-            )));
+        let post_status = found("post", session.post_status(d.post_id).await?)?;
+        if post_status != "approved" {
+            return Err(OmniError::conflict(format!("the post is {post_status}")));
         }
         if d.ambiguous && !allow_duplicate {
             return Err(OmniError::conflict(
@@ -1228,29 +1033,24 @@ impl Omni {
                  Check the platform; if the post is missing, retry with allow_duplicate=true",
             ));
         }
-        let max_age = ChronoDuration::from_std(self.cfg.max_age).unwrap_or(ChronoDuration::days(1));
         let key = if d.ambiguous {
             format!("contentera-{}-r{}", d.id, d.attempt)
         } else {
             d.idempotency_key.clone()
         };
-        sqlx::query(
-            "UPDATE ochna_omni_deliveries SET state = 'queued', max_attempts = failures + $2, next_attempt_at = now(), \
-             deadline = GREATEST(deadline, now() + $3), ambiguous = false, first_ambiguous_at = NULL, \
-             idempotency_key = $4, locked_by = NULL, locked_until = NULL, updated_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .bind(self.cfg.max_attempts)
-        .bind(max_age)
-        .bind(&key)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("UPDATE ochna_omni_channels SET backoff_until = NULL WHERE id = $1")
-            .bind(d.channel_id)
-            .execute(&mut *tx)
+        session
+            .requeue_delivery(
+                id,
+                &Requeue {
+                    more_attempts: self.cfg.max_attempts,
+                    max_age: self.max_age(),
+                    idempotency_key: key,
+                },
+            )
             .await?;
-        self.log_c(
-            &mut tx,
+        session.end_channel_backoff(d.channel_id).await?;
+        self.log(
+            &mut session,
             caller,
             actions::DELIVERY_RETRY,
             DELIVERIES_COLLECTION,
@@ -1258,44 +1058,32 @@ impl Omni {
             json!({ "post": d.post_id, "channel": d.channel_id, "allow_duplicate": allow_duplicate && d.ambiguous }),
         )
         .await?;
-        self.notify(&mut tx).await?;
-        tx.commit().await?;
+        session.signal_deliveries().await?;
+        session.commit().await?;
         self.get_delivery(id).await
     }
 
     /// Cancel a delivery that has not started.
     pub async fn cancel_delivery(&self, caller: &Caller, id: Uuid) -> Result<DeliveryDetail> {
-        let mut tx = self.pool.begin().await?;
-        let row: Option<(String, Uuid)> = sqlx::query_as(
-            "UPDATE ochna_omni_deliveries SET state = 'cancelled', updated_at = now() \
-             WHERE id = $1 AND state = 'queued' RETURNING state, post_id",
-        )
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((_, post_id)) = row else {
-            let exists: Option<(String,)> =
-                sqlx::query_as("SELECT state FROM ochna_omni_deliveries WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            return Err(match exists {
-                None => OmniError::NotFound("delivery"),
-                Some((s,)) => OmniError::conflict(format!(
-                    "the delivery is {s}; only a queued one can be cancelled"
-                )),
-            });
-        };
-        self.log_c(
-            &mut tx,
+        let mut session = self.db.session().await?;
+        let d = found("delivery", session.lock_delivery(id).await?)?;
+        if d.state != "queued" {
+            return Err(OmniError::conflict(format!(
+                "the delivery is {}; only a queued one can be cancelled",
+                d.state
+            )));
+        }
+        session.cancel_delivery(id).await?;
+        self.log(
+            &mut session,
             caller,
             actions::DELIVERY_CANCEL,
             DELIVERIES_COLLECTION,
             id,
-            json!({ "post": post_id }),
+            json!({ "post": d.post_id }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         self.get_delivery(id).await
     }
 
@@ -1321,13 +1109,10 @@ impl Omni {
             ));
         }
         adapter.delete(&external).await.map_err(platform_error)?;
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("UPDATE ochna_omni_deliveries SET unpublished_at = now(), updated_at = now() WHERE id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        self.log_c(
-            &mut tx,
+        let mut session = self.db.session().await?;
+        session.set_delivery_unpublished(id).await?;
+        self.log(
+            &mut session,
             caller,
             actions::DELIVERY_UNPUBLISH,
             DELIVERIES_COLLECTION,
@@ -1335,37 +1120,25 @@ impl Omni {
             json!({ "post": d.post_id }),
         )
         .await?;
-        tx.commit().await?;
+        session.commit().await?;
         self.get_delivery(id).await
     }
 
     pub async fn status(&self) -> Result<Status> {
-        let rows: Vec<(String, i64)> =
-            sqlx::query_as("SELECT state, count(*) FROM ochna_omni_deliveries GROUP BY state")
-                .fetch_all(&self.pool)
-                .await?;
-        let (attention,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM ochna_omni_channels WHERE status = 'credentials_invalid'",
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let deliveries = self.db.count_deliveries().await?;
+        let attention = self.db.count_refused_channels().await?;
         Ok(Status {
-            deliveries: rows.into_iter().collect(),
+            deliveries: deliveries.into_iter().collect(),
             channels_needing_attention: attention,
             vault_key_id: self.vault.key_id().to_string(),
         })
     }
 }
 
-impl ChannelPatch {
-    fn credentials_given(&self) -> bool {
-        self.credentials.is_some()
-    }
+fn name_taken() -> OmniError {
+    OmniError::conflict("a channel with this name already exists")
 }
 
-fn unique_name_error(e: sqlx::Error, message: &str) -> OmniError {
-    match &e {
-        sqlx::Error::Database(db) if db.is_unique_violation() => OmniError::conflict(message),
-        _ => OmniError::Database(e),
-    }
+fn media_json(media: &[Media]) -> Result<Value> {
+    serde_json::to_value(media).map_err(|e| OmniError::Internal(e.to_string()))
 }

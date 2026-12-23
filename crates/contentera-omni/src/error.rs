@@ -1,6 +1,7 @@
 //! Errors of the engine. Messages are safe to show to API clients: they never
 //! contain credentials.
 
+use contentera_query::QueryError;
 use thiserror::Error;
 
 pub type Result<T, E = OmniError> = std::result::Result<T, E>;
@@ -33,7 +34,7 @@ pub enum OmniError {
     #[error("{0}")]
     SecretNotBound(String),
     #[error("database error: {0}")]
-    Database(#[from] sqlx::Error),
+    Database(#[from] QueryError),
     #[error("activity log: {0}")]
     Audit(#[from] contentera_audit::AuditError),
     #[error("{0}")]
@@ -63,5 +64,11 @@ impl OmniError {
                 "internal_error"
             }
         }
+    }
+}
+
+impl From<sqlx::Error> for OmniError {
+    fn from(e: sqlx::Error) -> Self {
+        OmniError::Database(e.into())
     }
 }
