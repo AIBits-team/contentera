@@ -265,7 +265,10 @@
       editing && (nested ? 'mt-(--gap)' : !fresh && 'm-2.5')
     ];
   }
-  function cellClass(filled: boolean, chosen: boolean, over: boolean) {
+  function cellClass(cell: Cell, chosen: boolean, over: boolean) {
+    const filled = !!cell.count || !!cell.children.length;
+    /* A drawing on top of a card lines up with the drawings beside it, however long each card is. */
+    const topped = cell.count > 1 && page.blocks[cell.start].kind === 'Animated drawing';
     return [
       'cell site:@container site:flex site:flex-col site:min-w-0',
       device === 'Tablet'
@@ -274,6 +277,7 @@
           ? 'site:col-[span_var(--narrow)]'
           : 'site:col-[span_var(--span)]',
       !editing && 'site:medium:col-[span_var(--mid)] site:narrow:col-[span_var(--narrow)]',
+      topped && 'site:self-start',
       fresh ? 'site:gap-[max(var(--gap),20px)]' : editing ? 'site:gap-0' : 'site:gap-(--gap)',
       filled && 'filled',
       chosen && 'chosen',
@@ -734,7 +738,7 @@
       {#each group as cell, c (c)}
         {@const key = r + '-' + c}
         <div
-          class={cellClass(!!cell.count || !!cell.children.length, key === target, over === key)}
+          class={cellClass(cell, key === target, over === key)}
           style:--span={widths[c]}
           style:--mid={device === 'Tablet' && resizing?.r === r
             ? widths[c]

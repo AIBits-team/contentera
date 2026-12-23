@@ -537,6 +537,20 @@ export async function websiteFlow(page, shot, live = false) {
   const drawn = page.getByRole('img', { name: 'Animated drawing', exact: true });
   await drawn.waitFor();
   assert.ok(await drawn.evaluate((img) => img.decode().then(() => img.naturalWidth > 0)));
+  await click('Animated drawing · 3');
+  await click('Settings');
+  await shot('drawing-settings');
+  const source = page.getByLabel('SVG source');
+  await source.fill('<svg viewBox="0 0 9 9"><script>alert(1)</script></svg>');
+  await source.blur();
+  await page.getByRole('alert').filter({ hasText: 'script' }).waitFor();
+  await shot('drawing-refused');
+  await source.fill('<svg viewBox="0 0 9 3"><title>Bar</title><rect width="9" height="3"/></svg>');
+  await source.blur();
+  await page.getByRole('alert').filter({ hasText: 'script' }).waitFor({ state: 'detached' });
+  assert.equal(await drawn.evaluate((img) => img.decode().then(() => img.naturalWidth / img.naturalHeight)), 3);
+  await click('Done');
+  await click('Undo');
   await click('Undo');
   await shot('catalog');
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { drawing, drawingSource, sample } from './drawing';
+import { drawing, drawingSources, sample } from './drawing';
 import { generated, parseBlock, parseSite, section, starter } from './site';
 
 const svg = (inside: string, attributes = '') => `<svg viewBox="0 0 10 10"${attributes}>${inside}</svg>`;
@@ -19,7 +19,16 @@ describe('animated drawings', () => {
       expect(page.documentElement.namespaceURI).toBe('http://www.w3.org/2000/svg');
       expect(page.documentElement.lastElementChild?.textContent).toContain('prefers-reduced-motion');
     }
-    expect(drawingSource(sample)).toMatch(/^data:image\/svg\+xml,%3Csvg[^"'<>#\s]*/);
+    expect(drawingSources(sample).moving).toMatch(/^data:image\/svg\+xml,%3Csvg[^"'<>#\s]*/);
+  });
+  it('come with a still image that follows the rules for less motion', () => {
+    const source = svg(
+      '<style>.a{opacity:0;animation:b 1s}@media (prefers-reduced-motion: reduce){.a{opacity:1}}@media (prefers-reduced-motion:no-preference){.a{fill:red}}</style><g class="a"/>'
+    );
+    const still = decodeURIComponent(drawingSources(source).still);
+    expect(still).toContain('@media (min-width:0){.a{opacity:1}}@media (max-width:0){.a{fill:red}}');
+    expect(still).toContain('@media(min-width:0){*{animation:none!important');
+    expect(still).not.toContain('prefers-reduced-motion');
   });
   it.each([
     ['a script', svg('<script>bad()</script>')],

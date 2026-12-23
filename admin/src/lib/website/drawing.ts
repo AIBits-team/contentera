@@ -87,4 +87,13 @@ export function drawing(source: string) {
 }
 
 /** Kept apart from the page as an image, so class names and gradients never mix with the website's own. */
-export const drawingSource = (source: string) => 'data:image/svg+xml,' + encodeURIComponent(drawing(source));
+export function drawingSources(source: string) {
+  const moving = drawing(source);
+  // Browsers do not tell an image about the visitor's motion setting, so the page picks between two images.
+  const still = moving.replace(
+    /\(\s*prefers-reduced-motion\s*(?::\s*(reduce|no-preference)\s*)?\)/gi,
+    (_, setting?: string) => (setting?.toLowerCase() === 'no-preference' ? '(max-width:0)' : '(min-width:0)')
+  );
+  const address = (svg: string) => 'data:image/svg+xml,' + encodeURIComponent(svg);
+  return { moving: address(moving), still: address(still) };
+}

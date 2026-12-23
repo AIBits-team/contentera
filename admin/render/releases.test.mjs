@@ -251,6 +251,7 @@ test('drawings move as images, without scripts', () => {
   const page = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js')[home.path];
   const [, source, alt] = page.match(/<img[^>]* src="data:image\/svg\+xml,([^"]*)"[^>]* alt="([^"]*)"/);
   assert.match(decodeURIComponent(source), /^<svg xmlns=.*@keyframes.*prefers-reduced-motion.*<\/svg>$/);
+  assert.match(page, /<picture[^>]*><source media="\(prefers-reduced-motion: reduce\)" srcset="data:image\/svg\+xml,/);
   assert.equal(alt, 'Sunrise over &quot;Kyoto&quot;');
   assert.doesNotMatch(page, /<iframe|runtime\.mjs|@keyframes rise/);
 });
