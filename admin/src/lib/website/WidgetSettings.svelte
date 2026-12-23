@@ -384,6 +384,10 @@
         patch({ deadline: e.currentTarget.value ? new Date(e.currentTarget.value).toISOString() : '' })}
     />
   </label>{/if}
+{#if k === 'Animated drawing'}<small class="block leading-[1.4]">
+    Paste an SVG drawing. Move its shapes with a style tag inside it. Scripts, links and other files are not
+    allowed. The drawing stands still for visitors who ask for less motion.
+  </small>{/if}
 {#if k === 'HTML and CSS'}<small class="block leading-[1.4]">
     Static preview. Use headings, paragraphs, lists, divs, class names and a style tag. Scripts and external
     assets are disabled.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Block, WebPage } from './site';
   import { staticDocument, nav, feeds, forms } from './catalog';
+  import { drawingSource } from './drawing';
   import { picture } from './delivery';
   import { art } from './art';
   import Art from './Art.svelte';
@@ -299,6 +300,11 @@
       srcdoc={staticDocument(block.text)}
       height={o.size ?? 180}
     ></iframe>
+  {:else if kind === 'Animated drawing'}<img
+      class="site:block site:w-full site:h-auto site:rounded-theme"
+      src={drawingSource(block.text)}
+      alt={block.heading}
+    />
   {:else if forms.includes(kind)}
     {#key kind + JSON.stringify(o)}<Form {block} publicView={!!href} />{/key}
   {:else if feeds.includes(kind)}

@@ -533,6 +533,11 @@ export async function websiteFlow(page, shot, live = false) {
   await page.frameLocator('.canvas iframe').getByText('Studio notes').waitFor();
   assert.equal(await page.locator('.canvas iframe').getAttribute('sandbox'), '');
   await click('Undo');
+  await click('Animated drawing');
+  const drawn = page.getByRole('img', { name: 'Animated drawing', exact: true });
+  await drawn.waitFor();
+  assert.ok(await drawn.evaluate((img) => img.decode().then(() => img.naturalWidth > 0)));
+  await click('Undo');
   await shot('catalog');
 
   const mode = page.getByLabel('Editing tools');

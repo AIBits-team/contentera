@@ -1039,15 +1039,15 @@
     </button>
   {:else if current.kind !== 'Button'}
     <label class={labelClass}>
-      {current.kind === 'Image' ? 'Image title' : 'Heading'}<input class={fieldClass}
+      {current.kind === 'Image' ? 'Image title' : current.kind === 'Animated drawing' ? 'Description for screen readers' : 'Heading'}<input class={fieldClass}
         value={current.heading}
         maxlength="240"
         onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
       />
     </label>
     {#if !['Image', 'Heading'].includes(current.kind)}<label class={labelClass}>
-        {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea class="[.options_&]:w-full [.shared_&]:w-full [.work_.inspector_&]:rounded-[9px] [.work_.inspector_&]:border-line-soft [.work_.inspector_&]:bg-page [.work_.inspector_.shared_&]:max-w-full"
-          rows={current.kind === 'HTML and CSS' ? 10 : 3}
+        {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : current.kind === 'Animated drawing' ? 'SVG source' : 'Description'}<textarea class="[.options_&]:w-full [.shared_&]:w-full [.work_.inspector_&]:rounded-[9px] [.work_.inspector_&]:border-line-soft [.work_.inspector_&]:bg-page [.work_.inspector_.shared_&]:max-w-full"
+          rows={['HTML and CSS', 'Animated drawing'].includes(current.kind) ? 10 : 3}
           value={current.text}
           onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
       </label>{/if}

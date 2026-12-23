@@ -19,7 +19,8 @@ const quiet = [
   'Flash banner',
   'Popup',
   'Floating button',
-  'HTML and CSS'
+  'HTML and CSS',
+  'Animated drawing'
 ];
 /** The parts of a page that a section menu can list, in reading order. */
 export function menuParts(page: WebPage): Block[] {
