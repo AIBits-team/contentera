@@ -2,6 +2,7 @@
  * The collection being set up: what a person fills in on the setup screens, how it is checked and
  * what is sent to the server.
  */
+import { displayNameOf, generatedName } from '#lib/collection-name.ts';
 import {
   isWorkflowField,
   type Collection,
@@ -88,7 +89,7 @@ export function aliasOf(label: string): string {
 }
 
 /** "event_name" becomes "Event name". */
-export const pretty = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
+export const pretty = generatedName;
 
 export function newQuestion(partial: Partial<Omit<Question, 'key'>> = {}): Question {
   const label = partial.label ?? '';
@@ -134,7 +135,7 @@ export function checkDraft(draft: Draft, collections: readonly Collection[]): Pr
   if (!draft.name.trim()) problems.name = 'Give your collection a name.';
   else if (!/^[a-z]/.test(id)) problems.name = 'Start the name with a letter from A to Z.';
   else if (id.length > MAX_COLLECTION) problems.name = 'Use a shorter name.';
-  else if (collections.some((c) => c.name === id)) problems.name = `You already have a collection called ${pretty(id)}.`;
+  else if (collections.some((c) => c.name === id)) problems.name = `You already have a collection called ${displayNameOf(id, collections)}.`;
 
   if (!draft.questions.length) problems.fields = 'Add at least one question.';
   const used = new Set<string>();
@@ -224,7 +225,8 @@ export function buildRequest(draft: Draft, collections: readonly Collection[]): 
       ...(described ? { description: described } : {})
     });
   }
-  const create = toRequest(id, rows, { description: wording(draft.name, id), agent_hint: '' }, draft.drafts);
+  const create = toRequest(id, rows, undefined, draft.drafts);
+  create.display_name = draft.name.trim();
   if (relations.length) create.relations = relations;
   return { create, after };
 }

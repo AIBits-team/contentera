@@ -118,6 +118,10 @@ export function isWorkflowField(name: string): boolean {
 export interface Collection {
   id?: string;
   name: string;
+  /** The name people see; the server generates it from `name` when none was given. */
+  display_name?: string;
+  /** `false` leaves the collection out of the Content menu (presentation only, not a permission). */
+  show_in_menu?: boolean;
   /** What the collection holds (optional, plain text). */
   description?: string;
   /** Guidance for AI agents (optional, plain text). */
@@ -163,6 +167,9 @@ export type FieldPatch = Partial<FieldInput>;
 export interface CreateCollectionInput {
   workflow?: WorkflowMode;
   name: string;
+  /** Generated from `name` when absent. */
+  display_name?: string;
+  show_in_menu?: boolean;
   description?: string;
   agent_hint?: string;
   /** `typed` (default), `flex` or `hybrid`; the flex modes need the flex database. */
@@ -179,6 +186,9 @@ export interface CreateCollectionInput {
 
 /** Partial collection change for PATCH /schema/collections/{name}. `null` clears a text. */
 export interface CollectionPatch {
+  /** `null` goes back to the name generated from the system name. */
+  display_name?: string | null;
+  show_in_menu?: boolean;
   description?: string | null;
   agent_hint?: string | null;
   workflow?: WorkflowMode;

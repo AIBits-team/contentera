@@ -3,6 +3,8 @@ import type { CreateCollectionInput } from '#lib/api/types.ts';
 export const library = 'studio_media';
 export const definition: CreateCollectionInput = {
   name: library,
+  display_name: 'Media library',
+  show_in_menu: false, // people manage it in the studio's own Media window
   description: 'Reusable images for Writing Studio. Grant read and create access only to trusted contributors.',
   fields: [
     { name: 'filename', type: 'string' },

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayName } from '#lib/collection-name.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { api, describeError, type Collection, type PlanStep, type WorkflowMode } from '#lib/api/index.ts';
   import { requiresConfirmation, worstClass } from '#lib/plan.ts';
@@ -45,7 +46,7 @@
 <label><input type="checkbox" checked={enabled} onchange={preview} disabled={busy} /> Draft / publish workflow</label>
 {#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if plan}
-  <ConfirmDialog open title="{enabled ? 'Disable' : 'Enable'} workflow for {collection.name}?"
+  <ConfirmDialog open title="{enabled ? 'Disable' : 'Enable'} workflow for {displayName(collection)}?"
     confirmLabel={enabled ? 'Disable workflow' : 'Enable workflow'} danger={worstClass(plan) === 'destructive'}
     {busy} oncancel={() => { if (!busy) plan = null; }} onconfirm={apply}>
     <p>{enabled ? 'Disabling removes workflow status, schedules and pending draft versions.' : 'Existing items stay published. New items start as drafts.'}</p>

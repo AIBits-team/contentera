@@ -106,6 +106,12 @@ pub enum SchemaOp {
         name: String,
         #[serde(default)]
         fields: Vec<FieldDef>,
+        /// The name people see; generated from `name` when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_name: Option<String>,
+        /// `false` leaves the collection out of the admin's Content menu.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_in_menu: Option<bool>,
         /// What the collection holds, for people and agents.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
@@ -255,6 +261,14 @@ pub struct CollectionPatchJson {
         deserialize_with = "double_option",
         skip_serializing_if = "Option::is_none"
     )]
+    pub display_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_in_menu: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub description: Option<Option<String>>,
     #[serde(
         default,
@@ -277,6 +291,8 @@ fn double_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 impl From<&CollectionPatchJson> for CollectionPatch {
     fn from(p: &CollectionPatchJson) -> Self {
         CollectionPatch {
+            display_name: p.display_name.clone(),
+            show_in_menu: p.show_in_menu,
             description: p.description.clone(),
             agent_hint: p.agent_hint.clone(),
             workflow: p.workflow,
@@ -348,6 +364,8 @@ impl SchemaOp {
             SchemaOp::CreateCollection {
                 name,
                 fields,
+                display_name,
+                show_in_menu,
                 description,
                 agent_hint,
                 workflow,
@@ -355,6 +373,8 @@ impl SchemaOp {
                 indexes,
             } => {
                 let mut def = CollectionDef::new(name.clone(), fields.clone());
+                def.custom_display_name = display_name.clone();
+                def.show_in_menu = show_in_menu.unwrap_or(true);
                 def.description = description.clone();
                 def.agent_hint = agent_hint.clone();
                 def.workflow = *workflow;

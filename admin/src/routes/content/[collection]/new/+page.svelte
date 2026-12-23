@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayNameOf } from '#lib/collection-name.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
@@ -9,14 +10,15 @@
 
   const name = $derived(page.params.collection ?? '');
   const collection = $derived(live.schema?.collections.find((c) => c.name === name));
+  const label = $derived(displayNameOf(name, live.schema?.collections));
 </script>
 
 <svelte:head>
-  <title>New {name} item · Contentera admin</title>
+  <title>New {label} item · Contentera admin</title>
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a class="back" href="/content/{name}"><Icon name="chevron-left" size={16} />{name.replaceAll('_',' ')}</a>
+  <a class="back" href="/content/{name}"><Icon name="chevron-left" size={16} />{label}</a>
 </nav>
 <h1>New entry</h1>
 
@@ -36,7 +38,7 @@
 {/if}
 
 <style>
-  .crumbs a:first-child { font-weight:600; text-transform:capitalize }
+  .crumbs a:first-child { font-weight:600 }
   h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .crumbs {
     display:flex;

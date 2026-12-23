@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayNameOf } from '#lib/collection-name.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { plain } from '#lib/studio/content.ts';
   import ArticlePreview from '#lib/components/ArticlePreview.svelte';
@@ -243,7 +244,7 @@
   }
 
   const colLabel = (c: string) => c.replaceAll('_',' ');
-  const displayName = $derived(colLabel(name).replace(/^./, c => c.toUpperCase()));
+  const displayName = $derived(displayNameOf(name, live.schema?.collections));
   const articles = $derived(name === 'articles' || (typeOf.has('title') &&
     ['story','summary','body','content'].some(c => typeOf.get(c) === 'text')));
   let table = $derived(page.url.searchParams.has('table'));
@@ -284,7 +285,7 @@
 </script>
 
 <svelte:head>
-  <title>{name} · Contentera admin</title>
+  <title>{displayName} · Contentera admin</title>
 </svelte:head>
 
 <PageHeader title={displayName} description={articles?'Open a title to edit, or use Quick view to read without leaving the list.':''}>
@@ -423,7 +424,7 @@
 
   <div class="table-wrap" class:browse aria-busy={loading}>
     <table class="data" data-testid="items-table">
-      <caption class="visually-hidden">{name} items, {total ?? 0} in total</caption>
+      <caption class="visually-hidden">{displayName} items, {total ?? 0} in total</caption>
       <thead>
         <tr>
           <th class="select"><input type="checkbox" aria-label="Select all items on this page" checked={allSelected} onchange={(e) => toggleAll(e.currentTarget.checked)} disabled={rows.length === 0} /></th>
@@ -523,7 +524,7 @@
       deleteError = null;
     }}
   >
-    <p>The selected {selected.length === 1 ? 'item' : 'items'} will be permanently deleted from <strong>{name}</strong>. This cannot be undone.</p>
+    <p>The selected {selected.length === 1 ? 'item' : 'items'} will be permanently deleted from <strong>{displayName}</strong>. This cannot be undone.</p>
     {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 {/if}

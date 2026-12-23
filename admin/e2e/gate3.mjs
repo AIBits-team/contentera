@@ -320,7 +320,7 @@ if (real) {
 
 await step('the subtitle field is NOT live yet (the Editor cannot create items with it)', async () => {
   await portal('User');
-  await nav('articles').click();
+  await nav('Articles').click();
   await page.getByTestId('new-item').click();
   await page.locator('form').first().waitFor();
   expect((await page.locator('label', { hasText: /^\s*subtitle/ }).count()) === 0, 'the form must not show subtitle before approval');
@@ -406,7 +406,7 @@ await step('the Reviewer approves it in the review screen and it is applied', as
 
 await step('the field shows in the content form', async () => {
   await portal('User');
-  await nav('articles').click();
+  await nav('Articles').click();
   await page.getByTestId('new-item').click();
   await page.locator('label', { hasText: /^\s*subtitle/ }).first().waitFor({ timeout: 15000 });
   await shot('07-content-form-with-subtitle');
@@ -454,7 +454,7 @@ await step('undo from the same review screen removes the field again', async () 
 
 await step('after the undo the content form has no subtitle and REST agrees', async () => {
   await portal('User');
-  await nav('articles').click();
+  await nav('Articles').click();
   await page.getByTestId('new-item').click();
   await page.locator('form').first().waitFor();
   await page.waitForFunction(() => ![...document.querySelectorAll('label')].some((l) => /^\s*subtitle/.test(l.textContent ?? '')), null, { timeout: 15000 });

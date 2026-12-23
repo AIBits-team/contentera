@@ -4,6 +4,7 @@
   import type { Collection } from '#lib/api/index.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { connector, layout, type Point } from './board.ts';
+  import { displayName, displayNameOf } from '#lib/collection-name.ts';
   import { LINK_KINDS, newLink, pretty, storedOnOther, type Draft, type Link, type LinkKind } from './draft.ts';
 
   interface Props {
@@ -34,12 +35,12 @@
   let heading = $state<HTMLHeadingElement>();
 
   const meName = $derived(draft.name.trim() || 'New collection');
-  const nameOf = (id: string) => (id === ME ? meName : pretty(id));
+  const nameOf = (id: string) => (id === ME ? meName : displayNameOf(id, collections));
   const isLinked = (name: string) => draft.links.some((l) => l.other === name);
   /** Connected ones first, so their lines stay short. */
   const shown = $derived(
     collections
-      .filter((c) => pretty(c.name).toLowerCase().includes(search.trim().toLowerCase()) || isLinked(c.name))
+      .filter((c) => displayName(c).toLowerCase().includes(search.trim().toLowerCase()) || isLinked(c.name))
       .toSorted((a, b) => Number(isLinked(b.name)) - Number(isLinked(a.name)))
   );
   const place = $derived(layout(shown.length, width));
@@ -145,7 +146,7 @@
 
   /** What the choice means in the editors' own forms. */
   function meaning(l: Link): string {
-    const other = pretty(l.other);
+    const other = nameOf(l.other);
     if (storedOnOther(l)) return `Each entry in ${other} can choose one entry from ${meName}. This adds a question to ${other}.`;
     if (l.kind === 'many_to_many') return `Each entry in ${meName} can choose any number of entries from ${other}.`;
     if (l.kind === 'one_to_one') return `Each entry in ${meName} can choose one entry from ${other}, and each can be chosen only once.`;
@@ -251,7 +252,7 @@
         {#each draft.links as l (l.key)}
           <li>
             <button type="button" aria-pressed={selected === String(l.key)} onclick={() => (selected = String(l.key))}>
-              <Icon name={l.outgoing ? 'chevron-right' : 'chevron-left'} /><span>{pretty(l.other)}</span><em>{l.label.trim() || LINK_KINDS[l.kind]}</em>
+              <Icon name={l.outgoing ? 'chevron-right' : 'chevron-left'} /><span>{nameOf(l.other)}</span><em>{l.label.trim() || LINK_KINDS[l.kind]}</em>
             </button>
           </li>
         {/each}

@@ -1,6 +1,8 @@
 <!-- The entry form the draft would give. What is typed here goes nowhere. -->
 <script lang="ts">
-  import { choosesMany, pretty, storedOnOther, type Draft, type Question } from './draft.ts';
+  import { displayNameOf } from '#lib/collection-name.ts';
+  import { live } from '#lib/stores/live.svelte.ts';
+  import { choosesMany, storedOnOther, type Draft, type Question } from './draft.ts';
 
   let { draft, tell }: { draft: Draft; tell: (message: string) => void } = $props();
 
@@ -76,9 +78,9 @@
     {/each}
     {#each links as l (l.key)}
       <div>
-        <label class="lbl" for="{uid}-l{l.key}">{l.label.trim() || pretty(l.other)}</label>
+        <label class="lbl" for="{uid}-l{l.key}">{l.label.trim() || displayNameOf(l.other, live.schema?.collections)}</label>
         <select class="in" id="{uid}-l{l.key}">
-          <option>Choose {choosesMany(l) ? 'any number' : 'one'} from {pretty(l.other)}</option>
+          <option>Choose {choosesMany(l) ? 'any number' : 'one'} from {displayNameOf(l.other, live.schema?.collections)}</option>
         </select>
       </div>
     {/each}

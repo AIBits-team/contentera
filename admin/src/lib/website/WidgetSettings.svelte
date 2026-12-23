@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayName } from '#lib/collection-name.ts';
   import { local } from './time';
   import Icon from '../components/Icon.svelte';
   import { api } from '../api';
@@ -412,8 +413,8 @@
       >
         <option value="">
           Choose collection
-        </option>{#each data?.collections ?? [] as col (col.name)}{#if col.name !== 'studio_sites'}<option>
-              {col.name}
+        </option>{#each data?.collections ?? [] as col (col.name)}{#if col.name !== 'studio_sites'}<option value={col.name}>
+              {displayName(col)}
             </option>{/if}{/each}
       </select>
     </label>

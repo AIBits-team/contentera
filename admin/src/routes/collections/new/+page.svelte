@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { generatedName, MAX_DISPLAY_NAME } from '#lib/collection-name.ts';
   import RelationshipMap from '#lib/components/RelationshipMap.svelte';
   import { starters } from '#lib/starters.ts';
   import { Dialog } from '#lib/components/kit/index.ts';
@@ -56,7 +57,7 @@
 
   let name = $state('');
   let enableWorkflow = $state(false);
-  let notes = $state<CollectionNotes>({ description: '', agent_hint: '' });
+  let notes = $state<CollectionNotes>({ display_name: '', description: '', agent_hint: '' });
   let rows = $state<FieldRow[]>([newRow()]);
   let relations = $state<RelationRow[]>([]);
   let mode = $state<ModeSettings>(newModeSettings());
@@ -233,7 +234,7 @@
     showMap = false;
     name = '';
     enableWorkflow = false;
-    notes = { description: '', agent_hint: '' };
+    notes = { display_name: '', description: '', agent_hint: '' };
     rows = [newRow()];
     relations = [];
     mode = newModeSettings();
@@ -297,6 +298,18 @@
         aria-describedby={showErrors && errors.name ? 'col-name-err' : undefined}
       />
       {#if showErrors && errors.name}<p class="err" id="col-name-err">{errors.name}</p>{/if}
+    </div>
+    <div class="field">
+      <label for="col-display">Display name <span class="optional">(optional)</span></label>
+      <input
+        id="col-display"
+        type="text"
+        bind:value={notes.display_name}
+        disabled={locked}
+        maxlength={MAX_DISPLAY_NAME}
+        autocomplete="off"
+        placeholder={generatedName(name.trim()) || 'e.g. News articles'}
+      />
     </div>
 
     <label class="check"><input type="checkbox" bind:checked={enableWorkflow} disabled={locked} /> Draft / publish workflow</label>

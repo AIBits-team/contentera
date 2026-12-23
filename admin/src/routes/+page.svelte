@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
+  import { displayName, inMenu } from '#lib/collection-name.ts';
   import CollectionEditor from '#lib/components/CollectionEditor.svelte';
   import FieldEditor from '#lib/components/FieldEditor.svelte';
   import { tick } from 'svelte';
@@ -33,7 +34,7 @@
   let focus = $state('');
   let editor = $state<RelationSettings>();
   const matches = $derived((live.schema?.collections ?? []).filter(c =>
-    [c.name, ...c.fields.map(f=>f.name)].some(n=>n.toLowerCase().includes(term.trim().toLowerCase()))));
+    [c.name, displayName(c), ...c.fields.map(f=>f.name)].some(n=>n.toLowerCase().includes(term.trim().toLowerCase()))));
   const typed = $derived(live.schema?.collections.filter(c => modeOf(c) === 'typed') ?? []);
   const current = $derived(typed.find(c => c.name === focus) ?? typed.find(c => c.relations?.length) ?? typed[0]);
   async function connect(source: string, target: string) {
@@ -128,14 +129,15 @@
       <section class="card" data-testid="collection" aria-labelledby="col-{col.name}">
         <div class="col-head">
           <div class="col-title">
-            <h2 id="col-{col.name}">{col.name}</h2>
-            <small>{col.fields.length} {col.fields.length===1?'field':'fields'} · {col.relations?.length??0} connected</small>
+            <h2 id="col-{col.name}">{displayName(col)}</h2>
+            <small><code>{col.name}</code> · {col.fields.length} {col.fields.length===1?'field':'fields'} · {col.relations?.length??0} connected</small>
             <span class="tag" data-testid="mode">{modeLabel(col.mode)}</span>
+            {#if !inMenu(col)}<span class="tag" data-testid="hidden">Hidden from menu</span>{/if}
           </div>
           <div class="field-actions">
             <a href="/content/{col.name}">Browse items</a>
             {#if auth.isAdmin}
-              <Button aria-label="Edit collection {col.name}" onclick={() => (editing = { collection: col, whole: true })}>Edit collection</Button>
+              <Button aria-label="Edit collection {displayName(col)}" onclick={() => (editing = { collection: col, whole: true })}>Edit collection</Button>
               <Button variant="primary" onclick={() => (editing = { collection: col })}><Icon name="add" size={16} />Add field</Button>
             {/if}
           </div>
@@ -153,7 +155,7 @@
           {/if}
         {/if}
         {#if !technical && modeOf(col)==='typed'}
-          <ul aria-label="Fields of {col.name}" class="field-list">
+          <ul aria-label="Fields of {displayName(col)}" class="field-list">
             {#each col.fields as f (f.name)}
               {@const owner=keyOwner(col,f.name)}
               <li>
@@ -168,7 +170,7 @@
             {/each}
           </ul>
         {:else}
-        <DataTable caption="Fields of {col.name}" columns={columnsOf(col)} rows={col.fields} rowKey={(f) => f.name}>
+        <DataTable caption="Fields of {displayName(col)}" columns={columnsOf(col)} rows={col.fields} rowKey={(f) => f.name}>
           {#snippet cell(f, c)}
             {#if c.key === 'name'}
               {@const owner = keyOwner(col, f.name)}

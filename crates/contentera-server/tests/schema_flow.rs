@@ -784,3 +784,76 @@ async fn dry_run_create_returns_plan_without_executing() {
     drop(node);
     db.cleanup().await;
 }
+
+/// Display names are generated until one is given, and hiding a collection
+/// from the menu is stored next to them without touching the table.
+#[tokio::test(flavor = "multi_thread")]
+async fn display_name_and_menu_visibility() {
+    let db = TestDb::create().await;
+    let node = db.node("n1").await;
+    let c = Client::admin(&node).await;
+    let fields = json!([{"name": "title", "type": "string"}]);
+
+    let (s, body) = c
+        .post(
+            "/schema/collections",
+            json!({"name": "customer_orders", "fields": fields}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let (s, body) = c
+        .post(
+            "/schema/collections",
+            json!({"name": "faq", "display_name": " FAQ ", "show_in_menu": false, "fields": fields}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let read = async || {
+        let (_, schema) = c.get("/schema").await;
+        schema["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["display_name"].as_str().unwrap().to_string(),
+                    c["show_in_menu"].as_bool().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let named = |n: &str, shown: bool| (n.to_string(), shown);
+    assert_eq!(
+        read().await,
+        [named("Customer orders", true), named("FAQ", false)]
+    );
+
+    let path = "/schema/collections/customer_orders";
+    let (s, body) = c
+        .patch(
+            path,
+            json!({"display_name": "Orders", "show_in_menu": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(op_kinds(&body), ["set_annotations"]);
+    assert_eq!(body["class"], "instant");
+    assert_eq!(read().await[0], named("Orders", false));
+
+    // Another change keeps both; an empty name generates it again.
+    let (s, _) = c.patch(path, json!({"description": "Sales"})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(read().await[0], named("Orders", false));
+    let (s, _) = c
+        .patch(path, json!({"display_name": "  ", "show_in_menu": true}))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(read().await[0], named("Customer orders", true));
+
+    let (s, _) = c
+        .patch(path, json!({"display_name": "x".repeat(101)}))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    drop(node);
+    db.cleanup().await;
+}

@@ -85,7 +85,7 @@ describe('buildRequest', () => {
     );
     expect(create).toEqual({
       name: 'bai_viet',
-      description: 'Bài viết',
+      display_name: 'Bài viết',
       workflow: 'draft_publish',
       fields: [
         { name: 'title', type: 'string', nullable: false, unique: false },

@@ -185,6 +185,10 @@ pub struct FieldPatch {
 /// (`Some(None)` clears). The flex settings only exist on flex collections.
 #[derive(Debug, Clone, Default)]
 pub struct CollectionPatch {
+    /// The name people see; `Some(None)` (or an empty text) goes back to the
+    /// one generated from the collection's name.
+    pub display_name: Option<Option<String>>,
+    pub show_in_menu: Option<bool>,
     pub description: Option<Option<String>>,
     pub agent_hint: Option<Option<String>>,
     pub infer_attributes: Option<bool>,
@@ -980,6 +984,8 @@ async fn resolve(
                     )));
                 }
                 if wants_flex
+                    || patch.display_name.is_some()
+                    || patch.show_in_menu.is_some()
                     || patch.description.is_some()
                     || patch.agent_hint.is_some()
                     || patch.workflow.is_some()
@@ -998,6 +1004,12 @@ async fn resolve(
             }
             if let Some(m) = patch.max_attributes {
                 new.flex.max_attributes = m;
+            }
+            if let Some(n) = &patch.display_name {
+                new.custom_display_name = n.clone();
+            }
+            if let Some(s) = patch.show_in_menu {
+                new.show_in_menu = s;
             }
             if let Some(d) = &patch.description {
                 new.description = d.clone();

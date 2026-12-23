@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayName } from '#lib/collection-name.ts';
   import Icon from './Icon.svelte';
   import Studio from '#lib/studio/Studio.svelte';
   import Media from '#lib/studio/Media.svelte';
@@ -158,7 +159,7 @@
 
 {#snippet reader()}
       <article aria-label="Entry preview">
-        <p class="kicker">{collection.name.replaceAll('_',' ')}</p>
+        <p class="kicker">{displayName(collection)}</p>
         <h2>{(headline && values[headline]) || 'Untitled entry'}</h2>
         {#each fields as f (f.name)}
           {@const value = values[f.name]}
@@ -176,7 +177,7 @@
 {/snippet}
 
 <form class:writing={studioEnabled && !preview} class:focus={studioEnabled && layout==='Focus' && !preview}
-  class:live={studioEnabled && layout==='Live preview' && !preview} onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${collection.name} item` : `Edit ${collection.name} item`}>
+  class:live={studioEnabled && layout==='Live preview' && !preview} onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${displayName(collection)} item` : `Edit ${displayName(collection)} item`}>
   <div class="toolbar">
     <div class="tabs" role="group" aria-label="Entry view">
       <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><Icon name="edit" size={18} />Edit</button>
@@ -196,7 +197,7 @@
   <div class="page-grid">
   <div class="paper">
     <div class="paper-head">
-      <strong>{collection.name.replaceAll('_',' ')}</strong>
+      <strong>{displayName(collection)}</strong>
       {#if item?.status && collection.workflow==='draft_publish'}<span>{item.status}</span>{/if}
       {#if studioEnabled && words>0}<small>{Math.ceil(words/220)} min read</small>{/if}
     </div>
@@ -292,7 +293,7 @@
     deleteError = null;
   }}
 >
-  <p>The item <code>{item?.id}</code> will be permanently deleted from <strong>{collection.name}</strong>. This cannot be undone.</p>
+  <p>The item <code>{item?.id}</code> will be permanently deleted from <strong>{displayName(collection)}</strong>. This cannot be undone.</p>
   {#if deleteError}<Alert flush tone="danger">{deleteError}</Alert>{/if}
 </ConfirmDialog>
 
@@ -380,7 +381,8 @@
     border-color: var(--border);
   }
 .paper-head {display:flex;align-items:center;gap:12px;color:var(--text-muted);font-size:var(--text-sm);margin-bottom:22px;flex-wrap:wrap}
-.paper-head strong,.paper-head span {text-transform:capitalize;overflow-wrap:anywhere}
+.paper-head strong,.paper-head span {overflow-wrap:anywhere}
+.paper-head span {text-transform:capitalize}
 .paper-head span {color:var(--link);background:var(--selected);padding:5px 10px;border-radius:24px;font-size:var(--text-xs)}
 .paper-head small {margin-left:auto}
 form .toolbar {gap:var(--space-2);padding:var(--space-2) var(--space-3);margin-bottom:var(--space-4);border-radius:var(--radius-card);background:var(--surface);box-shadow:var(--shadow)}
