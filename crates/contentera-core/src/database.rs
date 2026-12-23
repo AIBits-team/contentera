@@ -2,7 +2,7 @@
 
 /// A failure of the database itself, as opposed to a request it refused.
 /// It does not say which database, or with which driver it was reached.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, serde::Serialize, serde::Deserialize)]
 #[error("{message}")]
 pub struct DatabaseError {
     pub trouble: Trouble,
@@ -10,7 +10,7 @@ pub struct DatabaseError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Trouble {
     /// The database cannot be reached or refuses new work right now: a lost
     /// connection, no free connection in time, a server that starts or

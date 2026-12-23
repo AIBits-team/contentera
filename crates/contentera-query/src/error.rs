@@ -5,7 +5,7 @@ use contentera_core::{DatabaseError, Error as CoreError};
 
 pub type Result<T, E = QueryError> = std::result::Result<T, E>;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum QueryError {
     #[error("unknown collection '{0}'")]
     UnknownCollection(String),

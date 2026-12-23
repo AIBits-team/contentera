@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::model::Actor;
 
 /// A pending draft version of one item.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DraftVersion {
     pub collection: String,
     pub item_key: Uuid,
