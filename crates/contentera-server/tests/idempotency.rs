@@ -352,7 +352,7 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
     assert_eq!(env.article_count().await, 1);
     // ... and the old holder can no longer commit a write
     let mut tx = pool.begin().await.unwrap();
-    let marked = store::with_claim(old, store::mark_committed(&mut tx)).await;
+    let marked = store::mark_committed(&mut tx, &old).await;
     assert!(matches!(marked, Err(MarkError::Superseded)));
     drop(tx);
     let r = keyed(
@@ -373,9 +373,7 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
         panic!("not claimed");
     };
     let mut tx = pool.begin().await.unwrap();
-    store::with_claim(c, store::mark_committed(&mut tx))
-        .await
-        .unwrap();
+    store::mark_committed(&mut tx, &c).await.unwrap();
     tx.commit().await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     let r = keyed(

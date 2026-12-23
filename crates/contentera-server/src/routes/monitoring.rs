@@ -431,7 +431,6 @@ struct NewAlert {
 
 /// Record a change of a rule in the activity log, in its transaction.
 async fn record(
-    st: &AppState,
     conn: &mut PgConnection,
     who: &Accountability,
     action: &'static str,
@@ -447,8 +446,7 @@ async fn record(
             "window_minutes": rule.window_minutes,
             "enabled": rule.enabled,
         }));
-    st.audit
-        .record(conn, a, None)
+    contentera_connect::log::record(conn, a, None)
         .await
         .map(|_| ())
         .map_err(audit_error)
@@ -490,7 +488,7 @@ async fn create_alert(
     .fetch_one(&mut *tx)
     .await
     .map_err(db)?;
-    record(&st, &mut tx, &who, "alert.create", &rule).await?;
+    record(&mut tx, &who, "alert.create", &rule).await?;
     tx.commit().await.map_err(db)?;
     Ok((StatusCode::CREATED, data(rule)))
 }
@@ -533,7 +531,7 @@ async fn update_alert(
     .map_err(db)?
     .ok_or_else(|| ApiError::not_found("no such alert"))?;
     alerts::resolve(&mut tx, id).await.map_err(db)?;
-    record(&st, &mut tx, &who, "alert.update", &rule).await?;
+    record(&mut tx, &who, "alert.update", &rule).await?;
     tx.commit().await.map_err(db)?;
     Ok(data(rule))
 }
@@ -554,7 +552,7 @@ async fn delete_alert(
     .await
     .map_err(db)?
     .ok_or_else(|| ApiError::not_found("no such alert"))?;
-    record(&st, &mut tx, &who, "alert.delete", &rule).await?;
+    record(&mut tx, &who, "alert.delete", &rule).await?;
     tx.commit().await.map_err(db)?;
     Ok(StatusCode::NO_CONTENT)
 }

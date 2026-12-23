@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use contentera_audit::AuditService;
 use contentera_auth::AuthService;
 use contentera_changeset::ChangeSetService;
+use contentera_connect::ActivityLog;
 use contentera_connect::{FlexRuntime, PostgresConnector, SchemaService};
 use contentera_graphql::{GraphqlOptions, GraphqlService};
 use contentera_mcp::McpOptions;
@@ -22,16 +22,12 @@ fn changesets(
     auth: &AuthService,
     gate: Enforcer,
     settings: &Arc<crate::settings::Settings>,
-    audit: &AuditService,
 ) -> ChangeSetService {
     let handlers = contentera_changeset::OpHandlers::new()
         .with(Arc::new(crate::settings::SettingsOps {
             settings: settings.clone(),
-            audit: audit.clone(),
         }))
-        .with(Arc::new(crate::persisted::GraphqlOps {
-            audit: audit.clone(),
-        }))
+        .with(Arc::new(crate::persisted::GraphqlOps))
         .with(Arc::new(crate::ext_ops::RolesOps { auth: auth.clone() }))
         .with(Arc::new(crate::ext_ops::ItemsOps {
             enforcer: gate.clone(),
@@ -45,7 +41,7 @@ fn changesets(
 pub struct AppState {
     pub schema: SchemaService,
     pub auth: AuthService,
-    pub audit: AuditService,
+    pub audit: ActivityLog,
     pub openapi: Arc<OpenApiCache>,
     pub graphql: Arc<GraphqlService>,
     pub soap: Arc<SoapService>,
@@ -100,13 +96,12 @@ impl AppState {
         let settings = Arc::new(crate::settings::Settings::new(PostgresConnector::new(
             schema.pool().clone(),
         )));
-        let audit = AuditService::new(schema.pool().clone());
+        let audit = ActivityLog::new(schema.pool().clone());
         let changesets = changesets(
             &schema,
             &auth,
             Enforcer::new(schema.clone(), auth.clone()),
             &settings,
-            &audit,
         );
         let jobs = Arc::new(crate::jobs::Jobs::new(
             schema.pool().clone(),
@@ -200,7 +195,6 @@ impl AppState {
             Enforcer::new(self.schema.clone(), self.auth.clone())
                 .with_flex(self.flex.as_ref().map(|f| f.store().clone())),
             &self.settings,
-            &self.audit,
         );
         // The GraphQL backend has its own enforcer: rebuild it around the store.
         let options = self.graphql.options().clone();

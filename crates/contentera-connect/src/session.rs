@@ -7,8 +7,8 @@
 
 use std::collections::HashMap;
 
-use contentera_audit::actions;
-use contentera_db::idempotency::Claim;
+use contentera_audit::{ActivityRecord, actions};
+use contentera_db::idempotency::{self, Claim};
 use contentera_query::{
     Bind, FieldSelector, Filter, Operation, Output, QueryError, ReadOp, Record, Scope, VarContext,
     bind_all,
@@ -28,8 +28,9 @@ use crate::{
     activity::SYSTEM_FIELDS,
     backend::{Backend, repair},
     hybrid::{ChangeSetSide, Split},
+    log,
     save::{self, Entry, ItemStore},
-    schema::{DDL_LOCK_KEY, SchemaService, store},
+    schema::{DDL_LOCK_KEY, SchemaNote, SchemaService, store},
 };
 
 const TRIAL: &str = "contentera_change_replan";
@@ -159,6 +160,30 @@ impl Session {
         self.tx.rollback().await.map_err(QueryError::Database)
     }
 
+    /// Add an activity to the log, and mark the idempotency claim with it
+    /// (ADR-021).
+    pub async fn record(
+        &mut self,
+        claim: Option<&Claim>,
+        activity: ActivityRecord,
+    ) -> Result<(), SaveError> {
+        if let Some(claim) = claim {
+            idempotency::mark_committed(&mut self.tx, claim).await?;
+        }
+        log::record(&mut self.tx, activity, None).await?;
+        Ok(())
+    }
+
+    /// Add a change made with [`change_schema`](Self::change_schema) to the log.
+    pub async fn record_schema(
+        &mut self,
+        note: &SchemaNote,
+        change: &Change,
+        report: &ChangeReport,
+    ) -> contentera_core::Result<()> {
+        note.record(&mut self.tx, change, report).await
+    }
+
     /// Run a package with its activity entries.
     pub async fn save(
         &mut self,
@@ -167,7 +192,7 @@ impl Session {
     ) -> Result<Saved, SaveError> {
         let backend = self.backend(schema, &p.collection).await?;
         let (saved, entries) = save::apply(&backend, &mut self.tx, schema, p).await?;
-        save::record(&self.main.audit, &mut self.tx, p.claim.as_ref(), entries).await?;
+        save::record(&mut self.tx, p.claim.as_ref(), entries).await?;
         Ok(saved)
     }
 
@@ -326,7 +351,7 @@ impl Session {
             keys: vec![id.to_string()],
             full,
         };
-        save::record(&self.main.audit, &mut self.tx, claim, vec![entry]).await
+        save::record(&mut self.tx, claim, vec![entry]).await
     }
 
     /// Insert a whole table row, system columns included. Identifiers come

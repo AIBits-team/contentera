@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    audit::SchemaAudit,
+    audit::schema_note,
     error::ApiError,
     extract::{Admin, ApiJson, ApiQuery, AppAccess},
     state::AppState,
@@ -48,17 +48,6 @@ pub fn routes() -> Router<AppState> {
             "/schema/collections/{name}/indexes/{index}",
             delete(drop_index),
         )
-}
-
-impl AppState {
-    /// The hook that records an applied schema change in the activity log.
-    fn schema_audit<'a>(&'a self, who: &'a contentera_auth::Accountability) -> SchemaAudit<'a> {
-        SchemaAudit {
-            change_set: None,
-            audit: &self.audit,
-            who,
-        }
-    }
 }
 
 /// Query string flags shared by all mutating endpoints.
@@ -220,7 +209,11 @@ async fn create_collection(
     def.indexes = body.indexes;
     let report = st
         .schema
-        .apply_with(Change::CreateCollection(def), opts, &st.schema_audit(&who))
+        .apply_with(
+            Change::CreateCollection(def),
+            opts,
+            &schema_note(&who, None),
+        )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::CREATED))
 }
@@ -240,7 +233,7 @@ async fn drop_collection(
         .apply_with(
             Change::DropCollection { collection: name },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))
@@ -325,7 +318,7 @@ async fn update_collection(
                 patch,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))
@@ -358,7 +351,7 @@ async fn add_field(
                 field,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::CREATED))
@@ -427,7 +420,7 @@ async fn update_field(
                 patch,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))
@@ -451,7 +444,7 @@ async fn drop_field(
                 field,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))
@@ -484,7 +477,7 @@ async fn add_relation(
                 relation,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::CREATED))
@@ -534,7 +527,7 @@ async fn update_relation(
                 patch,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))
@@ -558,7 +551,7 @@ async fn drop_relation(
                 relation,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))
@@ -593,7 +586,7 @@ async fn add_index(
                 index,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::CREATED))
@@ -617,7 +610,7 @@ async fn drop_index(
                 index,
             },
             opts,
-            &st.schema_audit(&who),
+            &schema_note(&who, None),
         )
         .await?;
     Ok(respond(&st.schema, report, StatusCode::OK))

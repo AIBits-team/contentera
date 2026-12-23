@@ -1,13 +1,13 @@
-//! `contentera-audit` against a real PostgreSQL: migrations, transactional
+//! The activity log against a real PostgreSQL: migrations, transactional
 //! recording, versioning, the append-only triggers and the readers.
 //!
 //! Needs `TEST_DATABASE_URL` (see `crates/scripts/test-pg.sh`); every test
 //! creates and drops its own database.
 
 use contentera_audit::{
-    ActivityFilter, ActivityRecord, Actor, ActorKind, AuditError, AuditService, Page,
-    RevisionRecord, actions, migrate,
+    ActivityFilter, ActivityRecord, Actor, ActorKind, AuditError, Page, RevisionRecord, actions,
 };
+use contentera_connect::log::{ActivityLog, STEPS, latest_data, migrate, record, record_batch};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
@@ -81,7 +81,7 @@ async fn migrations_are_idempotent() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(n, contentera_audit::MIGRATION_STEPS.len() as i64);
+    assert_eq!(n, STEPS.len() as i64);
     assert_eq!(n, 3);
     db.cleanup().await;
 }
@@ -89,10 +89,9 @@ async fn migrations_are_idempotent() {
 #[tokio::test]
 async fn a_rolled_back_transaction_leaves_no_log() {
     let db = Db::new().await;
-    let audit = AuditService::new(db.pool.clone());
     let mut tx = db.pool.begin().await.unwrap();
     let (a, r) = update(Actor::user(Uuid::new_v4()), "k1", "x");
-    let rec = audit.record(&mut tx, a, r).await.unwrap();
+    let rec = record(&mut tx, a, r).await.unwrap();
     assert_eq!(rec.version, Some(1));
     tx.rollback().await.unwrap();
     assert_eq!(db.count("ochna_activity").await, 0);
@@ -101,7 +100,7 @@ async fn a_rolled_back_transaction_leaves_no_log() {
     // committed: both rows exist
     let mut tx = db.pool.begin().await.unwrap();
     let (a, r) = update(Actor::user(Uuid::new_v4()), "k1", "x");
-    audit.record(&mut tx, a, r).await.unwrap();
+    record(&mut tx, a, r).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(db.count("ochna_activity").await, 1);
     assert_eq!(db.count("ochna_revisions").await, 1);
@@ -111,26 +110,25 @@ async fn a_rolled_back_transaction_leaves_no_log() {
 #[tokio::test]
 async fn versions_increase_per_item() {
     let db = Db::new().await;
-    let audit = AuditService::new(db.pool.clone());
+    let audit = ActivityLog::new(db.pool.clone());
     let actor = Actor::user(Uuid::new_v4());
     let mut tx = db.pool.begin().await.unwrap();
     let (a, r) = update(actor, "k1", "one");
-    assert_eq!(audit.record(&mut tx, a, r).await.unwrap().version, Some(1));
+    assert_eq!(record(&mut tx, a, r).await.unwrap().version, Some(1));
     let (a, r) = update(actor, "k1", "two");
-    assert_eq!(audit.record(&mut tx, a, r).await.unwrap().version, Some(2));
+    assert_eq!(record(&mut tx, a, r).await.unwrap().version, Some(2));
     // a batch with the same item twice and another item
-    let out = audit
-        .record_batch(
-            &mut tx,
-            vec![
-                update(actor, "k1", "three"),
-                update(actor, "k2", "a"),
-                update(actor, "k1", "four"),
-                (ActivityRecord::new(actor, actions::AUTH_LOGIN), None),
-            ],
-        )
-        .await
-        .unwrap();
+    let out = record_batch(
+        &mut tx,
+        vec![
+            update(actor, "k1", "three"),
+            update(actor, "k2", "a"),
+            update(actor, "k1", "four"),
+            (ActivityRecord::new(actor, actions::AUTH_LOGIN), None),
+        ],
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let versions: Vec<_> = out.iter().map(|r| r.version).collect();
     assert_eq!(versions, vec![Some(3), Some(1), Some(4), None]);
@@ -163,31 +161,28 @@ async fn versions_increase_per_item() {
 
     // latest_data: the newest snapshot; a delete hides it
     let mut tx = db.pool.begin().await.unwrap();
-    let latest = audit
-        .latest_data(
-            &mut tx,
-            "article",
-            &["k1".into(), "k2".into(), "nope".into()],
-        )
-        .await
-        .unwrap();
+    let latest = latest_data(
+        &mut tx,
+        "article",
+        &["k1".into(), "k2".into(), "nope".into()],
+    )
+    .await
+    .unwrap();
     assert_eq!(latest["k1"]["title"], "four");
     assert_eq!(latest.len(), 2);
-    audit
-        .record(
-            &mut tx,
-            ActivityRecord::new(actor, actions::ITEM_DELETE).item("article", "k2"),
-            Some(RevisionRecord {
-                collection: "article".into(),
-                item_key: "k2".into(),
-                data: None,
-                delta: None,
-            }),
-        )
-        .await
-        .unwrap();
-    let latest = audit
-        .latest_data(&mut tx, "article", &["k2".into()])
+    record(
+        &mut tx,
+        ActivityRecord::new(actor, actions::ITEM_DELETE).item("article", "k2"),
+        Some(RevisionRecord {
+            collection: "article".into(),
+            item_key: "k2".into(),
+            data: None,
+            delta: None,
+        }),
+    )
+    .await
+    .unwrap();
+    let latest = latest_data(&mut tx, "article", &["k2".into()])
         .await
         .unwrap();
     assert!(latest.is_empty());
@@ -204,10 +199,9 @@ async fn versions_increase_per_item() {
 #[tokio::test]
 async fn the_log_is_append_only() {
     let db = Db::new().await;
-    let audit = AuditService::new(db.pool.clone());
     let mut tx = db.pool.begin().await.unwrap();
     let (a, r) = update(Actor::system(), "k1", "x");
-    audit.record(&mut tx, a, r).await.unwrap();
+    record(&mut tx, a, r).await.unwrap();
     tx.commit().await.unwrap();
 
     for sql in [
@@ -234,16 +228,14 @@ async fn the_log_is_append_only() {
 #[tokio::test]
 async fn invalid_records_are_refused() {
     let db = Db::new().await;
-    let audit = AuditService::new(db.pool.clone());
     let mut tx = db.pool.begin().await.unwrap();
-    let err = audit
-        .record(
-            &mut tx,
-            ActivityRecord::new(Actor::system(), "Bad Action"),
-            None,
-        )
-        .await
-        .unwrap_err();
+    let err = record(
+        &mut tx,
+        ActivityRecord::new(Actor::system(), "Bad Action"),
+        None,
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, AuditError::Invalid(_)), "{err}");
     drop(tx);
     db.cleanup().await;
@@ -252,34 +244,33 @@ async fn invalid_records_are_refused() {
 #[tokio::test]
 async fn activity_filters_and_paging() {
     let db = Db::new().await;
-    let audit = AuditService::new(db.pool.clone());
+    let audit = ActivityLog::new(db.pool.clone());
     let alice = Actor::user(Uuid::new_v4());
     let bob = Actor::user(Uuid::new_v4());
     let cs = Uuid::new_v4();
     let mut tx = db.pool.begin().await.unwrap();
-    audit
-        .record_batch(
-            &mut tx,
-            vec![
-                update(alice, "k1", "a"),
-                update(bob, "k1", "b"),
-                update(alice, "k2", "c"),
-                (
-                    ActivityRecord::new(Actor::anonymous(), actions::ITEM_CREATE)
-                        .item("page", "p1")
-                        .change_set(Some(cs))
-                        .ip(Some("10.0.0.9".into()))
-                        .summary(json!({"fields": ["title"]})),
-                    None,
-                ),
-                (
-                    ActivityRecord::new(alice, actions::SCHEMA_APPLY).item("$schema", "page"),
-                    None,
-                ),
-            ],
-        )
-        .await
-        .unwrap();
+    record_batch(
+        &mut tx,
+        vec![
+            update(alice, "k1", "a"),
+            update(bob, "k1", "b"),
+            update(alice, "k2", "c"),
+            (
+                ActivityRecord::new(Actor::anonymous(), actions::ITEM_CREATE)
+                    .item("page", "p1")
+                    .change_set(Some(cs))
+                    .ip(Some("10.0.0.9".into()))
+                    .summary(json!({"fields": ["title"]})),
+                None,
+            ),
+            (
+                ActivityRecord::new(alice, actions::SCHEMA_APPLY).item("$schema", "page"),
+                None,
+            ),
+        ],
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let list = |f: ActivityFilter| {
@@ -408,12 +399,11 @@ async fn activity_filters_and_paging() {
 #[tokio::test]
 async fn the_outbox_follows_committed_item_revisions_only_while_enabled() {
     let db = Db::new().await;
-    let audit = AuditService::new(db.pool.clone());
     let actor = Actor::user(Uuid::new_v4());
 
     let mut tx = db.pool.begin().await.unwrap();
     let (a, r) = update(actor, "k1", "off");
-    audit.record(&mut tx, a, r).await.unwrap();
+    record(&mut tx, a, r).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(db.count("ochna_event_outbox").await, 0, "events are off");
 
@@ -423,7 +413,7 @@ async fn the_outbox_follows_committed_item_revisions_only_while_enabled() {
         .unwrap();
     let mut tx = db.pool.begin().await.unwrap();
     let (a, r) = update(actor, "k1", "rolled back");
-    audit.record(&mut tx, a, r).await.unwrap();
+    record(&mut tx, a, r).await.unwrap();
     tx.rollback().await.unwrap();
     assert_eq!(db.count("ochna_event_outbox").await, 0, "rolled back");
 
@@ -433,7 +423,7 @@ async fn the_outbox_follows_committed_item_revisions_only_while_enabled() {
         update(actor, "k2", "two"),
         (ActivityRecord::new(actor, "auth.login"), None),
     ];
-    audit.record_batch(&mut tx, entries).await.unwrap();
+    record_batch(&mut tx, entries).await.unwrap();
     tx.commit().await.unwrap();
     let rows: Vec<(String, serde_json::Value)> =
         sqlx::query_as("SELECT subject, payload FROM ochna_event_outbox ORDER BY id")

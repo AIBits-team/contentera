@@ -16,11 +16,11 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use contentera_audit::{Actor, AuditService};
+use contentera_audit::Actor;
 use contentera_auth::{Accountability, Action, AuthService, PolicySnapshot, ResolvedPermission};
 use contentera_connect::{
-    Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved, SchemaService,
-    Session, VisibleItems, Write,
+    ActivityLog, Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved,
+    SchemaService, Session, VisibleItems, Write,
 };
 use contentera_flex::FlexStore;
 use contentera_query::{
@@ -62,7 +62,7 @@ pub struct ReadParams {
 pub struct Enforcer {
     schema: SchemaService,
     auth: AuthService,
-    audit: AuditService,
+    audit: ActivityLog,
     connect: Connect,
     /// What `connect` stands for, for the saves on a change set's own
     /// transaction.
@@ -79,7 +79,7 @@ struct Ctx {
 
 impl Enforcer {
     pub fn new(schema: SchemaService, auth: AuthService) -> Self {
-        let audit = AuditService::new(schema.pool().clone());
+        let audit = ActivityLog::new(schema.pool().clone());
         let main = PostgresConnector::new(schema.pool().clone());
         Enforcer {
             schema,
@@ -91,7 +91,7 @@ impl Enforcer {
     }
 
     /// The activity log this enforcer records writes in.
-    pub fn audit(&self) -> &AuditService {
+    pub fn audit(&self) -> &ActivityLog {
         &self.audit
     }
 
@@ -670,7 +670,7 @@ fn package(
 }
 
 /// The API's answer to a refused save.
-fn save_error(who: &Accountability, collection: &str, e: SaveError) -> ApiError {
+pub(crate) fn save_error(who: &Accountability, collection: &str, e: SaveError) -> ApiError {
     match e {
         SaveError::Query(q) => map_query(who, q),
         SaveError::OutsideScope => {

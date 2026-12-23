@@ -114,17 +114,9 @@ async fn write(
 ) -> Result<(), ApiError> {
     let mut session = st.enforcer().main().session().await?;
     let before = session.set_setting(key, value, changed_by(who)).await?;
-    record_set(
-        &st.audit,
-        &mut session,
-        who,
-        key,
-        before.as_ref(),
-        value,
-        None,
-    )
-    .await
-    .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
+    record_set(&mut session, who, key, before.as_ref(), value, None)
+        .await
+        .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
     session.commit().await?;
     st.settings.invalidate();
     tracing::info!(key, value = %json!(value), "setting changed");

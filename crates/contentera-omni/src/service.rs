@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use contentera_audit::{ActivityRecord, AuditService};
+use contentera_audit::ActivityRecord;
+use contentera_connect::ActivityLog;
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
@@ -61,7 +62,7 @@ pub struct Omni {
     pub(crate) vault: Arc<Vault>,
     pub(crate) cfg: Arc<OmniConfig>,
     pub(crate) adapters: Adapters,
-    pub(crate) audit: AuditService,
+    pub(crate) audit: ActivityLog,
 }
 
 fn sel(table: &str, columns: &str, tail: &str) -> AssertSqlSafe<String> {
@@ -95,7 +96,7 @@ impl Omni {
         crate::migrate(&pool).await?;
         let adapters = Adapters::new(&cfg)?;
         let omni = Omni {
-            audit: AuditService::new(pool.clone()),
+            audit: ActivityLog::new(pool.clone()),
             pool,
             vault: Arc::new(vault),
             cfg: Arc::new(cfg),
@@ -138,7 +139,7 @@ impl Omni {
     }
 
     /// The activity log service (read side).
-    pub fn audit(&self) -> &AuditService {
+    pub fn audit(&self) -> &ActivityLog {
         &self.audit
     }
 
@@ -221,16 +222,15 @@ impl Omni {
         key: Uuid,
         summary: Value,
     ) -> Result<()> {
-        self.audit
-            .record(
-                conn,
-                ActivityRecord::new(actor, action)
-                    .item(collection, key.to_string())
-                    .ip(ip)
-                    .summary(summary),
-                None,
-            )
-            .await?;
+        contentera_connect::log::record(
+            conn,
+            ActivityRecord::new(actor, action)
+                .item(collection, key.to_string())
+                .ip(ip)
+                .summary(summary),
+            None,
+        )
+        .await?;
         Ok(())
     }
 

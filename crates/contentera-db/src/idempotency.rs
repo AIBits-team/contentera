@@ -435,8 +435,7 @@ tokio::task_local! {
     static CLAIM: Claim;
 }
 
-/// Run `f` (the request's handler) with `claim` visible to [`mark_committed`]
-/// and [`announce`].
+/// Run `f` (the request's handler) with `claim` visible to [`current`].
 pub async fn with_claim<F: Future>(claim: Claim, f: F) -> F::Output {
     CLAIM.scope(claim, f).await
 }
@@ -492,19 +491,9 @@ async fn mark(conn: &mut PgConnection, claim: &Claim, effect: Effect) -> Result<
 }
 
 /// Inside the transaction of a write (pass `&mut tx`): record that the
-/// request's write commits with it. Does nothing for a request without a
-/// key. Fails with [`MarkError::Superseded`] when the claim is no longer this
-/// request's; the caller must then roll back.
-pub async fn mark_committed(conn: &mut PgConnection) -> Result<(), MarkError> {
-    match current() {
-        Some(claim) => mark_committed_for(conn, &claim).await,
-        None => Ok(()),
-    }
-}
-
-/// [`mark_committed`] for a claim that came with the write instead of the
-/// task that runs it.
-pub async fn mark_committed_for(conn: &mut PgConnection, claim: &Claim) -> Result<(), MarkError> {
+/// request's write commits with it. Fails with [`MarkError::Superseded`] when
+/// the claim is no longer this request's; the caller must then roll back.
+pub async fn mark_committed(conn: &mut PgConnection, claim: &Claim) -> Result<(), MarkError> {
     mark(conn, claim, Effect::Committed).await
 }
 

@@ -15,12 +15,12 @@ use std::{
 };
 
 use async_trait::async_trait;
-use contentera_audit::{ActivityRecord, Actor, AuditService};
+use contentera_audit::{ActivityRecord, Actor};
 use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
-use contentera_connect::{PostgresConnector, Session};
+use contentera_connect::{PostgresConnector, SaveError, Session};
 use contentera_core::settings::{self, SettingClass, SettingDef};
 use contentera_query::QueryError;
 use contentera_schema::OpClass;
@@ -100,20 +100,19 @@ pub fn changed_by(who: &Accountability) -> Option<Uuid> {
 
 /// Record `settings.set` in the activity log, in `session`.
 pub async fn record_set(
-    audit: &AuditService,
     session: &mut Session,
     who: &Accountability,
     key: &str,
     before: Option<&Value>,
     after: Option<&Value>,
     change_set: Option<Uuid>,
-) -> Result<(), contentera_audit::AuditError> {
+) -> Result<(), SaveError> {
     let a = ActivityRecord::new(Actor::from(who), "settings.set")
         .item("$settings", key)
         .change_set(change_set)
         .ip(who.ip.clone())
         .summary(json!({ "key": key, "before": before, "after": after }));
-    audit.record(session.conn(), a, None).await.map(|_| ())
+    session.record(None, a).await
 }
 
 impl AppState {
@@ -186,7 +185,6 @@ struct SetPayload {
 /// The `settings` extension domain: `set`.
 pub struct SettingsOps {
     pub settings: Arc<Settings>,
-    pub audit: AuditService,
 }
 
 impl SettingsOps {
@@ -246,7 +244,6 @@ impl OpHandler for SettingsOps {
             .map_err(db_error)?;
         if cx.change_set.is_some() {
             record_set(
-                &self.audit,
                 session,
                 cx.who,
                 def.key,

@@ -24,12 +24,12 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use contentera_audit::{ActivityRecord, Actor, AuditService, actions};
+use contentera_audit::{ActivityRecord, Actor, actions};
 use contentera_auth::{Accountability, Action, AuthService, Budget, CapabilityScope};
 use contentera_changeset::{
     ChangeOp, ChangeSet, ChangeSetService, Decision, ListFilter, PlanReport, Proposal, Status,
 };
-use contentera_connect::SchemaService;
+use contentera_connect::{ActivityLog, SchemaService};
 use contentera_mcp::capability::{
     Access, CapabilityRegistry, InvokeRecord, JobRequest, JobState, toolsets,
 };
@@ -59,7 +59,7 @@ pub struct ServerBackend {
     schema: SchemaService,
     changesets: ChangeSetService,
     auth: AuthService,
-    audit: AuditService,
+    audit: ActivityLog,
     budgets: crate::budget::Budgets,
     /// Long jobs (`None` in setups without them: jobs are `not_supported`).
     jobs: Option<Arc<crate::jobs::Jobs>>,
@@ -71,7 +71,7 @@ impl ServerBackend {
         schema: SchemaService,
         changesets: ChangeSetService,
         auth: AuthService,
-        audit: AuditService,
+        audit: ActivityLog,
     ) -> Self {
         ServerBackend {
             rest: None,
@@ -614,15 +614,7 @@ impl Backend for ServerBackend {
                 "duration_ms": e.duration_ms,
                 "result_bytes": e.result_bytes,
             }));
-        let logged = async {
-            let mut tx = self.audit.pool().begin().await?;
-            self.audit.record(&mut tx, activity, None).await?;
-            tx.commit()
-                .await
-                .map_err(contentera_audit::AuditError::from)
-        }
-        .await;
-        if let Err(err) = logged {
+        if let Err(err) = self.audit.append(activity).await {
             tracing::warn!(error = %err, "could not record a capability call");
         }
     }

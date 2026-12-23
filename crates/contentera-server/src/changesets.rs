@@ -13,15 +13,15 @@ use axum::{http::StatusCode, response::IntoResponse};
 use contentera_audit::{ActivityRecord, Actor};
 use contentera_auth::{Accountability, Action};
 use contentera_changeset::{ChangeSetError, Event, GateError, ItemGate, ItemWrite};
-use contentera_connect::{ApplyHook, Session};
+use contentera_connect::Session;
 use contentera_query::{CreateOp, DeleteOp, Operation, Record, Target, UpdateOp};
 use contentera_schema::{Change, ChangeReport, SchemaSnapshot};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    audit::SchemaAudit,
-    enforce::{Enforcer, WorkflowOp, reject_reserved},
+    audit::schema_note,
+    enforce::{Enforcer, WorkflowOp, reject_reserved, save_error},
     error::ApiError,
 };
 
@@ -140,18 +140,15 @@ impl ItemGate for Enforcer {
         change: &Change,
         report: &ChangeReport,
     ) -> Result<(), GateError> {
-        SchemaAudit {
-            audit: self.audit(),
-            who,
-            change_set: Some(change_set),
-        }
-        .after_apply(session.conn(), change, report)
-        .await
-        .map_err(|e| GateError {
-            status: 500,
-            code: "internal_error".into(),
-            message: format!("activity log: {e}"),
-        })
+        let note = schema_note(who, Some(change_set));
+        session
+            .record_schema(&note, change, report)
+            .await
+            .map_err(|e| GateError {
+                status: 500,
+                code: "internal_error".into(),
+                message: format!("activity log: {e}"),
+            })
     }
 
     async fn event(
@@ -162,24 +159,17 @@ impl ItemGate for Enforcer {
         event: Event,
         summary: Value,
     ) -> Result<(), GateError> {
-        // A keyed request's lifecycle step commits with its log entry.
-        if let Err(e) = crate::idempotency::mark_committed(session.conn()).await {
-            return Err(gate_error(e).await);
-        }
         let activity = ActivityRecord::new(Actor::from(who), event.action())
             .item(CHANGE_SET_COLLECTION, change_set.to_string())
             .change_set(Some(change_set))
             .ip(who.ip.clone())
             .summary(summary);
-        self.audit()
-            .record(session.conn(), activity, None)
-            .await
-            .map(|_| ())
-            .map_err(|e| GateError {
-                status: 500,
-                code: "internal_error".into(),
-                message: format!("activity log: {e}"),
-            })
+        // A keyed request's lifecycle step commits with its log entry.
+        let claim = contentera_db::idempotency::current();
+        match session.record(claim.as_ref(), activity).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(gate_error(save_error(who, CHANGE_SET_COLLECTION, e)).await),
+        }
     }
 }
 

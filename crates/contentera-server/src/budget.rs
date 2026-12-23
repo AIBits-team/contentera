@@ -9,8 +9,9 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::http::StatusCode;
-use contentera_audit::{ActivityRecord, Actor, AuditService, actions};
+use contentera_audit::{ActivityRecord, Actor, actions};
 use contentera_auth::{Accountability, AgentUsage, AuthService, Budget, BudgetOutcome, BudgetUse};
+use contentera_connect::ActivityLog;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -160,7 +161,7 @@ pub fn exceeded_error(u: &BudgetUse) -> ApiError {
 pub async fn consume(
     budgets: &Budgets,
     auth: &AuthService,
-    audit: &AuditService,
+    audit: &ActivityLog,
     who: &Accountability,
     budget: Budget,
 ) -> Result<(), ApiError> {
@@ -183,15 +184,7 @@ pub async fn consume(
                             "used": u.used,
                             "denied_today": u.denied_today,
                         }));
-                let logged = async {
-                    let mut tx = audit.pool().begin().await?;
-                    audit.record(&mut tx, activity, None).await?;
-                    tx.commit()
-                        .await
-                        .map_err(contentera_audit::AuditError::from)
-                }
-                .await;
-                if let Err(e) = logged {
+                if let Err(e) = audit.append(activity).await {
                     tracing::warn!(error = %e, "could not record the budget refusal");
                 }
             }

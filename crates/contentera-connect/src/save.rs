@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
-use contentera_audit::{AuditService, actions, versions};
+use contentera_audit::{actions, versions::DraftVersion};
 use contentera_db::idempotency;
 use contentera_query::{
     FieldSelector, Filter, ItemKey, MAX_BATCH, MAX_LIMIT, Operation, Output, QueryError, ReadOp,
@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::{
     ActivityNote, SaveError, SavePackage, Saved, VisibleItems, Write, activity, drafts::Step,
+    versions,
 };
 
 type Result<T, E = SaveError> = std::result::Result<T, E>;
@@ -208,16 +209,15 @@ pub async fn apply(
 /// Append the entries of a save to the activity log on `conn`, and mark the
 /// idempotency claim with them (ADR-021).
 pub async fn record(
-    audit: &AuditService,
     conn: &mut PgConnection,
     claim: Option<&idempotency::Claim>,
     entries: Vec<Entry>,
 ) -> Result<()> {
     if let (Some(claim), false) = (claim, entries.is_empty()) {
-        idempotency::mark_committed_for(conn, claim).await?;
+        idempotency::mark_committed(conn, claim).await?;
     }
     for e in entries {
-        activity::record(audit, conn, &e.note, e.keys, &e.full).await?;
+        activity::record(conn, &e.note, e.keys, &e.full).await?;
     }
     Ok(())
 }
@@ -473,7 +473,7 @@ impl Run<'_> {
             .await?)
     }
 
-    pub async fn pending(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, versions::DraftVersion>> {
+    pub async fn pending(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, DraftVersion>> {
         Ok(versions::get_drafts(self.conn, &self.def.name, ids).await?)
     }
 }

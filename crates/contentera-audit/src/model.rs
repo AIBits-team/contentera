@@ -186,7 +186,7 @@ impl ActivityRecord {
         self
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         if !valid_action(&self.action) {
             return Err(AuditError::Invalid(format!(
                 "action '{}' must look like 'area.verb' (lower case)",
@@ -299,7 +299,7 @@ impl Default for Page {
 }
 
 impl Page {
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         if !(0..=MAX_PAGE).contains(&self.limit) {
             return Err(AuditError::Invalid(format!(
                 "limit must be between 0 and {MAX_PAGE}"

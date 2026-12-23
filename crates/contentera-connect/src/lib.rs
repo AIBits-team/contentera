@@ -25,12 +25,14 @@ pub mod change_sets;
 mod config;
 mod drafts;
 pub mod hybrid;
+pub mod log;
 mod migrations;
 mod postgres;
 pub mod save;
 pub mod schema;
 mod session;
 mod signals;
+mod versions;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -46,9 +48,10 @@ use uuid::Uuid;
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
 pub use config::PersistedQuery;
+pub use log::ActivityLog;
 pub use migrations::Step;
 pub use postgres::PostgresConnector;
-pub use schema::{ApplyHook, FlexHook, HookFuture, NoHook, SchemaService, flex::FlexRuntime};
+pub use schema::{FlexHook, HookFuture, SchemaNote, SchemaService, flex::FlexRuntime};
 pub use session::Session;
 pub use signals::Signals;
 

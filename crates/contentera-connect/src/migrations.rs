@@ -104,11 +104,15 @@ impl Migrations {
 
 #[cfg(test)]
 mod tests {
-    use crate::{accounts, change_sets, schema::DDL_LOCK_KEY};
+    use crate::{accounts, change_sets, log, schema::DDL_LOCK_KEY};
 
     #[test]
     fn steps_are_unique_sorted_and_nonempty() {
-        for m in [&accounts::MIGRATIONS, &change_sets::MIGRATIONS] {
+        for m in [
+            &accounts::MIGRATIONS,
+            &change_sets::MIGRATIONS,
+            &log::MIGRATIONS,
+        ] {
             let names: Vec<_> = m.steps.iter().map(|s| s.name).collect();
             let mut sorted = names.clone();
             sorted.sort_unstable();
@@ -123,6 +127,7 @@ mod tests {
         let mut keys = [
             accounts::MIGRATIONS.lock,
             change_sets::MIGRATIONS.lock,
+            log::MIGRATIONS.lock,
             DDL_LOCK_KEY,
         ];
         keys.sort_unstable();

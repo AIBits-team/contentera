@@ -48,7 +48,7 @@ impl Db {
             .connect(&url)
             .await
             .unwrap();
-        contentera_audit::migrate(&pool).await.unwrap();
+        contentera_connect::log::migrate(&pool).await.unwrap();
         Db {
             admin,
             name,
