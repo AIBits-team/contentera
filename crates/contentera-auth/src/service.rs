@@ -4,15 +4,18 @@
 
 use std::sync::Arc;
 
-use contentera_connect::PostgresConnector;
-use sqlx::{PgConnection, PgPool};
+use contentera_connect::{
+    PostgresConnector,
+    accounts::{NewUserRow, UserChange, UserWrite},
+};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     cluster::{PolicyBroadcast, RevocationCache},
     config::AuthConfig,
-    error::{AuthError, Result, is_fk_violation, unique_violation},
-    models::{NewUser, USER_COLUMNS, User, UserStatus, UserUpdate},
+    error::{AuthError, Result},
+    models::{NewUser, User, UserStatus, UserUpdate},
     password::{PasswordService, normalize_email, validate_password},
     policy::PolicyEngine,
     throttle::{LoginLimiter, MemoryLoginThrottle},
@@ -126,10 +129,13 @@ impl AuthService {
         reloaded
     }
 
-    /// Sessions that just ended (after their revocation committed).
-    pub(crate) async fn sessions_ended(&self, sessions: &[Uuid]) {
+    /// Sessions that just ended (after their revocation committed); one may
+    /// be named more than once.
+    pub(crate) async fn sessions_ended(&self, mut sessions: Vec<Uuid>) {
+        sessions.sort_unstable();
+        sessions.dedup();
         if let (Some(cache), false) = (&self.revocations, sessions.is_empty()) {
-            cache.revoke(sessions, self.jwt.max_age()).await;
+            cache.revoke(&sessions, self.jwt.max_age()).await;
         }
     }
 
@@ -172,59 +178,41 @@ impl AuthService {
             }
             None => (None, UserStatus::Invited),
         };
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO ochna_users (email, password_hash, first_name, last_name, status, role_id) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING {USER_COLUMNS}"
-        )))
-        .bind(&email)
-        .bind(hash)
-        .bind(clean_opt(new.first_name))
-        .bind(clean_opt(new.last_name))
-        .bind(status.as_str())
-        .bind(new.role_id)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(map_user_write_error)?;
-        User::from_row(&row)
+        let stored = self
+            .db
+            .add_user(NewUserRow {
+                email: &email,
+                password_hash: hash.as_deref(),
+                first_name: new.first_name.as_deref().and_then(clean),
+                last_name: new.last_name.as_deref().and_then(clean),
+                status: status.as_str(),
+                role_id: new.role_id,
+            })
+            .await?;
+        stored_user(stored)
     }
 
     pub async fn update_user(&self, id: Uuid, upd: UserUpdate) -> Result<User> {
         let email = upd.email.as_deref().map(normalize_email).transpose()?;
-        let (set_first, first) = split_nullable(upd.first_name.map(|v| v.and_then(|s| clean(&s))));
-        let (set_last, last) = split_nullable(upd.last_name.map(|v| v.and_then(|s| clean(&s))));
-        let (set_role, role) = split_nullable(upd.role_id);
-        let status = upd.status.map(|s| s.as_str());
-
-        let mut tx = self.pool.begin().await?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE ochna_users SET email = COALESCE($2, email), \
-             first_name = CASE WHEN $3 THEN $4 ELSE first_name END, \
-             last_name = CASE WHEN $5 THEN $6 ELSE last_name END, \
-             role_id = CASE WHEN $7 THEN $8 ELSE role_id END, \
-             status = COALESCE($9, status), updated_at = now() \
-             WHERE id = $1 RETURNING {USER_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(email)
-        .bind(set_first)
-        .bind(first)
-        .bind(set_last)
-        .bind(last)
-        .bind(set_role)
-        .bind(role)
-        .bind(status)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_user_write_error)?
-        .ok_or(AuthError::NotFound("user"))?;
-        let user = User::from_row(&row)?;
+        let change = UserChange {
+            email: email.as_deref(),
+            first_name: upd
+                .first_name
+                .as_ref()
+                .map(|v| v.as_deref().and_then(clean)),
+            last_name: upd.last_name.as_ref().map(|v| v.as_deref().and_then(clean)),
+            role_id: upd.role_id,
+            status: upd.status.map(UserStatus::as_str),
+        };
+        let mut session = self.db.session().await?;
+        let user = stored_user(session.change_user(id, change).await?)?;
         let ended = if user.status != UserStatus::Active {
-            revoke_all_refresh_tokens(&mut tx, id).await?.1
+            session.revoke_refresh_tokens(id).await?
         } else {
             Vec::new()
         };
-        tx.commit().await?;
-        self.sessions_ended(&ended).await;
+        session.commit().await?;
+        self.sessions_ended(ended).await;
         Ok(user)
     }
 
@@ -254,114 +242,45 @@ impl AuthService {
     }
 
     pub async fn delete_user(&self, id: Uuid) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
-        let (_, ended) = revoke_all_refresh_tokens(&mut tx, id).await?;
-        let res = sqlx::query("DELETE FROM ochna_users WHERE id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        if res.rows_affected() == 0 {
+        let mut session = self.db.session().await?;
+        let ended = session.revoke_refresh_tokens(id).await?;
+        if !session.drop_user(id).await? {
             return Err(AuthError::NotFound("user"));
         }
-        tx.commit().await?;
-        self.sessions_ended(&ended).await;
+        session.commit().await?;
+        self.sessions_ended(ended).await;
         Ok(())
     }
 
     pub async fn get_user(&self, id: Uuid) -> Result<User> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {USER_COLUMNS} FROM ochna_users WHERE id = $1"
-        )))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::NotFound("user"))?;
-        User::from_row(&row)
+        let user = self.db.user(id).await?;
+        user.ok_or(AuthError::NotFound("user"))?.try_into()
     }
 
     pub async fn get_user_by_email(&self, email: &str) -> Result<User> {
         let email = normalize_email(email).map_err(|_| AuthError::NotFound("user"))?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {USER_COLUMNS} FROM ochna_users WHERE email = $1"
-        )))
-        .bind(email)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::NotFound("user"))?;
-        User::from_row(&row)
+        let user = self.db.user_by_email(&email).await?;
+        user.ok_or(AuthError::NotFound("user"))?.try_into()
     }
 
     pub async fn list_users(&self, limit: i64, offset: i64) -> Result<Vec<User>> {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {USER_COLUMNS} FROM ochna_users ORDER BY email LIMIT $1 OFFSET $2"
-        )))
-        .bind(limit.clamp(1, 1000))
-        .bind(offset.max(0))
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(User::from_row)
-        .collect()
+        let users = self.db.users(limit.clamp(1, 1000), offset.max(0)).await?;
+        users.into_iter().map(User::try_from).collect()
     }
 }
 
 // ---------------------------------------------------------------- helpers
 
-/// Revoke every live refresh token of a user: (tokens revoked, the sessions
-/// they belonged to).
-pub(crate) async fn revoke_all_refresh_tokens(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-) -> Result<(u64, Vec<Uuid>)> {
-    let families: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE ochna_refresh_tokens SET revoked_at = now() \
-         WHERE user_id = $1 AND revoked_at IS NULL RETURNING family_id",
-    )
-    .bind(user_id)
-    .fetch_all(conn)
-    .await?;
-    let n = families.len() as u64;
-    let mut sessions = families;
-    sessions.sort_unstable();
-    sessions.dedup();
-    Ok((n, sessions))
-}
-
-fn map_user_write_error(e: sqlx::Error) -> AuthError {
-    if unique_violation(&e).is_some() {
-        AuthError::UserExists
-    } else if is_fk_violation(&e) {
-        AuthError::NotFound("role")
-    } else {
-        e.into()
+pub(crate) fn stored_user(written: UserWrite) -> Result<User> {
+    match written {
+        UserWrite::Stored(user) => user.try_into(),
+        UserWrite::Missing => Err(AuthError::NotFound("user")),
+        UserWrite::EmailTaken => Err(AuthError::UserExists),
+        UserWrite::NoSuchRole => Err(AuthError::NotFound("role")),
     }
 }
 
-fn clean(s: &str) -> Option<String> {
+fn clean(s: &str) -> Option<&str> {
     let t = s.trim();
-    (!t.is_empty()).then(|| t.to_string())
-}
-
-fn clean_opt(s: Option<String>) -> Option<String> {
-    s.and_then(|s| clean(&s))
-}
-
-/// `Some(v)` -> (true, v); `None` -> (false, None). Used for "set to NULL" updates.
-fn split_nullable<T>(v: Option<Option<T>>) -> (bool, Option<T>) {
-    match v {
-        Some(inner) => (true, inner),
-        None => (false, None),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nullable_split() {
-        assert_eq!(split_nullable::<i32>(None), (false, None));
-        assert_eq!(split_nullable(Some(None::<i32>)), (true, None));
-        assert_eq!(split_nullable(Some(Some(3))), (true, Some(3)));
-    }
+    (!t.is_empty()).then_some(t)
 }

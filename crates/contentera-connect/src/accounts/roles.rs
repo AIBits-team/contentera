@@ -1,14 +1,12 @@
 //! Roles and permissions.
 
 use chrono::{DateTime, Utc};
-use contentera_query::QueryError;
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
 
+use super::{Result, has_code};
 use crate::{PostgresConnector, Session, signals::Signals};
-
-type Result<T> = std::result::Result<T, QueryError>;
 
 /// Where a trigger announces every change of the permissions.
 const CHANGED: &str = "ochna_auth";
@@ -79,12 +77,6 @@ fn permissions_of() -> String {
         "SELECT {PERMISSION} FROM ochna_permissions \
          WHERE role_id IS NOT DISTINCT FROM $1 ORDER BY collection, action"
     )
-}
-
-fn has_code(e: &sqlx::Error, codes: &[&str]) -> bool {
-    e.as_database_error()
-        .and_then(|e| e.code())
-        .is_some_and(|c| codes.contains(&&*c))
 }
 
 impl PostgresConnector {

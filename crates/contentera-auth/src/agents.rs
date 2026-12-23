@@ -11,6 +11,7 @@
 //!   `agent_cap`; [`crate::PolicySnapshot::resolve`] intersects the two roles.
 
 use chrono::{DateTime, Utc};
+use contentera_connect::accounts::{NewTokenRow, TokenOf};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -18,8 +19,8 @@ use crate::{
     accountability::{Accountability, AgentCap, AutonomyLevel},
     error::{AuthError, Result, is_fk_violation},
     models::{
-        AGENT_COLUMNS, AGENT_TOKEN_COLUMNS, Agent, AgentStatus, AgentTokenInfo, AgentUpdate,
-        CreatedAgentToken, NewAgent, UserStatus,
+        AGENT_COLUMNS, Agent, AgentStatus, AgentTokenInfo, AgentUpdate, CreatedAgentToken,
+        NewAgent, UserStatus,
     },
     service::AuthService,
     tokens::{
@@ -258,57 +259,39 @@ impl AuthService {
         let token = generate_agent_token()?;
         let hash = hash_token(token.expose());
         let prefix = agent_token_display_prefix(token.expose());
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO ochna_agent_tokens (agent_id, name, token_hash, prefix, expires_at) \
-             VALUES ($1, $2, $3, $4, $5) RETURNING {AGENT_TOKEN_COLUMNS}"
-        )))
-        .bind(agent_id)
-        .bind(name)
-        .bind(&hash[..])
-        .bind(prefix)
-        .bind(expires_at)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| {
-            if is_fk_violation(&e) {
-                AuthError::NotFound("agent")
-            } else {
-                e.into()
-            }
-        })?;
+        let stored = self
+            .db
+            .add_token(
+                TokenOf::Agent,
+                NewTokenRow {
+                    owner_id: agent_id,
+                    name,
+                    hash: &hash,
+                    prefix: &prefix,
+                    expires_at: Some(expires_at),
+                },
+            )
+            .await?;
         Ok(CreatedAgentToken {
-            info: AgentTokenInfo::from_row(&row)?,
+            info: stored.ok_or(AuthError::NotFound("agent"))?.into(),
             token,
         })
     }
 
     /// Revoke one token of an agent (idempotent). Effective on the next request.
     pub async fn revoke_agent_token(&self, agent_id: Uuid, token_id: Uuid) -> Result<()> {
-        let res = sqlx::query(
-            "UPDATE ochna_agent_tokens SET revoked_at = COALESCE(revoked_at, now()) \
-             WHERE id = $1 AND agent_id = $2",
-        )
-        .bind(token_id)
-        .bind(agent_id)
-        .execute(&self.pool)
-        .await?;
-        if res.rows_affected() == 0 {
+        let revoked = self
+            .db
+            .revoke_token(TokenOf::Agent, token_id, Some(agent_id));
+        if !revoked.await? {
             return Err(AuthError::NotFound("agent token"));
         }
         Ok(())
     }
 
     pub async fn list_agent_tokens(&self, agent_id: Uuid) -> Result<Vec<AgentTokenInfo>> {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {AGENT_TOKEN_COLUMNS} FROM ochna_agent_tokens WHERE agent_id = $1 \
-             ORDER BY created_at DESC"
-        )))
-        .bind(agent_id)
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(AgentTokenInfo::from_row)
-        .collect()
+        let tokens = self.db.tokens(TokenOf::Agent, agent_id).await?;
+        Ok(tokens.into_iter().map(AgentTokenInfo::from).collect())
     }
 
     /// Verify an `contentera_agt_...` token against the current database state.
