@@ -142,6 +142,10 @@ YouTube (through youtube-nocookie.com), Vimeo and OpenStreetMap are contacted on
 
 Flash banner dates are checked in the browser, so a banner starts and ends on time without a new release. A closed banner is remembered in the visitor's browser storage. The text of a scheduled banner is part of the public page before it starts, so keep secrets out of it.
 
+## Forms
+
+Pages with a form load `site-*.js`, which checks the answers and sends them to `POST /_forms/<website>/<form>` on this service. `render/answers.mjs` checks them again against the questions of the live versions, sorts out spam, applies the limits and stores them as a guest. Websites on another server need the address of this service or an email button, chosen in the Publish tab. Behind a proxy, set `FORMS_ADDRESS_HEADER` to the header with the visitor's address.
+
 ## Fonts
 
 Themes can use ten open fonts (SIL Open Font License 1.1). `render/builder.mjs` copies the Latin and Vietnamese files into the build. Each page declares only the families that it uses, and each release and export carries those files with `font-licenses.txt`. Visitors never contact a font service.

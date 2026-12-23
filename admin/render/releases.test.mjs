@@ -19,7 +19,11 @@ test('server output shares layout, escapes copy and skips static runtime', () =>
   assert.match(files['/'], /href="\/guides"/);
   assert.doesNotMatch(files['/'], /<script|Loading stories/);
   site.pages[0].blocks[0].kind = 'Contact';
-  assert.throws(() => plan(site), /dynamic hosting/);
+  // A form checks and sends its answers with the small script alone.
+  const asks = compile(plan(site), { images: {}, stories: [], forms: { site: 'walks' } }, 'runtime.mjs', {}, 'small.js')['/'];
+  assert.match(asks, new RegExp('<form[^>]* data-post="/_forms/walks/' + site.pages[0].id + '-0"'));
+  assert.match(asks, /small\.js/);
+  assert.doesNotMatch(asks, /runtime\.mjs/);
 });
 test('the redesign ships landmarks, only its own fonts and theme colors, and earlier sites stay as they were', async () => {
   const dir = new URL('../build-render/fonts/', import.meta.url);
@@ -223,7 +227,19 @@ test('private render, publication checks, activation, stale builds, recovery and
       await sharp({ create: { width: 1200, height: 800, channels: 3, background: 'teal' } }).png().toBuffer()
     ).toString('base64');
   const brand = Buffer.from('OTTO and the rest').toString('base64');
+  const answered = [];
   const api = createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/items/contact_answers') {
+      // The answer is written as a visitor, never with somebody's sign-in.
+      assert.equal(req.headers.authorization, undefined);
+      let text = '';
+      req.on('data', (part) => (text += part));
+      return req.on('end', () => {
+        answered.push(JSON.parse(text));
+        res.writeHead(201);
+        res.end('{"data":{}}');
+      });
+    }
     if (req.url.startsWith('/items/articles?')) {
       assert.equal(req.headers.authorization, undefined);
       if (closed) {
@@ -386,6 +402,54 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.equal(refreshed.headers.get('x-contentera-content'), 'refreshed');
   assert.match(await refreshed.text(), /Updated CMS story/);
   assert.match(dynamic.files['/'], /Original CMS story/);
+  // Only the version that is live takes answers, and other servers need to be told how forms work.
+  site.pages[3].blocks[0] = {
+    ...site.pages[3].blocks[0],
+    kind: 'Contact',
+    nodeId: 'write-us',
+    settings: {
+      source: 'contact_answers',
+      tracked: true,
+      questions: [
+        { id: 'a', label: 'Name', kind: 'short', required: true, field: 'name' },
+        { id: 'b', label: 'Email', kind: 'email', field: 'email' }
+      ]
+    }
+  };
+  const write = (values, extra = {}) =>
+    fetch(url + '/_forms/example/write-us', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values, after: 5000, ...extra })
+    });
+  assert.equal((await write({ a: 'Mai' })).status, 404);
+  const asking = await request('review');
+  const taking = await request('deploy', { active: asking.active, digest: asking.digest });
+  assert.match(await (await fetch(url + '/newsletter')).text(), / data-post="\/_forms\/example\/write-us"/);
+  const refused = await write({ a: '', b: 'mai@' });
+  assert.deepEqual([refused.status, (await refused.json()).wrong], [422, { a: 'empty', b: 'email' }]);
+  const sent = await write({ a: ' Mai ', b: 'mai@example.com', extra: 'ignored' });
+  assert.deepEqual([sent.status, sent.headers.get('access-control-allow-origin')], [200, '*']);
+  assert.equal((await write({ a: 'Bot' }, { trap: 'filled in' })).status, 200);
+  assert.deepEqual(answered, [
+    { name: 'Mai', email: 'mai@example.com', inbox: 'new' },
+    { name: 'Bot', inbox: 'spam' }
+  ]);
+  const early = await send('export', { release: taking.history[0].id });
+  assert.equal(early.status, 422);
+  assert.match((await early.json()).error, /cannot reach Contentera/);
+  for (const [forms, expected] of [
+    [{ address: 'https://forms.example.com' }, / data-post="https:\/\/forms\.example\.com\/_forms\/example\/write-us"/],
+    [{ email: 'hi@example.com' }, /href="mailto:hi@example\.com\?subject=/]
+  ]) {
+    site.forms = forms;
+    const built = await request('review');
+    assert.match(built.files['/newsletter'], / data-post="\/_forms\//);
+    const pack = await send('export', { active: built.active, digest: built.digest });
+    const page = unzipSync(new Uint8Array(await pack.arrayBuffer()))['newsletter/index.html'];
+    assert.match(Buffer.from(page).toString(), expected);
+  }
+  assert.equal((await send('form-address', { options: { address: 'http://localhost' } })).status, 422);
 });
 
 import { unzipSync } from 'fflate';

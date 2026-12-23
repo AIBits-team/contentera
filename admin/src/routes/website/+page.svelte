@@ -1,6 +1,8 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { answerForms } from '#lib/website/answers.ts';
   import { api, describeError, type Item, type PlanStep } from '#lib/api/index.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
@@ -70,7 +72,14 @@
     ).data;
   }
   onMount(() => {
-    void run(list);
+    void run(async () => {
+      const source = page.url.searchParams.get('answers');
+      if (source) await openAnswers(source).catch(async (e) => {
+        await list();
+        throw e;
+      });
+      if (!editing) await list();
+    });
   });
   function setup() {
     void run(async () => {
@@ -83,6 +92,24 @@
       await live.refresh();
       await list();
     });
+  }
+  let answers = $state('');
+  /** The bell opens the answers of one form: /website?answers=contact_answers */
+  async function openAnswers(source: string) {
+    for (let from = 0; ; from += 50) {
+      const { data } = await api.listItems(collection, { fields: ['id', 'document'], limit: 50, offset: from, sort: ['-updated_at'] });
+      const item = data.find((site) => JSON.stringify(site.document).includes('"source":"' + source + '"'));
+      if (item) {
+        loaded = await loadSite(item.id);
+        if (!answerForms(loaded.site).some((f) => f.source === source)) break;
+        answers = source;
+        editing = true;
+        return;
+      }
+      if (data.length < 50) break;
+    }
+    loaded = null;
+    throw Error('No website uses these answers any more. You find them under Content.');
   }
   function open(id: string) {
     void run(async () => {
@@ -102,8 +129,10 @@
       generated ??
       upgrade(sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] }, name)}
     name={loaded?.name ?? name.trim()}
+    {answers}
     close={() => {
       editing = false;
+      answers = '';
       loaded = null;
       generated = null;
       offset = 0;
