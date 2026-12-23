@@ -4,6 +4,7 @@
 
 mod channels;
 mod posts;
+mod queue;
 
 use contentera_query::QueryError;
 use sqlx::{PgConnection, PgPool};
@@ -12,6 +13,10 @@ pub use channels::{ChannelRecord, ChannelSecretRow, ChannelTarget, ChannelWrite,
 pub use posts::{
     AttemptRecord, DeliveryFilter, DeliveryRecord, NewDeliveryRow, NewPostRow, PostChange,
     PostFilter, PostRecord, Requeue, TrackedLink,
+};
+pub use queue::{
+    AttemptEnd, Bucket, CountedFailure, DeliveryContent, DueDelivery, Lease, LostDelivery,
+    StartedDelivery,
 };
 
 use crate::{
