@@ -9,6 +9,8 @@
     quotes = false
   }: { block: Block; media: Snippet<[string, string, number]>; editing?: boolean; quotes?: boolean } = $props();
   const o = $derived(block.settings ?? {});
+  const round =
+    'site:grid site:place-items-center site:size-11 site:min-h-11 site:p-0 site:[border:1px_solid_var(--line)] site:rounded-full site:bg-transparent site:text-fg site:cursor-pointer site:hover:bg-card site:[&[hidden]]:hidden';
   const items = $derived(o.entries ?? []);
 </script>
 
@@ -18,7 +20,7 @@
 
 {#key JSON.stringify(o) + editing}
   <div
-    class="carousel"
+    class="carousel site:mt-8 site:[--gap:clamp(16px,2cqw,40px)]"
     role="group"
     aria-roledescription="carousel"
     aria-label={block.heading}
@@ -28,147 +30,37 @@
     use:carousel
   >
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users scroll the slides) -->
-    <ul data-track tabindex="0" aria-label={block.heading + ' slides'}>
+    <ul
+      class="site:flex site:gap-(--gap) site:m-0 site:p-0 site:list-none site:rounded-theme site:overflow-x-auto site:overscroll-x-contain site:snap-x site:snap-mandatory site:[scrollbar-width:none]"
+      data-track
+      tabindex="0"
+      aria-label={block.heading + ' slides'}
+    >
       {#each items as slide, i (i)}
-        <li>
-          {#if quotes}<blockquote>“{slide.detail}”</blockquote>{:else}{@render media(slide.image, slide.label, i)}{/if}
-          {#if slide.label}<strong>{slide.label}</strong>{/if}
-          {#if slide.detail && !quotes}<p>{slide.detail}</p>{/if}
-          {#if slide.url}<a href={slide.url}>Explore {slide.label} →</a>{/if}
+        <li
+          class="site:[--shown:var(--columns)] site:half:[--shown:min(var(--columns),2)] site:flex-[0_0_calc((100%-(var(--shown)-1)*var(--gap))/var(--shown))] site:slim:basis-[calc(100%-28px)] site:min-w-0 site:snap-start"
+        >
+          {#if quotes}<blockquote class="site:mx-0 site:mt-0 site:mb-5 site:font-display site:font-[500] site:text-[1.3em]/[1.45]">“{slide.detail}”</blockquote>{:else}{@render media(slide.image, slide.label, i)}{/if}
+          {#if slide.label}<strong class="site:block site:mx-0 site:mt-0 site:mb-1.5 site:font-display site:font-title site:text-[1.25em]/[1.25]">{slide.label}</strong>{/if}
+          {#if slide.detail && !quotes}<p class="site:m-0 site:max-w-prose site:text-muted">{slide.detail}</p>{/if}
+          {#if slide.url}<a class="site:inline-block site:py-2.5 site:text-inherit site:font-[600]" href={slide.url}>Explore {slide.label} →</a>{/if}
         </li>
       {/each}
     </ul>
-    <div class="controls" data-controls hidden>
-      <button data-step="-1" aria-label="Previous slide">{@render arrow('M15 5l-7 7 7 7')}</button>
-      <div class="dots">
+    <div class="site:flex site:items-center site:justify-center site:gap-2 site:mt-3.5 site:[&[hidden]]:hidden" data-controls hidden>
+      <button class={round} data-step="-1" aria-label="Previous slide">{@render arrow('M15 5l-7 7 7 7')}</button>
+      <div class="site:flex site:flex-wrap site:justify-center">
         {#each items as slide, i (i)}<button
+            class="site:group site:grid site:place-items-center site:w-6.5 site:h-11 site:min-h-11 site:p-0 site:border-0 site:rounded-full site:bg-transparent site:text-fg site:cursor-pointer site:hover:bg-card site:before:content-[''] site:before:size-2.5 site:before:rounded-full site:before:[border:2px_solid_var(--fg)] site:aria-[current]:before:bg-fg"
             data-dot
             aria-label={'Slide ' + (i + 1) + (slide.label ? ': ' + slide.label : '')}
           ></button>{/each}
       </div>
-      {#if o.autoplay && !editing}<button data-pause aria-label="Pause slides" hidden>
-          <span class="on">{@render arrow('M9 6v12M15 6v12')}</span>
-          <span class="off">{@render arrow('M8 5v14l11-7z')}</span>
+      {#if o.autoplay && !editing}<button class={'site:group ' + round} data-pause aria-label="Pause slides" hidden>
+          <span class="site:grid site:group-data-stopped:hidden">{@render arrow('M9 6v12M15 6v12')}</span>
+          <span class="site:hidden site:group-data-stopped:grid">{@render arrow('M8 5v14l11-7z')}</span>
         </button>{/if}
-      <button data-step="1" aria-label="Next slide">{@render arrow('M9 5l7 7-7 7')}</button>
+      <button class={round} data-step="1" aria-label="Next slide">{@render arrow('M9 5l7 7-7 7')}</button>
     </div>
   </div>
 {/key}
-
-<style>
-  .carousel {
-    margin-top: 32px;
-    --gap: clamp(16px, 2cqw, 40px);
-  }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    gap: var(--gap);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-    border-radius: var(--round);
-  }
-  li {
-    --shown: var(--columns);
-    flex: 0 0 calc((100% - (var(--shown) - 1) * var(--gap)) / var(--shown));
-    min-width: 0;
-    scroll-snap-align: start;
-  }
-  .carousel li :global(:is(img, .picture)) {
-    margin-bottom: 16px;
-  }
-  li strong {
-    display: block;
-    margin: 0 0 6px;
-    font: var(--weight) 1.25em/1.25 var(--display);
-  }
-  blockquote {
-    margin: 0 0 20px;
-    font: 500 1.3em/1.45 var(--display);
-  }
-  li p {
-    margin: 0;
-    color: var(--muted);
-    max-width: 65ch;
-  }
-  li a {
-    display: inline-block;
-    padding-block: 10px;
-    color: inherit;
-    font-weight: 600;
-  }
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 14px;
-  }
-  .controls[hidden] {
-    display: none;
-  }
-  .carousel button {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-    background: none;
-    color: var(--fg);
-    cursor: pointer;
-  }
-  .carousel button[hidden] {
-    display: none;
-  }
-  .carousel button:hover {
-    background: var(--card);
-  }
-  .dots {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .carousel .dots button {
-    width: 26px;
-    border: 0;
-  }
-  .dots button::before {
-    content: '';
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: 2px solid var(--fg);
-  }
-  .dots button:global([aria-current])::before {
-    background: var(--fg);
-  }
-  .on,
-  .off {
-    display: grid;
-  }
-  .off,
-  button:global([data-stopped]) .on {
-    display: none;
-  }
-  button:global([data-stopped]) .off {
-    display: grid;
-  }
-  /* On a phone the next slide peeks in, so people see that they can swipe. */
-  @container (max-width: 700px) {
-    li {
-      --shown: min(var(--columns), 2);
-    }
-  }
-  @container (max-width: 520px) {
-    li {
-      flex-basis: calc(100% - 28px);
-    }
-  }
-</style>

@@ -15,6 +15,10 @@
     editLink?: (i: number) => void;
   } = $props();
   const actions = $derived(actionsFor(block, page));
+  const shape =
+    'site:inline-flex site:items-center site:justify-center site:min-h-12 site:px-6 site:py-2.5 site:border-[1.5px] site:rounded-button site:font-body site:font-[600] site:text-[1rem]/[1.2] site:text-center site:no-underline site:cursor-pointer site:hover:brightness-108 ';
+  const solid = shape + 'site:bg-brand site:text-on-brand site:border-brand';
+  const outlined = shape + 'outlined site:bg-transparent site:text-inherit site:border-current';
   function press(e: MouseEvent & { currentTarget: HTMLElement }, a: (typeof actions)[number]) {
     if (editLink) {
       if (a.link !== undefined) editLink(a.link);
@@ -28,47 +32,12 @@
 </script>
 
 {#if actions.length}
-  <div class="actions">
+  <div class="actions site:flex site:flex-wrap site:gap-3 site:mt-7 site:[justify-content:var(--alignment,flex-start)]">
     {#each actions as a, i (i)}
-      {#if href}<a class:outline={a.outline} href={address(a, href)}>{a.label}</a>
-      {:else}<button class:outline={a.outline} title={a.kind === 'page' ? undefined : a.to} onclick={(e) => press(e, a)}>
+      {#if href}<a class={a.outline ? outlined : solid} href={address(a, href)}>{a.label}</a>
+      {:else}<button class={a.outline ? outlined : solid} title={a.kind === 'page' ? undefined : a.to} onclick={(e) => press(e, a)}>
           {a.label}
         </button>{/if}
     {/each}
   </div>
 {/if}
-
-<style>
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 28px;
-    justify-content: var(--alignment, flex-start);
-  }
-  a,
-  button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 48px;
-    padding: 10px 24px;
-    font: 600 1rem/1.2 var(--body);
-    text-align: center;
-    text-decoration: none;
-    cursor: pointer;
-    background: var(--brand);
-    color: var(--onbrand);
-    border: 1.5px solid var(--brand);
-    border-radius: min(var(--round), 24px);
-  }
-  .outline {
-    background: transparent;
-    color: inherit;
-    border-color: currentColor;
-  }
-  a:hover,
-  button:hover {
-    filter: brightness(1.08);
-  }
-</style>

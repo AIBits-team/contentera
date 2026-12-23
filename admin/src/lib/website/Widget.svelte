@@ -46,6 +46,174 @@
   function visit(node: HTMLElement, run?: (node: HTMLElement) => { destroy(): void }) {
     return run && !editLink ? run(node) : undefined;
   }
+  /** Classes for the design in use. The first design keeps its own look. */
+  const pick = (first: string, redesigned: string) => (fresh ? redesigned : first);
+  const row = 'site:flex site:flex-wrap site:items-center ';
+  const press = $derived(
+    'site:inline-block site:border-0 site:bg-brand site:text-on-brand site:no-underline site:underline-offset-4 site:cursor-pointer ' +
+      pick(
+        'site:px-4 site:py-[9px] site:rounded-theme',
+        'site:min-h-11 site:px-5.5 site:py-2.5 site:rounded-button site:font-body site:font-[600] site:text-[1em]/[1.2]'
+      )
+  );
+  const tab = $derived(
+    press +
+      ' site:aria-[pressed=false]:bg-transparent site:aria-[pressed=false]:text-inherit site:aria-[pressed=false]:border site:aria-[pressed=false]:border-current'
+  );
+  const plain = 'site:text-inherit site:underline site:underline-offset-4 site:cursor-pointer';
+  /** Links in a menu, a footer or a list of pages */
+  const flat = $derived(
+    pick(
+      plain,
+      'site:inline-flex site:items-center site:min-h-11 site:p-0 site:border-0 site:bg-transparent site:text-inherit site:font-body site:font-[500] site:text-[1em]/[1.2] site:no-underline site:underline-offset-4 site:cursor-pointer site:hover:underline'
+    )
+  );
+  const title = $derived(
+    pick(
+      'site:block site:mx-0 site:my-[0.3em] site:font-display site:text-[1.85em]/[1.12]',
+      kind === 'Card'
+        ? 'site:block site:mx-0 site:mt-0 site:mb-3.5 site:font-display site:font-title site:text-[1.45em]/[1.1] site:tracking-[-0.02em] site:text-balance'
+        : 'site:block site:mx-0 site:mt-0 site:mb-3.5 site:font-display site:font-title site:text-(length:--h2)/[1.1] site:tracking-[-0.02em] site:text-balance'
+    )
+  );
+  const strong = $derived(
+    'site:block site:font-display ' +
+      pick('site:mx-0 site:my-[0.3em] site:text-[1.35em]/[1.12]', 'site:mx-0 site:mt-0 site:mb-2 site:font-title site:text-[1.25em]/[1.25]')
+  );
+  const words = $derived(
+    'site:whitespace-pre-wrap' + pick('', ' site:[h2+&]:m-0 site:[h2+&]:max-w-prose site:[h2+&]:text-muted')
+  );
+  /** Pictures take the shape that their widget needs. */
+  const shot = $derived.by(() => {
+    if (kind === 'Before and after') return 'site:aspect-[16/9] site:m-0 site:overflow-hidden';
+    if (kind === 'Logo' || kind === 'Author') return 'site:w-15 site:aspect-square site:m-0 site:rounded-theme';
+    if (moving) return 'site:w-auto site:max-w-[180px] site:h-12 site:aspect-auto site:object-contain site:m-0';
+    if (kind === 'Team')
+      return 'site:w-30 site:aspect-square site:rounded-full site:overflow-hidden ' + pick('site:mb-2', 'site:mb-3.5');
+    if (!fresh) return 'site:aspect-[16/10] site:mb-2 site:rounded-theme';
+    if (kind === 'Logo strip') return 'site:w-[130px] site:h-12 site:aspect-auto site:object-contain site:mb-3.5 site:overflow-hidden';
+    if (kind === 'Carousel')
+      return 'site:w-full site:aspect-[16/9] site:max-h-[max(640px,44cqw)] site:mb-4 site:rounded-theme site:overflow-hidden';
+    return (
+      'site:aspect-[3/2] site:rounded-theme site:overflow-hidden ' +
+      (kind === 'Card' ? 'site:mb-5' : kind === 'Gallery' ? 'site:mb-3.5' : 'site:mb-5.5')
+    );
+  });
+  const photoShape = $derived(
+    'site:block site:object-[center_var(--focus)] ' +
+      (/site:w-/.test(shot) ? '' : 'site:w-full ') +
+      (shot.includes('object-contain') ? '' : 'site:object-cover ') +
+      shot
+  );
+  const cards = $derived(
+    kind === 'Logo strip' && fresh
+      ? 'site:flex site:flex-wrap site:items-center site:gap-x-[clamp(28px,5cqw,72px)] site:gap-y-4 site:mt-8'
+      : 'site:grid ' +
+          (fresh
+            ? 'site:gap-(--card-gap) site:mt-8 ' +
+              (kind === 'Stats'
+                ? 'site:grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))]'
+                : 'site:grid-cols-[repeat(auto-fit,minmax(min(100%,var(--card-min)),1fr))] site:slim:grid-cols-1')
+            : 'site:gap-(--space) ' +
+              (o.layout === 'Stack'
+                ? 'site:grid-cols-1'
+                : 'site:grid-cols-[repeat(auto-fit,minmax(min(100%,155px),1fr))]'))
+  );
+  const tile = $derived(
+    ['Gallery', 'Logo strip', 'Team'].includes(kind)
+      ? ''
+      : kind === 'Stats' && fresh
+        ? 'tile site:flex site:flex-col site:text-muted'
+        : 'tile site:border site:rounded-theme site:shadow-theme ' +
+          pick(
+            'site:p-(--space) site:border-[#80808044]',
+            'site:flex site:flex-col site:p-[clamp(22px,2.6cqw,34px)] site:bg-card site:border-line site:text-muted'
+          )
+  );
+  const name = $derived(
+    kind === 'Stats' && fresh
+      ? 'site:block site:mx-0 site:mt-0 site:mb-2 site:font-display site:font-title site:text-[clamp(2.4rem,1.4rem+3cqw,4rem)]/none site:text-fg'
+      : kind === 'Logo strip' && fresh
+        ? 'site:block site:m-0 site:font-display site:font-title site:text-[1.25em]/[1.25] site:text-muted'
+        : strong + (fresh && tile ? ' site:text-fg' : '')
+  );
+  const question = $derived(
+    pick(
+      'site:py-[0.8em] site:border-b site:border-[#80808066]',
+      'site:group site:max-w-[860px] site:roomy:max-w-none site:border-b site:border-line'
+    )
+  );
+  const summary = $derived(
+    pick(
+      'site:cursor-pointer site:font-[700]',
+      "site:flex site:justify-between site:items-center site:gap-4 site:min-h-15 site:py-3 site:text-[1.06em] site:font-[600] site:list-none site:cursor-pointer site:[&::-webkit-details-marker]:hidden site:after:content-['+'] site:after:text-[1.5em]/none site:after:font-[400] site:group-open:after:content-['−']"
+    )
+  );
+  const menu = $derived(
+    (phone ? 'site:block ' : 'site:hidden site:slim:block ') +
+      pick(
+        'site:py-[0.8em] site:border-b site:border-[#80808066]',
+        'site:group site:relative site:open:z-5 site:open:details-content:absolute site:open:details-content:right-0 site:open:details-content:top-[calc(100%+8px)] site:open:details-content:w-[min(76cqw,300px)] site:open:details-content:px-5 site:open:details-content:py-2.5 site:open:details-content:bg-card site:open:details-content:text-fg site:open:details-content:border site:open:details-content:border-line site:open:details-content:rounded-theme site:open:details-content:shadow-[0_16px_40px_#00000026]'
+      )
+  );
+  const menuButton = $derived(
+    pick(
+      'site:cursor-pointer site:font-[700]',
+      "site:flex site:justify-between site:items-center site:gap-4 site:min-h-11 site:px-4 site:border site:border-line site:rounded-[min(var(--round),22px)] site:text-[1em] site:font-[600] site:list-none site:cursor-pointer site:[&::-webkit-details-marker]:hidden site:after:content-['☰'] site:after:text-[1em]/none site:after:font-[400] site:group-open:after:content-['✕']"
+    )
+  );
+  const menuLink = $derived(
+    pick(
+      'site:block site:m-2 site:text-inherit site:underline site:underline-offset-4 site:cursor-pointer',
+      'site:flex site:items-center site:w-full site:m-0 site:min-h-12 site:p-0 site:border-0 site:bg-transparent site:text-inherit site:font-body site:font-[500] site:text-[1em]/[1.2] site:no-underline site:underline-offset-4 site:cursor-pointer site:hover:underline'
+    )
+  );
+  const bar = $derived(
+    'site:flex site:items-center ' +
+      (kind === 'Footer'
+        ? pick(
+            'site:flex-col site:flex-wrap site:items-stretch site:gap-3 site:justify-between',
+            'site:flex-wrap site:items-start site:justify-between site:gap-x-12 site:gap-y-5 site:slim:flex-col'
+          )
+        : kind === 'Call to action'
+          ? pick(
+              'site:flex-col site:flex-wrap site:items-stretch site:gap-3 site:justify-between',
+              'site:flex-col site:flex-wrap site:justify-between site:text-center site:[--alignment:center]'
+            )
+          : 'site:justify-between site:gap-3 ' +
+            (fresh && kind === 'Header' ? 'site:min-h-(--bar) site:flex-nowrap' : 'site:flex-wrap'))
+  );
+  const heading = $derived(
+    !fresh
+      ? strong
+      : kind === 'Call to action'
+        ? 'site:block site:mx-0 site:mt-0 site:mb-3 site:font-display site:font-title site:text-(length:--h2)/[1.1] site:tracking-[-0.02em]'
+        : kind === 'Header'
+          ? 'site:block site:m-0 site:font-display site:font-title site:text-[1.25em]/[1.25]'
+          : strong
+  );
+  const about = $derived(
+    !fresh
+      ? undefined
+      : kind === 'Footer'
+        ? 'site:max-w-[44ch] site:text-muted'
+        : kind === 'Call to action'
+          ? 'site:max-w-[56ch] site:text-muted'
+          : undefined
+  );
+  const list = $derived(
+    'site:flex site:flex-wrap site:items-center ' +
+      (fresh && kind === 'Footer' ? 'site:gap-x-6 site:gap-y-0.5 site:ml-auto site:slim:ml-0' : 'site:gap-3')
+  );
+  /** A button group and the first design's call to action show their links as buttons. */
+  const listed = $derived(
+    kind === 'Button group' || kind === 'Call to action'
+      ? press + (fresh ? ' site:inline-flex site:items-center site:hover:underline' : '')
+      : flat
+  );
+  /** While editing, links are buttons, and the first design shows most of them that way. */
+  const bare =
+    'site:inline-block site:p-0 site:border-0 site:rounded-theme site:bg-transparent site:text-inherit site:no-underline site:cursor-pointer';
   const active = $derived(Math.min(step, Math.max(0, items.length - 1)));
   $effect(() => {
     if (kind !== 'Countdown' || !o.deadline) return;
@@ -54,11 +222,11 @@
   });
 </script>
 
-{#snippet links()}
+{#snippet links(shape: string, edited = shape)}
   {#each page.links as link, i (i)}
-    {#if href}<a href={href(link.to)}>{link.label}</a>
-    {:else}<button onclick={() => (editLink ? editLink(i) : follow?.(link.to))}>{link.label}</button>{/if}
-  {:else}{#if editLink}<button onclick={() => editLink?.(-1)}>Add page link</button>{/if}{/each}
+    {#if href}<a class={shape} href={href(link.to)}>{link.label}</a>
+    {:else}<button class={edited} onclick={() => (editLink ? editLink(i) : follow?.(link.to))}>{link.label}</button>{/if}
+  {:else}{#if editLink}<button class={edited} onclick={() => editLink?.(-1)}>Add page link</button>{/if}{/each}
 {/snippet}
 {#snippet film(poster?: string)}
   {#key [o.url, o.autoplay, editLink].join()}<video
@@ -71,7 +239,11 @@
       playsinline={o.autoplay || undefined}
       data-autoplay={o.autoplay && !editLink ? '' : undefined}
       style:aspect-ratio={o.ratio?.replace(':', '/')}
-      class:upright={o.ratio === '9:16'}
+      class={[
+        'site:block site:w-full site:object-cover site:rounded-theme',
+        pick('site:aspect-[16/10] site:mb-2', 'site:aspect-[16/9] site:mt-6 site:mb-3.5 site:bg-[#000] site:overflow-hidden'),
+        o.ratio === '9:16' && 'site:max-w-[400px] site:mx-auto'
+      ]}
       aria-label={block.heading}
       use:playback
     >
@@ -80,17 +252,18 @@
 {/snippet}
 {#snippet media(id: string, alt: string, i: number)}
   {#if id}{#await picture(id)}<small>Loading…</small>{:then img}{#if gallery && !editLink}<a
-          class="full"
+          class="site:block site:text-inherit site:cursor-zoom-in"
           href={img.src}
           data-full={alt}
           aria-label={'Enlarge ' + (alt || img.alt || 'picture ' + (i + 1))}
         >
           {@render photo(img, alt)}
         </a>{:else}{@render photo(img, alt)}{/if}{:catch}<small>Image unavailable</small>{/await}
-  {:else if fresh}<div class="picture"><Art n={i} label={alt} /></div>
-  {:else}<img src={art[i % 4]} {alt} />{/if}
+  {:else if fresh}<div class={shot}><Art n={i} label={alt} /></div>
+  {:else}<img class={photoShape} src={art[i % 4]} {alt} />{/if}
 {/snippet}
 {#snippet photo(img: { src: string; alt: string; srcset?: string }, alt: string)}<img
+        class={photoShape}
         src={img.src}
         srcset={img.srcset}
         sizes={img.srcset &&
@@ -104,8 +277,18 @@
         loading={img.srcset ? 'lazy' : undefined}
         alt={alt || img.alt}
       />{/snippet}
-<div class={'widget' + (fresh ? ' fresh is-' + kind.toLowerCase().replaceAll(' ', '-') : '')} style:--focus={(o.focus ?? 50) + '%'}>
+<div
+  class={[
+    'widget site:wrap-anywhere',
+    pick('site:leading-[1.55]', 'site:leading-[1.6]'),
+    fresh &&
+      (kind === 'FAQ' || kind === 'Accordion') &&
+      'site:roomy:grid site:roomy:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] site:roomy:grid-rows-[auto_1fr] site:roomy:gap-x-16'
+  ]}
+  style:--focus={(o.focus ?? 50) + '%'}
+>
   {#if kind === 'HTML and CSS'}<iframe
+      class="site:block site:w-full site:border-none"
       title={block.heading}
       sandbox=""
       srcdoc={staticDocument(block.text)}
@@ -115,7 +298,7 @@
     {#key kind + JSON.stringify(o)}<DataWidget {block} publicView={!!href} />{/key}
   {:else if nav.includes(kind)}
     <div
-      class="navigation"
+      class={bar}
       role={fresh && href
         ? kind === 'Header'
           ? 'banner'
@@ -123,23 +306,30 @@
             ? 'contentinfo'
             : undefined
         : undefined}
-      class:stack={kind === 'Footer' || kind === 'Call to action'}
-      class:buttons={kind === 'Button group' || kind === 'Call to action'}
     >
-      {#if kind !== 'Button group' && kind !== 'Menu'}<strong>{block.heading}</strong>{/if}
-      {#if block.text}<span>{block.text}</span>{/if}
+      {#if kind !== 'Button group' && kind !== 'Menu'}<strong class={heading}>{block.heading}</strong>{/if}
+      {#if block.text}<span class={about}>{block.text}</span>{/if}
       {#if fresh && kind === 'Call to action'}
         <Buttons {block} {page} {href} {follow} {editLink} />
-      {:else}<nav aria-label={fresh && kind === 'Header' ? 'Main' : fresh && kind === 'Footer' ? 'Footer' : block.heading}>
+      {:else}<nav class={list} aria-label={fresh && kind === 'Header' ? 'Main' : fresh && kind === 'Footer' ? 'Footer' : block.heading}>
         {#if fresh && !page.links.length && !editLink}{:else if kind === 'Header' || kind === 'Menu'}
-          <div class="full" class:hide={phone}>{@render links()}</div>
-          <details class="mobile" class:show={phone}><summary>Menu</summary>{@render links()}</details>
-        {:else}{@render links()}{/if}
+          <div
+            class={[
+              phone ? 'site:hidden' : 'site:flex site:slim:hidden',
+              'site:flex-wrap site:items-center',
+              pick('site:gap-3', 'site:gap-x-6.5 site:gap-y-1')
+            ]}
+          >
+            {@render links(flat, pick(bare, flat))}
+          </div>
+          <details class={menu}><summary class={menuButton}>Menu</summary>{@render links(menuLink, pick(press.replace('site:inline-block', 'site:block site:m-2'), menuLink))}</details>
+        {:else}{@render links(listed, pick(press, listed))}{/if}
       </nav>{/if}
     </div>
   {:else if kind === 'Breadcrumbs'}
-    <nav aria-label="Breadcrumbs">
+    <nav class={row + 'site:gap-3'} aria-label="Breadcrumbs">
       {#if href}<a
+          class={flat}
           href={href(page.id).startsWith('/sites/')
             ? href(page.id).split('/').slice(0, 3).join('/') + '/'
             : '/'}
@@ -148,25 +338,25 @@
         </a>{:else}Home{/if} / {page.name}
     </nav>
   {:else if kind === 'Logo' || kind === 'Author'}
-    <div class="signature">
+    <div class={row + 'site:gap-3'}>
       {#if block.image}{@render media(block.image, o.alt ?? '', 0)}{/if}
       <div>
-        <strong>{block.heading}</strong>
+        <strong class={strong}>{block.heading}</strong>
         <div>{block.text}</div>
       </div>
     </div>
-  {:else if kind === 'Badge' || kind === 'Icon'}<span class="pill">{block.heading}</span>
+  {:else if kind === 'Badge' || kind === 'Icon'}<span class="site:inline-block site:px-4 site:py-[9px] site:rounded-theme site:bg-brand site:text-on-brand">{block.heading}</span>
   {:else if kind === 'Divider'}<hr />
   {:else if kind === 'Spacer'}<div style:height={(o.size ?? 32) + 'px'}></div>
   {:else if kind === 'Caption'}<small>{block.heading}</small>
   {:else if kind === 'Rich text'}
-    <h2>{block.heading}</h2>
+    <h2 class={title}>{block.heading}</h2>
     {#each block.text.split('\n') as line, i (i)}
       {#if line.startsWith('## ')}<h3>{line.slice(3)}</h3>
       {:else}<div>
           {line.startsWith('- ') ? '• ' : ''}{#each line
             .replace(/^- /, '')
-            .split('**') as part, k (k)}{#if k % 2}<strong>{part}</strong>{:else}{part}{/if}{/each}
+            .split('**') as part, k (k)}{#if k % 2}<strong class={strong.replace('site:block', 'site:inline')}>{part}</strong>{:else}{part}{/if}{/each}
         </div>{/if}
     {/each}
   {:else if kind === 'Flash banner'}
@@ -177,30 +367,36 @@
     <SectionMenu {block} {page} {href} editing={!!editLink} />
   {:else if kind === 'Floating button'}
     {#if editLink}<small>Stays in the corner of the screen. Buttons can call, write or open a page.</small>{/if}
-    {#key !!editLink}<div class="float" role="region" aria-label={block.heading} data-float use:visit={float}>
+    {#key !!editLink}<div
+        class="float site:[&:popover-open]:fixed site:[&:popover-open]:inset-auto site:[&:popover-open]:right-[max(16px,env(safe-area-inset-right))] site:[&:popover-open]:bottom-[max(16px,env(safe-area-inset-bottom))] site:[&:popover-open]:m-0 site:[&:popover-open]:p-0 site:[&:popover-open]:border-0 site:[&:popover-open]:overflow-visible site:[&:popover-open]:bg-transparent site:[&:popover-open]:text-inherit site:[&_.actions]:m-0 site:[&:popover-open_.actions_:is(a,button)]:shadow-[0_6px_24px_#00000047] site:[&:popover-open_.outlined]:bg-paper site:[&:popover-open_.outlined]:text-ink"
+        role="region"
+        aria-label={block.heading}
+        data-float
+        use:visit={float}
+      >
         <Buttons {block} {page} {href} {follow} {editLink} />
       </div>{/key}
   {:else if kind === 'Audio'}
-    <h2>{block.heading}</h2>
-    {#if block.text}<p>{block.text}</p>{/if}
-    {#if o.url}{#key o.url}<audio controls preload="none" src={o.url} aria-label={block.heading}></audio>{/key}
-    {:else if editLink}<p>Add an HTTPS audio address in Settings.</p>{/if}
+    <h2 class={title}>{block.heading}</h2>
+    {#if block.text}<p class={words}>{block.text}</p>{/if}
+    {#if o.url}{#key o.url}<audio class="site:block site:w-full site:mt-5" controls preload="none" src={o.url} aria-label={block.heading}></audio>{/key}
+    {:else if editLink}<p class={words}>Add an HTTPS audio address in Settings.</p>{/if}
   {:else if kind === 'YouTube' || kind === 'Vimeo' || kind === 'Map'}
-    <h2>{block.heading}</h2>
+    <h2 class={title}>{block.heading}</h2>
     <Player {block} editing={!!editLink} />
-    {#if block.text}<p class="after">{block.text}</p>{/if}
+    {#if block.text}<p class={pick(words, 'site:mx-0 site:mt-3.5 site:mb-0 site:max-w-prose site:whitespace-pre-wrap site:text-muted')}>{block.text}</p>{/if}
   {:else if kind === 'Video'}
-    <h2>{block.heading}</h2>
+    <h2 class={title}>{block.heading}</h2>
     {#if o.url}
       {#if block.image}{#await picture(block.image)}<small>Loading…</small>{:then img}{@render film(
             cover(img)
           )}{:catch}{@render film()}{/await}
-      {:else}{@render film()}{/if}{:else}<p>Add an HTTPS video address.</p>{/if}
-    <p>{block.text}</p>
+      {:else}{@render film()}{/if}{:else}<p class={words}>Add an HTTPS video address.</p>{/if}
+    <p class={words}>{block.text}</p>
   {:else if kind === 'Countdown'}
-    <h2>{block.heading}</h2>
+    <h2 class={title}>{block.heading}</h2>
     {#if o.deadline}{@const seconds = Math.max(0, Math.ceil((Date.parse(o.deadline) - now) / 1000))}
-      <strong>
+      <strong class={strong}>
         {seconds
           ? Math.floor(seconds / 86400) +
             'd ' +
@@ -212,109 +408,134 @@
             's'
           : block.text || 'Ended'}
       </strong>
-    {:else}<p>Choose an end date.</p>{/if}
+    {:else}<p class={words}>Choose an end date.</p>{/if}
   {:else if kind === 'Modal'}
-    <button onclick={() => dialog?.showModal()}>{block.heading}</button>
-    <dialog bind:this={dialog} aria-label={block.heading}>
-      <h2>{block.heading}</h2>
-      <p>{block.text}</p>
-      <button onclick={() => dialog?.close()}>Close</button>
+    <button class={press} onclick={() => dialog?.showModal()}>{block.heading}</button>
+    <dialog
+      class="site:max-w-[min(88vw,480px)] site:p-7 site:border-none site:rounded-theme site:backdrop:bg-[#10132388]"
+      bind:this={dialog}
+      aria-label={block.heading}
+    >
+      <h2 class={title}>{block.heading}</h2>
+      <p class={words}>{block.text}</p>
+      <button class={press} onclick={() => dialog?.close()}>Close</button>
     </dialog>
   {:else if kind === 'Social links'}
-    <nav aria-label="Social links">
-      {#each items as item, i (i)}{#if item.url}<a href={item.url} rel="noreferrer">
+    <nav class={row + 'site:gap-3'} aria-label="Social links">
+      {#each items as item, i (i)}{#if item.url}<a class={flat} href={item.url} rel="noreferrer">
             {item.label}
           </a>{:else if editLink}<span>{item.label} · Add URL</span>{/if}{/each}
     </nav>
   {:else}
     {#if kind === 'Card' && block.image}{@render media(block.image, o.alt ?? '', 0)}{/if}
-    <h2>{block.heading}</h2>
-    {#if block.text}<p>{block.text}</p>{/if}
+    <h2 class={title}>{block.heading}</h2>
+    {#if block.text}<p class={words}>{block.text}</p>{/if}
     {#if kind === 'FAQ' || kind === 'Accordion'}
-      <div class="questions">
-        {#each items as item, i (i)}<details>
-            <summary>{item.label}</summary>
-            <p>{item.detail}</p>
+      <div class={fresh ? 'site:mt-8 site:roomy:mt-0 site:roomy:col-start-2 site:roomy:row-[1/span_2]' : undefined}>
+        {#each items as item, i (i)}<details class={question}>
+            <summary class={summary}>{item.label}</summary>
+            <p class={pick(words, 'site:mx-0 site:mt-0 site:mb-5 site:max-w-prose site:whitespace-pre-wrap site:text-muted')}>{item.detail}</p>
           </details>{/each}
       </div>
     {:else if kind === 'Tabs'}
-      <div class="line">
-        {#each items as item, i (i)}<button aria-pressed={active === i} onclick={() => (step = i)}>
+      <div class={row + pick('site:gap-3', 'site:gap-3 site:mt-8')}>
+        {#each items as item, i (i)}<button class={tab} aria-pressed={active === i} onclick={() => (step = i)}>
             {item.label}
           </button>{/each}
       </div>
-      <p>{items[active]?.detail ?? ''}</p>
+      <p class={words}>{items[active]?.detail ?? ''}</p>
     {:else if (fresh && kind === 'Carousel') || (kind === 'Testimonials' && o.slides)}
       {#if items.length}<Slides {block} {media} editing={!!editLink} quotes={kind === 'Testimonials'} />{/if}
     {:else if kind === 'Comparison table'}<CompareTable {block} />
     {:else if kind === 'Before and after'}<BeforeAfter {block} {media} />
     {:else if kind === 'Timeline'}
-      <ol data-cards class="moments">
+      <ol data-cards class="site:list-none site:m-0 site:mt-7 site:p-0">
         {#each items as item, i (i)}
           {@const [title, ...rest] = item.detail.split('\n')}
-          <li>
-            <span>{item.label}</span>
-            {#if title}<strong>{title}</strong>{/if}
-            {#if rest.length}<p>{rest.join('\n')}</p>{/if}
-            {#if item.url}<a href={item.url}>More about {title || item.label} →</a>{/if}
+          <li
+            class={[
+              "site:relative site:pb-8 site:pl-8 site:border-l-2 site:last:border-transparent site:last:pb-0 site:before:content-[''] site:before:absolute site:before:-left-2 site:before:top-[5px] site:before:size-3.5 site:before:rounded-full site:before:bg-brand",
+              pick('site:not-last:border-[var(--line,#80808055)]', 'site:not-last:border-line')
+            ]}
+          >
+            <span class="site:font-[600]">{item.label}</span>
+            {#if title}<strong class={pick('site:block site:mx-0 site:mt-1 site:mb-1.5 site:font-display site:text-[1.35em]/[1.12]', strong)}>{title}</strong>{/if}
+            {#if rest.length}<p class="site:m-0 site:whitespace-pre-wrap site:text-[var(--muted,inherit)]">{rest.join('\n')}</p>{/if}
+            {#if item.url}<a class={plain} href={item.url}>More about {title || item.label} →</a>{/if}
           </li>
         {/each}
       </ol>
     {:else if moving}
-      {#key JSON.stringify(o) + !!editLink}<div class="marquee" data-marquee use:visit={marquee}>
-          <div class="window">
-          <ul data-strip>
-            {#each items as item, i (i)}<li>
-                {#if item.image}{@render media(item.image, item.label, i)}{:else}<strong>{item.label}</strong>{/if}
+      {#key JSON.stringify(o) + !!editLink}<div class="marquee site:group site:flex site:items-center site:gap-4 site:min-h-12 site:mt-5" data-marquee use:visit={marquee}>
+          <div class="site:flex-1 site:min-w-0 site:group-data-moving:overflow-hidden">
+          <ul
+            class="site:flex site:flex-wrap site:items-center site:gap-y-4 site:m-0 site:p-0 site:list-none site:group-data-moving:flex-nowrap site:group-data-moving:w-max site:group-data-moving:[animation:strip_var(--time)_linear_infinite] site:group-[:is([data-stopped],:hover,:focus-within)]:[animation-play-state:paused]"
+            data-strip
+          >
+            {#each items as item, i (i)}<li class="site:flex-none site:pr-[clamp(28px,5cqw,72px)]">
+                {#if item.image}{@render media(item.image, item.label, i)}{:else}<strong
+                    class={['site:block site:m-0 site:font-display site:whitespace-nowrap', pick('site:text-[1.35em]/[1.12]', 'site:font-title site:text-[1.25em]/[1.25]')]}
+                  >
+                    {item.label}
+                  </strong>{/if}
               </li>{/each}
           </ul>
           </div>
-          <button data-pause aria-label="Stop the strip" hidden>
+          <button
+            class="site:flex-none site:grid site:place-items-center site:size-11 site:min-h-11 site:p-0 site:border site:border-current site:rounded-full site:bg-paper site:text-ink site:cursor-pointer site:[&[hidden]]:hidden"
+            data-pause
+            aria-label="Stop the strip"
+            hidden
+          >
             <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
-              <path class="on" d="M9 6v12M15 6v12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path class="off" d="M8 5v14l11-7z" fill="currentColor" />
+              <path class="site:group-data-stopped:hidden" d="M9 6v12M15 6v12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path class="site:hidden site:group-data-stopped:block" d="M8 5v14l11-7z" fill="currentColor" />
             </svg>
           </button>
         </div>{/key}
     {:else if kind === 'Carousel' && items.length}
       {@const slide = items[active]}
       {@render media(slide.image, slide.label, active)}
-      <div class="line">
+      <div class={row + 'site:gap-3'}>
         <button
+          class={press}
           aria-label="Previous slide"
           onclick={() => (step = (active + items.length - 1) % items.length)}
         >
           ←
         </button><span aria-live="polite">{slide.label} · {active + 1}/{items.length}</span><button
+          class={press}
           aria-label="Next slide"
           onclick={() => (step = (active + 1) % items.length)}
         >
           →
         </button>
       </div>
-      <p>{slide.detail}</p>
+      <p class={words}>{slide.detail}</p>
     {:else}
-      {#key gallery + JSON.stringify(gallery ? items : 0)}<div class="holder" data-gallery={gallery ? '' : undefined} use:visit={gallery ? zoom : undefined}>
-      <div data-cards class="cards" class:stack={o.layout === 'Stack'}>
+      {#key gallery + JSON.stringify(gallery ? items : 0)}<div class="site:contents" data-gallery={gallery ? '' : undefined} use:visit={gallery ? zoom : undefined}>
+      <div data-cards class={cards}>
         {#each items as item, i (i)}
-          <div class:tile={!['Gallery', 'Logo strip', 'Team'].includes(kind)} class:picked={kind === 'Pricing' && o.pick === i}>
-            {#if kind === 'Pricing' && o.pick === i}<span class="tag">{o.tag || 'Most popular'}</span>{/if}
+          <div class={[tile, kind === 'Pricing' && o.pick === i && 'site:relative site:outline-2 site:outline-brand']}>
+            {#if kind === 'Pricing' && o.pick === i}<span class="site:self-start site:inline-block site:mb-3.5 site:px-3 site:py-1 site:rounded-[99px] site:bg-brand site:text-on-brand site:text-[14px] site:font-[600]">{o.tag || 'Most popular'}</span>{/if}
             {#if kind === 'Gallery' || kind === 'Team' || item.image}{@render media(item.image, item.label, i)}{/if}
-            {#if kind === 'Testimonials'}<blockquote>“{item.detail}”</blockquote>
-              <b>{item.label}</b>
-            {:else}<strong>{item.label}</strong>
+            {#if kind === 'Testimonials'}<blockquote class={pick('site:mx-0 site:mt-0 site:mb-[1em] site:italic', 'site:mx-0 site:mt-0 site:mb-5 site:font-display site:font-[500] site:text-[1.2em]/[1.45] site:text-fg')}>“{item.detail}”</blockquote>
+              <b class={fresh ? 'site:mt-auto site:font-[500] site:text-fg' : undefined}>{item.label}</b>
+            {:else}<strong class={name}>{item.label}</strong>
               {#if kind === 'Team'}
-                {@const [role, ...about] = item.detail.split('\n')}
-                <div class="role">{role}</div>
-                {#if about.length}<p>{about.join('\n')}</p>{/if}
+                {@const [role, ...intro] = item.detail.split('\n')}
+                <div class="site:font-[600]">{role}</div>
+                {#if intro.length}<p class={pick(words, 'site:m-0 site:whitespace-pre-wrap site:text-muted')}>{intro.join('\n')}</p>{/if}
               {:else if fresh && kind === 'Pricing'}
                 {@const [price, ...points] = item.detail.split('\n').filter((l) => l.trim())}
-                <div class="price">{price ?? ''}</div>
-                {#if points.length}<ul>
-                    {#each points as point, k (k)}<li>{point.replace(/^[-•]\s*/, '')}</li>{/each}
+                <div class="site:font-display site:font-title site:text-[2em]/[1.15] site:text-fg">{price ?? ''}</div>
+                {#if points.length}<ul class="site:list-none site:mx-0 site:mt-4.5 site:mb-0 site:p-0 site:grid site:gap-2">
+                    {#each points as point, k (k)}<li class="site:before:content-['✓'] site:before:font-[700] site:before:mr-2.5 site:before:text-fg">{point.replace(/^[-•]\s*/, '')}</li>{/each}
                   </ul>{/if}
               {:else}<div>{item.detail}</div>{/if}{/if}
-            {#if item.url}<a href={item.url}>{kind === 'Team' ? 'Meet' : kind === 'Pricing' && o.pick !== undefined ? 'Choose' : 'Explore'} {item.label} →</a>{/if}
+            {#if item.url}<a class={fresh && tile
+                  ? 'site:mt-auto site:pt-4.5 site:font-[600] site:text-fg site:underline site:underline-offset-4'
+                  : plain} href={item.url}>{kind === 'Team' ? 'Meet' : kind === 'Pricing' && o.pick !== undefined ? 'Choose' : 'Explore'} {item.label} →</a>{/if}
           </div>
         {/each}
       </div>
@@ -323,632 +544,3 @@
     {/if}
   {/if}
 </div>
-
-<style>
-  iframe {
-    border: none;
-    width: 100%;
-    display: block;
-  }
-  .widget {
-    line-height: 1.55;
-    overflow-wrap: anywhere;
-  }
-  .navigation,
-  .line,
-  .signature,
-  nav,
-  .full {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .navigation {
-    justify-content: space-between;
-  }
-  .stack {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .widget > div > strong {
-    display: inline;
-  }
-  .mobile,
-  .hide {
-    display: none;
-  }
-  .show {
-    display: block;
-  }
-  .mobile :is(button, a) {
-    display: block;
-    margin: 0.5rem;
-  }
-  .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
-    gap: var(--space);
-  }
-  .cards.stack {
-    grid-template-columns: 1fr;
-  }
-  .tile {
-    padding: var(--space);
-    border: 1px solid #80808044;
-    border-radius: var(--round);
-    box-shadow: var(--elevation);
-  }
-  img,
-  video {
-    display: block;
-    width: 100%;
-    border-radius: var(--round);
-    aspect-ratio: 16/10;
-    object-fit: cover;
-    object-position: center var(--focus);
-    margin-bottom: 8px;
-  }
-  .signature img {
-    width: 60px;
-    aspect-ratio: 1;
-    margin: 0;
-  }
-  a,
-  button {
-    color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 4px;
-    cursor: pointer;
-  }
-  button,
-  .pill,
-  .buttons a {
-    display: inline-block;
-    border: none;
-    border-radius: var(--round);
-    padding: 9px 16px;
-    background: var(--brand);
-    color: var(--onbrand);
-    text-decoration: none;
-  }
-  .full button {
-    padding: 0;
-    background: transparent;
-    color: inherit;
-  }
-  button[aria-pressed='false'] {
-    background: transparent;
-    color: inherit;
-    border: 1px solid;
-  }
-  details {
-    border-bottom: 1px solid #80808066;
-    padding: 0.8em 0;
-  }
-  summary {
-    cursor: pointer;
-    font-weight: bold;
-  }
-  h2,
-  strong {
-    font-family: var(--display);
-    line-height: 1.12;
-    margin: 0.3em 0;
-    display: block;
-  }
-  h2 {
-    font-size: 1.85em;
-  }
-  strong {
-    font-size: 1.35em;
-  }
-  blockquote {
-    margin: 0 0 1em;
-    font-style: italic;
-  }
-  p {
-    white-space: pre-wrap;
-  }
-  dialog {
-    max-width: min(88vw, 480px);
-    padding: 28px;
-    border: none;
-    border-radius: var(--round);
-  }
-  dialog::backdrop {
-    background: #10132388;
-  }
-  .holder {
-    display: contents;
-  }
-  a.full {
-    display: block;
-    cursor: zoom-in;
-  }
-  audio {
-    display: block;
-    width: 100%;
-    margin-top: 20px;
-  }
-  .moments {
-    list-style: none;
-    margin: 28px 0 0;
-    padding: 0;
-  }
-  .moments li {
-    position: relative;
-    padding: 0 0 32px 32px;
-    border-left: 2px solid var(--line, #80808055);
-  }
-  .moments li:last-child {
-    border-color: transparent;
-    padding-bottom: 0;
-  }
-  .moments li::before {
-    content: '';
-    position: absolute;
-    left: -8px;
-    top: 5px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--brand);
-  }
-  .moments span {
-    font-weight: 600;
-  }
-  .moments strong {
-    margin: 4px 0 6px;
-  }
-  .moments p,
-  .is-team p {
-    margin: 0;
-    color: var(--muted, inherit);
-  }
-  .role {
-    font-weight: 600;
-  }
-  .cards > div:has(> .role) > :global(:is(img, .picture)) {
-    width: 120px;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    overflow: hidden;
-  }
-  .picked {
-    position: relative;
-    outline: 2px solid var(--brand);
-  }
-  .tag {
-    align-self: flex-start;
-    display: inline-block;
-    margin-bottom: 14px;
-    padding: 4px 12px;
-    border-radius: 99px;
-    background: var(--brand);
-    color: var(--onbrand);
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .marquee {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    min-height: 48px;
-    margin-top: 20px;
-  }
-  .marquee ul {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 16px 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .marquee li {
-    flex: none;
-    padding-right: clamp(28px, 5cqw, 72px);
-  }
-  .marquee li strong {
-    margin: 0;
-    white-space: nowrap;
-  }
-  .marquee li :global(img) {
-    width: auto;
-    max-width: 180px;
-    height: 48px;
-    aspect-ratio: auto;
-    object-fit: contain;
-    margin: 0;
-    border-radius: 0;
-  }
-  .window {
-    flex: 1;
-    min-width: 0;
-  }
-  .marquee:global([data-moving]) .window {
-    overflow: hidden;
-  }
-  .marquee:global([data-moving]) ul {
-    flex-wrap: nowrap;
-    width: max-content;
-    animation: strip var(--time) linear infinite;
-  }
-  .marquee:global(:is([data-stopped], :hover, :focus-within)) ul {
-    animation-play-state: paused;
-  }
-  .marquee button[data-pause] {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--paper);
-    color: var(--ink-base);
-    border: 1px solid;
-  }
-  .marquee button[data-pause][hidden],
-  .off,
-  .marquee:global([data-stopped]) .on {
-    display: none;
-  }
-  .marquee:global([data-stopped]) .off {
-    display: block;
-  }
-  @keyframes strip {
-    to {
-      translate: -50%;
-    }
-  }
-  .float:popover-open {
-    position: fixed;
-    inset: auto max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    overflow: visible;
-    background: none;
-    color: inherit;
-  }
-  .float :global(.actions) {
-    margin: 0;
-  }
-  .float:popover-open :global(.actions > *) {
-    box-shadow: 0 6px 24px #00000047;
-  }
-  .float:popover-open :global(.outline) {
-    background: var(--paper);
-    color: var(--ink-base);
-  }
-  :global(body:has(.float:popover-open)) {
-    padding-bottom: 80px;
-  }
-  @container (max-width:520px) {
-    .mobile {
-      display: block;
-    }
-    .full {
-      display: none;
-    }
-  }
-
-  /* Redesigned output, scoped so earlier websites keep their look. */
-  .fresh {
-    line-height: 1.6;
-  }
-  .fresh h2 {
-    font: var(--weight) var(--h2) / 1.1 var(--display);
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-    margin: 0 0 14px;
-  }
-  .fresh h2 + p {
-    margin: 0;
-    max-width: 65ch;
-    color: var(--muted);
-  }
-  .fresh strong {
-    font: var(--weight) 1.25em/1.25 var(--display);
-    margin: 0 0 8px;
-  }
-  .fresh button,
-  .fresh .buttons a {
-    min-height: 44px;
-    padding: 10px 22px;
-    font: 600 1em/1.2 var(--body);
-    border-radius: min(var(--round), 24px);
-  }
-  .fresh img,
-  .fresh video,
-  .fresh .picture {
-    border-radius: var(--round);
-    margin: 0;
-    overflow: hidden;
-    aspect-ratio: 3/2;
-  }
-  .fresh video {
-    aspect-ratio: 16/9;
-    margin-block: 24px 14px;
-    background: #000;
-  }
-  .fresh .signature :is(img, .picture) {
-    width: 60px;
-    aspect-ratio: 1;
-  }
-  .fresh .cards {
-    gap: var(--card-gap);
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
-  }
-  .fresh .holder > .cards,
-  .fresh .questions,
-  .fresh h2 ~ .line,
-  .fresh h2 ~ .picture {
-    margin-top: 32px;
-  }
-  .fresh .tile {
-    display: flex;
-    flex-direction: column;
-    padding: clamp(22px, 2.6cqw, 34px);
-    background: var(--card);
-    border-color: var(--line);
-    color: var(--muted);
-  }
-  .fresh .tile :is(strong, b, .price, a) {
-    color: var(--fg);
-  }
-  .fresh .tile > :is(img, .picture) {
-    margin-bottom: 22px;
-  }
-  .fresh .tile > a {
-    margin-top: auto;
-    padding-top: 18px;
-    font-weight: 600;
-  }
-  .fresh .cards > div:not(.tile) :is(img, .picture) {
-    margin-bottom: 14px;
-  }
-  .is-stats .cards {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-  }
-  .is-stats .tile {
-    background: none;
-    border: 0;
-    box-shadow: none;
-    padding: 0;
-  }
-  .is-stats .tile strong {
-    font-size: clamp(2.4rem, 1.4rem + 3cqw, 4rem);
-    line-height: 1;
-  }
-  .is-pricing .price {
-    font: var(--weight) 2em/1.15 var(--display);
-  }
-  .is-pricing ul {
-    list-style: none;
-    margin: 18px 0 0;
-    padding: 0;
-    display: grid;
-    gap: 8px;
-  }
-  .is-pricing li::before {
-    content: '✓';
-    font-weight: 700;
-    margin-right: 10px;
-    color: var(--fg);
-  }
-  .is-testimonials blockquote {
-    font: 500 1.2em/1.45 var(--display);
-    font-style: normal;
-    color: var(--fg);
-    margin: 0 0 20px;
-  }
-  .is-testimonials .tile b {
-    margin-top: auto;
-    font-weight: 500;
-    color: var(--muted);
-  }
-  .is-logo-strip .cards {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 16px clamp(28px, 5cqw, 72px);
-  }
-  .is-logo-strip .cards strong {
-    margin: 0;
-    color: var(--muted);
-  }
-  .is-logo-strip .cards :is(img, .picture) {
-    width: 130px;
-    height: 48px;
-    aspect-ratio: auto;
-    object-fit: contain;
-    border-radius: 0;
-  }
-  .fresh details {
-    max-width: 860px;
-    padding: 0;
-    border-color: var(--line);
-  }
-  .fresh summary {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 16px;
-    min-height: 60px;
-    padding-block: 12px;
-    font-size: 1.06em;
-    font-weight: 600;
-    list-style: none;
-  }
-  .fresh summary::-webkit-details-marker {
-    display: none;
-  }
-  .fresh summary::after {
-    content: '+';
-    font-size: 1.5em;
-    font-weight: 400;
-    line-height: 1;
-  }
-  .fresh details[open] > summary::after {
-    content: '−';
-  }
-  .fresh details > p {
-    margin: 0 0 20px;
-    max-width: 65ch;
-    color: var(--muted);
-  }
-  .is-header .navigation {
-    min-height: var(--bar);
-    flex-wrap: nowrap;
-  }
-  .is-header strong {
-    margin: 0;
-  }
-  .is-header .full,
-  .is-menu .full {
-    gap: 4px 26px;
-  }
-  .fresh nav :is(a, button) {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0;
-    background: none;
-    color: inherit;
-    font: 500 1em/1.2 var(--body);
-    text-decoration: none;
-  }
-  .fresh nav :is(a, button):hover {
-    text-decoration: underline;
-  }
-  .fresh .buttons nav :is(a, button) {
-    padding: 10px 22px;
-    background: var(--brand);
-    color: var(--onbrand);
-    font-weight: 600;
-  }
-  .fresh .mobile {
-    border: 0;
-    position: relative;
-  }
-  .fresh .mobile > summary {
-    min-height: 44px;
-    padding: 0 16px;
-    border: 1px solid var(--line);
-    border-radius: min(var(--round), 22px);
-    font-size: 1em;
-  }
-  .fresh .mobile > summary::after {
-    content: '☰';
-    font-size: 1em;
-  }
-  .fresh .mobile[open] > summary::after {
-    content: '✕';
-  }
-  .fresh .mobile[open] {
-    z-index: 5;
-  }
-  .fresh .mobile[open]::details-content {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 8px);
-    width: min(76cqw, 300px);
-    padding: 10px 20px;
-    background: var(--card);
-    color: var(--fg);
-    border: 1px solid var(--line);
-    border-radius: var(--round);
-    box-shadow: 0 16px 40px #00000026;
-  }
-  .fresh .mobile :is(a, button) {
-    display: flex;
-    width: 100%;
-    margin: 0;
-    min-height: 48px;
-  }
-  .is-footer .navigation {
-    display: flex;
-    flex-direction: row;
-    align-items: start;
-    gap: 20px 48px;
-  }
-  .is-footer .navigation > span {
-    color: var(--muted);
-    max-width: 44ch;
-  }
-  .is-footer nav {
-    gap: 2px 24px;
-    margin-left: auto;
-  }
-  .is-call-to-action .navigation {
-    align-items: center;
-    text-align: center;
-    gap: 0;
-    --alignment: center;
-  }
-  .is-call-to-action strong {
-    font-size: var(--h2);
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-    margin: 0 0 12px;
-  }
-  .is-call-to-action .navigation > span {
-    max-width: 56ch;
-    color: var(--muted);
-  }
-  .is-carousel .picture,
-  .is-carousel img {
-    aspect-ratio: 16/9;
-    width: 100%;
-    max-height: max(640px, 44cqw);
-  }
-  .fresh .upright,
-  .upright {
-    max-width: 400px;
-    margin-inline: auto;
-  }
-  .fresh .after {
-    margin: 14px 0 0;
-    max-width: 65ch;
-    color: var(--muted);
-  }
-  .is-card strong,
-  .is-card h2 {
-    font-size: 1.45em;
-    margin-top: 0;
-  }
-  .is-card :is(img, .picture) {
-    margin-bottom: 20px;
-  }
-  /* On wide screens the questions sit beside their title instead of leaving half the row empty. */
-  @container (min-width: 1400px) {
-    :is(.is-faq, .is-accordion) {
-      display: grid;
-      grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 2fr);
-      column-gap: 64px;
-    }
-    .fresh .questions {
-      grid-area: 1/2 / span 2;
-      margin-top: 0;
-    }
-    .fresh .questions details {
-      max-width: none;
-    }
-  }
-  @container (max-width:520px) {
-    .fresh .cards:not(.is-stats .cards) {
-      grid-template-columns: 1fr;
-    }
-    .is-footer .navigation {
-      flex-direction: column;
-    }
-    .is-footer nav {
-      margin-left: 0;
-    }
-  }
-</style>

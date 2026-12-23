@@ -7,108 +7,26 @@
 </script>
 
 {#if before && after}{#key JSON.stringify(block.settings)}
-    <div class="compare" data-compare use:compare>
-      <figure>
+    <div class="compare site:[--at:50%] site:relative site:grid site:mt-7 site:rounded-theme site:overflow-hidden site:has-[input:focus-visible]:outline-3 site:has-[input:focus-visible]:outline-brand site:has-[input:focus-visible]:outline-offset-3 site:noscript:grid-cols-2 site:noscript:gap-3" data-compare use:compare>
+      <figure class="site:col-1 site:row-1 site:m-0 site:relative">
         {@render media(before.image, before.detail || before.label, 0)}
-        <figcaption>{before.label}</figcaption>
+        <figcaption class="site:absolute site:bottom-3 site:left-3 site:px-3 site:py-1 site:rounded-[99px] site:bg-[#000000b8] site:text-[#fff] site:text-[14px]">{before.label}</figcaption>
       </figure>
-      <figure class="top">
+      <figure class="site:col-1 site:row-1 site:m-0 site:relative site:[clip-path:inset(0_0_0_var(--at))] site:noscript:col-2 site:noscript:[clip-path:none]">
         {@render media(after.image, after.detail || after.label, 2)}
-        <figcaption>{after.label}</figcaption>
+        <figcaption class="site:absolute site:bottom-3 site:right-3 site:px-3 site:py-1 site:rounded-[99px] site:bg-[#000000b8] site:text-[#fff] site:text-[14px]">{after.label}</figcaption>
       </figure>
-      <span class="bar"></span>
-      <input type="range" min="0" max="100" value="50" aria-label={'Compare ' + before.label + ' and ' + after.label} />
+      <span
+        class="site:absolute site:inset-y-0 site:left-(--at) site:w-1 site:-translate-x-1/2 site:bg-[#fff] site:shadow-[0_0_6px_#0006] site:pointer-events-none site:noscript:hidden"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="site:absolute site:top-1/2 site:left-1/2 site:size-11 site:p-2.5 site:-translate-1/2 site:rounded-full site:bg-[#fff] site:shadow-[0_1px_6px_#0007]"
+        >
+          <path d="M9 7l-5 5 5 5M15 7l5 5-5 5" fill="none" stroke="#111" stroke-width="2" />
+        </svg>
+      </span>
+      <input type="range" class="site:absolute site:inset-0 site:w-full site:h-full site:m-0 site:opacity-0 site:cursor-ew-resize site:[touch-action:pan-y] site:noscript:hidden" min="0" max="100" value="50" aria-label={'Compare ' + before.label + ' and ' + after.label} />
     </div>
   {/key}{/if}
-
-<style>
-  .compare {
-    --at: 50%;
-    position: relative;
-    display: grid;
-    margin-top: 28px;
-    border-radius: var(--round);
-    overflow: hidden;
-  }
-  figure {
-    grid-area: 1/1;
-    margin: 0;
-    position: relative;
-  }
-  .compare figure :global(:is(img, .picture)) {
-    width: 100%;
-    aspect-ratio: 16/9;
-    margin: 0;
-    border-radius: 0;
-  }
-  .top {
-    clip-path: inset(0 0 0 var(--at));
-  }
-  figcaption {
-    position: absolute;
-    bottom: 12px;
-    left: 12px;
-    padding: 4px 12px;
-    border-radius: 99px;
-    background: #000000b8;
-    color: #fff;
-    font-size: 14px;
-  }
-  .top figcaption {
-    left: auto;
-    right: 12px;
-  }
-  .bar {
-    position: absolute;
-    inset-block: 0;
-    left: var(--at);
-    width: 4px;
-    translate: -50%;
-    background: #fff;
-    box-shadow: 0 0 6px #0006;
-    pointer-events: none;
-  }
-  .bar::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 44px;
-    height: 44px;
-    translate: -50% -50%;
-    border-radius: 50%;
-    background: #fff
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2'%3E%3Cpath d='M9 7l-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E")
-      center/24px no-repeat;
-    box-shadow: 0 1px 6px #0007;
-  }
-  input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: ew-resize;
-    touch-action: pan-y;
-  }
-  .compare:has(input:focus-visible) {
-    outline: 3px solid var(--brand);
-    outline-offset: 3px;
-  }
-  /* Without scripts nobody can move the handle, so both pictures stand side by side. */
-  @media (scripting: none) {
-    .compare {
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-    .top {
-      grid-area: 1/2;
-      clip-path: none;
-    }
-    .bar,
-    input {
-      display: none;
-    }
-  }
-</style>

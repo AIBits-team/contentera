@@ -33,7 +33,7 @@
 
   --font-display: var(--display);
   --font-body: var(--body);
-  --font-weight-display: var(--weight);
+  --font-weight-title: var(--weight);
 
   --radius-theme: var(--round);
   --shadow-theme: var(--elevation);
@@ -44,6 +44,18 @@
   --color-paper: var(--paper);
   --color-brand: var(--brand);
   --color-on-brand: var(--onbrand);
+  --color-ink: var(--ink-base);
+  /* Colours of the section around an element */
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  /* Sample pictures are drawn in the website's own colours. */
+  --color-soft: color-mix(in srgb, var(--accent) 16%, var(--paper));
+  --color-pale: color-mix(in srgb, var(--accent) 40%, var(--paper));
+  --color-deep: color-mix(in srgb, var(--accent) 45%, var(--ink-base));
+
+  --radius-button: min(var(--round), 24px);
 }
 
 /*
@@ -54,6 +66,12 @@
 @custom-variant tablet (@container website (min-width: 560.02px) and (max-width: 900px));
 @custom-variant compact (@container website (max-width: 900px));
 @custom-variant wide (@container website (min-width: 1600px));
+/* These three measure the column that a widget sits in. */
+@custom-variant slim (@container (max-width: 520px));
+@custom-variant half (@container (max-width: 700px));
+@custom-variant roomy (@container (min-width: 1400px));
+@custom-variant hover (&:hover);
+@custom-variant noscript (@media (scripting: none));
 /* A phone on its side. Only the window knows its height, so Studio's preview sets `sideways` instead. */
 @custom-variant short {
   @media (max-height: 500px) and (orientation: landscape) {
@@ -99,4 +117,15 @@
     --widest: 0px;
     --gutter: clamp(16px, 2.4cqw, 40px);
   }
+}
+
+/* A strip of logos holds every logo twice, so half its width is one round. */
+@keyframes strip {
+  to {
+    translate: -50%;
+  }
+}
+/* The last line of a page stays readable above a button in the corner. */
+body:has(.float:popover-open) {
+  padding-bottom: 80px;
 }
