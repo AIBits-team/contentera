@@ -30,8 +30,8 @@
   import { clearConversations } from '#lib/agent/history.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
-  import '#lib/styles/tokens.css';
-  import '#lib/styles/base.css';
+  import '#lib/styles/app.css';
+  import '#lib/styles/website.css';
 
   let { children } = $props();
 

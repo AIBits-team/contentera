@@ -1,0 +1,91 @@
+/*
+ * Variable names from before Tailwind. Styles that have not moved to classes yet read them, and so do
+ * the tools drawn over a website. Do not use them in new code: use the classes from theme.css.
+ */
+:root {
+  --bg: var(--color-page);
+  --surface: var(--color-panel);
+  --surface-2: var(--color-page);
+  --surface-warm: var(--color-row);
+  --border: var(--color-line);
+  --border-soft: var(--color-line-soft);
+  --backdrop: var(--color-scrim);
+  --text: var(--color-fg);
+  --text-2: var(--color-fg-2);
+  --text-muted: var(--color-muted);
+  --meta: var(--color-meta);
+  --accent: var(--color-accent);
+  --accent-on: var(--color-on-accent);
+  --accent-active: var(--color-accent-active);
+  /* Handles and outlines drawn over a website, where the site theme sets its own --accent */
+  --editor-accent: var(--color-accent);
+  --link: var(--color-link);
+  --focus: var(--color-link);
+  --selected: var(--color-selected);
+  --icon-accent: var(--color-icon-accent);
+  --ink: var(--color-ink);
+  --ink-text: var(--color-ink-text);
+  --ink-muted: var(--color-ink-muted);
+  --ink-chip: var(--color-ink-chip);
+  --ink-border: var(--color-ink-line);
+  --navy: var(--color-navy);
+  --navy-text: var(--color-navy-text);
+  --ok: var(--color-ok);
+  --ok-bg: var(--color-ok-bg);
+  --ok-fg: var(--color-ok-fg);
+  --warn-bg: var(--color-warn-bg);
+  --warn-fg: var(--color-warn-fg);
+  --danger: var(--color-danger);
+  --danger-bg: var(--color-danger-bg);
+  --danger-fg: var(--color-danger-fg);
+  --info-bg: var(--color-info-bg);
+  --info-fg: var(--color-info-fg);
+  --chart-1: var(--color-chart-1);
+  --chart-2: var(--color-chart-2);
+  --chart-3: var(--color-chart-3);
+  --chart-4: var(--color-chart-4);
+  --chart-rest: var(--color-chart-rest);
+  --chart-low: var(--color-chart-low);
+  --chart-quiet: var(--color-chart-quiet);
+  --chart-info: var(--color-chart-info);
+  --chart-warn: var(--color-chart-warn);
+  --chart-error: var(--color-chart-error);
+  --shadow: var(--shadow-card);
+
+  --display-font: var(--font-display);
+  --weight-normal: 400;
+  --weight-medium: 550;
+  --weight-strong: 600;
+  --weight-bold: 650;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --page-pad: var(--spacing-page);
+  --panel-gap: 20px;
+  --hit-min: 44px;
+
+  --radius-1: 8px;
+  --radius-2: 12px;
+  --radius-card: 18px;
+  --radius-dialog: 20px;
+  --radius-hero: 28px;
+
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+  --ease: var(--ease-standard);
+
+  --z-sticky: 10;
+  --z-drawer: 20;
+  --z-toast: 1000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+  }
+}

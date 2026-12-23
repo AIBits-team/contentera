@@ -1,5 +1,5 @@
 /*
- * Content setup, shared by its screens. Colours come from tokens.css; the id keeps these rules ahead
+ * Content setup, shared by its screens. Colours come from theme.css; the id keeps these rules ahead
  * of the plain form controls in base.css.
  */
 /* Notices in the corner stay clear of the buttons in the bottom bar. */
@@ -902,7 +902,7 @@
   .kv > .wide {
     grid-template-columns: 1fr auto;
   }
-  .kv .table {
+  .kv .table-name {
     grid-column: 1 / -1;
   }
   .qt {

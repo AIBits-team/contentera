@@ -1,0 +1,58 @@
+/*
+ * Classes for the websites people build, on their published pages and inside Studio. They start with
+ * `site:` (`site:text-hero`, `site:phone:px-edge`), so they never mix with the admin's classes.
+ *
+ * A website has its own theme. Page.svelte puts it on `.site` as variables (--accent, --round, --width,
+ * --scale ...), and the values below read them. `inline` copies each value into the class, so `cqw`
+ * measures the container of the element that uses it. Only classes that the renderer uses are written.
+ */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/utilities.css' layer(utilities) prefix(site) source(none);
+@source '../website/{Art,BeforeAfter,Buttons,CompareTable,DataWidget,Page,Player,Popup,Promo,SectionMenu,Slides,Widget}.svelte';
+
+@theme inline prefix(site) {
+  --*: initial;
+
+  --spacing: 0.25rem;
+  /* Space beside the content, and above and below a section */
+  --spacing-edge: clamp(20px, 4cqw, 96px);
+  --spacing-section-sm: clamp(20px, 2.6cqw, 60px);
+  --spacing-section: clamp(40px, 5.5cqw, 140px);
+  --spacing-section-lg: clamp(64px, 9cqw, 220px);
+
+  /* Content is as wide as the theme says, and grows with very wide windows. */
+  --container-content: max(var(--width), min(80cqw, 1840px));
+  --container-prose: 65ch;
+  /* The least width of a card in a grid */
+  --container-card: 215px;
+
+  --text-body: calc(clamp(17px, 13px + 0.25cqw, 20px) * var(--scale));
+  --text-h2: calc(clamp(1.75rem, 1.35rem + 1.7cqw, 3.75rem) * var(--scale));
+  --text-hero: calc(clamp(2.4rem, 1.3rem + 4.4cqw, 6.5rem) * var(--scale));
+
+  --font-display: var(--display);
+  --font-body: var(--body);
+  --font-weight-display: var(--weight);
+
+  --radius-theme: var(--round);
+  --shadow-theme: var(--elevation);
+
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-accent: var(--accent);
+  --color-paper: var(--paper);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--onbrand);
+}
+
+/*
+ * Widths are measured on the website, not on the window, because Studio shows it inside a panel.
+ * Phone is up to 560px, tablet up to 900px. `compact` is both. `wide` starts at 1600px.
+ */
+@custom-variant phone (@container website (max-width: 560px));
+@custom-variant tablet (@container website (min-width: 560.02px) and (max-width: 900px));
+@custom-variant compact (@container website (max-width: 900px));
+@custom-variant wide (@container website (min-width: 1600px));
+/* A phone on its side. Only the window knows its height. */
+@custom-variant short (@media (max-height: 500px) and (orientation: landscape));

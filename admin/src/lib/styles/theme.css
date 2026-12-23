@@ -1,0 +1,142 @@
+/*
+ * The Contentera design system as a Tailwind theme. Every value here becomes a class
+ * (`--color-panel` gives `bg-panel`, `text-panel`, `border-panel`) and a CSS variable.
+ *
+ * Tailwind's own palette and sizes are switched off on purpose: a class that is not in the design
+ * system does not exist. Spacing stays Tailwind's 4px grid, which is also ours (`p-6` is 24px).
+ *
+ * Every colour is a light-dark() pair, so `dark:` variants are not needed. The page follows the system
+ * setting, and `data-theme="light|dark"` on <html> (set by the theme store) pins one. See /kit.
+ */
+@theme static {
+  --*: initial;
+
+  --spacing: 0.25rem;
+  /* Side padding of a page: `px-page` */
+  --spacing-page: clamp(20px, 3vw, 48px);
+
+  /* Screen widths. Below `lg` the sidebar and the Studio rails collapse; `xl` splits the dashboard. */
+  --breakpoint-xs: 540px;
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 800px;
+  --breakpoint-lg: 1000px;
+  --breakpoint-xl: 1080px;
+
+  /* Widths for `max-w-*`: running text, setup screens, page content */
+  --container-prose: 65ch;
+  --container-setup: 1120px;
+  --container-shell: 1280px;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Icons', 'Helvetica Neue', Helvetica, Arial,
+    sans-serif;
+  --font-display:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Icons', 'Helvetica Neue', Helvetica, Arial,
+    sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
+
+  /* Type. Controls use `control`, rows and tables `md`, running text `body`, h3 `card`, h2 `lg`, h1 `xl`. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-control: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-field: 1rem;
+  --text-body: 1.0625rem;
+  --text-card: 1.1875rem;
+  --text-lg: 1.3125rem;
+  --text-xl: clamp(2rem, 3.5vw, 2.75rem);
+  --text-hero: clamp(2rem, 3.35vw, 3.25rem);
+
+  --font-weight-normal: 400;
+  --font-weight-nav: 450;
+  --font-weight-medium: 500;
+  --font-weight-label: 550;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 650;
+
+  --tracking-normal: 0;
+  --tracking-body: -0.012em;
+  --tracking-heading: -0.03em;
+  --tracking-hero: -0.055em;
+
+  --leading-heading: 1.12;
+  --leading-body: 1.47;
+
+  /* Shape: small parts, fields, panels, dialogs, the hero, buttons */
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+  --radius-pill: 980px;
+
+  /* Depth: the selected tab, panels, then dialogs, menus and lifted tiles */
+  --shadow-tab: 0 1px 4px rgb(0 0 0 / 0.13);
+  --shadow-card: 0 2px 10px rgb(0 0 0 / 0.04);
+  --shadow-raised: 0 12px 32px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
+
+  --ease-standard: cubic-bezier(0.28, 0, 0.22, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: var(--ease-standard);
+
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  /* Surfaces: the page, panels on it, a hovered row */
+  --color-page: light-dark(#f5f5f7, #101011);
+  --color-panel: light-dark(#ffffff, #1d1d1f);
+  --color-row: light-dark(#fbfbfd, #28282b);
+  --color-line: light-dark(#d2d2d7, #535356);
+  --color-line-soft: light-dark(#e8e8ed, #363639);
+  --color-scrim: rgb(0 0 0 / 0.4);
+
+  /* Text. `meta` is for decorative glyphs only. */
+  --color-fg: light-dark(#1d1d1f, #f5f5f7);
+  --color-fg-2: light-dark(#424245, #dedee3);
+  --color-muted: light-dark(#6e6e73, #b4b4bb);
+  --color-meta: light-dark(#86868b, #9b9ba4);
+
+  /* The one accent. Fills use `accent`; blue text, icons and focus rings use `link`. */
+  --color-accent: #0071e3;
+  --color-accent-active: #0066cc;
+  --color-on-accent: #ffffff;
+  --color-link: light-dark(#0066cc, #69b6ff);
+  --color-selected: light-dark(#e5f0ff, #183555);
+  --color-icon-accent: light-dark(#0071e3, #2997ff);
+
+  /* The black hero and the navy of Website Studio, the same in both themes */
+  --color-ink: #000000;
+  --color-ink-text: #ffffff;
+  --color-ink-muted: #d2d2d7;
+  --color-ink-chip: #1d1d1f;
+  --color-ink-line: #535356;
+  --color-navy: #07122c;
+  --color-navy-text: #d2ddfa;
+
+  /* Status: `text-ok-fg` on `bg-ok-bg`, always with a word or an icon. */
+  --color-ok: #16a34a;
+  --color-ok-bg: light-dark(#e5f7ec, #143625);
+  --color-ok-fg: light-dark(#146438, #87e5af);
+  --color-warn-bg: light-dark(#fff2dc, #442e1c);
+  --color-warn-fg: light-dark(#854900, #ffcf8a);
+  --color-danger: light-dark(#dc2626, #ff9999);
+  --color-danger-bg: light-dark(#fdecec, #451d1f);
+  --color-danger-fg: light-dark(#b91c1c, #ff9999);
+  --color-info-bg: var(--color-selected);
+  --color-info-fg: var(--color-link);
+
+  /* Charts: one blue family, strongest first. Lines also differ by dash, so colour is never alone. */
+  --color-chart-1: light-dark(#0071e3, #2997ff);
+  --color-chart-2: light-dark(#71b7ff, #85c6ff);
+  --color-chart-3: light-dark(#1740a0, #d7f5ff);
+  --color-chart-4: light-dark(#86868b, #9b9ba4);
+  --color-chart-rest: light-dark(#6e6e73, #b4b4bb);
+  --color-chart-low: light-dark(#bcdcff, #587898);
+  --color-chart-quiet: light-dark(#b9b9c0, #6a6a70);
+  --color-chart-info: var(--color-chart-low);
+  --color-chart-warn: light-dark(#eab308, #ffcf8a);
+  --color-chart-error: light-dark(#dc2626, #ff9999);
+}

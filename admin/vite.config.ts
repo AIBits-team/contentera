@@ -1,5 +1,6 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
@@ -8,6 +9,7 @@ export default defineConfig(({ mode }) => {
   const outDir = loadEnv(mode, '.', 'CONTENTERA_').CONTENTERA_BUILD_DIR || 'build';
   return {
     plugins: [
+      tailwindcss(),
       sveltekit({
         // Static SPA: every route falls back to index.html, rendered client-side.
         adapter: adapter({ pages: outDir, assets: outDir, fallback: 'index.html', strict: false }),
