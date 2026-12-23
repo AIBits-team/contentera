@@ -870,10 +870,12 @@ name = "contentera-connect"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "chrono",
  "contentera-audit",
  "contentera-db",
  "contentera-query",
  "contentera-schema",
+ "serde",
  "serde_json",
  "sqlx",
  "thiserror",

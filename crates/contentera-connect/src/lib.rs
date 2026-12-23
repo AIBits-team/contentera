@@ -15,19 +15,24 @@
 
 mod abilities;
 pub mod activity;
+mod drafts;
 mod postgres;
+pub mod save;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use contentera_audit::AuditError;
+use contentera_audit::{Actor, AuditError, versions::DraftVersion};
 use contentera_db::idempotency::{Claim, MarkError};
-use contentera_query::{Filter, Operation, Output, QueryError, ReadOp, Scope, VarContext};
+use contentera_query::{
+    Filter, ItemKey, Operation, Output, QueryError, ReadOp, Record, Scope, Target, VarContext,
+};
 use contentera_schema::SchemaSnapshot;
+use uuid::Uuid;
 
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
-pub use postgres::{PostgresConnector, check_visible};
+pub use postgres::PostgresConnector;
 
 /// One read with the caller's limits.
 #[derive(Debug, Clone)]
@@ -37,11 +42,12 @@ pub struct ReadRequest {
     pub vars: VarContext,
 }
 
-/// One save: a single create, update or delete with everything that has to
-/// hold for it. Plain data, so that it can travel to another process.
+/// One save with everything that has to hold for it. Plain data, so that it
+/// can travel to another process.
 #[derive(Debug, Clone)]
 pub struct SavePackage {
-    pub op: Operation,
+    pub collection: String,
+    pub write: Write,
     /// The caller's permission. Rows that a create or update wrote must still
     /// match `scope.filter`.
     pub scope: Scope,
@@ -50,11 +56,74 @@ pub struct SavePackage {
     pub references: Vec<VisibleItems>,
     /// A rule every created or updated row must satisfy.
     pub validation: Option<Filter>,
-    /// The entry in the activity log, one per written item.
-    pub activity: ActivityNote,
+    /// Who the activity log names. Every changed item gets an entry.
+    pub by: Author,
     /// The idempotency key's claim (ADR-021): it is marked with the write, and
     /// the save fails when a retry has taken it over.
     pub claim: Option<Claim>,
+}
+
+/// What a save does. An `expected` pending version (`0`: none) that is not
+/// the current one fails with [`SaveError::VersionConflict`]; it is only for
+/// one item. Everything but `Items` needs a collection with a content
+/// workflow (ADR-013).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Write {
+    /// Create, update or delete. In a collection with a content workflow an
+    /// update of a published item becomes its pending version (ADR-017).
+    Items {
+        op: Operation,
+        expected: Option<i64>,
+    },
+    /// Delete the pending version of an item.
+    Discard { key: ItemKey, expected: Option<i64> },
+    Publish {
+        target: Target,
+        expected: Option<i64>,
+    },
+    /// Back to draft, or to the archive.
+    Unpublish { target: Target, archive: bool },
+    /// Set or clear `publish_at` and `unpublish_at`.
+    Schedule { target: Target, patch: Record },
+    /// Publish up to `limit` items that are due at `vars.now`.
+    PublishDue { limit: u32 },
+    /// Unpublish up to `limit` items that are due at `vars.now`.
+    UnpublishDue { limit: u32 },
+}
+
+/// The author of a save, as the activity log keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Author {
+    pub actor: Actor,
+    pub ip: Option<String>,
+    /// The change set the save belongs to, if any.
+    pub change_set: Option<Uuid>,
+}
+
+/// What a save did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Saved {
+    /// The items it changed, with the fields the caller may read. An item
+    /// that got a pending version is shown with it.
+    pub rows: Vec<Record>,
+    /// The pending version that the update of one item saved, or that a
+    /// discard deleted.
+    pub draft_version: Option<i64>,
+}
+
+impl From<Vec<Record>> for Saved {
+    fn from(rows: Vec<Record>) -> Self {
+        Saved {
+            rows,
+            draft_version: None,
+        }
+    }
+}
+
+impl From<Output> for Saved {
+    fn from(out: Output) -> Self {
+        out.rows.into()
+    }
 }
 
 /// Items of `collection` that the caller refers to and must be able to see.
@@ -81,6 +150,19 @@ pub enum SaveError {
     /// The idempotency claim belongs to a retry now.
     #[error("the idempotency key was taken over by a retry")]
     Superseded,
+    #[error("item not found")]
+    NotFound,
+    /// Somebody else saved, published or discarded the pending version.
+    #[error("pending version {expected} was expected, {current} is current")]
+    VersionConflict { expected: i64, current: i64 },
+    /// The pending version no longer fits the collection.
+    #[error("the pending version of {item} cannot be applied: {cause}")]
+    DraftInvalid { item: Uuid, cause: QueryError },
+    /// `publish_at` on a published item without a pending version.
+    #[error("there is nothing to publish")]
+    NothingToPublish,
+    #[error("unpublish_at must be after publish_at")]
+    ScheduleOrder,
     #[error("activity log: {0}")]
     Activity(#[from] AuditError),
     #[error("{0}")]
@@ -126,13 +208,16 @@ pub trait Connector: Send + Sync {
         request: ReadRequest,
     ) -> Result<Output, QueryError>;
 
-    /// Run the package as a whole. The rows are those the write touched, with
-    /// the fields the caller may read.
-    async fn save(
+    /// The pending versions (ADR-017) of the items `ids`.
+    async fn pending(
         &self,
-        schema: &SchemaSnapshot,
-        package: SavePackage,
-    ) -> Result<Output, SaveError>;
+        collection: &str,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError>;
+
+    /// Run the package as a whole.
+    async fn save(&self, schema: &SchemaSnapshot, package: SavePackage)
+    -> Result<Saved, SaveError>;
 }
 
 /// The way to the databases of this server. Today that is the main one.
@@ -159,12 +244,23 @@ impl Connect {
         self.main.read(schema, request).await
     }
 
+    pub async fn pending(
+        &self,
+        collection: &str,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError> {
+        if !self.main.abilities().drafts {
+            return Ok(HashMap::new());
+        }
+        self.main.pending(collection, ids).await
+    }
+
     pub async fn save(
         &self,
         schema: &SchemaSnapshot,
         package: SavePackage,
-    ) -> Result<Output, SaveError> {
-        self.main.abilities().check_save(&package)?;
+    ) -> Result<Saved, SaveError> {
+        self.main.abilities().check_save(schema, &package)?;
         self.main.save(schema, package).await
     }
 }

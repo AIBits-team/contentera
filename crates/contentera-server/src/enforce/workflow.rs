@@ -5,27 +5,15 @@
 //! Everything here is a method of [`Enforcer`] (a child module of
 //! `enforce.rs`, so it shares its private helpers): REST, GraphQL, SOAP, MCP
 //! and change sets reach it through the same functions, and every state change
-//! is an ordinary `UpdateOp` through `contentera-query` inside one transaction
-//! together with its activity and revision rows.
+//! is one [`SavePackage`], saved together with its activity and revision rows.
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use contentera_schema::workflow::{
-    ARCHIVED, DRAFT, PUBLISH_AT, PUBLISHED, PUBLISHED_AT, STATUS, UNPUBLISH_AT,
-};
+use contentera_schema::workflow::{DRAFT, PUBLISH_AT, PUBLISHED, STATUS, UNPUBLISH_AT};
 
 use super::{
-    versions::{Step, Transition, is_versioned, transition},
+    hybrid::{ids_of, keys},
     *,
 };
-
-/// The activity action recorded for a step.
-fn activity_of(op: &WorkflowOp) -> &'static str {
-    match op {
-        WorkflowOp::Publish { .. } => contentera_audit::actions::ITEM_PUBLISH,
-        WorkflowOp::Unpublish { .. } => contentera_audit::actions::ITEM_UNPUBLISH,
-        WorkflowOp::Schedule { .. } => contentera_audit::actions::ITEM_SCHEDULE,
-    }
-}
 
 /// What one scheduler pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -115,7 +103,6 @@ impl Enforcer {
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
-        _op: &WorkflowOp,
         direct: bool,
     ) -> Result<Ctx, ApiError> {
         let cx = self.prepare_with(snapshot, who, collection, Action::Publish)?;
@@ -151,43 +138,9 @@ impl Enforcer {
         collection: &str,
         id: Uuid,
     ) -> Result<(), ApiError> {
-        let cx = self.prepare_workflow(
-            self.schema.snapshot(),
-            who,
-            collection,
-            &WorkflowOp::Publish {
-                expected_draft_version: None,
-            },
-            true,
-        )?;
-        let mut tx = cx.backend.begin().await?;
-        if current_row(&mut tx, &cx, collection, &id.into())
-            .await?
-            .is_empty()
-        {
+        let cx = self.prepare_workflow(self.schema.snapshot(), who, collection, true)?;
+        if current_row(&cx, collection, &id.into()).await?.is_empty() {
             return Err(not_found_item());
-        }
-        tx.commit().await.map_err(db_error)?;
-        Ok(())
-    }
-
-    /// For flex collections (which have no draft versions): rows the step
-    /// would not change stay untouched, and so are not logged.
-    fn with_precondition(cx: &mut Ctx, op: &WorkflowOp) -> Result<(), ApiError> {
-        let precondition = match op {
-            WorkflowOp::Publish { .. } => Some(json!({ (STATUS): { "_neq": PUBLISHED } })),
-            WorkflowOp::Unpublish { .. } => Some(json!({ (STATUS): PUBLISHED })),
-            WorkflowOp::Schedule { .. } => None,
-        };
-        if let Some(p) = precondition {
-            let p = Filter::from_json(&p)?;
-            cx.scope.filter = Some(match cx.scope.filter.take() {
-                Some(f) => Filter::And(vec![f, p]),
-                None => p,
-            });
-        }
-        if matches!(op, WorkflowOp::Publish { .. }) {
-            cx.scope.presets.insert(PUBLISHED_AT.into(), json!("$NOW"));
         }
         Ok(())
     }
@@ -202,52 +155,25 @@ impl Enforcer {
         target: Target,
         op: WorkflowOp,
     ) -> Result<Vec<Record>, ApiError> {
-        let mut cx = self.prepare_workflow(self.schema.snapshot(), who, collection, &op, true)?;
+        let mut cx = self.prepare_workflow(self.schema.snapshot(), who, collection, true)?;
         if let Target::Filter(f) = &target {
             self.relate(who, &mut cx, collection, Some(f))?;
         }
-        let mut tx = cx.backend.begin().await?;
-        // Typed collections: publishing applies a pending draft version,
-        // unpublishing folds it in (ADR-017).
-        if !matches!(op, WorkflowOp::Schedule { .. }) && is_versioned(&cx, collection) {
-            let mut rows = self
-                .workflow_versioned(&mut tx, &cx, who, collection, &target, &op, None)
-                .await?;
-            if rows.is_empty()
-                && let Target::Id(id) = target
-            {
-                // Idempotence: nothing changed, show the item.
-                rows = current_row(&mut tx, &cx, collection, &id).await?;
-            }
-            cx.backend.commit(tx).await?;
-            return Ok(rows);
-        }
-        Self::with_precondition(&mut cx, &op)?;
-        let applied = apply(&mut tx, &cx, who, collection, target.clone(), &op).await?;
-        let mut rows = applied.rows.clone();
-        if let Some(w) = applied.write(who, collection, None, None, &op) {
-            match &cx.backend {
-                Backend::Typed(..) | Backend::Split(..) => {
-                    record_items(&self.audit, &mut tx, w).await?;
-                    cx.backend.commit(tx).await?;
-                }
-                Backend::Flex(..) => {
-                    crate::idempotency::mark_possible(self.audit.pool()).await?;
-                    let mut log = self.audit.pool().begin().await.map_err(db_error)?;
-                    record_items(&self.audit, &mut log, w).await?;
-                    tx.commit().await.map_err(db_error)?;
-                    log.commit().await.map_err(db_error)?;
-                }
-            }
-        } else {
+        let one = match &target {
+            Target::Id(id) => Some(id.clone()),
+            _ => None,
+        };
+        let package = package(&cx, who, collection, step(target, op)?, None);
+        let rows = self
+            .save(&cx.snapshot, &cx.backend, who, package)
+            .await?
+            .rows;
+        match one {
             // Nothing changed. For one item that is idempotence, not an
             // error: return it if the caller may see it.
-            if let Target::Id(id) = target {
-                rows = current_row(&mut tx, &cx, collection, &id).await?;
-            }
-            cx.backend.commit(tx).await?;
+            Some(id) if rows.is_empty() => current_row(&cx, collection, &id).await,
+            _ => Ok(rows),
         }
-        Ok(rows)
     }
 
     /// [`workflow`](Self::workflow) on a transaction owned by the caller
@@ -265,23 +191,14 @@ impl Enforcer {
         op: WorkflowOp,
         change_set: Option<Uuid>,
     ) -> Result<Vec<Record>, ApiError> {
-        let mut cx = self.prepare_workflow(snapshot, who, collection, &op, false)?;
+        let mut cx = self.prepare_workflow(snapshot, who, collection, false)?;
         if let Target::Filter(f) = &target {
             self.relate(who, &mut cx, collection, Some(f))?;
         }
         // Flex and hybrid items on the run's flex side (ADR-023).
         self.in_change_set(&mut cx, collection, stores).await?;
-        if !matches!(op, WorkflowOp::Schedule { .. }) {
-            return self
-                .workflow_versioned(conn, &cx, who, collection, &target, &op, change_set)
-                .await;
-        }
-        Self::with_precondition(&mut cx, &op)?;
-        let applied = apply(&mut *conn, &cx, who, collection, target, &op).await?;
-        if let Some(w) = applied.write(who, collection, change_set, None, &op) {
-            record_items(&self.audit, &mut *conn, w).await?;
-        }
-        Ok(applied.rows)
+        let package = package(&cx, who, collection, step(target, op)?, change_set);
+        Ok(self.save_in(conn, &cx, who, package).await?.rows)
     }
 
     // ---------------------------------------------------------- scheduler
@@ -310,9 +227,21 @@ impl Enforcer {
         for def in snapshot.collections.values().filter(|c| c.has_workflow()) {
             for publish in [true, false] {
                 loop {
-                    let n = self
-                        .claim_and_apply(&snapshot, &def.name, publish, as_of, batch)
-                        .await?;
+                    let applied = self
+                        .apply_due(&snapshot, &def.name, def.is_flex(), publish, as_of, batch)
+                        .await;
+                    let n = match applied {
+                        // The next pass gets to it; the other collections
+                        // do not wait for the flex database.
+                        Err(ApiError::Http {
+                            code: "flex_unavailable",
+                            ..
+                        }) => {
+                            tracing::warn!(collection = %def.name, "schedule postponed: the flex database is unavailable");
+                            0
+                        }
+                        other => other?,
+                    };
                     if publish {
                         run.published += n;
                     } else {
@@ -327,273 +256,106 @@ impl Enforcer {
         Ok(run)
     }
 
-    async fn claim_and_apply(
+    /// Publish (or unpublish) up to `batch` due items of one collection, as
+    /// the system. Returns how many changed.
+    async fn apply_due(
         &self,
         snapshot: &Arc<SchemaSnapshot>,
         collection: &str,
+        flex: bool,
         publish: bool,
         as_of: DateTime<Utc>,
         batch: u32,
     ) -> Result<u64, ApiError> {
-        let def = snapshot
-            .collection(collection)
-            .ok_or_else(|| ApiError::internal("scheduled collection vanished"))?;
-        if def.is_flex() {
-            return self
-                .claim_flex(snapshot, collection, publish, as_of, batch)
-                .await;
-        }
-        let quote = contentera_schema::ident::quote_ident;
-        // Identifiers come from the validated registry, values are bound.
-        // Publishing claims drafts that are due and published items whose
-        // pending draft version is due (ADR-017); unpublishing claims
-        // published items.
-        let sql = if publish {
-            format!(
-                "SELECT t.\"id\" FROM {t} t WHERE t.{d} <= $2::timestamptz AND \
-                 (t.{s} = $1 OR (t.{s} = '{published}' AND EXISTS ( \
-                    SELECT 1 FROM ochna_item_drafts v \
-                    WHERE v.collection = $4 AND v.item_key = t.\"id\"))) \
-                 ORDER BY t.{d}, t.\"id\" LIMIT $3 FOR UPDATE OF t SKIP LOCKED",
-                t = quote(&def.table_name()),
-                s = quote(STATUS),
-                d = quote(PUBLISH_AT),
-                published = PUBLISHED,
-            )
-        } else {
-            format!(
-                "SELECT t.\"id\" FROM {t} t WHERE t.{s} = $1 AND t.{d} <= $2::timestamptz AND $4::text IS NOT NULL \
-                 ORDER BY t.{d}, t.\"id\" LIMIT $3 FOR UPDATE OF t SKIP LOCKED",
-                t = quote(&def.table_name()),
-                s = quote(STATUS),
-                d = quote(UNPUBLISH_AT),
-            )
-        };
-        let status = if publish { DRAFT } else { PUBLISHED };
-        let mut tx = self.schema.pool().begin().await.map_err(db_error)?;
-        let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-            .bind(status)
-            .bind(as_of.to_rfc3339_opts(SecondsFormat::Micros, true))
-            .bind(i64::from(batch))
-            .bind(collection)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        if ids.is_empty() {
-            return Ok(0);
-        }
+        let backend = self.backend(snapshot, collection)?;
         let mut vars = VarContext::anonymous();
         vars.now = as_of;
-        let who = Accountability::anonymous();
-        let backend = self.backend(snapshot, collection)?;
-        let t = Transition {
-            snapshot,
-            backend: &backend,
-            audit: &self.audit,
+        let write = if flex {
+            // The due items are read from the flex side, then locked and
+            // checked again by the save.
+            let due = due_in_flex(&backend, snapshot, collection, publish, &vars, batch).await?;
+            if due.is_empty() {
+                return Ok(0);
+            }
+            let target = keys(&due);
+            if publish {
+                Write::Publish {
+                    target,
+                    expected: None,
+                }
+            } else {
+                Write::Unpublish {
+                    target,
+                    archive: false,
+                }
+            }
+        } else if publish {
+            Write::PublishDue { limit: batch }
+        } else {
+            Write::UnpublishDue { limit: batch }
+        };
+        let package = SavePackage {
+            collection: collection.to_string(),
+            write,
             scope: Scope::unrestricted(),
             vars,
-            who: &who,
-            actor: Some(Actor::system()),
-            change_set: None,
+            references: Vec::new(),
+            validation: None,
+            by: Author {
+                actor: Actor::system(),
+                ip: None,
+                change_set: None,
+            },
+            claim: None,
         };
-        let step = if publish {
-            Step::Publish
-        } else {
-            Step::Unpublish { archive: false }
-        };
-        let rows = transition(&mut tx, &t, collection, &ids, step, None).await?;
-        backend.commit(tx).await?;
-        Ok(rows.len() as u64)
-    }
-
-    /// [`claim_and_apply`](Self::claim_and_apply) for a flex collection: the
-    /// due items are read from the flex side, then locked and re-checked by
-    /// the transition (an item another node handled meanwhile is skipped).
-    async fn claim_flex(
-        &self,
-        snapshot: &Arc<SchemaSnapshot>,
-        collection: &str,
-        publish: bool,
-        as_of: DateTime<Utc>,
-        batch: u32,
-    ) -> Result<u64, ApiError> {
-        let at = as_of.to_rfc3339_opts(SecondsFormat::Micros, true);
-        let (filter, by) = if publish {
-            (
-                json!({ (PUBLISH_AT): { "_lte": at }, (STATUS): { "_in": [DRAFT, PUBLISHED] } }),
-                PUBLISH_AT,
-            )
-        } else {
-            (
-                json!({ (UNPUBLISH_AT): { "_lte": at }, (STATUS): PUBLISHED }),
-                UNPUBLISH_AT,
-            )
-        };
-        let backend = self.backend(snapshot, collection)?;
-        let mut op = ReadOp::new(collection);
-        op.fields = Some(vec![FieldSelector::field("id")]);
-        op.filter = Some(Filter::from_json(&filter)?);
-        op.sort = vec![contentera_query::SortSpec::asc(by)];
-        op.limit = batch;
-        let found = backend
-            .read(snapshot, op, Scope::unrestricted(), {
-                let mut v = VarContext::anonymous();
-                v.now = as_of;
-                v
-            })
-            .await
-            .map_err(ApiError::Query)?;
-        let ids = row_ids(&found.rows)?;
-        if ids.is_empty() {
-            return Ok(0);
-        }
-        let mut vars = VarContext::anonymous();
-        vars.now = as_of;
         let who = Accountability::anonymous();
-        let t = Transition {
-            snapshot,
-            backend: &backend,
-            audit: &self.audit,
-            scope: Scope::unrestricted(),
-            vars,
-            who: &who,
-            actor: Some(Actor::system()),
-            change_set: None,
-        };
-        let step = if publish {
-            Step::Publish
-        } else {
-            Step::Unpublish { archive: false }
-        };
-        let mut tx = backend.begin().await?;
-        let rows = transition(&mut tx, &t, collection, &ids, step, None).await?;
-        backend.commit(tx).await?;
-        Ok(rows.len() as u64)
+        let saved = self.save(snapshot, &backend, &who, package).await?;
+        Ok(saved.rows.len() as u64)
     }
 }
 
-/// A workflow write that changed something, with what the log needs.
-struct Applied {
-    rows: Vec<Record>,
-    ids: Vec<Uuid>,
-    touched: Vec<String>,
-    full: HashMap<String, Record>,
-}
-
-impl Applied {
-    /// The log entry for the step; `None` when nothing changed.
-    fn write<'a>(
-        &'a self,
-        who: &'a Accountability,
-        collection: &'a str,
-        change_set: Option<Uuid>,
-        actor: Option<Actor>,
-        op: &WorkflowOp,
-    ) -> Option<ItemWrite<'a>> {
-        if self.ids.is_empty() {
-            return None;
-        }
-        Some(ItemWrite {
-            who,
-            collection,
-            action: Action::Update,
-            ids: &self.ids,
-            touched: self.touched.clone(),
-            full: self.full.clone(),
-            change_set,
-            actor,
-            workflow: Some(activity_of(op)),
-            before: HashMap::new(),
-            extra: HashMap::new(),
-        })
-    }
-}
-
-/// Run `op` on `target` on the caller's transaction: the `UpdateOp` itself
-/// and, for a schedule, the checks that need the written row.
-async fn apply(
-    conn: &mut PgConnection,
-    cx: &Ctx,
-    who: &Accountability,
+/// The items of a flex collection whose schedule is due at `vars.now`.
+async fn due_in_flex(
+    backend: &Backend,
+    snapshot: &SchemaSnapshot,
     collection: &str,
-    target: Target,
-    op: &WorkflowOp,
-) -> Result<Applied, ApiError> {
-    let patch = patch_of(op)?;
-    let mut touched: Vec<String> = patch.keys().cloned().collect();
-    touched.extend(cx.scope.presets.keys().cloned());
-    touched.sort();
-    touched.dedup();
-    let out = cx
-        .backend
-        .run_in(
-            &mut *conn,
-            &cx.snapshot,
-            Operation::Update(UpdateOp {
-                collection: collection.to_string(),
-                target,
-                patch,
-            }),
-            cx.scope.clone(),
-            cx.vars.clone(),
-        )
-        .await
-        .map_err(|e| map_query(who, e))?;
-    if out.rows.is_empty() {
-        return Ok(Applied {
-            rows: out.rows,
-            ids: Vec::new(),
-            touched,
-            full: HashMap::new(),
-        });
-    }
-    let ids = row_ids(&out.rows)?;
-    let full = full_rows(
-        &cx.backend,
-        &mut *conn,
-        &cx.snapshot,
-        &cx.vars,
-        collection,
-        &ids,
-    )
-    .await
-    .map_err(|e| map_query(who, e))?;
-    if matches!(op, WorkflowOp::Schedule { .. }) {
-        // Only typed collections are scheduled (checked by the caller).
-        let drafts = contentera_audit::versions::get_drafts(conn, collection, &ids)
-            .await
-            .map_err(crate::audit::audit_error)?;
-        for (key, row) in &full {
-            let has_draft = Uuid::parse_str(key)
-                .ok()
-                .is_some_and(|id| drafts.contains_key(&id));
-            check_schedule(row, has_draft)?;
-        }
-    }
-    Ok(Applied {
-        rows: out.rows,
-        ids,
-        touched,
-        full,
-    })
+    publish: bool,
+    vars: &VarContext,
+    batch: u32,
+) -> Result<Vec<Uuid>, ApiError> {
+    let at = vars.now.to_rfc3339_opts(SecondsFormat::Micros, true);
+    let (due, status) = if publish {
+        (PUBLISH_AT, json!([DRAFT, PUBLISHED]))
+    } else {
+        (UNPUBLISH_AT, json!([PUBLISHED]))
+    };
+    let filter = json!({ (due): { "_lte": at }, (STATUS): { "_in": status } });
+    let mut op = ReadOp::new(collection);
+    op.fields = Some(vec![FieldSelector::field("id")]);
+    op.filter = Some(Filter::from_json(&filter)?);
+    op.sort = vec![SortSpec::asc(due)];
+    op.limit = batch;
+    let found = backend
+        .read(snapshot, op, Scope::unrestricted(), vars.clone())
+        .await?;
+    Ok(ids_of(&found.rows))
 }
 
-/// The patch of a step (validated: schedule times are RFC 3339 and future).
-fn patch_of(op: &WorkflowOp) -> Result<Record, ApiError> {
-    let mut patch = Record::new();
-    match op {
-        WorkflowOp::Publish { .. } => {
-            patch.insert(STATUS.into(), json!(PUBLISHED));
-            // A pending schedule is consumed by publishing now.
-            patch.insert(PUBLISH_AT.into(), Value::Null);
+/// `op` on `target`, checked: a pending version is expected of one item only,
+/// and schedule times are RFC 3339 and lie in the future.
+fn step(target: Target, op: WorkflowOp) -> Result<Write, ApiError> {
+    Ok(match op {
+        WorkflowOp::Publish {
+            expected_draft_version: expected,
+        } => {
+            if expected.is_some() && !matches!(target, Target::Id(_)) {
+                return Err(ApiError::invalid_operation(
+                    "expected_draft_version applies to publishing one item",
+                ));
+            }
+            Write::Publish { target, expected }
         }
-        WorkflowOp::Unpublish { archive } => {
-            patch.insert(
-                STATUS.into(),
-                json!(if *archive { ARCHIVED } else { DRAFT }),
-            );
-            patch.insert(UNPUBLISH_AT.into(), Value::Null);
-        }
+        WorkflowOp::Unpublish { archive } => Write::Unpublish { target, archive },
         WorkflowOp::Schedule {
             publish_at,
             unpublish_at,
@@ -603,24 +365,21 @@ fn patch_of(op: &WorkflowOp) -> Result<Record, ApiError> {
                     "nothing to schedule: give publish_at and/or unpublish_at (null clears one)",
                 ));
             }
+            let mut patch = Record::new();
             for (field, v) in [(PUBLISH_AT, publish_at), (UNPUBLISH_AT, unpublish_at)] {
-                match v {
-                    None => {}
-                    Some(None) => {
-                        patch.insert(field.into(), Value::Null);
-                    }
+                let at = match v {
+                    None => continue,
+                    Some(None) => Value::Null,
                     Some(Some(t)) => {
-                        let at = parse_future(field, t)?;
-                        patch.insert(
-                            field.into(),
-                            json!(at.to_rfc3339_opts(SecondsFormat::Micros, true)),
-                        );
+                        let at = parse_future(field, &t)?;
+                        json!(at.to_rfc3339_opts(SecondsFormat::Micros, true))
                     }
-                }
+                };
+                patch.insert(field.into(), at);
             }
+            Write::Schedule { target, patch }
         }
-    }
-    Ok(patch)
+    })
 }
 
 fn parse_future(field: &str, raw: &str) -> Result<DateTime<Utc>, ApiError> {
@@ -641,60 +400,14 @@ fn parse_future(field: &str, raw: &str) -> Result<DateTime<Utc>, ApiError> {
     Ok(at)
 }
 
-/// What a schedule has to satisfy once the row is written: consistent with
-/// the item's status and ordered.
-fn check_schedule(row: &Record, has_draft: bool) -> Result<(), ApiError> {
-    let status = row.get(STATUS).and_then(Value::as_str);
-    let at = |f: &str| {
-        row.get(f)
-            .and_then(Value::as_str)
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-    };
-    let (publish_at, unpublish_at) = (at(PUBLISH_AT), at(UNPUBLISH_AT));
-    // A published item has something to publish only while it has a
-    // pending draft version (ADR-017).
-    if publish_at.is_some() && status == Some(PUBLISHED) && !has_draft {
-        return Err(ApiError::http(
-            StatusCode::CONFLICT,
-            "invalid_state",
-            "an item that is already published has nothing to publish: save a draft version of it first (update it), or schedule only its unpublish_at",
-        ));
-    }
-    if let (Some(p), Some(u)) = (publish_at, unpublish_at)
-        && u <= p
-    {
-        return Err(ApiError::invalid_value(
-            UNPUBLISH_AT,
-            "unpublish_at must be after publish_at",
-        ));
-    }
-    Ok(())
-}
-
 /// The item as the caller may see it, for an idempotent no-op.
-async fn current_row(
-    conn: &mut PgConnection,
-    cx: &Ctx,
-    collection: &str,
-    id: &ItemKey,
-) -> Result<Vec<Record>, ApiError> {
+async fn current_row(cx: &Ctx, collection: &str, id: &ItemKey) -> Result<Vec<Record>, ApiError> {
     let mut op = ReadOp::new(collection);
     op.filter = Some(Filter::from_json(&json!({ "id": id }))?);
     op.limit = 1;
-    // The permission's own row filter, without the step's precondition.
-    let mut scope = cx.scope.clone();
-    scope.filter = cx.perm.filter.as_ref().map(Filter::from_json).transpose()?;
-    let rows = cx
+    let found = cx
         .backend
-        .run_in(
-            conn,
-            &cx.snapshot,
-            Operation::Read(op),
-            scope,
-            cx.vars.clone(),
-        )
-        .await
-        .map_err(ApiError::Query)?
-        .rows;
-    Ok(rows)
+        .read(&cx.snapshot, op, cx.scope.clone(), cx.vars.clone())
+        .await?;
+    Ok(found.rows)
 }

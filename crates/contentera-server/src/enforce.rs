@@ -9,36 +9,36 @@
 //! talk to `contentera-query` directly.
 //!
 //! Each collection has a storage backend chosen by its mode: typed collections
-//! are read and saved through Database Connect (`contentera_connect`, ADR-036;
-//! drafts and change sets still use the main pool), flex collections through
-//! `contentera_flex::FlexStore` on the flex pool. Both take the same [`Operation`],
-//! [`Scope`] and [`VarContext`] and return the same [`Output`] and
-//! [`QueryError`] codes, so everything else here (permission resolution, the
-//! post-write checks, error mapping) is shared and identical for both.
+//! are read and saved through Database Connect (`contentera_connect`, ADR-036),
+//! flex collections through `contentera_flex::FlexStore` on the flex pool. Every
+//! write is a [`SavePackage`]. Database Connect runs it for typed collections;
+//! collections with a flex part, and change sets, bring their own transaction
+//! and run the same code ([`save::apply`]) on it, so the checks, drafts and
+//! activity entries are the same for all.
 
 use std::{collections::HashMap, sync::Arc};
 
+use async_trait::async_trait;
 use axum::http::StatusCode;
-use contentera_audit::{Actor, AuditService};
+use contentera_audit::{Actor, AuditService, actions};
 use contentera_auth::{Accountability, Action, AuthService, PolicySnapshot, ResolvedPermission};
 use contentera_changeset::{NoStores, Stores};
 use contentera_connect::{
-    ActivityNote, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, VisibleItems,
+    ActivityNote, Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved,
+    VisibleItems, Write,
+    save::{self, ItemStore, Tables},
 };
 use contentera_flex::FlexStore;
 use contentera_query::{
     CreateOp, DeleteOp, FieldSelector, Filter, ItemKey, Operation, Output, QueryError, ReadOp,
     Record, Scope, SortSpec, Target, UpdateOp, VarContext,
 };
-use contentera_schema::{CollectionMode, SchemaService, SchemaSnapshot};
+use contentera_schema::{CollectionDef, CollectionMode, SchemaService, SchemaSnapshot};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{
-    audit::{ItemWrite, item_action, record_items},
-    error::ApiError,
-};
+use crate::error::ApiError;
 
 mod hybrid;
 mod versions;
@@ -47,7 +47,6 @@ mod workflow;
 pub use hybrid::{ChangeSetSide, MAX_ID_SET as HYBRID_MAX_ID_SET, testing as hybrid_testing};
 
 pub use contentera_query::{ItemVersion, WorkflowOp};
-pub use versions::Updated;
 pub use workflow::{MAX_SCHEDULE_BATCH, ScheduleRun};
 
 /// System columns a client may never set.
@@ -80,9 +79,8 @@ pub struct Enforcer {
 /// Where a collection's items live.
 #[derive(Clone)]
 enum Backend {
-    /// Database Connect, and the pool for the writes that still run their own
-    /// transaction: drafts and change sets.
-    Typed(Connect, PgPool),
+    /// Database Connect.
+    Typed(Connect),
     /// The flex store, and what replaying the collection's pending redo
     /// rows needs (a change set's write whose flex commit was lost).
     Flex(FlexStore, Arc<Repair>),
@@ -103,7 +101,10 @@ impl Backend {
         // Committed writes whose flex part is still pending are replayed
         // before anything else writes the collection.
         let pool = match self {
-            Backend::Typed(_, p) => p,
+            // Database Connect runs its own transactions.
+            Backend::Typed(_) => {
+                return Err(ApiError::internal("a typed collection is saved by package"));
+            }
             Backend::Flex(f, r) => {
                 self.repair(&r.main, f, &r.snapshot, &r.collection).await?;
                 f.pool()
@@ -145,7 +146,7 @@ impl Backend {
         let f = match self {
             Backend::Flex(f, _) => f,
             Backend::Split(s, _) => &s.flex,
-            Backend::Typed(..) => return,
+            Backend::Typed(_) => return,
         };
         if contentera_db::is_unavailable(e) {
             f.set_available(false);
@@ -161,18 +162,6 @@ impl Backend {
         }
     }
 
-    /// Run a savepoint statement on the request's transaction(s).
-    async fn savepoint_sql(&self, conn: &mut PgConnection, sql: &str) -> Result<(), ApiError> {
-        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
-            .execute(&mut *conn)
-            .await
-            .map_err(db_error)?;
-        if let Backend::Split(s, _) = self {
-            s.side_sql(sql).await?;
-        }
-        Ok(())
-    }
-
     /// Read in its own statement(s).
     async fn read(
         &self,
@@ -182,7 +171,7 @@ impl Backend {
         vars: VarContext,
     ) -> Result<Output, QueryError> {
         match self {
-            Backend::Typed(connect, _) => {
+            Backend::Typed(connect) => {
                 connect
                     .read(snapshot, ReadRequest { op, scope, vars })
                     .await
@@ -203,8 +192,12 @@ impl Backend {
             }
         }
     }
+}
 
-    /// Run `op` on the caller's connection or transaction.
+/// For the saves that run on a transaction of ours: collections with a flex
+/// part, and change sets.
+#[async_trait]
+impl ItemStore for Backend {
     async fn run_in(
         &self,
         conn: &mut PgConnection,
@@ -214,9 +207,7 @@ impl Backend {
         vars: VarContext,
     ) -> Result<Output, QueryError> {
         match self {
-            Backend::Typed(..) => {
-                contentera_query::execute_in(conn, snapshot, op, scope, vars).await
-            }
+            Backend::Typed(_) => Tables.run_in(conn, snapshot, op, scope, vars).await,
             Backend::Flex(flex, _) => flex.execute_in(conn, op, scope, vars).await,
             Backend::Split(s, _) => {
                 let r = s.run_in(conn, snapshot, op, scope, vars).await;
@@ -225,6 +216,27 @@ impl Backend {
                 }
                 r
             }
+        }
+    }
+
+    async fn savepoint(&self, conn: &mut PgConnection, sql: &str) -> Result<(), QueryError> {
+        Tables.savepoint(conn, sql).await?;
+        match self {
+            Backend::Split(s, _) => s.side_sql(sql).await,
+            _ => Ok(()),
+        }
+    }
+
+    async fn lock(
+        &self,
+        conn: &mut PgConnection,
+        def: &CollectionDef,
+        ids: &[Uuid],
+    ) -> Result<Vec<(Uuid, String)>, QueryError> {
+        match self {
+            // A flex collection's items are entities in the flex database.
+            Backend::Split(s, _) if !s.hybrid => s.lock_entities(ids).await,
+            _ => Tables.lock(conn, def, ids).await,
         }
     }
 }
@@ -435,7 +447,6 @@ impl Enforcer {
         Ok(self
             .write(who, collection, Action::Create, op, None)
             .await?
-            .0
             .rows)
     }
 
@@ -465,20 +476,15 @@ impl Enforcer {
         target: Target,
         patch: Record,
         expected_draft_version: Option<i64>,
-    ) -> Result<Updated, ApiError> {
+    ) -> Result<Saved, ApiError> {
         reject_reserved(&patch)?;
         let op = Operation::Update(UpdateOp {
             collection: collection.to_string(),
             target,
             patch,
         });
-        let (out, draft_version) = self
-            .write(who, collection, Action::Update, op, expected_draft_version)
-            .await?;
-        Ok(Updated {
-            rows: out.rows,
-            draft_version,
-        })
+        self.write(who, collection, Action::Update, op, expected_draft_version)
+            .await
     }
 
     pub async fn delete(
@@ -494,11 +500,11 @@ impl Enforcer {
         Ok(self
             .write(who, collection, Action::Delete, op, None)
             .await?
-            .0
             .rows)
     }
 
-    /// Run a write in one transaction together with its post-write checks.
+    /// Run a write together with its post-write checks and its activity
+    /// entries, all or nothing.
     async fn write(
         &self,
         who: &Accountability,
@@ -506,146 +512,106 @@ impl Enforcer {
         action: Action,
         op: Operation,
         expected_draft_version: Option<i64>,
-    ) -> Result<(Output, Option<i64>), ApiError> {
+    ) -> Result<Saved, ApiError> {
         let mut cx = self.prepare(who, collection, action)?;
         self.relate(who, &mut cx, collection, target_filter(&op))?;
-        if versions::is_versioned(&cx, collection)
-            && matches!(action, Action::Update | Action::Delete)
-        {
-            let mut tx = cx.backend.begin().await?;
-            self.check_references(&mut tx, &cx, who, &op).await?;
-            let r = self
-                .write_versioned(
-                    &mut tx,
-                    &cx,
-                    who,
-                    collection,
-                    action,
-                    op,
-                    expected_draft_version,
-                    None,
-                )
-                .await?;
-            cx.backend.commit(tx).await?;
-            return Ok(r);
-        }
         if expected_draft_version.is_some() {
-            return Err(ApiError::invalid_operation(format!(
-                "'{collection}' has no draft versions: expected_draft_version does not apply"
-            )));
-        }
-        if let Backend::Typed(connect, _) = &cx.backend {
-            let connect = connect.clone();
-            let out = self.save(connect, cx, who, action, op).await?;
-            return Ok((out, None));
-        }
-        let touched = touched(&op, &cx.scope);
-        let mut tx = cx.backend.begin().await?;
-        self.check_references(&mut tx, &cx, who, &op).await?;
-        let out = run_write(&mut tx, &cx, who, collection, action, op).await?;
-        if out.rows.is_empty() {
-            cx.backend.commit(tx).await?;
-            return Ok((out, None));
-        }
-        // Record the write in the activity log (ADR-009). The full rows are
-        // read on the write's own transaction (they include what the caller
-        // may not read).
-        let ids = row_ids(&out.rows)?;
-        let full = if action == Action::Delete {
-            HashMap::new()
-        } else {
-            full_rows(
-                &cx.backend,
-                &mut tx,
-                &cx.snapshot,
-                &cx.vars,
-                collection,
-                &ids,
-            )
-            .await
-            .map_err(|e| map_query(who, e))?
-        };
-        let w = ItemWrite {
-            who,
-            collection,
-            action,
-            ids: &ids,
-            touched,
-            full,
-            change_set: None,
-            actor: None,
-            workflow: None,
-            before: HashMap::new(),
-            extra: HashMap::new(),
-        };
-        match &cx.backend {
-            // The main part commits with the log, in one transaction.
-            Backend::Typed(..) | Backend::Split(..) => {
-                record_items(&self.audit, &mut tx, w).await?;
-                // Dropping `tx` on any error above rolls everything back.
-                cx.backend.commit(tx).await?;
+            if !has_workflow(&cx.snapshot, collection) {
+                return Err(ApiError::invalid_operation(format!(
+                    "'{collection}' has no draft versions: expected_draft_version does not apply"
+                )));
             }
+            if !matches!(&op, Operation::Update(u) if matches!(u.target, Target::Id(_))) {
+                return Err(ApiError::invalid_operation(
+                    "expected_draft_version applies to updating one item",
+                ));
+            }
+        }
+        let package = self.items(&cx, who, op, expected_draft_version, None)?;
+        self.save(&cx.snapshot, &cx.backend, who, package).await
+    }
+
+    /// The package of a create, update or delete.
+    fn items(
+        &self,
+        cx: &Ctx,
+        who: &Accountability,
+        mut op: Operation,
+        expected: Option<i64>,
+        change_set: Option<Uuid>,
+    ) -> Result<SavePackage, ApiError> {
+        let references = self.references(cx, who, &op)?;
+        reject_managed(&cx.snapshot, &op)?;
+        default_status(&cx.snapshot, &mut op);
+        let collection = op.collection().to_string();
+        let write = Write::Items { op, expected };
+        Ok(SavePackage {
+            references,
+            validation: validation(&cx.perm)?,
+            ..package(cx, who, &collection, write, change_set)
+        })
+    }
+
+    /// Run a package in a transaction of its own.
+    async fn save(
+        &self,
+        snapshot: &SchemaSnapshot,
+        backend: &Backend,
+        who: &Accountability,
+        p: SavePackage,
+    ) -> Result<Saved, ApiError> {
+        let collection = p.collection.clone();
+        let refused = |e| save_error(who, &collection, e);
+        if let Backend::Typed(connect) = backend {
+            return connect.save(snapshot, p).await.map_err(refused);
+        }
+        // Dropping `tx` on any error rolls everything back.
+        let mut tx = backend.begin().await?;
+        let (saved, entries) = save::apply(backend, &mut tx, snapshot, &p)
+            .await
+            .map_err(refused)?;
+        let claim = p.claim.as_ref();
+        if matches!(backend, Backend::Flex(..)) && !entries.is_empty() {
             // Flex items live in another database. The log rows are written
             // (uncommitted) first, the flex write commits, then the log: a
             // failed or rolled-back write leaves no log; only a lost
-            // connection between the two commits can lose a log entry.
-            Backend::Flex(..) => {
-                // A keyed request: the flex commit cannot carry the
-                // marker, so it is set (committed) before (ADR-021).
-                crate::idempotency::mark_possible(self.audit.pool()).await?;
-                let mut log = self.audit.pool().begin().await.map_err(db_error)?;
-                record_items(&self.audit, &mut log, w).await?;
-                tx.commit().await.map_err(db_error)?;
-                log.commit().await.map_err(db_error)?;
-            }
+            // connection between the two commits can lose a log entry. The
+            // flex commit cannot carry a keyed request's marker, so it is set
+            // (committed) before (ADR-021).
+            crate::idempotency::mark_possible(self.audit.pool()).await?;
+            let mut log = self.audit.pool().begin().await.map_err(db_error)?;
+            save::record(&self.audit, &mut log, claim, entries)
+                .await
+                .map_err(refused)?;
+            tx.commit().await.map_err(db_error)?;
+            log.commit().await.map_err(db_error)?;
+        } else {
+            // The main part commits with the log, in one transaction.
+            save::record(&self.audit, &mut tx, claim, entries)
+                .await
+                .map_err(refused)?;
+            backend.commit(tx).await?;
         }
-        Ok((out, None))
+        Ok(saved)
     }
 
-    /// A plain write of a typed collection, as one package for Database
-    /// Connect.
-    async fn save(
+    /// Run a package on a change set's transaction, with its activity
+    /// entries. Nothing is committed here.
+    async fn save_in(
         &self,
-        connect: Connect,
-        cx: Ctx,
+        conn: &mut PgConnection,
+        cx: &Ctx,
         who: &Accountability,
-        action: Action,
-        mut op: Operation,
-    ) -> Result<Output, ApiError> {
-        let references = self.references(&cx, who, &op)?;
-        reject_managed(&cx.snapshot, &op)?;
-        default_status(&cx.snapshot, &mut op);
-        let package = SavePackage {
-            references,
-            validation: validation(&cx.perm)?,
-            activity: ActivityNote {
-                actor: Actor::from_accountability(who),
-                ip: who.ip.clone(),
-                collection: op.collection().to_string(),
-                action: item_action(action)
-                    .ok_or_else(|| ApiError::internal(format!("{action} is not a write")))?,
-                touched: touched(&op, &cx.scope),
-                change_set: None,
-                before: HashMap::new(),
-                extra: HashMap::new(),
-            },
-            claim: contentera_db::idempotency::current(),
-            op,
-            scope: cx.scope,
-            vars: cx.vars,
-        };
-        connect
-            .save(&cx.snapshot, package)
+        p: SavePackage,
+    ) -> Result<Saved, ApiError> {
+        let refused = |e| save_error(who, &p.collection, e);
+        let (saved, entries) = save::apply(&cx.backend, conn, &cx.snapshot, &p)
             .await
-            .map_err(|e| match e {
-                SaveError::Query(q) => map_query(who, q),
-                SaveError::OutsideScope => outside_scope(),
-                SaveError::ValidationFailed { rows } => validation_failed(rows),
-                SaveError::Superseded => crate::idempotency::superseded(),
-                e @ (SaveError::Activity(_) | SaveError::Internal(_)) => {
-                    ApiError::internal(e.to_string())
-                }
-            })
+            .map_err(refused)?;
+        save::record(&self.audit, conn, p.claim.as_ref(), entries)
+            .await
+            .map_err(refused)?;
+        Ok(saved)
     }
 
     /// Run a write and its post-write checks on a transaction owned by the
@@ -668,23 +634,12 @@ impl Enforcer {
         action: Action,
         op: Operation,
         change_set: Option<Uuid>,
-    ) -> Result<Output, ApiError> {
+    ) -> Result<Saved, ApiError> {
         let mut cx = self.prepare_with(snapshot, who, collection, action)?;
         self.relate(who, &mut cx, collection, target_filter(&op))?;
         self.in_change_set(&mut cx, collection, stores).await?;
-        self.check_references(&mut *conn, &cx, who, &op).await?;
-        // Updates of published items of a workflow collection become draft
-        // versions here too (ADR-017).
-        if versions::is_versioned(&cx, collection)
-            && matches!(action, Action::Update | Action::Delete)
-        {
-            return Ok(self
-                .write_versioned(conn, &cx, who, collection, action, op, None, change_set)
-                .await?
-                .0);
-        }
-        self.write_logged(conn, &cx, who, collection, action, op, change_set)
-            .await
+        let package = self.items(&cx, who, op, None, change_set)?;
+        self.save_in(conn, &cx, who, package).await
     }
 
     /// The stores a change set run writes besides its transaction: the flex
@@ -706,7 +661,7 @@ impl Enforcer {
         stores: &dyn Stores,
     ) -> Result<(), ApiError> {
         let (main, flex) = match &cx.backend {
-            Backend::Typed(..) => return Ok(()),
+            Backend::Typed(_) => return Ok(()),
             Backend::Flex(f, _) => (self.schema.pool().clone(), f.clone()),
             Backend::Split(s, _) => (s.main.clone(), s.flex.clone()),
         };
@@ -892,83 +847,29 @@ impl Enforcer {
                     .map_err(|e| map_query(who, e))?;
             }
         }
+        let refused = |e| save_error(who, collection, e);
         let ids = [id];
-        let full = full_rows(
-            &cx.backend,
-            &mut *conn,
-            &cx.snapshot,
-            &cx.vars,
-            collection,
-            &ids,
-        )
-        .await
-        .map_err(|e| map_query(who, e))?;
-        let w = ItemWrite {
-            who,
-            collection,
-            action: Action::Create,
-            ids: &ids,
-            touched: Vec::new(),
-            full,
-            change_set,
-            actor: None,
-            workflow: None,
-            before: HashMap::new(),
-            extra: HashMap::from([(id.to_string(), json!({ "restored": true }))]),
-        };
-        record_items(&self.audit, &mut *conn, w).await
-    }
-
-    /// A write with its post-write checks and its activity entry and
-    /// revision, on the caller's transaction (typed collections).
-    #[allow(clippy::too_many_arguments)]
-    async fn write_logged(
-        &self,
-        conn: &mut PgConnection,
-        cx: &Ctx,
-        who: &Accountability,
-        collection: &str,
-        action: Action,
-        op: Operation,
-        change_set: Option<Uuid>,
-    ) -> Result<Output, ApiError> {
-        let touched = touched(&op, &cx.scope);
-        let out = run_write(&mut *conn, cx, who, collection, action, op).await?;
-        if out.rows.is_empty() {
-            return Ok(out);
-        }
-        // Record the write in the activity log (ADR-009) on the caller's
-        // transaction, so it commits or rolls back with the change set.
-        let ids = row_ids(&out.rows)?;
-        let full = if action == Action::Delete {
-            HashMap::new()
-        } else {
-            full_rows(
-                &cx.backend,
-                &mut *conn,
-                &cx.snapshot,
-                &cx.vars,
-                collection,
-                &ids,
-            )
+        let full = save::full_rows(&cx.backend, conn, &snapshot, collection, &ids, &cx.vars)
             .await
-            .map_err(|e| map_query(who, e))?
-        };
-        let w = ItemWrite {
-            who,
-            collection,
-            action,
-            ids: &ids,
-            touched,
+            .map_err(|e| refused(e.into()))?;
+        let entry = save::Entry {
+            note: ActivityNote {
+                actor: Actor::from_accountability(who),
+                ip: who.ip.clone(),
+                collection: collection.to_string(),
+                action: actions::ITEM_CREATE,
+                touched: Vec::new(),
+                change_set,
+                before: HashMap::new(),
+                extra: HashMap::from([(id.to_string(), json!({ "restored": true }))]),
+            },
+            keys: vec![id.to_string()],
             full,
-            change_set,
-            actor: None,
-            workflow: None,
-            before: HashMap::new(),
-            extra: HashMap::new(),
         };
-        record_items(&self.audit, &mut *conn, w).await?;
-        Ok(out)
+        let claim = contentera_db::idempotency::current();
+        save::record(&self.audit, conn, claim.as_ref(), vec![entry])
+            .await
+            .map_err(refused)
     }
 
     /// Whether `who` may perform `action` on `collection` writing `fields`:
@@ -1119,20 +1020,6 @@ impl Enforcer {
         Ok(found)
     }
 
-    /// [`references`](Self::references), checked on the caller's transaction.
-    async fn check_references(
-        &self,
-        conn: &mut PgConnection,
-        cx: &Ctx,
-        who: &Accountability,
-        op: &Operation,
-    ) -> Result<(), ApiError> {
-        let references = self.references(cx, who, op)?;
-        contentera_connect::check_visible(conn, &cx.snapshot, &references, &cx.vars)
-            .await
-            .map_err(|e| map_query(who, e))
-    }
-
     /// Put the caller's read scope on every collection `filter` reaches
     /// through relation paths (`author.name`) into `cx.scope.related`, so
     /// that the compiler applies the related collection's row filter,
@@ -1214,10 +1101,7 @@ impl Enforcer {
                     ),
                 )),
             },
-            _ => Ok(Backend::Typed(
-                self.connect.clone(),
-                self.schema.pool().clone(),
-            )),
+            _ => Ok(Backend::Typed(self.connect.clone())),
         }
     }
 }
@@ -1233,39 +1117,68 @@ fn flex_down(collection: &str) -> ApiError {
     )
 }
 
-/// The write itself and its post-write checks, on the caller's transaction.
-async fn run_write(
-    conn: &mut PgConnection,
+fn has_workflow(snapshot: &SchemaSnapshot, collection: &str) -> bool {
+    snapshot
+        .collection(collection)
+        .is_some_and(|c| c.has_workflow())
+}
+
+/// `write` as the caller of `cx`.
+fn package(
     cx: &Ctx,
     who: &Accountability,
     collection: &str,
-    action: Action,
-    op: Operation,
-) -> Result<Output, ApiError> {
-    let mut op = op;
-    reject_managed(&cx.snapshot, &op)?;
-    default_status(&cx.snapshot, &mut op);
-    let out = cx
-        .backend
-        .run_in(
-            &mut *conn,
-            &cx.snapshot,
-            op,
-            cx.scope.clone(),
-            cx.vars.clone(),
-        )
-        .await
-        .map_err(|e| map_query(who, e))?;
-    if matches!(action, Action::Create | Action::Update) && !out.rows.is_empty() {
-        let ids = row_ids(&out.rows)?;
-        check_written(conn, cx, collection, &ids)
-            .await
-            .map_err(|e| match e {
-                CheckError::Query(q) => map_query(who, q),
-                CheckError::Api(a) => a,
-            })?;
+    write: Write,
+    change_set: Option<Uuid>,
+) -> SavePackage {
+    SavePackage {
+        collection: collection.to_string(),
+        write,
+        scope: cx.scope.clone(),
+        vars: cx.vars.clone(),
+        references: Vec::new(),
+        validation: None,
+        by: Author {
+            actor: Actor::from_accountability(who),
+            ip: who.ip.clone(),
+            change_set,
+        },
+        claim: contentera_db::idempotency::current(),
     }
-    Ok(out)
+}
+
+/// The API's answer to a refused save.
+fn save_error(who: &Accountability, collection: &str, e: SaveError) -> ApiError {
+    match e {
+        SaveError::Query(q) => map_query(who, q),
+        SaveError::OutsideScope => {
+            ApiError::forbidden("the written data falls outside the rows your permission covers")
+        }
+        SaveError::ValidationFailed { rows } => ApiError::http(
+            StatusCode::BAD_REQUEST,
+            "validation_failed",
+            "the data does not satisfy the validation rule of your permission",
+        )
+        .with_details(json!({ "rows": rows })),
+        SaveError::Superseded => crate::idempotency::superseded(),
+        SaveError::NotFound => not_found_item(),
+        SaveError::VersionConflict { expected, current } => {
+            versions::version_conflict(expected, current)
+        }
+        SaveError::DraftInvalid { item, cause } => {
+            versions::draft_invalid(collection, item, &cause)
+        }
+        SaveError::NothingToPublish => ApiError::http(
+            StatusCode::CONFLICT,
+            "invalid_state",
+            "an item that is already published has nothing to publish: save a draft version of it first (update it), or schedule only its unpublish_at",
+        ),
+        SaveError::ScheduleOrder => ApiError::invalid_value(
+            contentera_schema::workflow::UNPUBLISH_AT,
+            "unpublish_at must be after publish_at",
+        ),
+        e @ (SaveError::Activity(_) | SaveError::Internal(_)) => ApiError::internal(e.to_string()),
+    }
 }
 
 fn build_scope(
@@ -1306,29 +1219,6 @@ fn build_scope(
     })
 }
 
-enum CheckError {
-    Query(QueryError),
-    Api(ApiError),
-}
-
-impl From<QueryError> for CheckError {
-    fn from(e: QueryError) -> Self {
-        CheckError::Query(e)
-    }
-}
-
-/// Fields a write sets, for the activity log's delta.
-fn touched(op: &Operation, scope: &Scope) -> Vec<String> {
-    let mut fields: Vec<String> = match op {
-        Operation::Update(u) => u.patch.keys().cloned().collect(),
-        _ => Vec::new(),
-    };
-    fields.extend(scope.presets.keys().cloned());
-    fields.sort();
-    fields.dedup();
-    fields
-}
-
 /// The permission's `validation` rule, `None` when it asks for nothing.
 fn validation(perm: &ResolvedPermission) -> Result<Option<Filter>, ApiError> {
     let Some(v) = &perm.validation else {
@@ -1337,91 +1227,6 @@ fn validation(perm: &ResolvedPermission) -> Result<Option<Filter>, ApiError> {
     let f = Filter::from_json(v)
         .map_err(|e| ApiError::internal(format!("stored permission validation: {e}")))?;
     Ok(Some(f).filter(|f| !f.is_empty()))
-}
-
-fn outside_scope() -> ApiError {
-    ApiError::forbidden("the written data falls outside the rows your permission covers")
-}
-
-fn validation_failed(rows: u64) -> ApiError {
-    ApiError::http(
-        StatusCode::BAD_REQUEST,
-        "validation_failed",
-        "the data does not satisfy the validation rule of your permission",
-    )
-    .with_details(json!({ "rows": rows }))
-}
-
-/// The post-write checks: the rows just written (visible to this transaction
-/// only) must satisfy the permission's row filter and its `validation`.
-async fn check_written(
-    conn: &mut PgConnection,
-    cx: &Ctx,
-    collection: &str,
-    ids: &[Uuid],
-) -> Result<(), CheckError> {
-    let scope_filter = cx.scope.filter.as_ref().filter(|f| !f.is_empty());
-    let validation = validation(&cx.perm).map_err(CheckError::Api)?;
-    if scope_filter.is_none() && validation.is_none() {
-        return Ok(());
-    }
-    for chunk in ids.chunks(contentera_query::MAX_BATCH) {
-        let id_filter = Filter::from_json(&json!({ "id": { "_in": chunk } }))?;
-        if let Some(sf) = scope_filter {
-            let n = count(conn, cx, collection, id_filter.clone(), Some(sf.clone())).await?;
-            if n != chunk.len() as u64 {
-                return Err(CheckError::Api(outside_scope()));
-            }
-        }
-        if let Some(v) = &validation {
-            let both = Filter::And(vec![id_filter.clone(), v.clone()]);
-            let n = count(conn, cx, collection, both, None).await?;
-            if n != chunk.len() as u64 {
-                return Err(CheckError::Api(validation_failed(chunk.len() as u64 - n)));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Number of rows among `filter` that also satisfy `scope_filter`.
-async fn count(
-    conn: &mut PgConnection,
-    cx: &Ctx,
-    collection: &str,
-    filter: Filter,
-    scope_filter: Option<Filter>,
-) -> Result<u64, QueryError> {
-    let mut op = ReadOp::new(collection);
-    op.filter = Some(filter);
-    op.limit = 0;
-    op.total_count = true;
-    let scope = Scope {
-        filter: scope_filter,
-        ..Scope::default()
-    };
-    let out = cx
-        .backend
-        .run_in(
-            conn,
-            &cx.snapshot,
-            Operation::Read(op),
-            scope,
-            cx.vars.clone(),
-        )
-        .await?;
-    Ok(out.total_count.unwrap_or(0))
-}
-
-fn row_ids(rows: &[Record]) -> Result<Vec<Uuid>, ApiError> {
-    rows.iter()
-        .map(|r| {
-            r.get("id")
-                .and_then(Value::as_str)
-                .and_then(|s| Uuid::parse_str(s).ok())
-                .ok_or_else(|| ApiError::internal("written row without id"))
-        })
-        .collect()
 }
 
 /// The filter that selects the rows of an update or delete.
@@ -1489,10 +1294,7 @@ fn reject_managed(snapshot: &SchemaSnapshot, op: &Operation) -> Result<(), ApiEr
 /// later reads items without a stored status as published (the status
 /// attribute's default is `published` there, see `flex.rs`).
 fn default_status(snapshot: &SchemaSnapshot, op: &mut Operation) {
-    if !snapshot
-        .collection(op.collection())
-        .is_some_and(|c| c.has_workflow())
-    {
+    if !has_workflow(snapshot, op.collection()) {
         return;
     }
     if let Operation::Create(c) = op {
@@ -1532,40 +1334,6 @@ pub fn not_found_item() -> ApiError {
     ApiError::http(StatusCode::NOT_FOUND, "not_found", "item not found")
 }
 
-/// Every column of the rows `ids`, keyed by id, read without any scope on the
-/// write's own connection (for the revision snapshot).
-async fn full_rows(
-    backend: &Backend,
-    conn: &mut PgConnection,
-    snapshot: &SchemaSnapshot,
-    vars: &VarContext,
-    collection: &str,
-    ids: &[Uuid],
-) -> Result<HashMap<String, Record>, QueryError> {
-    let mut out = HashMap::with_capacity(ids.len());
-    for chunk in ids.chunks(contentera_query::MAX_BATCH) {
-        let mut op = ReadOp::new(collection);
-        op.filter = Some(Filter::from_json(&json!({ "id": { "_in": chunk } }))?);
-        op.limit = chunk.len() as u32;
-        let rows = backend
-            .run_in(
-                conn,
-                snapshot,
-                Operation::Read(op),
-                Scope::unrestricted(),
-                vars.clone(),
-            )
-            .await?
-            .rows;
-        for row in rows {
-            if let Some(id) = row.get("id").and_then(Value::as_str) {
-                out.insert(id.to_string(), row);
-            }
-        }
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1584,15 +1352,6 @@ mod tests {
                 "{f}: {err:?}"
             );
         }
-    }
-
-    #[test]
-    fn row_ids_requires_ids() {
-        let id = Uuid::new_v4();
-        let rows = vec![record(json!({"id": id.to_string(), "title": "x"}))];
-        assert_eq!(row_ids(&rows).unwrap(), vec![id]);
-        assert!(row_ids(&[record(json!({"title": "x"}))]).is_err());
-        assert!(row_ids(&[record(json!({"id": "nope"}))]).is_err());
     }
 
     #[test]
