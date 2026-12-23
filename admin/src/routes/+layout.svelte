@@ -26,6 +26,7 @@
     portalForPath,
     safeNext
   } from '#lib/nav.ts';
+  import { displayName, inMenu } from '#lib/collection-name.ts';
   import { clearConversations } from '#lib/agent/history.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
@@ -87,12 +88,13 @@
       .flatMap((g) => g.links)
       .concat(
         (live.schema?.collections ?? []).map((c) => ({
-          label: c.name,
+          label: displayName(c),
           href: '/content/' + c.name,
           icon: 'articles' as const
         }))
       )
   );
+  const menuCollections = $derived((live.schema?.collections ?? []).filter(inMenu));
   function active(href: string) {
     if (path === '/omni') {
       const view = page.url.searchParams.get('view');
@@ -201,15 +203,17 @@
 
         <h2 class="nav-title">Content</h2>
         {#if live.schema}
-          {#if live.schema.collections.length === 0}
-            <p class="muted small">No collections yet.</p>
+          {#if menuCollections.length === 0}
+            <p class="muted small">
+              {live.schema.collections.length ? 'All collections are hidden.' : 'No collections yet.'}
+            </p>
           {:else}
             <ul data-testid="collection-list">
-              {#each live.schema.collections as c (c.name)}
+              {#each menuCollections as c (c.name)}
                 {@const href = `/content/${c.name}`}
                 <li>
                   <a {href} aria-current={isActivePath(href, path) ? 'page' : undefined}>
-                    <Icon name="articles" active={isActivePath(href, path)} /><span class="name">{c.name}</span>
+                    <Icon name="articles" active={isActivePath(href, path)} /><span class="name">{displayName(c)}</span>
                   </a>
                 </li>
               {/each}
@@ -427,9 +431,6 @@
   .name {
     display: inline-block;
   }
-  .name::first-letter {
-    text-transform: uppercase;
-  }
   .small {
     margin: 0 var(--space-4);
     font-size: var(--text-sm);
@@ -490,9 +491,6 @@
   .crumb strong {
     color: var(--text);
     font-weight: var(--weight-strong);
-  }
-  .crumb strong::first-letter {
-    text-transform: uppercase;
   }
   .meta {
     display: flex;

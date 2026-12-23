@@ -5,7 +5,7 @@
  * The caller signs in first and the data must exist: a collection with a many-to-one relation to
  * another collection and a many-to-many one. Mock mode seeds `books` (author, tags).
  */
-import { checkAccessibility } from './browser-checks.mjs';
+import { checkAccessibility, shownAs } from './browser-checks.mjs';
 import assert from 'node:assert/strict';
 
 export async function relationFlow(page, o = {}) {
@@ -33,7 +33,7 @@ export async function relationFlow(page, o = {}) {
       linksOf(name)
     );
 
-  await page.getByTestId('collection-list').getByRole('link', { name: collection, exact: true }).click();
+  await page.getByTestId('collection-list').getByRole('link', { name: shownAs(collection), exact: true }).click();
   await page.getByTestId('items-table').waitFor();
   await page.getByRole('link', { name: 'Edit item 1', exact: true }).click();
   await field(one).waitFor();
@@ -86,7 +86,7 @@ export async function relationFlow(page, o = {}) {
   const itemId = new URL(page.url()).pathname.split('/').pop();
   await page.getByTestId('save-item').click();
   await page.getByTestId('saved').waitFor();
-  await page.getByTestId('collection-list').getByRole('link', { name: collection, exact: true }).click();
+  await page.getByTestId('collection-list').getByRole('link', { name: shownAs(collection), exact: true }).click();
   await page.getByTestId('items-table').waitFor();
   await page
     .getByRole('checkbox', { name: 'Select item ' + itemId })

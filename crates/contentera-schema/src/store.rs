@@ -86,6 +86,8 @@ fn collection_from_row(r: &sqlx::postgres::PgRow) -> Result<CollectionDef> {
     Ok(CollectionDef {
         id: r.try_get("id")?,
         name: r.try_get("name")?,
+        custom_display_name: r.try_get("display_name")?,
+        show_in_menu: r.try_get("show_in_menu")?,
         description: r.try_get("description")?,
         agent_hint: r.try_get("agent_hint")?,
         mode: CollectionMode::parse(&mode)?,
@@ -133,7 +135,8 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
         .await?;
 
     let coll_rows = sqlx::query(
-        "SELECT id, name, description, agent_hint, mode, infer_attributes, max_attributes, workflow \
+        "SELECT id, name, display_name, show_in_menu, description, agent_hint, mode, \
+                infer_attributes, max_attributes, workflow \
          FROM ochna_collections ORDER BY name",
     )
     .fetch_all(&mut *conn)
@@ -190,7 +193,8 @@ pub async fn load_snapshot_in(conn: &mut PgConnection) -> Result<SchemaSnapshot>
 /// Load one collection by name through an open transaction/connection.
 pub async fn load_collection(conn: &mut PgConnection, name: &str) -> Result<Option<CollectionDef>> {
     let Some(row) = sqlx::query(
-        "SELECT id, name, description, agent_hint, mode, infer_attributes, max_attributes, workflow \
+        "SELECT id, name, display_name, show_in_menu, description, agent_hint, mode, \
+                infer_attributes, max_attributes, workflow \
          FROM ochna_collections WHERE name = $1",
     )
     .bind(name)
@@ -273,8 +277,8 @@ pub async fn insert_collection(
     sqlx::query(
         "INSERT INTO ochna_collections \
            (id, name, table_name, created_version, updated_version, mode, infer_attributes, \
-            max_attributes, description, agent_hint, workflow) \
-         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10)",
+            max_attributes, description, agent_hint, workflow, display_name, show_in_menu) \
+         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(def.id)
     .bind(&def.name)
@@ -286,6 +290,8 @@ pub async fn insert_collection(
     .bind(&def.description)
     .bind(&def.agent_hint)
     .bind(def.workflow.as_str())
+    .bind(&def.custom_display_name)
+    .bind(def.show_in_menu)
     .execute(conn)
     .await?;
     Ok(())
@@ -299,7 +305,7 @@ pub async fn touch_collection(
 ) -> Result<()> {
     sqlx::query(
         "UPDATE ochna_collections SET updated_version = $2, description = $3, agent_hint = $4, \
-                workflow = $5, mode = $6 \
+                workflow = $5, mode = $6, display_name = $7, show_in_menu = $8 \
          WHERE id = $1",
     )
     .bind(def.id)
@@ -308,6 +314,8 @@ pub async fn touch_collection(
     .bind(&def.agent_hint)
     .bind(def.workflow.as_str())
     .bind(def.mode.as_str())
+    .bind(&def.custom_display_name)
+    .bind(def.show_in_menu)
     .execute(conn)
     .await?;
     Ok(())

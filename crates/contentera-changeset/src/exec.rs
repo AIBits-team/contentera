@@ -677,6 +677,11 @@ impl Executor<'_> {
                 Some(vec![ChangeOp::Schema(SchemaOp::UpdateCollection {
                     collection: collection.clone(),
                     patch: CollectionPatchJson {
+                        display_name: patch
+                            .display_name
+                            .as_ref()
+                            .map(|_| c.custom_display_name.clone()),
+                        show_in_menu: patch.show_in_menu.map(|_| c.show_in_menu),
                         description: patch.description.as_ref().map(|_| c.description.clone()),
                         agent_hint: patch.agent_hint.as_ref().map(|_| c.agent_hint.clone()),
                         workflow: patch.workflow.map(|_| c.workflow),
@@ -1033,6 +1038,8 @@ async fn inverse_of_drop_collection(
     let mut inv = vec![ChangeOp::Schema(SchemaOp::CreateCollection {
         name: c.name.clone(),
         fields: c.fields.iter().map(without_id).collect(),
+        display_name: c.custom_display_name.clone(),
+        show_in_menu: (!c.show_in_menu).then_some(false),
         description: c.description.clone(),
         agent_hint: c.agent_hint.clone(),
         workflow: c.workflow,

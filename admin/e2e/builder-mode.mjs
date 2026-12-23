@@ -6,7 +6,7 @@
  * The caller is signed in as an administrator in the Developer portal. `dismiss`, when given, is called
  * after every applied change (the real suite dismisses the schema-change toast that floats over the page).
  */
-import { checkAccessibility } from './browser-checks.mjs';
+import { checkAccessibility, shownAs } from './browser-checks.mjs';
 import assert from 'node:assert/strict';
 
 export async function builderModeFlow(page, o = {}) {
@@ -20,7 +20,7 @@ export async function builderModeFlow(page, o = {}) {
   } = o;
 
   const confirm = page.getByTestId('confirm-dialog-confirm');
-  const cardOf = (name) => page.getByRole('region', { name, exact: true });
+  const cardOf = (name) => page.getByRole('region', { name: shownAs(name), exact: true });
 
   // A hybrid collection: a table for the typed field, a flex part for the other.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();

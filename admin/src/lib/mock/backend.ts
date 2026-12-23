@@ -13,6 +13,7 @@
  *  - `simulateRemoteChange()` bumps the schema version; `expireAccessTokens()` makes every
  *    access token expire so the refresh path can be tried
  */
+import { generatedName } from '#lib/collection-name.ts';
 import { MockMonitoring, activity } from './monitoring.ts';
 import type { NewRule, RangeName } from '../monitoring.ts';
 import type { Detail, Delivery } from '../omni';
@@ -650,6 +651,8 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
         const hint = annotation(b.agent_hint);
         if (description) col.description = description;
         if (hint) col.agent_hint = hint;
+        col.display_name = annotation(b.display_name) ?? generatedName(name);
+        col.show_in_menu = b.show_in_menu !== false;
         if (relations.length) {
           col.relations = relations.map((r) => {
             const saved: Relation = { ...r, id: uuid() };
@@ -957,10 +960,10 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
   const colPath = /^\/schema\/collections\/([^/]+)$/.exec(path);
   if (method === 'PATCH' && colPath) {
     const col = collectionOf(decodeURIComponent(colPath[1]));
-    const patchKeys = ['description', 'agent_hint', 'workflow', 'mode', 'infer_attributes', 'max_attributes'];
+    const patchKeys = ['display_name', 'show_in_menu', 'description', 'agent_hint', 'workflow', 'mode', 'infer_attributes', 'max_attributes'];
     if (!patchKeys.some((k) => k in b)) {
       return validation(
-        'nothing to change: give description, agent_hint, workflow, mode, infer_attributes and/or max_attributes'
+        'nothing to change: give display_name, show_in_menu, description, agent_hint, workflow, mode, infer_attributes and/or max_attributes'
       );
     }
     const wantsFlex = b.infer_attributes !== undefined || b.max_attributes !== undefined;
@@ -980,7 +983,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
             `cannot change the mode of '${col.name}' from ${col.mode ?? 'typed'} to ${b.mode}: only a flex collection can be promoted to typed`
           );
         }
-        if (wantsFlex || 'description' in b || 'agent_hint' in b || 'workflow' in b) {
+        if (wantsFlex || 'display_name' in b || 'show_in_menu' in b || 'description' in b || 'agent_hint' in b || 'workflow' in b) {
           return validation('promoting a collection to typed cannot be combined with other changes');
         }
         return change({
@@ -1022,7 +1025,7 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
     }
     const flexChanged =
       wantsFlex && (infer !== (col.infer_attributes === true) || max !== (col.max_attributes ?? DEFAULT_MAX_ATTRIBUTES));
-    const annotationsChanged = 'description' in b || 'agent_hint' in b;
+    const annotationsChanged = 'display_name' in b || 'show_in_menu' in b || 'description' in b || 'agent_hint' in b;
     const workflow = b.workflow === undefined ? (col.workflow ?? 'none') : b.workflow;
     if (workflow !== 'none' && workflow !== 'draft_publish') return validation('Unknown workflow');
     const enable = workflow === 'draft_publish';
@@ -1053,6 +1056,8 @@ function handleSchema(method: string, path: string, query: URLSearchParams, body
           col.infer_attributes = infer;
           col.max_attributes = max;
         }
+        if ('display_name' in b) col.display_name = annotation(b.display_name) ?? generatedName(col.name);
+        if (typeof b.show_in_menu === 'boolean') col.show_in_menu = b.show_in_menu;
         if ('description' in b) {
           const value = annotation(b.description);
           if (value) col.description = value;

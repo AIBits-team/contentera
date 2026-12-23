@@ -138,6 +138,11 @@ struct CreateCollectionBody {
     infer_attributes: Option<bool>,
     /// Flex only: most attributes the collection may have (default 256).
     max_attributes: Option<u32>,
+    /// The name people see; generated from `name` when absent or empty.
+    #[serde(default)]
+    display_name: Option<String>,
+    /// `false` leaves the collection out of the admin's Content menu.
+    show_in_menu: Option<bool>,
     #[serde(default)]
     description: Option<String>,
     #[serde(default)]
@@ -205,6 +210,8 @@ async fn create_collection(
             def
         }
     };
+    def.custom_display_name = body.display_name;
+    def.show_in_menu = body.show_in_menu.unwrap_or(true);
     def.description = body.description;
     def.agent_hint = body.agent_hint;
     def.workflow = body.workflow;
@@ -252,6 +259,10 @@ where
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PatchCollectionBody {
+    /// `null` or an empty text goes back to the generated name.
+    #[serde(default, deserialize_with = "double_option_text")]
+    display_name: Option<Option<String>>,
+    show_in_menu: Option<bool>,
     infer_attributes: Option<bool>,
     max_attributes: Option<u32>,
     #[serde(default, deserialize_with = "double_option_text")]
@@ -283,17 +294,21 @@ async fn update_collection(
     };
     if body.infer_attributes.is_none()
         && body.max_attributes.is_none()
+        && body.display_name.is_none()
+        && body.show_in_menu.is_none()
         && body.description.is_none()
         && body.agent_hint.is_none()
         && body.workflow.is_none()
         && body.mode.is_none()
     {
         return Err(Error::validation(
-            "nothing to change: give description, agent_hint, workflow, mode, infer_attributes and/or max_attributes",
+            "nothing to change: give display_name, show_in_menu, description, agent_hint, workflow, mode, infer_attributes and/or max_attributes",
         )
         .into());
     }
     let patch = CollectionPatch {
+        display_name: body.display_name,
+        show_in_menu: body.show_in_menu,
         description: body.description,
         agent_hint: body.agent_hint,
         infer_attributes: body.infer_attributes,

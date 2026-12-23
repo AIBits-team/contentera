@@ -1,5 +1,6 @@
 <!-- Content setup: choose a starting point, shape the form, review it, create the collection. -->
 <script lang="ts">
+  import { displayNameOf } from '#lib/collection-name.ts';
   import { tick } from 'svelte';
   import { api, describeError, isConfirmationRequired, type PlanStep } from '#lib/api/index.ts';
   import Logo from '#lib/components/Logo.svelte';
@@ -245,7 +246,7 @@
       try {
         await api.addRelation(collection, relation);
       } catch (e) {
-        failed.push(`${pretty(collection)}: ${describeError(e)}`);
+        failed.push(`${displayNameOf(collection, collections)}: ${describeError(e)}`);
       }
     }
     busy = false;
@@ -546,8 +547,8 @@
                     <ul>
                       {#each draft.links as l (l.key)}
                         <li>
-                          {l.outgoing ? `${title} → ${pretty(l.other)}` : `${pretty(l.other)} → ${title}`}<span class="tag">{l.label.trim()}</span>
-                          {#if storedOnOther(l)}<small class="muted">Adds a question to {pretty(l.other)}</small>{/if}
+                          {l.outgoing ? `${title} → ${displayNameOf(l.other, collections)}` : `${displayNameOf(l.other, collections)} → ${title}`}<span class="tag">{l.label.trim()}</span>
+                          {#if storedOnOther(l)}<small class="muted">Adds a question to {displayNameOf(l.other, collections)}</small>{/if}
                         </li>
                       {/each}
                     </ul>

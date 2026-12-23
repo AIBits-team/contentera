@@ -137,11 +137,16 @@ pub enum Operation {
         table: String,
     },
     /// Change the `description` / `agent_hint` of the collection (`field`
-    /// absent) or of one field. Registry metadata only: compiles to no SQL.
+    /// absent) or of one field; for a collection also its `display_name` and
+    /// `show_in_menu`. Registry metadata only: compiles to no SQL.
     SetAnnotations {
         table: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_in_menu: Option<bool>,
         description: Option<String>,
         agent_hint: Option<String>,
     },
@@ -780,11 +785,17 @@ fn diff_typed(old: Option<&CollectionDef>, new: Option<&CollectionDef>) -> Resul
             if !old.has_workflow() && new.has_workflow() {
                 enable_workflow(&mut plan, &new.table_name());
             }
-            if old.description != new.description || old.agent_hint != new.agent_hint {
+            if old.description != new.description
+                || old.agent_hint != new.agent_hint
+                || old.custom_display_name != new.custom_display_name
+                || old.show_in_menu != new.show_in_menu
+            {
                 plan.push(
                     Operation::SetAnnotations {
                         table: new.table_name(),
                         field: None,
+                        display_name: Some(new.display_name()),
+                        show_in_menu: Some(new.show_in_menu),
                         description: new.description.clone(),
                         agent_hint: new.agent_hint.clone(),
                     },
@@ -1214,6 +1225,8 @@ fn diff_fields(plan: &mut Plan, old: &CollectionDef, new: &CollectionDef) -> Res
                 Operation::SetAnnotations {
                     table: table.clone(),
                     field: Some(col.clone()),
+                    display_name: None,
+                    show_in_menu: None,
                     description: nf.description.clone(),
                     agent_hint: nf.agent_hint.clone(),
                 },

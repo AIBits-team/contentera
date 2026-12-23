@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayNameOf } from '#lib/collection-name.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
@@ -13,6 +14,7 @@
   const listUrl = $derived('/content/' + name + page.url.search);
   const id = $derived(page.params.id ?? '');
   const collection = $derived(live.schema?.collections.find((c) => c.name === name));
+  const label = $derived(displayNameOf(name, live.schema?.collections));
 
   let item = $state<Item | null>(null);
   let loading = $state(true);
@@ -53,11 +55,11 @@
 </script>
 
 <svelte:head>
-  <title>Edit {name} item · Contentera admin</title>
+  <title>Edit {label} item · Contentera admin</title>
 </svelte:head>
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a class="back" href={listUrl}><Icon name="chevron-left" size={16} />{name.replaceAll('_',' ')}</a>
+  <a class="back" href={listUrl}><Icon name="chevron-left" size={16} />{label}</a>
   {#if item && collection}<a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
 </nav>
 <h1>{name==='articles'?'Edit article':'Edit entry'}</h1>
@@ -66,10 +68,10 @@
   <p class="muted" role="status">Loading…</p>
 {:else if createdUnreadable}
   <Alert tone="ok" testid="created-unreadable">
-    The item was created. Your role may not read it back, so it cannot be shown here. <a href={listUrl}>Back to {name}</a>
+    The item was created. Your role may not read it back, so it cannot be shown here. <a href={listUrl}>Back to {label}</a>
   </Alert>
 {:else if notFound}
-  <Alert tone="danger">This item does not exist, or you may not see it. <a href={listUrl}>Back to {name}</a></Alert>
+  <Alert tone="danger">This item does not exist, or you may not see it. <a href={listUrl}>Back to {label}</a></Alert>
 {:else if error}
   <Alert tone="danger">{error}</Alert>
 {:else if item && collection}
@@ -99,7 +101,7 @@
 {/if}
 
 <style>
-  .crumbs a:first-child { font-weight:600; text-transform:capitalize }
+  .crumbs a:first-child { font-weight:600 }
   h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .crumbs {
     display:flex;

@@ -1064,3 +1064,43 @@ async fn an_undo_does_not_show_values_the_author_may_not_read() {
     );
     env.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn undo_restores_the_display_name_and_menu_visibility() {
+    let env = Env::new().await;
+    let shown = async || {
+        let (_, schema) = env.admin.get("/schema").await;
+        let c = schema["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "faq")
+            .unwrap()
+            .clone();
+        json!([c["display_name"], c["show_in_menu"]])
+    };
+    let create = propose_ok(
+        &env.admin,
+        json!([{"kind": "schema", "action": "create_collection", "name": "faq",
+                "display_name": "Questions", "show_in_menu": false,
+                "fields": [{"name": "title", "type": "string"}]}]),
+    )
+    .await;
+    let (s, body) = approve(&env.admin, &set_id(&create)).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(shown().await, json!(["Questions", false]));
+    let update = propose_ok(
+        &env.admin,
+        json!([{"kind": "schema", "action": "update_collection", "collection": "faq",
+                "patch": {"display_name": null, "show_in_menu": true}}]),
+    )
+    .await;
+    let id = set_id(&update);
+    let (s, body) = approve(&env.admin, &id).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(shown().await, json!(["Faq", true]));
+    let (s, body) = undo(&env.admin, &id).await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    assert_eq!(shown().await, json!(["Questions", false]));
+    env.cleanup().await;
+}

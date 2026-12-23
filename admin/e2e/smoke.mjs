@@ -182,7 +182,7 @@ await step('admin signs in and is sent to the original target', async () => {
 await step('sidebar lists the collections', async () => {
   await page.getByTestId('collection-list').waitFor();
   const items = await page.getByTestId('collection-list').getByRole('link').allTextContents();
-  expect(items.map((t) => t.trim()).join(',') === 'articles,tags,authors,books', `got ${items}`);
+  expect(items.map((t) => t.trim()).join(',') === 'Articles,Tags,Authors,Books', `got ${items}`);
 });
 
 await step('items table: server-side paging with total_count (starting on page 2 from the login redirect)', async () => {
@@ -461,7 +461,7 @@ await step('data model: change and delete existing fields and collections', asyn
 await step('workflow settings preview destructive and rewrite changes before applying', async () => {
   await portal('Developer');
   await page.getByRole('link', { name: 'Data model' }).click();
-  const notes = page.getByRole('region', { name: 'notes', exact: true });
+  const notes = page.getByRole('region', { name: 'Notes', exact: true });
   const workflow = notes.getByLabel('Draft / publish workflow');
   expect(await workflow.isChecked(), 'new collection should have the workflow');
   await workflow.click();
@@ -482,7 +482,7 @@ await step('workflow settings preview destructive and rewrite changes before app
 });
 
 await step('workflow list shows visible drafts and filters by status', async () => {
-  const notes = page.getByRole('region', { name: 'notes', exact: true });
+  const notes = page.getByRole('region', { name: 'Notes', exact: true });
   await notes.getByRole('link', { name: 'Browse items' }).click();
   await page.getByTestId('new-item').click();
   await page.getByLabel(/^title/).fill('Draft note');

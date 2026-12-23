@@ -94,6 +94,7 @@ fn put_annotations(
 pub fn collection_summary(c: &CollectionDef, readable: &Option<Vec<String>>) -> Value {
     let mut m = Map::new();
     m.insert("name".into(), json!(c.name));
+    m.insert("display_name".into(), json!(c.display_name()));
     put_annotations(&mut m, &c.description, &c.agent_hint);
     let fields: Vec<Value> = visible(c, readable)
         .into_iter()
@@ -114,6 +115,7 @@ pub fn collection_summary(c: &CollectionDef, readable: &Option<Vec<String>>) -> 
 pub fn collection_detail(c: &CollectionDef, readable: &Option<Vec<String>>) -> Value {
     let mut m = Map::new();
     m.insert("name".into(), json!(c.name));
+    m.insert("display_name".into(), json!(c.display_name()));
     put_annotations(&mut m, &c.description, &c.agent_hint);
     let mut fields: Vec<Value> = SYSTEM_FIELDS
         .iter()

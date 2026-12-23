@@ -329,7 +329,7 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Signup');
   await click('Signup · 3');
   await click('Settings');
-  await page.getByLabel('Response collection').selectOption({label:'articles'});
+  await page.getByLabel('Response collection').selectOption({label:'Articles'});
   await click('Done');
   await page.locator('.canvas input[type=email]').fill('reader@example.com');
   await page.locator('.canvas input[type=checkbox]').check();

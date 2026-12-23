@@ -23,3 +23,6 @@ export async function failureShot(page, path) {
     console.warn('Could not capture failure screenshot:', error.message);
   }
 }
+
+/** The display name the server generates for a collection: `customer_orders` is "Customer orders". */
+export const shownAs = (name) => (name.charAt(0).toUpperCase() + name.slice(1)).replaceAll('_', ' ');

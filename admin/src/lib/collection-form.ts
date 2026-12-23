@@ -24,6 +24,8 @@ export interface FieldRow {
 
 /** Collection-level annotations of the form. */
 export interface CollectionNotes {
+  /** The name people see; empty generates it from the system name. */
+  display_name?: string;
   description: string;
   agent_hint: string;
 }
@@ -132,6 +134,7 @@ export function toRequest(
     })
   };
   if (enableWorkflow) req.workflow = 'draft_publish';
+  if (notes.display_name?.trim()) req.display_name = notes.display_name.trim();
   if (notes.description.trim()) req.description = notes.description.trim();
   if (notes.agent_hint.trim()) req.agent_hint = notes.agent_hint.trim();
   Object.assign(req, toModeInput(mode));

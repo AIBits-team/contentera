@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { checkAccessibility } from './browser-checks.mjs';
+import { checkAccessibility, shownAs } from './browser-checks.mjs';
 
 /**
  * Changing what already exists on the Data model page: a field is added, changed, renamed and deleted, and the
@@ -9,7 +9,7 @@ import { checkAccessibility } from './browser-checks.mjs';
 export async function editModelFlow(page, { collection = 'edit_me' } = {}) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const dialog = page.getByTestId('field-dialog');
-  const card = page.getByRole('region', { name: collection, exact: true });
+  const card = page.getByRole('region', { name: shownAs(collection), exact: true });
   const tile = (name) => card.getByRole('listitem').filter({ hasText: name });
   const main = page.getByRole('navigation', { name: 'Main' });
 
@@ -78,13 +78,35 @@ export async function editModelFlow(page, { collection = 'edit_me' } = {}) {
   await dialog.getByRole('button', { name: 'Delete field' }).click();
   await tile('reading time').waitFor({ state: 'detached' });
 
-  // The collection itself.
+  // The names people see and the menu: a given name, hidden, then generated again and shown.
   const whole = page.getByTestId('collection-dialog');
-  await button('Edit collection ' + collection).click();
+  const renamed = page.getByRole('region', { name: 'Things to change', exact: true });
+  await button('Edit collection ' + shownAs(collection)).click();
+  assert.equal(await whole.getByLabel('Display name').inputValue(), shownAs(collection));
+  await checkAccessibility(page);
+  await whole.getByLabel('Display name').fill('Things to change');
+  await whole.getByLabel('Show in the Content menu').uncheck();
+  await whole.getByRole('button', { name: 'Save changes' }).click();
+  await renamed.getByText('Hidden from menu').waitFor();
+  await renamed.getByText(collection, { exact: true }).waitFor();
+  const menu = page.getByTestId('collection-list');
+  await main.getByRole('link', { name: 'User', exact: true }).click();
+  await menu.waitFor();
+  assert.equal(await menu.getByRole('link', { name: 'Things to change' }).count(), 0);
+  await main.getByRole('link', { name: 'Data model', exact: true }).click();
+  await button('Edit collection Things to change').click();
+  await whole.getByLabel('Display name').fill('');
+  await whole.getByLabel('Show in the Content menu').check();
+  await whole.getByRole('button', { name: 'Save changes' }).click();
+  await card.waitFor();
+  assert.equal(await card.getByText('Hidden from menu').count(), 0);
+
+  // The collection itself.
+  await button('Edit collection ' + shownAs(collection)).click();
   await whole.getByLabel('Description').fill('Made to be changed');
   await whole.getByRole('button', { name: 'Save changes' }).click();
   await card.getByText('Made to be changed').waitFor();
-  await button('Edit collection ' + collection).click();
+  await button('Edit collection ' + shownAs(collection)).click();
   await whole.getByRole('button', { name: 'Delete collection' }).click();
   await whole.getByText('with all of its fields and items', { exact: false }).waitFor();
   await whole.getByRole('button', { name: 'Delete collection' }).click();

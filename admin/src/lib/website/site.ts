@@ -9,6 +9,8 @@ import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
 export const schema: CreateCollectionInput = {
   name: collection,
+  display_name: 'Websites',
+  show_in_menu: false, // people manage it in Website Studio
   workflow: 'draft_publish',
   mode: 'typed',
   description: 'Website Studio. One site per item. Publish the complete graph together.',

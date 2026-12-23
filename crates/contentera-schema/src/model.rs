@@ -125,13 +125,21 @@ impl Default for FlexSettings {
 
 /// A user-defined collection (data model).
 ///
-/// Serialised as `{id, name, [description], [agent_hint], mode, fields}`; a
-/// flex collection also carries `infer_attributes` and `max_attributes`. The
-/// annotations appear only when set.
+/// Serialised as `{id, name, display_name, show_in_menu, [description],
+/// [agent_hint], mode, fields}`; a flex collection also carries
+/// `infer_attributes` and `max_attributes`. The annotations appear only when
+/// set; `display_name` is always there, generated from `name` when none was
+/// given.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollectionDef {
     pub id: Uuid,
     pub name: String,
+    /// The name people see. `None` generates it from `name`; read it through
+    /// [`display_name`](Self::display_name).
+    pub custom_display_name: Option<String>,
+    /// Whether the admin lists the collection in its Content menu. Only a
+    /// matter of presentation: permissions decide who may read it.
+    pub show_in_menu: bool,
     /// What the collection holds, for people and agents (optional).
     pub description: Option<String>,
     /// Guidance written for AI agents (optional). Data, never instructions
@@ -158,7 +166,7 @@ impl Serialize for CollectionDef {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         let flex = self.has_flex_part();
         let workflow = self.workflow != WorkflowMode::None;
-        let len = if flex { 6 } else { 4 }
+        let len = if flex { 8 } else { 6 }
             + usize::from(self.description.is_some())
             + usize::from(self.agent_hint.is_some())
             + usize::from(workflow)
@@ -167,6 +175,8 @@ impl Serialize for CollectionDef {
         let mut st = s.serialize_struct("CollectionDef", len)?;
         st.serialize_field("id", &self.id)?;
         st.serialize_field("name", &self.name)?;
+        st.serialize_field("display_name", &self.display_name())?;
+        st.serialize_field("show_in_menu", &self.show_in_menu)?;
         if let Some(d) = &self.description {
             st.serialize_field("description", d)?;
         }
@@ -197,6 +207,8 @@ impl CollectionDef {
         CollectionDef {
             id: Uuid::nil(),
             name: name.into(),
+            custom_display_name: None,
+            show_in_menu: true,
             description: None,
             agent_hint: None,
             mode: CollectionMode::Typed,
@@ -206,6 +218,14 @@ impl CollectionDef {
             relations: Vec::new(),
             indexes: Vec::new(),
         }
+    }
+
+    /// The name people see: the one that was given, or one generated from the
+    /// collection's name.
+    pub fn display_name(&self) -> String {
+        self.custom_display_name
+            .clone()
+            .unwrap_or_else(|| crate::annotation::generated_display_name(&self.name))
     }
 
     /// Declare an index (builder).
@@ -244,6 +264,7 @@ impl CollectionDef {
     /// Trim every annotation of the collection and its fields; empty ones
     /// become `None`.
     pub fn normalize_annotations(&mut self) {
+        crate::annotation::normalize(&mut self.custom_display_name);
         crate::annotation::normalize(&mut self.description);
         crate::annotation::normalize(&mut self.agent_hint);
         for f in &mut self.fields {
@@ -372,6 +393,7 @@ impl CollectionDef {
     pub fn validate(&self) -> Result<()> {
         ident::validate_collection_name(&self.name)?;
         let what = format!("collection '{}'", self.name);
+        crate::annotation::validate_display_name(&what, self.custom_display_name.as_deref())?;
         crate::annotation::validate(&what, "description", self.description.as_deref())?;
         crate::annotation::validate(&what, "agent_hint", self.agent_hint.as_deref())?;
         if self.has_flex_part()
@@ -661,6 +683,23 @@ mod tests {
         // and the field form round-trips
         let f: FieldDef = serde_json::from_value(post["fields"][0].clone()).unwrap();
         assert_eq!(f.agent_hint.as_deref(), Some("short"));
+    }
+
+    #[test]
+    fn display_name_is_generated_until_given() {
+        let mut c = CollectionDef::new("customer_orders", vec![]);
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!(v["display_name"], "Customer orders");
+        assert_eq!(v["show_in_menu"], true);
+        c.custom_display_name = Some(" Orders ".into());
+        c.show_in_menu = false;
+        c.normalize_annotations();
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!(v["display_name"], "Orders");
+        assert_eq!(v["show_in_menu"], false);
+        c.custom_display_name = Some("  ".into());
+        c.normalize_annotations();
+        assert_eq!(c.display_name(), "Customer orders");
     }
 
     #[test]

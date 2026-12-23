@@ -5,7 +5,7 @@
  * The caller is signed in as an administrator in the Developer portal. `oneTarget` and `manyTarget`
  * must be existing typed collections.
  */
-import { checkAccessibility } from './browser-checks.mjs';
+import { checkAccessibility, shownAs } from './browser-checks.mjs';
 import assert from 'node:assert/strict';
 
 export async function builderRelationsFlow(page, o = {}) {
@@ -53,7 +53,7 @@ export async function builderRelationsFlow(page, o = {}) {
 
   // The data model lists the relation and marks the key field it manages.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
-  const card = page.getByRole('region', { name: collection, exact: true });
+  const card = page.getByRole('region', { name: shownAs(collection), exact: true });
   await card.waitFor();
   const panel = card.getByRole('region', { name: 'Relations of ' + collection });
   await rowOf(panel, one).waitFor();
@@ -185,7 +185,7 @@ async function contentSetupFlow(page, { target }) {
   assert.equal(await page.getByRole('alert').count(), 0, 'the connection was refused');
   await checkAccessibility(page);
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
-  await page.getByRole('region', { name: target, exact: true }).getByText('key of guided_products').waitFor();
+  await page.getByRole('region', { name: shownAs(target), exact: true }).getByText('key of guided_products').waitFor();
 
   // One to one: the key is unique, and an entry shows the question as it was asked.
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
@@ -206,6 +206,6 @@ async function contentSetupFlow(page, { target }) {
   await page.getByRole('link', { name: 'Add the first entry' }).click();
   await page.getByText('What is your motto?').waitFor();
   await page.getByRole('link', { name: 'Data model', exact: true }).click();
-  const key = page.getByRole('region', { name: 'guided_profiles', exact: true }).getByRole('listitem').filter({ hasText: 'key of person' });
+  const key = page.getByRole('region', { name: shownAs('guided_profiles'), exact: true }).getByRole('listitem').filter({ hasText: 'key of person' });
   assert.match(await key.innerText(), /Unique/);
 }

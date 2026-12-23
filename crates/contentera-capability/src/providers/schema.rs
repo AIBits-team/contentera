@@ -171,6 +171,10 @@ fn write_schema(action: &str) -> Value {
         "create_collection" => json!({
             "name": {"type": "string", "description": "Name of the new collection (lower case)."},
             "fields": {"type": "array", "items": field_def_schema(), "maxItems": 200},
+            "display_name": {"type": "string", "maxLength": 100,
+                             "description": "The name people see. Generated from the name when absent."},
+            "show_in_menu": {"type": "boolean", "default": true,
+                             "description": "false leaves the collection out of the admin's Content menu."},
             "description": {"type": "string", "description": "What the collection holds."},
             "agent_hint": {"type": "string", "description": "Guidance for AI agents."},
             "workflow": {"type": "string", "enum": ["none", "draft_publish"], "default": "none",
@@ -183,6 +187,8 @@ fn write_schema(action: &str) -> Value {
         "update_collection" => json!({
             "collection": collection,
             "patch": {"type": "object", "additionalProperties": false, "properties": {
+                "display_name": {"type": ["string", "null"], "maxLength": 100},
+                "show_in_menu": {"type": "boolean"},
                 "description": {"type": ["string", "null"]},
                 "agent_hint": {"type": ["string", "null"]},
                 "workflow": {"type": "string", "enum": ["none", "draft_publish"]}
