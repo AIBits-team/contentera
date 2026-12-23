@@ -62,11 +62,14 @@
  * Widths are measured on the website, not on the window, because Studio shows it inside a panel.
  * Phone is up to 560px, tablet up to 900px. `compact` is both. `wide` starts at 1600px.
  */
+@custom-variant compact (@container website (max-width: 900px));
 @custom-variant phone (@container website (max-width: 560px));
 @custom-variant tablet (@container website (min-width: 560.02px) and (max-width: 900px));
-@custom-variant compact (@container website (max-width: 900px));
+@custom-variant desktop (@container website (min-width: 900.02px));
 @custom-variant wide (@container website (min-width: 1600px));
-/* These three measure the column that a widget sits in. */
+/* These measure the column that a widget sits in. The page stacks by `medium` and `narrow`. */
+@custom-variant medium (@container (max-width: 900px));
+@custom-variant narrow (@container (max-width: 560px));
 @custom-variant slim (@container (max-width: 520px));
 @custom-variant half (@container (max-width: 700px));
 @custom-variant roomy (@container (min-width: 1400px));
