@@ -6,27 +6,103 @@
     free,
     gap,
     blocks,
+    editing = false,
     part,
     tools
   }: {
     free: Free;
     gap: number;
     blocks: Block[];
+    editing?: boolean;
     part: Snippet<[number]>;
     /** Handles and guides of the editor. */
     tools?: Snippet;
   } = $props();
   const shapes = $derived(blocks.map((b) => shape(b.kind)));
   const look = $derived(styles(free, shapes));
+  const arranged = $derived(!!free.Phone);
+
+  /*
+   * The grid lines come from free.ts, as variables for each screen: d for desktop, t for tablet and p
+   * for phone. Sizes in cqw measure the row, so the arrangement keeps its proportions. A tablet uses the
+   * desktop's arrangement unless it has its own. A phone shows one element below the other instead.
+   */
+  const rowClass = $derived([
+    'free site:relative site:grid site:content-start site:w-full site:min-h-(--dmin,0) site:grid-cols-(--dc) site:grid-rows-(--dr)',
+    'site:on-tablet:min-h-[var(--tmin,var(--dmin,0))] site:on-tablet:grid-cols-[var(--tc,var(--dc))] site:on-tablet:grid-rows-[var(--tr,var(--dr))]',
+    'site:on-phone:min-h-(--pmin,0)',
+    arranged
+      ? 'site:on-phone:grid-cols-(--pc) site:on-phone:grid-rows-(--pr)'
+      : 'site:on-phone:flex site:on-phone:flex-col site:on-phone:gap-(--between)',
+    /* The name of an element stands above it, because many are too small to cover. */
+    editing &&
+      '[&_.selector]:top-auto! [&_.selector]:bottom-full! [&_.selector]:rounded-t-[7px]! [&_.selector]:rounded-b-none! [&_.selector]:touch-none data-live:cursor-grabbing data-live:select-none'
+  ]);
+  function elementClass(i: number) {
+    const kind = shapes[i];
+    const guest = look.on[i] !== undefined;
+    const hug = kind === 'hug';
+    const press = blocks[i].kind === 'Button';
+    return [
+      'el site:self-start site:[grid-area:var(--da)] site:on-tablet:[grid-area:var(--ta,var(--da))] site:away:hidden',
+      kind,
+      arranged && 'site:on-phone:[grid-area:var(--pa)]',
+      /* A selected element does not rise above the ones that overlap it. */
+      'site:isolate',
+      guest
+        ? 'guest site:absolute site:z-2 site:top-(--dy) site:left-(--dx) site:on-tablet:top-[var(--ty,var(--dy))] site:on-tablet:left-[var(--tx,var(--dx))]'
+        : ['site:relative', free.Desktop[i].over && 'site:z-1'],
+      guest &&
+        (arranged
+          ? 'site:on-phone:top-(--py) site:on-phone:left-(--px)'
+          : 'site:on-phone:top-(--sy) site:on-phone:left-(--sx) site:on-phone:[translate:calc(-1*var(--sx))_calc(-1*var(--sy))]'),
+      guest &&
+        (!hug || press) && [
+          'site:w-(--dw) site:on-tablet:w-[var(--tw,var(--dw))]',
+          arranged
+            ? 'site:on-phone:w-(--pw)'
+            : hug
+              ? 'site:on-phone:w-auto'
+              : 'site:on-phone:w-[max(var(--dw),min(100%,220px))]'
+        ],
+      hug ? !(guest && press) && 'site:w-max' : 'site:@container',
+      /* On a narrow screen a button gets wider for its label up to its neighbour, then the label takes two lines. */
+      press
+        ? guest
+          ? 'site:min-w-min site:max-w-none'
+          : 'site:min-w-full site:max-w-(--dm) site:on-tablet:max-w-[var(--tm,var(--dm))]'
+        : ['site:min-w-0', hug && 'site:max-w-[100cqw]'],
+      press && !guest && arranged && 'site:on-phone:max-w-(--pm)',
+      press &&
+        'site:part:min-w-min site:action:box-border site:action:w-full site:action:flex-1 site:action:text-center',
+      !guest &&
+        !arranged &&
+        (hug
+          ? 'site:on-phone:w-auto site:on-phone:max-w-full site:on-phone:min-w-0'
+          : 'site:on-phone:w-full'),
+      hug && leftward(free.Desktop[i]) && 'site:justify-self-end',
+      /* The space around an element is what people drag, so the element brings none of its own. */
+      'site:part:z-auto site:part:pt-0 site:tail:my-0',
+      hug &&
+        'site:plain:[background:none]! site:plain:shadow-none site:[&_.actions]:my-0 site:[&_.inside]:p-(--inner,0)',
+      kind === 'fill' && [
+        'site:part:aspect-(--dh) site:on-tablet:part:aspect-[var(--th,var(--dh))]',
+        arranged ? 'site:on-phone:part:aspect-(--ph)' : 'site:on-phone:part:aspect-(--sh)',
+        'site:picture:absolute site:picture:inset-0 site:picture:h-full site:picture:min-h-0 site:picture:aspect-auto'
+      ],
+      /* While someone drags, arrange.ts places every element, and not the grid lines. */
+      editing &&
+        '[[data-live]_&]:absolute! [[data-live]_&]:m-0! [[data-live]_&]:max-w-none! [[data-live]_&]:min-w-0! [[data-live]_&]:[grid-area:auto]! [[data-live]_&]:[translate:none]! motion-safe:[[data-live]_&]:[transition:left_150ms,top_150ms]',
+      editing &&
+        kind === 'fill' &&
+        '[[data-live]_&>section]:aspect-auto! [[data-live]_&>section]:h-full!'
+    ];
+  }
 </script>
 
 {#snippet element(i: number)}
   <div
-    class={'el ' + shapes[i]}
-    class:guest={look.on[i] !== undefined}
-    class:over={free.Desktop[i].over}
-    class:end={leftward(free.Desktop[i])}
-    class:press={blocks[i].kind === 'Button'}
+    class={elementClass(i)}
     data-el={i}
     style={look.parts[i]}
   >
@@ -34,278 +110,7 @@
     {#each look.on as host, k (k)}{#if host === i}{@render element(k)}{/if}{/each}
   </div>
 {/snippet}
-<div class="free" class:arranged={!!free.Phone} style={look.row} style:--between={gap + 4 + 'px'}>
+<div class={rowClass} style={look.row} style:--between={gap + 4 + 'px'}>
   {#each look.on as host, i (i)}{#if host === undefined}{@render element(i)}{/if}{/each}
   {@render tools?.()}
 </div>
-
-<style>
-  /*
-   * The grid lines come from free.ts, as variables for each screen: d for desktop, t for tablet and p
-   * for phone. Sizes in cqw measure the row, so the arrangement keeps its proportions.
-   */
-  .free {
-    position: relative;
-    display: grid;
-    align-content: start;
-    width: 100%;
-    min-height: var(--dmin, 0);
-    grid-template-columns: var(--dc);
-    grid-template-rows: var(--dr);
-  }
-  .el {
-    position: relative;
-    grid-area: var(--da);
-    align-self: start;
-    min-width: 0;
-    container-type: inline-size;
-    /* A selected element does not rise above the ones that overlap it. */
-    isolation: isolate;
-  }
-  .hug {
-    container-type: normal;
-    width: max-content;
-    max-width: 100cqw;
-  }
-  /* On a narrow screen a button gets wider for its label up to its neighbour, then the label takes two lines. */
-  .press {
-    min-width: 100%;
-    max-width: var(--dm);
-  }
-  .press > :global(section) {
-    min-width: min-content;
-  }
-  .guest.press {
-    min-width: min-content;
-    max-width: none;
-  }
-  .hug.end {
-    justify-self: end;
-  }
-  .over {
-    z-index: 1;
-  }
-  .guest {
-    position: absolute;
-    z-index: 2;
-    left: var(--dx);
-    top: var(--dy);
-  }
-  .guest:not(.hug),
-  .guest.press {
-    width: var(--dw);
-  }
-  .fill > :global(section) {
-    aspect-ratio: var(--dh);
-  }
-  .el.fill > :global(section > .cover.cover.cover) {
-    position: absolute;
-    inset: 0;
-    height: 100%;
-    min-height: 0;
-    aspect-ratio: auto;
-  }
-  .el:has(> :global(section[data-away])) {
-    display: none;
-  }
-  /* The space around an element is what people drag, so the element brings none of its own. */
-  .el.el > :global(section) {
-    /* A selected picture does not cover the badge on it. */
-    z-index: auto;
-    padding-top: 0;
-  }
-  .el.el :global(.inside.inside > :last-child),
-  .el.hug :global(.actions.actions) {
-    margin-block: 0;
-  }
-  .el.hug > :global(section:not(.tinted)) {
-    background: none !important;
-    box-shadow: none;
-  }
-  .el.hug :global(.inside.inside) {
-    padding: var(--inner, 0);
-  }
-  .press :global(:is(.actions > *, .cta)) {
-    flex: 1;
-    box-sizing: border-box;
-    width: 100%;
-    text-align: center;
-  }
-
-  /* Tablet: the same arrangement, unless someone made another one. */
-  :global(.tablet) .free {
-    min-height: var(--tmin, var(--dmin, 0));
-    grid-template-columns: var(--tc, var(--dc));
-    grid-template-rows: var(--tr, var(--dr));
-  }
-  :global(.tablet) .el {
-    grid-area: var(--ta, var(--da));
-  }
-  :global(.tablet) .press:not(.guest) {
-    max-width: var(--tm, var(--dm));
-  }
-  :global(.tablet) .guest {
-    left: var(--tx, var(--dx));
-    top: var(--ty, var(--dy));
-  }
-  :global(.tablet) :is(.guest:not(.hug), .guest.press) {
-    width: var(--tw, var(--dw));
-  }
-  :global(.tablet) .fill > :global(section) {
-    aspect-ratio: var(--th, var(--dh));
-  }
-  @container website (max-width: 900px) {
-    :global(.site:not(.simulated)) .free {
-      min-height: var(--tmin, var(--dmin, 0));
-      grid-template-columns: var(--tc, var(--dc));
-      grid-template-rows: var(--tr, var(--dr));
-    }
-    :global(.site:not(.simulated)) .el {
-      grid-area: var(--ta, var(--da));
-    }
-    :global(.site:not(.simulated)) .press:not(.guest) {
-      max-width: var(--tm, var(--dm));
-    }
-    :global(.site:not(.simulated)) .guest {
-      left: var(--tx, var(--dx));
-      top: var(--ty, var(--dy));
-    }
-    :global(.site:not(.simulated)) :is(.guest:not(.hug), .guest.press) {
-      width: var(--tw, var(--dw));
-    }
-    :global(.site:not(.simulated)) .fill > :global(section) {
-      aspect-ratio: var(--th, var(--dh));
-    }
-  }
-
-  /* Phone: one below the other, unless someone arranged it. */
-  :global(.phone) .arranged {
-    min-height: var(--pmin, 0);
-    grid-template-columns: var(--pc);
-    grid-template-rows: var(--pr);
-  }
-  :global(.phone) .arranged .el {
-    grid-area: var(--pa);
-  }
-  :global(.phone) .arranged .press:not(.guest) {
-    max-width: var(--pm);
-  }
-  :global(.phone) .arranged .guest {
-    left: var(--px);
-    top: var(--py);
-  }
-  :global(.phone) .arranged :is(.guest:not(.hug), .guest.press) {
-    width: var(--pw);
-  }
-  :global(.phone) .arranged .fill > :global(section) {
-    aspect-ratio: var(--ph);
-  }
-  :global(.phone) .free:not(.arranged) {
-    display: flex;
-    flex-direction: column;
-    gap: var(--between);
-    min-height: var(--pmin, 0);
-  }
-  :global(.phone) .free:not(.arranged) .el:not(.guest) {
-    width: 100%;
-  }
-  :global(.phone) .free:not(.arranged) .hug:not(.guest) {
-    width: auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-  :global(.phone) .free:not(.arranged) .fill > :global(section) {
-    aspect-ratio: var(--sh);
-  }
-  :global(.phone) .free:not(.arranged) .guest {
-    left: var(--sx);
-    top: var(--sy);
-    translate: calc(-1 * var(--sx)) calc(-1 * var(--sy));
-    width: max(var(--dw), min(100%, 220px));
-  }
-  :global(.phone) .free:not(.arranged) .guest.hug {
-    width: auto;
-  }
-  @container website (max-width: 560px) {
-    :global(.site:not(.simulated)) .arranged {
-      min-height: var(--pmin, 0);
-      grid-template-columns: var(--pc);
-      grid-template-rows: var(--pr);
-    }
-    :global(.site:not(.simulated)) .arranged .el {
-      grid-area: var(--pa);
-    }
-    :global(.site:not(.simulated)) .arranged .press:not(.guest) {
-      max-width: var(--pm);
-    }
-    :global(.site:not(.simulated)) .arranged .guest {
-      left: var(--px);
-      top: var(--py);
-    }
-    :global(.site:not(.simulated)) .arranged :is(.guest:not(.hug), .guest.press) {
-      width: var(--pw);
-    }
-    :global(.site:not(.simulated)) .arranged .fill > :global(section) {
-      aspect-ratio: var(--ph);
-    }
-    :global(.site:not(.simulated)) .free:not(.arranged) {
-      display: flex;
-      flex-direction: column;
-      gap: var(--between);
-      min-height: var(--pmin, 0);
-    }
-    :global(.site:not(.simulated)) .free:not(.arranged) .el:not(.guest) {
-      width: 100%;
-    }
-    :global(.site:not(.simulated)) .free:not(.arranged) .hug:not(.guest) {
-      width: auto;
-      min-width: 0;
-      max-width: 100%;
-    }
-    :global(.site:not(.simulated)) .free:not(.arranged) .fill > :global(section) {
-      aspect-ratio: var(--sh);
-    }
-    :global(.site:not(.simulated)) .free:not(.arranged) .guest {
-      left: var(--sx);
-      top: var(--sy);
-      translate: calc(-1 * var(--sx)) calc(-1 * var(--sy));
-      width: max(var(--dw), min(100%, 220px));
-    }
-    :global(.site:not(.simulated)) .free:not(.arranged) .guest.hug {
-      width: auto;
-    }
-  }
-
-  /* In the editor, the name of an element stands above it, because many are too small to cover. */
-  .free.free :global(.selector) {
-    top: auto;
-    bottom: 100%;
-    border-radius: 7px 7px 0 0;
-    touch-action: none;
-  }
-  /* While someone drags, arrange.ts places every element. */
-  .free:global([data-live]) {
-    user-select: none;
-    cursor: grabbing;
-  }
-  .free:global([data-live]) .el {
-    position: absolute;
-    /* Else the place counts from its grid lines. */
-    grid-area: auto !important;
-    translate: none;
-    min-width: 0 !important;
-    max-width: none !important;
-    margin: 0;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .free:global([data-live]) .el {
-      transition:
-        left 150ms,
-        top 150ms;
-    }
-  }
-  .free:global([data-live]) .fill > :global(section) {
-    height: 100%;
-    aspect-ratio: auto;
-  }
-</style>

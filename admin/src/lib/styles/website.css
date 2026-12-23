@@ -75,6 +75,36 @@
 @custom-variant roomy (@container (min-width: 1400px));
 @custom-variant hover (&:hover);
 @custom-variant noscript (@media (scripting: none));
+/*
+ * A freeform row follows the screen that Studio previews, and the real one on a published page.
+ * `part` is the widget inside an element, and the names after it are what a class can't say.
+ */
+@custom-variant away (&:has(> section[data-away]));
+@custom-variant part (& > section);
+@custom-variant plain (& > section:not(.tinted));
+@custom-variant picture (& > section > .cover);
+@custom-variant tail (& .inside > :last-child);
+@custom-variant action (& :is(.actions > *, .cta));
+@custom-variant on-tablet {
+  &:is(.tablet *) {
+    @slot;
+  }
+  @container website (max-width: 900px) {
+    &:is(.site:not(.simulated) *) {
+      @slot;
+    }
+  }
+}
+@custom-variant on-phone {
+  &:is(.phone *) {
+    @slot;
+  }
+  @container website (max-width: 560px) {
+    &:is(.site:not(.simulated) *) {
+      @slot;
+    }
+  }
+}
 /* A phone on its side. Only the window knows its height, so Studio's preview sets `sideways` instead. */
 @custom-variant short {
   @media (max-height: 500px) and (orientation: landscape) {
