@@ -85,7 +85,15 @@ export const defaults = {
   width: 1280,
   shadow: 0
 };
-export type Theme = typeof defaults & { look?: 2; body?: string };
+export type Theme = typeof defaults & {
+  look?: 2;
+  body?: string;
+  /** Content grows with wide windows. Not saved: it grows unless the owner chose a width. */
+  grow?: boolean;
+};
+export function grows(theme: Theme) {
+  return theme.grow ?? theme.width === defaults.width;
+}
 // Open-licence fonts served from the site itself. All cover Latin and Vietnamese.
 export const webfonts: Record<string, 'sans-serif' | 'serif'> = {
   Inter: 'sans-serif',
@@ -311,6 +319,10 @@ export function theme(raw: unknown): Theme {
   if (data.look !== undefined) {
     if (data.look !== 2) throw Error('Unsupported website design.');
     result.look = 2;
+  }
+  if (data.grow !== undefined) {
+    if (typeof data.grow !== 'boolean') throw Error('Choose how the page width behaves.');
+    result.grow = data.grow;
   }
   for (const k of Object.keys(ranges) as (keyof typeof ranges)[])
     result[k] = integer(data[k], ranges[k][0], ranges[k][1]);
