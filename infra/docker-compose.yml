@@ -159,12 +159,24 @@ services:
       CONTENTERA_ADMIN_EMAIL: ${CONTENTERA_ADMIN_EMAIL:-admin@example.com}
       CONTENTERA_ADMIN_PASSWORD: ${CONTENTERA_ADMIN_PASSWORD:-change-me-please-123}
       CONTENTERA_CORS_ORIGINS: ${CONTENTERA_CORS_ORIGINS:-http://localhost:5173}
+      # Backups are on when there is a key: `openssl rand -hex 32`. Keep a copy of it elsewhere, and copy
+      # the backups off this machine or send them to S3 (docs/configuration.md): a volume dies with its disk.
+      CONTENTERA_BACKUP_KEY: ${CONTENTERA_BACKUP_KEY:-}
+      CONTENTERA_BACKUP_TO: ${CONTENTERA_BACKUP_TO:-${CONTENTERA_BACKUP_KEY:+/var/lib/contentera/backups}}
+      CONTENTERA_BACKUP_S3_ENDPOINT: ${CONTENTERA_BACKUP_S3_ENDPOINT:-}
+      CONTENTERA_BACKUP_S3_REGION: ${CONTENTERA_BACKUP_S3_REGION:-}
+      CONTENTERA_BACKUP_S3_ACCESS_KEY_ID: ${CONTENTERA_BACKUP_S3_ACCESS_KEY_ID:-}
+      CONTENTERA_BACKUP_S3_SECRET_ACCESS_KEY: ${CONTENTERA_BACKUP_S3_SECRET_ACCESS_KEY:-}
+      CONTENTERA_BACKUP_VAULT_DATABASE_URL: ${CONTENTERA_BACKUP_VAULT_DATABASE_URL:-}
+    volumes:
+      - contentera-backups:/var/lib/contentera/backups
     ports:
       - "127.0.0.1:${CONTENTERA_HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}:8081"
 
 volumes:
   contentera-sites:
+  contentera-backups:
   contentera-pgdata:
     name: ${CONTENTERA_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-pgdata}
   contentera-flexdata:

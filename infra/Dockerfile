@@ -6,6 +6,8 @@
 # download another toolchain inside the build.
 ARG RUST_VERSION=1.95
 ARG DEBIAN_RELEASE=bookworm
+# The newest PostgreSQL whose databases can be backed up; older ones work too.
+ARG PG_CLIENT_VERSION=18
 
 # ---------------------------------------------------------------------------
 # 1. Build
@@ -63,14 +65,28 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # ---------------------------------------------------------------------------
 # 2. Runtime
 # ---------------------------------------------------------------------------
+# pg_dump and pg_restore for the backups. They may not be older than the database they read, and
+# Debian's own are (15), so they come from PostgreSQL's image for the same Debian release.
+FROM postgres:${PG_CLIENT_VERSION}-${DEBIAN_RELEASE} AS pg-client
+RUN mkdir /client && cd /client \
+    && cp -L "/usr/lib/postgresql/${PG_MAJOR}/bin/pg_dump" "/usr/lib/postgresql/${PG_MAJOR}/bin/pg_restore" . \
+    && cp -L /usr/lib/*-linux-gnu/libpq.so.5 .
+
 FROM debian:${DEBIAN_RELEASE}-slim AS runtime
+# Those after `tini` are what the PostgreSQL programs need.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tini \
+        libgssapi-krb5-2 libldap-2.5-0 liblz4-1 libssl3 libzstd1 zlib1g \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 contentera \
     && useradd --system --uid 10001 --gid contentera --home-dir /nonexistent \
-        --no-create-home --shell /usr/sbin/nologin contentera
+        --no-create-home --shell /usr/sbin/nologin contentera \
+    && install -d -o contentera -g contentera -m 0700 /var/lib/contentera/backups
+
+COPY --from=pg-client /client/libpq.so.5 /usr/local/lib/
+COPY --from=pg-client /client/pg_dump /client/pg_restore /usr/local/bin/
+RUN ldconfig && pg_dump --version && pg_restore --version
 
 COPY --from=builder /contentera-server /usr/local/bin/contentera-server
 # The gateway in front of split roles (ADR-029); run it with
