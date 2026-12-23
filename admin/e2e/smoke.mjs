@@ -216,12 +216,12 @@ await step('article preview, date filter and table switch preserve list state', 
 });
 
 await step('sorting by a column updates aria-sort and the URL', async () => {
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=views/);
   const th = page.locator('th[aria-sort]');
   await th.first().waitFor();
   expect((await th.first().getAttribute('aria-sort')) === 'ascending', 'ascending');
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=-views/);
 });
 
@@ -288,7 +288,7 @@ await step('create form validates, maps server errors onto fields, then creates'
   await page.locator('#' + (await page.getByLabel(/^title/).getAttribute('id')) + '-err').waitFor();
   await page.getByLabel(/^title/).fill('Smoke test article');
   await page.getByLabel(/^slug/).fill('postgres-notes-1'); // already taken: 409 conflict on slug
-  await page.getByLabel(/^views/).fill('12');
+  await page.getByLabel(/^views/i).fill('12');
   await page.getByTestId('save-item').click();
   await page.locator('[data-field=slug] .field-error').waitFor();
   expect((await page.locator('[data-field=slug] .field-error').innerText()).includes('unique'), 'unique message');

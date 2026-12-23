@@ -109,7 +109,7 @@
     const dx = vertical ? (lane * 4) / 3 : (u - x) / 2;
     const dy = vertical ? (v - y) / 2 : (lane * 4) / 3;
     const path = `M${x} ${y} C${x + dx} ${y + dy} ${vertical ? u + dx : u - dx} ${vertical ? v - dy : v + dy} ${u} ${v}`;
-    return { path, x: (x + u) / 2 + (vertical ? lane : 0), y: (y + v) / 2 + (vertical ? 0 : lane) };
+    return { path, x: (x + u) / 2 + (vertical ? lane : 0), y: (y + v) / 2 + lane };
   }
   const wires = $derived(
     pages.flatMap((p, i) =>
@@ -123,6 +123,8 @@
   );
 
   const buttonClass = 'border-0 bg-panel px-2 py-1.5 text-sm hover:not-disabled:bg-line-soft';
+  /** The card is 222 high and the lines are drawn to that size, so its last row stays low. */
+  const footClass = 'min-h-7 border-0 bg-panel px-2 py-0.5 text-sm hover:not-disabled:bg-line-soft';
 </script>
 
 <svelte:window
@@ -208,8 +210,8 @@
           <button class="absolute inset-0 size-full border-0 bg-transparent px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-link" aria-label={'Open ' + p.name} onclick={() => open(i)}></button>
         </div>
         <div class="flex items-center justify-between">
-          <button class={buttonClass} onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} links</button><button
-            class="border-0 bg-panel px-2 py-1.5 text-sm text-link hover:not-disabled:bg-line-soft"
+          <button class={footClass} onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} {p.links.length === 1 ? 'link' : 'links'}</button><button
+            class={[footClass, 'text-link']}
             onclick={() => open(i)}
           >
             Edit page<Icon name="chevron-right" size={16} />

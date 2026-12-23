@@ -43,7 +43,7 @@
     return await response.json() as T;
   }
 
-  async function run(task: () => Promise<void>) {
+  async function run(task: () => Promise<void>, opening = false) {
     busy = true;
     message = '';
     try {
@@ -60,7 +60,7 @@
       message = reason === 'conflict' ? t('Version conflict. Refresh before editing.') :
         reason === 'access' ? (recent
           ? t('Your account does not have access to these secrets. Ask the vault owner for a grant.')
-          : t('Confirm your password to continue. Nothing was changed.')) :
+          : opening ? t('Confirm your password to open this page.') : t('Confirm your password to continue. Nothing was changed.')) :
         t('Secret Manager unavailable. Check the packaged admin configuration.');
     } finally {
       busy = false;
@@ -125,7 +125,7 @@
     });
   }
 
-  onMount(() => { void run(refresh); });
+  onMount(() => { void run(refresh, true); });
 
   const formClass = 'mx-0 my-4 grid max-w-128 gap-3 [&_button]:justify-self-start';
   const entryClass = 'flex flex-wrap items-center gap-3 border-b border-line px-0 py-3';
@@ -134,7 +134,7 @@
 <svelte:head><title>{t('Secrets')} · Contentera</title></svelte:head>
 <AdminOnly>
   <PageHeader title={t('Secrets')} />
-  <p>{t('Values are encrypted and never displayed. For safety, this page asks for your password again after five minutes.')}</p>
+  <p class="mt-0 max-w-176 text-muted">{t('Values are encrypted and never displayed. For safety, this page asks for your password again after five minutes.')}</p>
   {#if !locked}<Button disabled={busy} onclick={() => run(refresh)}>{t('Refresh')}</Button>{/if}
   <p role="status">{message}</p>
   {#if locked}

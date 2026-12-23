@@ -151,11 +151,11 @@
           </div>
         </Dialog>{/if}
       <div class={['heading', headingClass]}>
-        <h2>Saved websites</h2>
+        <h2 class="m-0">Saved websites</h2>
         <input class="w-[min(220px,100%)]"
           type="search"
           aria-label="Search websites"
-          placeholder="Search this page"
+          placeholder={offset || sites.length > 20 ? 'Search this page' : 'Search websites'}
           bind:value={filter}
         />
       </div>
@@ -178,7 +178,7 @@
                     {snapshot.pages.length}
                     {snapshot.pages.length === 1 ? 'page' : 'pages'}
                   </small>{/if}
-              </span><em class="rounded-[24px] bg-page px-2.5 py-1.25 font-sans text-xs leading-[normal] font-label capitalize [&.published]:bg-ok-bg [&.published]:text-ok-fg" class:published={site.status === 'published'}>{site.status}</em>
+              </span><em class="rounded-[24px] bg-page px-2.5 py-1.25 font-sans text-xs leading-[normal] font-label capitalize not-italic [&.published]:bg-ok-bg [&.published]:text-ok-fg" class:published={site.status === 'published'}>{site.status}</em>
             </button>
           </article>
         {:else}<p>{filter ? 'No matches on this page.' : 'No saved websites here yet.'}</p>{/each}

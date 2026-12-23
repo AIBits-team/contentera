@@ -962,7 +962,7 @@
   const buttonClass7 =
     'rounded-[10px] p-1.5 text-xs max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
   const buttonClass8 =
-    'rounded-[10px] p-1.5 text-xs aria-pressed:bg-accent aria-pressed:text-on-accent max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
+    'min-w-9 justify-center rounded-[10px] p-1.5 text-xs aria-pressed:bg-accent aria-pressed:text-on-accent max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
   const buttonClass9 =
     'border-0 p-1.75 text-sm aria-pressed:bg-page aria-pressed:text-link max-[920px]:p-1.25';
   const fieldClass2 = 'w-full rounded-[9px] border-line-soft bg-page';
@@ -1405,7 +1405,7 @@
             s.pages[i].y = y;
           })}
       />
-      <div class="bar pointer-events-auto absolute inset-x-0 top-0 bottom-auto flex h-14 items-center gap-2 overflow-x-auto border-b border-line-soft bg-panel px-4 py-2 max-[920px]:gap-1 max-[600px]:gap-1">
+      <div class="bar pointer-events-auto absolute inset-x-0 top-0 bottom-auto flex h-14 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-line-soft bg-panel px-4 py-2 max-[920px]:gap-1 max-[600px]:gap-1">
         <button class="pointer-events-auto border-transparent bg-accent whitespace-nowrap text-white max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs" aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
         <button class={buttonClass3} onclick={() => edit(index)}>Editor</button>
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
@@ -1706,7 +1706,7 @@
                 {wide ? '↙' : '⛶'}
               </button>
             </div>
-            <button class="pointer-events-auto static bottom-3 z-8 m-0 block rounded-[24px] border-0 bg-accent px-5.5 py-3 text-on-accent shadow-card hover:bg-accent hover:[filter:brightness(1.08)] max-[920px]:p-2 max-[920px]:text-xs" onclick={ask}><Icon name="spark" size={16} />Ask AI</button>
+            <button class="pointer-events-auto static bottom-3 z-8 m-0 inline-flex items-center gap-2 rounded-[24px] border-0 bg-accent px-5.5 py-3 text-on-accent shadow-card hover:bg-accent hover:[filter:brightness(1.08)] max-[920px]:p-2 max-[920px]:text-xs" onclick={ask}><Icon name="spark" size={16} />Ask AI</button>
           </div>
         </div>
         {#if panel === 'ai'}
@@ -2246,18 +2246,20 @@
       {#if versions.length}
         {@const snapshot = versions[version].site}
         {@const before = site.pages.findIndex((p) => p.id === snapshot.pages[preview].id)}
-        <label>
+        <div class="flex flex-wrap gap-4">
+        <label class="grid gap-1.5">
           Revision<select bind:value={version} onchange={() => (preview = 0)}>
             {#each versions as rev, k (k)}<option value={k}>
                 {revisionName(rev.action)} · {new Date(rev.at).toLocaleString()}
               </option>{/each}
           </select>
         </label>
-        <label>
+        <label class="grid gap-1.5">
           Compare page<select bind:value={preview}>
             {#each snapshot.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
           </select>
         </label>
+        </div>
         <ul>
           {#each summary(site, snapshot) as item, k (k)}<li>{item}</li>{:else}<li>
               Identical to your current site

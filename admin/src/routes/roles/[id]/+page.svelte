@@ -30,6 +30,7 @@
     setColumn,
     sortPermissions
   } from '#lib/permissions.ts';
+  import { displayNameOf } from '#lib/collection-name.ts';
   import { live } from '#lib/stores/live.svelte.ts';
 
   const roleId = $derived(page.params.id ?? '');
@@ -337,7 +338,8 @@
             {#each rows as row (row.name)}
               <tr data-testid="matrix-row" data-collection={row.name}>
                 <th class="text-md font-normal text-fg" scope="row">
-                  <code>{row.name}</code>
+                  <span class="block font-medium">{displayNameOf(row.name, live.schema?.collections)}</span>
+                  <code class="text-muted">{row.name}</code>
                   {#if row.orphan}<span class="tag warn" title="Not in the schema any more">gone</span>{/if}
                 </th>
                 {#each actions as action (action)}
@@ -372,7 +374,7 @@
                           {selected !== null && selectedKey === key ? 'Close' : 'Configure'}
                         </button>
                       {:else}
-                        <span class="ml-2 text-sm text-muted">no access</span>
+                        <span class="ml-1 text-sm text-muted">No access</span>
                       {/if}
                     </td>
                   {/if}

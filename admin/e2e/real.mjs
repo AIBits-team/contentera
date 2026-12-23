@@ -346,7 +346,7 @@ await step('data model page lists the new collection with its fields', async () 
   await card.waitFor();
   // The cards show names as words, starting with a capital.
   const text = (await card.innerText()).toLowerCase();
-  for (const f of ['title', 'slug', 'published at', 'meta']) expect(text.includes(f), `field ${f} missing in: ${text}`);
+  for (const f of ['title', 'slug', 'published at', 'meta']) expect(text.toLowerCase().includes(f), `field ${f} missing in: ${text}`);
 });
 
 // 30 seeded items through the API (fast), plus the ones created in the UI below.
@@ -388,10 +388,10 @@ await step('page size selector and a stale page past the end', async () => {
 });
 
 await step('sorting by a column updates aria-sort and orders the rows on the server', async () => {
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=views/);
   await page.waitForFunction(() => document.querySelector('th[aria-sort=ascending]'));
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=-views/);
   await page.waitForFunction(() => document.querySelector('th[aria-sort=descending]'));
   await page.waitForFunction(
@@ -468,7 +468,7 @@ await step('create form: client validation, server errors on fields (unique, bad
   await page.locator('#' + (await page.getByLabel(/^title/).getAttribute('id')) + '-err').waitFor();
   await page.getByLabel(/^title/).fill('Hello from the admin');
   await page.getByLabel(/^slug/).fill('seed-1'); // taken: 409 conflict on the unique slug
-  await page.getByLabel(/^views/).fill('7');
+  await page.getByLabel(/^views/i).fill('7');
   await page.getByTestId('save-item').click();
   await page.locator('[data-field=slug] .field-error').waitFor();
   expect((await page.locator('[data-field=slug] .field-error').innerText()).includes('unique'), 'unique message');
@@ -478,7 +478,7 @@ await step('create form: client validation, server errors on fields (unique, bad
   await page.getByLabel(/^big/).fill('9007199254740993');
   await page.getByLabel(/^ref/).fill('123e4567-e89b-12d3-a456-426614174000');
   await page.getByLabel(/^meta/).fill('{"a": [1, 2]}');
-  await page.getByLabel(/^published at/).fill('2026-03-04T05:06');
+  await page.getByLabel(/^published at/i).fill('2026-03-04T05:06');
   await page.getByTestId('save-item').click();
   await page.waitForURL(/\/content\/articles\/[0-9a-f-]{36}$/);
   createdId = path().split('/').pop();
@@ -912,7 +912,7 @@ await step('editor signs in (separate browser session) and sees only what the ro
 });
 
 await step('editor: filter and sort work inside the restriction, a filtered-out row is a 404', async () => {
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=views/);
   await page.getByTestId('toggle-filter').click();
   await page.getByTestId('add-condition').first().click();
@@ -939,7 +939,7 @@ await step('editor: a field outside the write allow-list is refused on that fiel
   await page.getByLabel(/^title/).waitFor();
   await page.getByLabel(/^title/).fill('By the editor');
   await page.getByLabel(/^slug/).fill('by-the-editor');
-  await page.getByLabel(/^views/).fill('500');
+  await page.getByLabel(/^views/i).fill('500');
   await page.getByLabel(/^price/).fill('1.00'); // the role may not write price: 403 field_not_allowed
   await page.getByTestId('save-item').click();
   await page.locator('[data-field=price] .field-error').waitFor();
@@ -956,11 +956,11 @@ await step('editor: a field outside the write allow-list is refused on that fiel
 
 await step('editor: the permission validation rejects an update (400 validation_failed), a valid one is saved', async () => {
   await page.goto(`${origin}${editorItemPath}`);
-  await page.getByLabel(/^views/).fill('50');
+  await page.getByLabel(/^views/i).fill('50');
   await page.getByTestId('save-item').click();
   await page.getByTestId('form-error').waitFor();
   await shot('17-editor-validation-failed', page);
-  await page.getByLabel(/^views/).fill('600');
+  await page.getByLabel(/^views/i).fill('600');
   await page.getByTestId('save-item').click();
   await page.getByTestId('saved').waitFor();
 });
@@ -969,7 +969,7 @@ await step('editor: creating a row outside the read filter works and is explaine
   await page.goto(`${origin}/content/articles/new`);
   await page.getByLabel(/^title/).fill('Few views');
   await page.getByLabel(/^slug/).fill('few-views');
-  await page.getByLabel(/^views/).fill('5');
+  await page.getByLabel(/^views/i).fill('5');
   await page.getByTestId('save-item').click();
   await page.getByTestId('created-unreadable').waitFor();
   await shot('17b-editor-created-unreadable', page);

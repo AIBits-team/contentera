@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { displayNameOf } from '#lib/collection-name.ts';
+  import { displayNameOf, generatedName } from '#lib/collection-name.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { plain } from '#lib/studio/content.ts';
   import ArticlePreview from '#lib/components/ArticlePreview.svelte';
@@ -243,7 +243,7 @@
     }
   }
 
-  const colLabel = (c: string) => c.replaceAll('_',' ');
+  const colLabel = generatedName;
   const displayName = $derived(displayNameOf(name, live.schema?.collections));
   const articles = $derived(name === 'articles' || (typeOf.has('title') &&
     ['story','summary','body','content'].some(c => typeOf.get(c) === 'text')));
@@ -296,7 +296,7 @@
 <PageHeader title={displayName} description={articles?'Open a title to edit, or use Quick view to read without leaving the list.':''}>
   {#snippet actions()}
     {#if collection}
-      <a class="button primary" href="/content/{name}/new" data-testid="new-item">{articles ? '+ New article' : '+ New entry'}</a>
+      <a class="button primary" href="/content/{name}/new" data-testid="new-item"><Icon name="add" size={16} />{articles ? 'New article' : 'New entry'}</a>
     {/if}
   {/snippet}
 </PageHeader>
@@ -322,7 +322,7 @@
       <Icon name="search" />
       <input class="w-full border-line-soft bg-page py-0 pr-3.5 pl-11"
         type="search"
-        placeholder={articles ? 'Search articles…' : 'Search '+colLabel(name)+'…'}
+        placeholder={articles ? 'Search articles…' : 'Search '+displayName.toLowerCase()+'…'}
         value={searchText}
         oninput={(e) => onSearch(e.currentTarget.value)}
         data-testid="search"
@@ -437,13 +437,13 @@
             {@const dir = sortDirection(query.sort, c)}
             <th data-col={c} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
               {#if typeOf.get(c) === 'json'}
-                {c}
+                {colLabel(c)}
               {:else}
                 <button
                   type="button"
-                  class="min-h-0 cursor-pointer border-0 bg-transparent p-0 [font-family:inherit] [font-size:inherit] [line-height:inherit] font-semibold text-inherit [font-style:inherit] hover:not-disabled:bg-transparent hover:not-disabled:text-fg hover:not-disabled:underline [.browse_th_&]:first-letter:uppercase"
+                  class="min-h-0 cursor-pointer border-0 bg-transparent p-0 [font-family:inherit] [font-size:inherit] [line-height:inherit] font-semibold text-inherit [font-style:inherit] hover:not-disabled:bg-transparent hover:not-disabled:text-fg hover:not-disabled:underline"
                   onclick={(e) => sortBy(c, e.shiftKey)}
-                  title="Sort by {c} (shift-click adds a sort key)"
+                  title="Sort by {colLabel(c)} (shift-click adds a sort key)"
                 >
                   {browse && c==='created_at' ? 'Created' : colLabel(c)}<span aria-hidden="true">{dir === 'asc' ? ' ▲' : dir === 'desc' ? ' ▼' : ''}</span>
                 </button>

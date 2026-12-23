@@ -112,7 +112,7 @@
   }
 
   const labelClass =
-    'cursor-pointer rounded-md border border-line px-4 py-2.5 has-[:checked]:border-accent has-[:checked]:bg-selected';
+    'flex cursor-pointer items-center gap-2 rounded-md border border-line px-4 py-2.5 has-[:checked]:border-accent has-[:checked]:bg-selected';
 </script>
 
 {#snippet scheduleForm()}
@@ -168,10 +168,12 @@
         </div>
         {#if editing}<p class="m-0" role="status">{t('Save your edits to update the comparison.')}</p>{/if}
         {#if canPublish && typed}
-          <fieldset class="m-0 flex min-w-0 flex-wrap gap-3 rounded-md border-0 bg-page p-4" disabled={locked}>
-            <legend class="mb-2.5 font-semibold">When should it go live?</legend>
+          <fieldset class="m-0 min-w-0 border-0 p-0" disabled={locked}>
+            <legend class="mb-2.5 p-0 font-semibold">When should it go live?</legend>
+            <div class="flex flex-wrap gap-3">
             <label class={labelClass}><input class="w-auto accent-accent" type="radio" bind:group={timing} value="now" /> Publish now</label>
             <label class={labelClass}><input class="w-auto accent-accent" type="radio" bind:group={timing} value="later" /> Schedule for later</label>
+            </div>
           </fieldset>
           {#if timing === 'later'}{@render scheduleForm()}{/if}
         {/if}

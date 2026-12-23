@@ -67,8 +67,8 @@ export async function readTurn(response: Response, onText?: (text: string) => vo
         if (!text.trim() && !calls.length) throw new Error('The model returned an empty reply.');
         return { text, toolCalls: calls };
       case 'error':
-        throw new Error('The model could not finish this reply. Check Change sets before retrying.');
+        throw new Error('The model could not finish this reply. Check Reviews before retrying.');
     }
   }
-  throw new Error('Stream interrupted. Check Change sets before retrying.');
+  throw new Error('Stream interrupted. Check Reviews before retrying.');
 }

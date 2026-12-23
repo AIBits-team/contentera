@@ -162,14 +162,14 @@
   <div>
     <div class="mb-[.3rem] text-sm font-semibold text-link">Omni publishing</div>
     <h1 class="m-0">{editing ? 'New HTTP integration' : 'Integrations'}</h1>
-    <p class="m-0 text-muted">{editing ? 'Send approved posts to your own service.' : 'Manage custom HTTP channels for approved posts.'}</p>
+    <p class="mx-0 mt-2 mb-0 text-muted">{editing ? 'Send approved posts to your own service.' : 'Manage custom HTTP channels for approved posts.'}</p>
   </div>
   {#if !loading && access?.custom_http && access.access.create_channels}
     <div class={['actions', actionsClass]}>
       <input class="w-full font-normal text-fg" hidden type="file" accept=".json,application/json" bind:this={picker} onchange={(e) => loadTemplate(e.currentTarget)} />
       <button disabled={!!pending} onclick={() => picker?.click()}>Import template</button>
       {#if !editing}
-        <button class="primary" disabled={!!pending} onclick={() => reset(true)}>+ New integration</button>
+        <button class="primary" disabled={!!pending} onclick={() => reset(true)}>New integration</button>
       {/if}
     </div>
   {/if}
@@ -258,7 +258,7 @@
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
   {#if notice}<p class="mx-0 my-4 rounded-md bg-ok-bg p-3 text-ok-fg" role="status">{notice}</p>{/if}
   {#if access && !access.custom_http}
-    <Alert>Custom HTTP is disabled. Ask your administrator to set CONTENTERA_OMNI_CUSTOM_ENDPOINTS on the API and worker nodes.</Alert>
+    <Alert>Custom HTTP channels are turned off on this server. To turn them on, a server administrator adds the allowed addresses to <code>CONTENTERA_OMNI_CUSTOM_ENDPOINTS</code> on the API and worker nodes. Telegram, Facebook and the other channels do not need this: <a href="/omni">connect a channel</a>.</Alert>
   {:else if access && !access.access.channels}
     <p class="m-0 text-muted">Channel read permission is required to view saved integrations.</p>
   {:else if !channels.length && !error}

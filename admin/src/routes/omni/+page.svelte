@@ -126,7 +126,7 @@
     <Channels {access} {channels} storedSecrets={status?.stored_secrets ?? false} refresh={load} />
   {:else if tab === 'compose' && access.channels && (access.create_posts || editing)}
     {#key editing?.id}
-      <Compose trackingBase={status?.tracking_base} {channels} {editing} {submitted} {source} />
+      <Compose connect={access.create_channels || access.update_channels ? () => switchTab('channels') : undefined} trackingBase={status?.tracking_base} {channels} {editing} {submitted} {source} />
     {/key}
   {:else if tab === 'analytics' && access.posts}
     <Analytics {channels} showChannels={access.channels} />

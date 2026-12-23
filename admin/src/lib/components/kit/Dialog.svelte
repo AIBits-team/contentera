@@ -45,23 +45,23 @@
 
 <dialog
   bind:this={dialog}
-  class={['max-h-[90dvh] w-full overflow-auto rounded-xl border-0 bg-panel p-0 text-md text-fg shadow-raised backdrop:bg-scrim backdrop:[backdrop-filter:blur(5px)]', WIDTH[size]]}
+  class={['max-h-[90dvh] w-full flex-col overflow-hidden rounded-xl open:flex border-0 bg-panel p-0 text-md text-fg shadow-raised backdrop:bg-scrim backdrop:[backdrop-filter:blur(5px)]', WIDTH[size]]}
   aria-labelledby="{uid}-title"
   data-testid={testid}
   onclose={() => {
     if (open) onclose();
   }}
 >
-  <div class="mb-4 flex items-center gap-3 px-6 pt-6">
+  <div class="flex flex-none items-center gap-3 px-6 pt-6 pb-4">
     <h2 class="m-0 flex-1" id="{uid}-title">{title}</h2>
     {#if !hideClose}
       <button type="button" class="-my-2 -mr-2 ml-0 grid size-11 flex-none place-items-center rounded-full border-0 bg-transparent p-0 hover:not-disabled:bg-line-soft" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>
     {/if}
   </div>
-  <div class="px-6 pb-3 [&_input]:max-w-full [&_p]:mx-0 [&_p]:mt-0 [&_p]:mb-3 [&_select]:max-w-full [&_textarea]:max-w-full">
+  <div class="min-h-0 flex-1 overflow-auto px-6 pb-3 [&_input]:max-w-full [&_p]:mx-0 [&_p]:mt-0 [&_p]:mb-3 [&_select]:max-w-full [&_textarea]:max-w-full">
     {@render children?.()}
   </div>
   {#if footer}
-    <div class="footer flex flex-wrap justify-end gap-2 px-6 pt-3 pb-6">{@render footer()}</div>
+    <div class="footer flex flex-none flex-wrap justify-end gap-2 px-6 pt-3 pb-6">{@render footer()}</div>
   {/if}
 </dialog>
