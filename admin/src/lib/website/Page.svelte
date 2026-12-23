@@ -268,7 +268,7 @@
   function cellClass(cell: Cell, chosen: boolean, over: boolean) {
     const filled = !!cell.count || !!cell.children.length;
     /* A drawing on top of a card lines up with the drawings beside it, however long each card is. */
-    const topped = cell.count > 1 && page.blocks[cell.start].kind === 'Animated drawing';
+    const topped = fresh && cell.count > 1 && page.blocks[cell.start].kind === 'Animated drawing';
     return [
       'cell site:@container site:flex site:flex-col site:min-w-0',
       device === 'Tablet'
