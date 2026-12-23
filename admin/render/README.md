@@ -1,10 +1,12 @@
 # External website delivery
 
-In Website Studio open **Live site → Review published build**. Only an administrator with publish access can deploy. Review uses the published revision, so unsaved private changes stay private. Approvals expire in ten minutes.
+In Website Studio open the **Publish** tab. It checks the website as a visitor and lists what must be fixed before it can go live, for example a collection that the Public role cannot read. **Publish website** saves the draft, approves it and puts it live in one step. Only an administrator with publish access can do this. Other publishers can approve changes.
 
-- **Export reviewed website** produces a ZIP without activating a release. Static ZIP contains the website at its root. Extract to a dedicated domain root with directory index support. Serve `404.html` for unknown addresses if the host allows it.
-- **Save for external hosting** records a release without touching localhost port 8082. Open **External hosting & export**, select a release and destination, then confirm the displayed domain and release. A rollback is another deployment of a previously saved release.
-- **Replace local live site** affects port 8082 only. Local restore also affects only that port.
+- Every publish keeps a version with its number, date and author. **Restore** puts an earlier version live again without changing the draft. Publishing the same content twice keeps the same number.
+- **Where it goes** starts with this computer, port 8082. That place holds one website at a time, so publishing a second website replaces the first one after a warning. Configured destinations are listed here too.
+- **Download** gives the newest version as a static ZIP with the website at its root. Before the first publish it saves version 1 without putting it live. Extract to a dedicated domain root with directory index support. Serve `404.html` for unknown addresses if the host allows it.
+
+The tab works from the admin at localhost:8081. From another address publishers can only approve changes.
 
 The Docker package includes Caddy and a Compose file. Extract into a fresh directory on the VPS. With a hostname configured, point DNS to the VPS and allow inbound ports 80 and 443 for certificate management. Run `docker compose up -d`. Without a hostname it binds to loopback port 8090 for testing. Workers packages include Wrangler configuration. Pages packages target an existing project. Both include upload instructions. Never upload the whole provider bundle as a public directory. Only serve the public subdirectory.
 
@@ -82,9 +84,9 @@ Content Studio MCP can inspect the local public release using studio_deployment_
 
 ## Public CMS content
 
-Review fetches data with guest permissions. Collection widgets include up to 100 newest records per binding, with only the configured title, body and category fields. The entire selected set is public, including records outside the first visible page. Search and pagination operate on that set. Keep confidential data out of guest-readable fields. Forms still require a dynamic submission backend.
+Publishing fetches data with guest permissions. Collection widgets include up to 100 newest records per binding, with only the configured title, body and category fields. The entire selected set is public, including records outside the first visible page. Search and pagination operate on that set. Keep confidential data out of guest-readable fields. Forms still require a dynamic submission backend.
 
-Exports and staged releases retain reviewed snapshots. For local delivery, opt into refresh in production review. Pages containing CMS lists or articles refresh on the first visit and again on demand after 60 seconds. Concurrent requests share the refresh. If a read fails or the installed runtime differs from the release, delivery serves the reviewed snapshot. Replace the release to remove previously published content, including copies in snapshots.
+Exports and staged releases retain reviewed snapshots. For local delivery, **Keep article lists up to date** turns refresh on. Pages containing CMS lists or articles refresh on the first visit and again on demand after 60 seconds. Concurrent requests share the refresh. If a read fails or the installed runtime differs from the release, delivery serves the reviewed snapshot. Replace the release to remove previously published content, including copies in snapshots.
 
 Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. 
 ## Pictures

@@ -1,0 +1,318 @@
+import { api, describeError, isMock, PUBLIC_ROLE_ID, type Permission } from '../api';
+import { library } from '../studio/media';
+import { feeds, forms } from './catalog';
+import { visitorAccess } from './delivery';
+import { remove } from './grid';
+import { collection, parseSite, unreachable, type Site } from './site';
+
+/** One saved release. The same content keeps its version number when it is restored. */
+export type Release = {
+  id: string;
+  number: number;
+  at: string;
+  by?: string;
+  staged?: boolean;
+};
+export type LiveVersion = {
+  id: string;
+  number: number;
+  at: string;
+  pages: number;
+  refresh: boolean;
+  document: unknown;
+};
+export type Target = {
+  name: string;
+  provider: string;
+  domain: string;
+  revision: string;
+  live: LiveVersion | null;
+  events: { id: string; state: string; at: string; release: string }[];
+};
+export type Status = {
+  active: string;
+  live: LiveVersion | null;
+  /** The name of another website in the live place, empty when its name is unknown. */
+  other: string | null;
+  targets: Target[];
+  history: Release[];
+};
+export type Build = {
+  files: Record<string, string>;
+  assets?: Record<string, string>;
+};
+export type Review = Build & { digest: string; active: string };
+
+// Delivery accepts requests only from the admin on this computer.
+export const local =
+  isMock || (['localhost', '127.0.0.1'].includes(location.hostname) && location.port === '8081');
+export const liveHost = location.hostname + ':8082';
+
+export async function delivery<T>(
+  id: string,
+  action: string,
+  body: object = {},
+  signal?: AbortSignal
+): Promise<T> {
+  // Refreshes the access token first when it has expired.
+  await api.me();
+  let r: Response;
+  try {
+    r = await fetch('http://' + location.hostname + ':8083/' + action, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + api.tokens.access,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ ...body, id }),
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      signal
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw Error('The website service does not answer. Check that it is running, then try again.', {
+      cause: e
+    });
+  }
+  if (r.ok && action === 'export') return (await r.blob()) as T;
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(data.error || 'The website service is busy. Try again in a moment.');
+  return data;
+}
+
+export type Place = { page: string; kind: string; id: string; block: number };
+type Need = {
+  source: string;
+  fields: string[];
+  items: string[];
+  places: Place[];
+};
+export type Problem = {
+  key: string;
+  reason: 'private' | 'missing' | 'setup' | 'form';
+  source: string;
+  fields: string[];
+  places: Place[];
+};
+
+/** Everything a published website reads from the CMS as a visitor, and widgets that cannot be published. */
+export function needs(site: Site) {
+  const reads = new Map<string, Need>();
+  const problems: Problem[] = [];
+  const read = (source: string, fields: string[], place?: Place, item?: string) => {
+    const need = reads.get(source) ?? {
+      source,
+      fields: [],
+      items: [],
+      places: []
+    };
+    reads.set(source, need);
+    need.fields = [...new Set([...need.fields, ...fields.filter(Boolean)])];
+    if (item && !need.items.includes(item)) need.items.push(item);
+    if (place) need.places.push(place);
+  };
+  const picture = (id?: string, place?: Place) => id && read(library, ['picture', 'alt'], place, id);
+  for (const page of site.pages) {
+    page.blocks.forEach((b, block) => {
+      const place = {
+        page: page.name,
+        kind: b.kind as string,
+        id: page.id,
+        block
+      };
+      const bad = (reason: Problem['reason'], source = '') =>
+        problems.push({
+          key: page.id + ':' + block,
+          reason,
+          source,
+          fields: [],
+          places: [place]
+        });
+      if (b.kind === 'Articles') read('articles', ['title', 'summary'], place);
+      if (feeds.includes(b.kind)) {
+        const o = b.settings ?? {};
+        const source = o.source ?? 'articles';
+        const title = o.titleField ?? 'title';
+        if (!source || !title || [collection, library].includes(source)) bad('setup');
+        else read(source, [title, o.bodyField ?? 'summary', o.filterField ?? ''], place);
+      }
+      if (forms.includes(b.kind)) bad('form');
+      picture(b.image, place);
+      for (const entry of b.settings?.entries ?? []) picture(entry.image, place);
+    });
+    for (const { band } of page.grids) picture(band?.image);
+    picture(page.seo?.image);
+  }
+  picture(site.seo?.image);
+  picture(site.seo?.icon);
+  return { reads: [...reads.values()], problems };
+}
+
+const automatic = ['id', 'status', 'created_at', 'updated_at', 'published_at'];
+/** Ask the CMS as a visitor. Every problem returned here would stop the build. */
+export async function findProblems(site: Site): Promise<Problem[]> {
+  const { reads, problems } = needs(site);
+  // Visitors get the same refusal for a collection that does not exist. Only an administrator sees them all.
+  const collections = (await api.me()).admin ? (await api.getSchema()).collections : null;
+  const exists = (source: string, fields: string[]) => {
+    if (!collections) return true;
+    const known = collections.find((c) => c.name === source)?.fields.map((f) => f.name);
+    return !!known && fields.every((f) => known.includes(f) || automatic.includes(f));
+  };
+  const found = await Promise.all(
+    reads.map(async ({ source, fields, items, places }): Promise<Problem | null> => {
+      const answers = items.length
+        ? await Promise.all(items.map((id) => visitorAccess(source, fields, id)))
+        : [await visitorAccess(source, fields)];
+      const reason = (['private', 'missing'] as const).find((r) => answers.includes(r));
+      if (!reason) return null;
+      return { key: source, reason: exists(source, fields) ? reason : 'missing', source, fields, places };
+    })
+  );
+  return [...found.filter((p) => p !== null), ...problems];
+}
+
+/** Give visitors read access to these fields only. Returns what `takeBack` needs to undo it. */
+export async function letVisitorsRead(source: string, fields: string[]) {
+  const all = await api.getPermissions(PUBLIC_ROLE_ID);
+  const before = all.find((p) => p.collection === source && p.action === 'read') ?? null;
+  const next: Permission = before
+    ? {
+        ...before,
+        fields: before.fields && [...new Set([...before.fields, ...fields])]
+      }
+    : {
+        collection: source,
+        action: 'read',
+        fields,
+        filter: null,
+        validation: null,
+        presets: null
+      };
+  await api.setPermissions(PUBLIC_ROLE_ID, [...all.filter((p) => p !== before), next]);
+  return before;
+}
+export async function takeBack(source: string, before: Permission | null) {
+  const all = await api.getPermissions(PUBLIC_ROLE_ID);
+  const rest = all.filter((p) => !(p.collection === source && p.action === 'read'));
+  await api.setPermissions(PUBLIC_ROLE_ID, before ? [...rest, before] : rest);
+}
+
+export function dropWidgets(site: Site, places: Place[]) {
+  // From the last one, so that the positions of the others stay right.
+  for (const { id, block } of [...places].sort((a, b) => b.block - a.block)) {
+    const page = site.pages.find((p) => p.id === id);
+    if (page?.blocks[block]) remove(page, block);
+  }
+}
+
+export type Change = {
+  title: string;
+  note: string;
+  tag: 'Edited' | 'Added' | 'Removed';
+};
+/** What visitors would notice between two versions. Moving a page on the storyboard does not count. */
+export function changes(before: Site, after: Site): Change[] {
+  const list: Change[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const whole = [
+    !same(before.theme, after.theme) && 'theme',
+    !same(before.seo, after.seo) && 'search and sharing',
+    !same(before.visits, after.visits) && 'returning visitors'
+  ].filter((v) => v !== false);
+  if (whole.length)
+    list.push({
+      title: 'Whole website',
+      note: 'Changed: ' + whole.join(', ') + '.',
+      tag: 'Edited'
+    });
+  for (const page of after.pages) {
+    const old = before.pages.find((p) => p.id === page.id);
+    if (!old) {
+      list.push({
+        title: page.name,
+        note: 'New page at ' + page.path + '.',
+        tag: 'Added'
+      });
+      continue;
+    }
+    const parts = [
+      (old.name !== page.name || old.path !== page.path) && 'name or address',
+      !same(old.blocks, page.blocks) && 'content',
+      !same(old.grids, page.grids) && 'layout',
+      !same(old.links, page.links) && 'links',
+      !same(old.seo, page.seo) && 'search and sharing'
+    ].filter((v) => v !== false);
+    if (parts.length)
+      list.push({
+        title: page.name,
+        note: 'Changed: ' + parts.join(', ') + '.',
+        tag: 'Edited'
+      });
+  }
+  for (const page of before.pages)
+    if (!after.pages.some((p) => p.id === page.id))
+      list.push({
+        title: page.name,
+        note: 'Visitors can no longer open this page.',
+        tag: 'Removed'
+      });
+  return list;
+}
+/** A saved document as a website, or null when an older version cannot be read. */
+export function readable(document: unknown) {
+  try {
+    return document ? parseSite(document) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One row for each version: when it was first published and by whom, and the newest copy to restore. */
+export function versions(history: Release[]) {
+  const rows = new Map<number, Release>();
+  for (const release of history) {
+    const newest = rows.get(release.number);
+    rows.set(release.number, newest ? { ...release, id: newest.id } : release);
+  }
+  return [...rows.values()].sort((a, b) => b.number - a.number);
+}
+
+export function pagesNote(site: Site) {
+  const lost = unreachable(site).map((p) => p.name);
+  const count = site.pages.length === 1 ? '1 page' : site.pages.length + ' pages';
+  if (!lost.length)
+    return {
+      ok: true,
+      text: site.pages.length === 1 ? '1 page.' : count + '. Every page can be reached from Home.'
+    };
+  return {
+    ok: false,
+    text: count + '. No link leads to ' + lost.join(', ') + '. You can still publish.'
+  };
+}
+
+export const message = (e: unknown) => (e instanceof Error ? e.message : describeError(e));
+
+const types: Record<string, string> = {
+  woff2: 'font/woff2',
+  svg: 'image/svg+xml',
+  jpg: 'image/jpeg'
+};
+/** One built page for a sandboxed frame. It cannot request files, so fonts and pictures travel inside the page. */
+export function framed({ files, assets }: Build, path: string) {
+  const policy =
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+  return (
+    '<meta http-equiv="Content-Security-Policy" content="' +
+    policy +
+    '">' +
+    (files[path] ?? '')
+      .replace(/ srcset="[^"]*"|<link rel="icon"[^>]*>/g, '')
+      .replace(/( src="|url\(')\/((?:font|img)-[a-f0-9]{16}\.(\w+))/g, (whole, start, name, ext) =>
+        assets?.[name] ? start + 'data:' + (types[ext] ?? 'image/' + ext) + ';base64,' + assets[name] : whole
+      )
+  );
+}

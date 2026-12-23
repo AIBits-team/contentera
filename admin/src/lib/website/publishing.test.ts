@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest';
+vi.hoisted(() => vi.stubGlobal('location', { hostname: 'localhost', port: '8081' }));
+import { changes, dropWidgets, framed, needs, pagesNote, readable, versions } from './publishing';
+import { parseSite, starter } from './site';
+
+const site = () => parseSite(starter());
+
+describe('publishing', () => {
+  it('lists what visitors must be able to read, with only the fields in use', () => {
+    const s = site();
+    s.pages[0].blocks[0].image = 'photo';
+    s.seo = { image: 'photo', icon: 'mark' };
+    const list = s.pages[4].blocks[0];
+    list.kind = 'Collection list';
+    list.settings = {
+      ...list.settings,
+      source: 'tours',
+      titleField: 'label',
+      bodyField: 'details',
+      filterField: 'town'
+    };
+    const { reads, problems } = needs(s);
+    expect(problems).toEqual([]);
+    expect(reads.find((r) => r.source === 'tours')?.fields).toEqual(['label', 'details', 'town']);
+    expect(reads.find((r) => r.source === 'articles')?.fields).toEqual(['title', 'summary']);
+    expect(reads.find((r) => r.source === 'studio_media')).toMatchObject({
+      fields: ['picture', 'alt'],
+      items: ['photo', 'mark']
+    });
+  });
+  it('reports widgets that cannot be published', () => {
+    const s = site();
+    s.pages[4].blocks[0].kind = 'Contact';
+    s.pages[3].blocks[0].kind = 'Collection list';
+    s.pages[3].blocks[0].settings = {
+      source: 'studio_sites',
+      titleField: 'name'
+    };
+    expect(needs(s).problems.map((p) => [p.reason, p.places[0].page])).toEqual([
+      ['setup', s.pages[3].name],
+      ['form', s.pages[4].name]
+    ]);
+  });
+  it('removes several widgets of one page and keeps the layout valid', () => {
+    const s = site();
+    const page = s.pages[0];
+    const kept = page.blocks[1].kind;
+    dropWidgets(s, [
+      { page: page.name, kind: '', id: page.id, block: 0 },
+      { page: page.name, kind: '', id: page.id, block: 2 }
+    ]);
+    expect(page.blocks[0].kind).toBe(kept);
+    expect(() => parseSite(s)).not.toThrow();
+  });
+  it('describes changes that visitors notice', () => {
+    const before = site(),
+      after = structuredClone(before);
+    after.pages[0].x += 40;
+    expect(changes(before, after)).toEqual([]);
+    after.pages[0].blocks[0].heading = 'New words';
+    after.pages[1].name = 'Trails';
+    const gone = after.pages.pop()!;
+    expect(changes(before, after)).toEqual([
+      { title: after.pages[0].name, note: 'Changed: content.', tag: 'Edited' },
+      { title: 'Trails', note: 'Changed: name or address.', tag: 'Edited' },
+      {
+        title: gone.name,
+        note: 'Visitors can no longer open this page.',
+        tag: 'Removed'
+      }
+    ]);
+    expect(readable({ version: 99 })).toBeNull();
+  });
+  it('shows a restored version once, with its first date', () => {
+    const row = (id: string, number: number, at: string) => ({
+      id,
+      number,
+      at
+    });
+    expect(versions([row('c', 1, '3'), row('b', 2, '2'), row('a', 1, '1')])).toEqual([
+      row('b', 2, '2'),
+      row('c', 1, '1')
+    ]);
+  });
+  it('names pages that no link reaches', () => {
+    const s = site();
+    expect(pagesNote(s).ok).toBe(true);
+    for (const p of s.pages) p.links = [];
+    for (const p of s.pages) for (const b of p.blocks) delete b.buttons;
+    expect(pagesNote(s)).toMatchObject({ ok: false });
+  });
+  it('puts pictures inside a sandboxed page and asks for nothing else', () => {
+    const name = 'img-0123456789abcdef.webp';
+    const html = framed(
+      {
+        files: {
+          '/': `<link rel="icon" href="/icon.svg"><img src="/${name}" srcset="/${name} 480w">`
+        },
+        assets: { [name]: 'AAAA' }
+      },
+      '/'
+    );
+    expect(html).toContain('src="data:image/webp;base64,AAAA"');
+    expect(html).not.toMatch(/srcset|icon\.svg/);
+  });
+});

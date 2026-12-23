@@ -23,11 +23,23 @@ export class LocalTarget {
   async read(id) {
     return JSON.parse(await readFile(this.dir + '/' + id + '.json', 'utf8'));
   }
-  async rollback(site, id, expected) {
-    if (!this.history.some((r) => r.id === id && r.site === site)) throw Error('Unknown release');
-    await this.activate(await this.read(id), expected);
+  /** The releases of one website, newest first. The same content always has the same version number. */
+  releases(site) {
+    const numbers = new Map();
+    return this.history
+      .filter((r) => r.site === site)
+      .reverse()
+      .map((r) => {
+        if (!numbers.has(r.digest)) numbers.set(r.digest, numbers.size + 1);
+        return { ...r, number: numbers.get(r.digest) };
+      })
+      .reverse();
   }
-  async activate(input, expected, staged = false) {
+  async rollback(site, id, expected, by) {
+    if (!this.history.some((r) => r.id === id && r.site === site)) throw Error('Unknown release');
+    await this.activate(await this.read(id), expected, { by });
+  }
+  async activate(input, expected, { staged = false, by } = {}) {
     if (this.busy || (this.current?.id ?? 'sample') !== expected)
       throw Object.assign(Error('Live release changed. Refresh first.'), { status: 409 });
     this.busy = true;
@@ -39,7 +51,7 @@ export class LocalTarget {
       const verified = await this.read(id);
       if (JSON.stringify(verified) !== JSON.stringify(release)) throw Error('Verification failed');
       const history = [
-        { id, staged, site: release.site, digest: release.digest, at: new Date().toISOString() },
+        { id, staged, site: release.site, digest: release.digest, at: new Date().toISOString(), by },
         ...this.history
       ];
       await writeFile(this.dir + '/next.json', JSON.stringify(history));

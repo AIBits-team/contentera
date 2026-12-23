@@ -1,5 +1,5 @@
 import type { Options } from './catalog';
-import { createClient, baseUrl, mockFetch, isMock } from '../api';
+import { ApiError, createClient, baseUrl, mockFetch, isMock } from '../api';
 import { imageSource } from '../studio/content';
 import { library } from '../studio/media';
 import { collection, parseSite } from './site';
@@ -64,4 +64,21 @@ export async function submitResponse(source: string, values: Record<string, unkn
   if (!/^[a-z][a-z0-9_]*$/i.test(source) || source === 'studio_sites')
     throw Error('Choose a response collection.');
   await guest.createItem(source, values);
+}
+
+/** Whether a visitor may read these fields. A missing item or collection answers 'missing'. */
+export async function visitorAccess(
+  source: string,
+  fields: string[],
+  id?: string
+): Promise<'open' | 'private' | 'missing'> {
+  try {
+    if (id) await guest.getItem(source, id);
+    else await guest.listItems(source, { fields, limit: 1, sort: ['-created_at'], totalCount: false });
+    return 'open';
+  } catch (e) {
+    if (e instanceof ApiError && [401, 403].includes(e.status)) return 'private';
+    if (e instanceof ApiError && [400, 404, 422].includes(e.status)) return 'missing';
+    throw e;
+  }
 }

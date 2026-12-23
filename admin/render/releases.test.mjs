@@ -148,8 +148,9 @@ test('private render, publication checks, activation, stale builds, recovery and
   const dir = await mkdtemp(join(tmpdir(), 'contentera-tests-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const site = starter(),
-    item = { status: 'draft', document: site, updated_at: '1' };
-  let story = 'Original CMS story';
+    item = { name: 'Walks', status: 'draft', document: site, updated_at: '1' };
+  let story = 'Original CMS story',
+    closed = false;
   const photo =
     'data:image/png;base64,' +
     (
@@ -158,6 +159,10 @@ test('private render, publication checks, activation, stale builds, recovery and
   const api = createServer((req, res) => {
     if (req.url.startsWith('/items/articles?')) {
       assert.equal(req.headers.authorization, undefined);
+      if (closed) {
+        res.writeHead(401);
+        return res.end();
+      }
       return res.end(JSON.stringify({ data: [{ title: story, summary: 'Public only' }] }));
     }
     if (req.url.startsWith('/items/studio_media/'))
@@ -172,7 +177,7 @@ test('private render, publication checks, activation, stale builds, recovery and
       return res.end();
     }
     res.end(
-      JSON.stringify({ data: req.url === '/users/me' ? { id: 'owner', app_access: true, admin } : item })
+      JSON.stringify({ data: req.url === '/users/me' ? { id: 'owner', first_name: 'Ada', app_access: true, admin } : item })
     );
   }).listen(0, '127.0.0.1');
   await once(api, 'listening');
@@ -224,6 +229,15 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.match((await preview.json()).html, /Private only/);
   assert.equal((await fetch(url + '/preview')).status, 404);
   assert.doesNotMatch(await (await fetch(url)).text(), /Private only/);
+  // The check builds every page of the draft and names the content that visitors cannot read.
+  closed = true;
+  const blocked = await send('check', { document: site }, 'viewer');
+  assert.equal(blocked.status, 422);
+  assert.match((await blocked.json()).error, /Visitors cannot read articles\./);
+  closed = false;
+  const checked = await send('check', { document: site }, 'viewer');
+  assert.deepEqual(Object.keys((await checked.json()).files), site.pages.map((p) => p.path));
+  assert.equal((await send('history', {}, 'viewer')).status, 403);
   item.status = 'published';
   site.seo = { url: 'https://example.com' };
   site.pages[0].blocks.find((b) => b.kind === 'Hero').image = 'cover';
@@ -266,7 +280,18 @@ test('private render, publication checks, activation, stale builds, recovery and
   const second = await request('review');
   const activated = await request('deploy', { active: second.active, digest: second.digest });
   assert.match(await (await fetch(url, { headers: { 'if-none-match': tag } })).text(), /Next revision/);
-  await request('rollback', { release: first.active, active: activated.active });
+  assert.deepEqual(
+    activated.history.map((r) => [r.number, r.by]),
+    [2, 1, 1].map((n) => [n, 'Ada'])
+  );
+  assert.equal(activated.live.number, 2);
+  assert.equal(activated.live.document.pages[0].blocks[0].heading, 'Next revision');
+  const back = await request('rollback', { release: first.active, active: activated.active });
+  // Going back shows version 1 again. It does not make a version 3.
+  assert.equal(back.live.number, 1);
+  assert.equal(back.history.length, 4);
+  const elsewhere = await request('history', { id: 'another' });
+  assert.deepEqual([elsewhere.live, elsewhere.other, elsewhere.history], [null, 'Walks', []]);
   const target = new LocalTarget(dir);
   await target.init();
   assert.equal(target.current.files['/'], review.files['/']);

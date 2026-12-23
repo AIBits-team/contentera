@@ -8,7 +8,10 @@
   import type { IconName } from '../components/icons.ts';
   import Dialog from '../components/kit/Dialog.svelte';
   import Environments from './Environments.svelte';
-  let environment = $state('');
+  import Publish from './Publish.svelte';
+  let environment = $state(false),
+    publishing = $state(false),
+    badge = $state({ text: '', tone: '' });
   import Checks from './Checks.svelte';
   import MotionPanel from './MotionPanel.svelte';
   import VisitorTester from './VisitorTester.svelte';
@@ -72,7 +75,6 @@
     makePage,
     kinds,
     section,
-    unreachable,
     type Site,
     type Block,
     type Kind
@@ -106,8 +108,8 @@
   let site = $state.raw(untrack(() => initialSite)),
     loaded = $state.raw(untrack(() => initial)),
     past = $state.raw<Step[]>([]);
-  let view = $state<'board' | 'editor' | 'test'>('board'),
-    origin = $state<'board' | 'editor'>('board'),
+  let view = $state<'board' | 'editor' | 'publish' | 'test'>('board'),
+    origin = $state<'board' | 'editor' | 'publish'>('board'),
     start = 0;
   let visitor = $state<HTMLDivElement>();
   let history = $state<number[]>([]),
@@ -415,6 +417,7 @@
       busy ||
       dialog ||
       autosaveError ||
+      view === 'publish' ||
       view === 'test'
     )
       return;
@@ -562,27 +565,38 @@
       busy = false;
     }
   }
+  async function store() {
+    if (saving) throw Error('Autosave is still working. Try again in a moment.');
+    loaded = await saveSite(site, name, loaded);
+    site = loaded.site;
+    autosaveError = '';
+    savedAt = '';
+    normalize();
+    return loaded;
+  }
   function save() {
     if (saving) return;
     void task(async () => {
-      loaded = await saveSite(site, name, loaded);
-      site = loaded.site;
-      autosaveError = '';
-      savedAt = '';
-      normalize();
+      await store();
       notice = 'Draft saved';
     });
   }
-  function publish() {
-    void task(async () => {
-      if (saving || !loaded || dirty || !loaded.canPublish) return;
-      await checkCurrent(loaded);
-      await api.transitionItem(collection, loaded.id, 'publish', loaded.version);
-      loaded = await loadSite(loaded.id);
+  /** Save what is on the canvas and make it the version that may go live. */
+  async function approve() {
+    if (!loaded || dirty) await store();
+    if (pending) {
+      if (!loaded!.canPublish) throw Error('A publisher must approve this website.');
+      await checkCurrent(loaded!);
+      await api.transitionItem(collection, loaded!.id, 'publish', loaded!.version);
+      loaded = await loadSite(loaded!.id);
       site = loaded.site;
-      dialog = '';
-      notice = 'Published';
-    });
+    }
+    return loaded!;
+  }
+  function openPublish() {
+    selected = settings = false;
+    notice = panel = '';
+    view = 'publish';
   }
   function edit(i: number) {
     index = i;
@@ -944,7 +958,8 @@
         onchange={(e) => edit(+e.currentTarget.value)}
       >
         {#each site.pages as item, i (item.id)}<option value={i}>{item.name}</option>{/each}
-      </select>{:else}<b class="name">{view === 'board' ? name : page.name}</b>{/if}
+      </select>{:else}<b class="name">{view === 'test' ? page.name : name}</b>{/if}
+    {#if view === 'publish' && badge.text}<span class={'tag ' + badge.tone}>{badge.text}</span>{/if}
     <small class="wide" role="status">
       {saving
         ? 'Saving…'
@@ -954,7 +969,7 @@
             ? savedAt
               ? 'Saved ' + savedAt
               : 'Draft saved'
-            : 'Published'}
+            : 'Saved'}
     </small>
     <div class="actions">
       {#if view === 'test'}
@@ -966,6 +981,10 @@
         >
           Exit preview
         </button>
+      {:else if view === 'publish'}
+        <ThemeToggle />
+        {#if dirty}<button disabled={busy || saving || publishing} onclick={save}>Save draft</button>{/if}
+        <button disabled={busy || publishing} onclick={test}>Test flow</button>
       {:else}
         <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo"><Icon name="undo" size={18} /></button>
         <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo"><span class="redo"><Icon name="undo" size={18} /></span></button>
@@ -987,29 +1006,14 @@
             disabled={busy || saving}
             onclick={() => {
               auto = false;
-              environment = 'Preview';
+              environment = true;
             }}
           >
             Preview
-          </button>
-          <button disabled={busy || saving} onclick={() => (environment = 'Live site')}>
-            Live site
           </button>{/if}
         <button disabled={busy} onclick={test}>Test flow</button>
-        {#if dirty}<button class="primary" disabled={busy || saving} onclick={save}>Save draft</button>
-        {:else if pending}<button
-            class="primary"
-            disabled={busy}
-            onclick={() => {
-              preview = 0;
-              dialog = 'review';
-            }}
-          >
-            Review
-          </button>
-        {:else if loaded}<a href={'/sites/' + loaded.id} target="_blank" rel="noreferrer">
-            Public site<Icon name="external" size={16} />
-          </a>{/if}
+        {#if dirty}<button disabled={busy || saving} onclick={save}>Save draft</button>{/if}
+        <button class="primary" disabled={busy || saving} onclick={openPublish}>Publish</button>
       {/if}
     </div>
   </header>
@@ -1020,8 +1024,30 @@
       {error}<button onclick={() => (error = '')}>Dismiss</button>
     </div>{/if}
   {#if busy || notice}<div class="notice" role="status">{busy ? 'Working…' : notice}</div>{/if}
+  {#if view === 'publish'}<nav class="views" aria-label="Website Studio">
+      <button disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
+      <button disabled={publishing} onclick={() => edit(index)}>Editor</button>
+      <button aria-pressed="true">Publish</button>
+    </nav>{/if}
   <div inert={busy} class="stage">
-    {#if view === 'board'}
+    {#if view === 'publish'}
+      <Publish
+        {site}
+        {name}
+        {loaded}
+        {store}
+        {approve}
+        {change}
+        undo={() => {
+          undo();
+          notice = '';
+        }}
+        openSearch={() => (dialog = 'seo')}
+        openChecks={() => (dialog = 'checks')}
+        bind:working={publishing}
+        bind:badge
+      />
+    {:else if view === 'board'}
       <Board
         {site}
         current={index}
@@ -1039,6 +1065,7 @@
       <div class="bar">
         <button aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
         <button onclick={() => edit(index)}>Editor</button>
+        <button disabled={busy || saving} onclick={openPublish}>Publish</button>
         <select aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
@@ -1675,8 +1702,7 @@
     {loaded}
     {site}
     {index}
-    initial={environment}
-    close={() => (environment = '')}
+    close={() => (environment = false)}
   />{/if}
 {#if dialog}
   <Dialog
@@ -1687,7 +1713,6 @@
       share: 'Review shared component',
       section: 'Add a section',
       image: 'Choose an image',
-      review: 'Review website',
       checks: 'Website checks',
       templates: 'Template library',
       history: 'Revision history',
@@ -1867,34 +1892,6 @@
           Restore to canvas
         </button>
       {:else}<p>No restorable snapshots available.</p>{/if}
-    {:else if dialog === 'review' && loaded}
-      <p>
-        Publishing replaces all pages and routes together. The public role needs read access to this published
-        website.
-      </p>
-      {#each unreachable(site) as p, k (k)}<p>Not reachable from Home · {p.name}</p>{/each}
-      {#if loaded.published}<ul>
-          {#each summary(loaded.published, site) as change, k (k)}<li>{change}</li>{/each}
-        </ul>{/if}
-      <select aria-label="Review page" bind:value={preview}>
-        {#each site.pages as p, i (i)}<option value={i}>{p.name}</option>{/each}
-      </select>
-      <div class="compare">
-        {#if loaded.published}
-          {@const before = loaded.published.pages.findIndex((p) => p.id === site.pages[preview].id)}
-          {#if before >= 0}<div>
-              <b>Published</b><Page
-                theme={loaded.published.theme}
-                page={loaded.published.pages[before]}
-                index={before}
-              />
-            </div>{/if}
-        {/if}
-        <div><b>Saved draft</b><Page theme={site.theme} page={site.pages[preview]} index={preview} /></div>
-      </div>
-      {#if loaded.canPublish}<button class="primary" disabled={busy} onclick={publish}>
-          Publish website
-        </button>{:else}<p>A publisher can approve this website.</p>{/if}
     {/if}
   </Dialog>
 {/if}
@@ -2008,6 +2005,22 @@
     padding: 13px 21px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
+  }
+  .views {
+    display: flex;
+    gap: 2px;
+    padding: 8px 21px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .views button {
+    border-color: transparent;
+    background: transparent;
+    border-radius: var(--radius-pill);
+  }
+  .views button[aria-pressed='true'] {
+    background: var(--selected);
+    color: var(--link);
   }
   .name {
     overflow: hidden;

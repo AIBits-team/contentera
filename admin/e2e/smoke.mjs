@@ -575,7 +575,7 @@ await step('Website Studio connects pages, tests navigation and separates saved 
   await page.getByRole('heading', { name: 'Developer overview' }).waitFor();
   await portal('User');
   await page.getByRole('link', { name: 'Website Studio' }).click();
-  await websiteFlow(page,shot);
+  await websiteFlow(page, shot, true);
 });
 
 await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
