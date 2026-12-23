@@ -25,8 +25,6 @@ use crate::{
 /// Handle to all auth operations. Cheap to clone; share one per process.
 #[derive(Clone)]
 pub struct AuthService {
-    /// The parts that do not go through Database Connect yet.
-    pub(crate) pool: PgPool,
     pub(crate) db: PostgresConnector,
     pub(crate) cfg: Arc<AuthConfig>,
     /// Shared: the service is cloned for every request and the keys are
@@ -70,8 +68,7 @@ impl AuthService {
             .ip_throttle()
             .map(|c| Arc::new(MemoryLoginThrottle::new(c)) as Arc<dyn LoginLimiter>);
         Ok(AuthService {
-            db: PostgresConnector::new(pool.clone()),
-            pool,
+            db: PostgresConnector::new(pool),
             cfg: Arc::new(cfg),
             jwt: Arc::new(jwt),
             passwords,
@@ -154,10 +151,6 @@ impl AuthService {
     /// (`CONTENTERA_AGENT_TOKEN_TTL_SECS`).
     pub fn agent_token_ttl(&self) -> std::time::Duration {
         self.cfg.agent_token_ttl
-    }
-
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
     }
 
     pub fn db(&self) -> &PostgresConnector {

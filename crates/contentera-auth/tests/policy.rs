@@ -153,7 +153,7 @@ async fn duplicates_are_rejected_at_write_time() {
         "INSERT INTO ochna_permissions (role_id, collection, action) VALUES ($1, 'a', 'read')",
     )
     .bind(r.id)
-    .execute(svc.pool())
+    .execute(svc.db().pool())
     .await
     .unwrap();
     assert!(
@@ -161,7 +161,7 @@ async fn duplicates_are_rejected_at_write_time() {
             "INSERT INTO ochna_permissions (role_id, collection, action) VALUES ($1, 'a', 'read')"
         )
         .bind(r.id)
-        .execute(svc.pool())
+        .execute(svc.db().pool())
         .await
         .is_err()
     );
@@ -276,7 +276,7 @@ async fn deleting_a_role_removes_its_permissions_from_the_policy() {
             .is_allowed(&who(Some(r.id), false), "a", Action::Read)
     );
     assert_eq!(
-        common::count(svc.pool(), "SELECT count(*) FROM ochna_permissions").await,
+        common::count(svc.db().pool(), "SELECT count(*) FROM ochna_permissions").await,
         0
     );
     db.cleanup().await;

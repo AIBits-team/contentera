@@ -180,7 +180,7 @@ async fn user_lifecycle() {
     // the password hash is stored as argon2id and nothing else
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM ochna_users WHERE id = $1")
         .bind(u.id)
-        .fetch_one(svc.pool())
+        .fetch_one(svc.db().pool())
         .await
         .unwrap();
     assert!(hash.starts_with("$argon2id$"));
@@ -349,11 +349,11 @@ async fn bootstrap_admin_concurrent_creates_exactly_one_user() {
     }
     assert_eq!(created, 1);
     assert_eq!(
-        common::count(svc.pool(), "SELECT count(*) FROM ochna_users").await,
+        common::count(svc.db().pool(), "SELECT count(*) FROM ochna_users").await,
         1
     );
     assert_eq!(
-        common::count(svc.pool(), "SELECT count(*) FROM ochna_roles").await,
+        common::count(svc.db().pool(), "SELECT count(*) FROM ochna_roles").await,
         1
     );
     db.cleanup().await;
@@ -368,7 +368,7 @@ async fn bootstrap_rejects_weak_password_only_when_it_would_create() {
         Err(AuthError::WeakPassword(_))
     ));
     assert_eq!(
-        common::count(svc.pool(), "SELECT count(*) FROM ochna_users").await,
+        common::count(svc.db().pool(), "SELECT count(*) FROM ochna_users").await,
         0
     );
     svc.bootstrap_admin("root@example.com", PASSWORD)

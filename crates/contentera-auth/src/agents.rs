@@ -11,38 +11,27 @@
 //!   `agent_cap`; [`crate::PolicySnapshot::resolve`] intersects the two roles.
 
 use chrono::{DateTime, Utc};
-use contentera_connect::accounts::{NewTokenRow, TokenOf};
-use sqlx::Row;
+use contentera_connect::accounts::{
+    AgentChange, AgentRightsRow, AgentWrite, NewAgentRow, NewTokenRow, TokenOf,
+};
 use uuid::Uuid;
 
 use crate::{
     accountability::{Accountability, AgentCap, AutonomyLevel},
-    error::{AuthError, Result, is_fk_violation},
+    error::{AuthError, Result},
     models::{
-        AGENT_COLUMNS, Agent, AgentStatus, AgentTokenInfo, AgentUpdate, CreatedAgentToken,
-        NewAgent, UserStatus,
+        Agent, AgentStatus, AgentTokenInfo, AgentUpdate, CreatedAgentToken, NewAgent, UserStatus,
     },
     service::AuthService,
-    tokens::{
-        agent_token_display_prefix, generate_agent_token, hash_token, hashes_equal, is_agent_token,
-    },
+    tokens::{agent_token_display_prefix, generate_agent_token, hash_token, is_agent_token},
 };
 
-/// Map a foreign-key violation on `ochna_agents` to the missing entity.
-fn map_agent_write_error(e: sqlx::Error) -> AuthError {
-    if is_fk_violation(&e) {
-        let constraint = e
-            .as_database_error()
-            .and_then(|d| d.constraint())
-            .unwrap_or_default()
-            .to_string();
-        if constraint.contains("cap_role") {
-            AuthError::NotFound("role")
-        } else {
-            AuthError::NotFound("user")
-        }
-    } else {
-        e.into()
+fn stored_agent(written: AgentWrite) -> Result<Agent> {
+    match written {
+        AgentWrite::Stored(agent) => (*agent).try_into(),
+        AgentWrite::Missing => Err(AuthError::NotFound("agent")),
+        AgentWrite::NoSuchOwner => Err(AuthError::NotFound("user")),
+        AgentWrite::NoSuchRole => Err(AuthError::NotFound("role")),
     }
 }
 
@@ -86,23 +75,17 @@ impl AuthService {
             new.max_tokens_per_day,
             new.max_tool_calls_per_day,
         )?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO ochna_agents (name, description, owner_user_id, autonomy_level, \
-             cap_role_id, max_runs_per_day, max_tokens_per_day, max_tool_calls_per_day) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {AGENT_COLUMNS}"
-        )))
-        .bind(&name)
-        .bind(&description)
-        .bind(new.owner_user_id)
-        .bind(new.autonomy_level.as_str())
-        .bind(new.cap_role_id)
-        .bind(new.max_runs_per_day)
-        .bind(new.max_tokens_per_day)
-        .bind(new.max_tool_calls_per_day)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(map_agent_write_error)?;
-        Agent::from_row(&row)
+        let new = NewAgentRow {
+            name: &name,
+            description: &description,
+            owner_user_id: new.owner_user_id,
+            autonomy_level: new.autonomy_level.as_str(),
+            cap_role_id: new.cap_role_id,
+            max_runs_per_day: new.max_runs_per_day,
+            max_tokens_per_day: new.max_tokens_per_day,
+            max_tool_calls_per_day: new.max_tool_calls_per_day,
+        };
+        stored_agent(self.db.add_agent(new).await?)
     }
 
     pub async fn update_agent(&self, id: Uuid, upd: AgentUpdate) -> Result<Agent> {
@@ -117,42 +100,19 @@ impl AuthService {
             upd.max_tokens_per_day.flatten(),
             upd.max_tool_calls_per_day.flatten(),
         )?;
-        let (set_cap, cap) = split(upd.cap_role_id);
-        let (set_runs, runs) = split(upd.max_runs_per_day);
-        let (set_tokens, tokens) = split(upd.max_tokens_per_day);
-        let (set_calls, calls) = split(upd.max_tool_calls_per_day);
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE ochna_agents SET name = COALESCE($2, name), \
-             description = COALESCE($3, description), \
-             owner_user_id = COALESCE($4, owner_user_id), \
-             status = COALESCE($5, status), \
-             autonomy_level = COALESCE($6, autonomy_level), \
-             cap_role_id = CASE WHEN $7 THEN $8 ELSE cap_role_id END, \
-             max_runs_per_day = CASE WHEN $9 THEN $10 ELSE max_runs_per_day END, \
-             max_tokens_per_day = CASE WHEN $11 THEN $12 ELSE max_tokens_per_day END, \
-             max_tool_calls_per_day = CASE WHEN $13 THEN $14 ELSE max_tool_calls_per_day END, \
-             updated_at = now() \
-             WHERE id = $1 RETURNING {AGENT_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(name)
-        .bind(description)
-        .bind(upd.owner_user_id)
-        .bind(upd.status.map(AgentStatus::as_str))
-        .bind(upd.autonomy_level.map(AutonomyLevel::as_str))
-        .bind(set_cap)
-        .bind(cap)
-        .bind(set_runs)
-        .bind(runs)
-        .bind(set_tokens)
-        .bind(tokens)
-        .bind(set_calls)
-        .bind(calls)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(map_agent_write_error)?
-        .ok_or(AuthError::NotFound("agent"))?;
-        Agent::from_row(&row)
+        let change = AgentChange {
+            name: name.as_deref(),
+            description: description.as_deref(),
+            owner_user_id: upd.owner_user_id,
+            status: upd.status.map(AgentStatus::as_str),
+            autonomy_level: upd.autonomy_level.map(AutonomyLevel::as_str),
+            cap_role_id: upd.cap_role_id,
+            max_runs_per_day: upd.max_runs_per_day,
+            max_tokens_per_day: upd.max_tokens_per_day,
+            max_tool_calls_per_day: upd.max_tool_calls_per_day,
+            capability_scope: None,
+        };
+        stored_agent(self.db.change_agent(id, change).await?)
     }
 
     /// Set (or clear, `None`) an agent's capability scope (ADR-020).
@@ -164,16 +124,15 @@ impl AuthService {
         if let Some(s) = &scope {
             s.validate()?;
         }
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE ochna_agents SET capability_scope = $2, updated_at = now() \
-             WHERE id = $1 RETURNING {AGENT_COLUMNS}"
-        )))
-        .bind(id)
-        .bind(scope.map(sqlx::types::Json))
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::NotFound("agent"))?;
-        Agent::from_row(&row)
+        let scope = scope
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|e| AuthError::internal(e.to_string()))?;
+        let change = AgentChange {
+            capability_scope: Some(scope),
+            ..Default::default()
+        };
+        stored_agent(self.db.change_agent(id, change).await?)
     }
 
     /// Pause an agent: its tokens are refused (403) from the next request on.
@@ -198,39 +157,21 @@ impl AuthService {
 
     /// Delete an agent and all its tokens.
     pub async fn delete_agent(&self, id: Uuid) -> Result<()> {
-        let res = sqlx::query("DELETE FROM ochna_agents WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        if res.rows_affected() == 0 {
+        if !self.db.drop_agent(id).await? {
             return Err(AuthError::NotFound("agent"));
         }
         Ok(())
     }
 
     pub async fn get_agent(&self, id: Uuid) -> Result<Agent> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {AGENT_COLUMNS} FROM ochna_agents WHERE id = $1"
-        )))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::NotFound("agent"))?;
-        Agent::from_row(&row)
+        let agent = self.db.agent(id).await?;
+        agent.ok_or(AuthError::NotFound("agent"))?.try_into()
     }
 
     /// All agents, or those of one owner.
     pub async fn list_agents(&self, owner: Option<Uuid>) -> Result<Vec<Agent>> {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {AGENT_COLUMNS} FROM ochna_agents \
-             WHERE $1::uuid IS NULL OR owner_user_id = $1 ORDER BY lower(name), created_at"
-        )))
-        .bind(owner)
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(Agent::from_row)
-        .collect()
+        let agents = self.db.agents(owner).await?;
+        agents.into_iter().map(Agent::try_from).collect()
     }
 
     // ---------------------------------------------------------- agent tokens
@@ -304,40 +245,14 @@ impl AuthService {
             return Err(AuthError::TokenInvalid);
         }
         let hash = hash_token(token);
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT t.id AS token_id, t.token_hash, t.revoked_at IS NOT NULL AS revoked, \
-                    COALESCE(t.expires_at <= now(), false) AS expired, \
-                    (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS touch, \
-                    {AGENT_ACCOUNTABILITY_COLUMNS} \
-             FROM ochna_agent_tokens t \
-             JOIN ochna_agents a ON a.id = t.agent_id \
-             {AGENT_ACCOUNTABILITY_JOINS} \
-             WHERE t.token_hash = $1"
-        )))
-        .bind(&hash[..])
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::TokenInvalid)?;
-
-        let stored: Vec<u8> = row.try_get("token_hash")?;
-        if !hashes_equal(&stored, &hash) || row.try_get::<bool, _>("revoked")? {
-            return Err(AuthError::TokenInvalid);
-        }
-        if row.try_get::<bool, _>("expired")? {
-            return Err(AuthError::TokenExpired);
-        }
-        let who = agent_accountability_from_row(&row, AuthError::TokenInvalid)?;
-        if row.try_get::<bool, _>("touch")? {
-            let token_id: Uuid = row.try_get("token_id")?;
-            if let Err(e) =
-                sqlx::query("UPDATE ochna_agent_tokens SET last_used_at = now() WHERE id = $1")
-                    .bind(token_id)
-                    .execute(&self.pool)
-                    .await
-            {
-                tracing::debug!(error = %e, "could not update agent token last_used_at");
-            }
-        }
+        let found = self
+            .db
+            .agent_token(&hash)
+            .await?
+            .ok_or(AuthError::TokenInvalid)?;
+        Self::check_token(&found.token, &hash)?;
+        let who = agent_accountability(found.agent, AuthError::TokenInvalid)?;
+        self.token_used(TokenOf::Agent, &found.token).await;
         Ok(who)
     }
 
@@ -350,77 +265,40 @@ impl AuthService {
     /// * unknown agent: `NotFound("agent")`;
     /// * owner not active, or paused agent: `Forbidden`.
     pub async fn agent_accountability(&self, agent_id: Uuid) -> Result<Accountability> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {AGENT_ACCOUNTABILITY_COLUMNS} FROM ochna_agents a \
-             {AGENT_ACCOUNTABILITY_JOINS} WHERE a.id = $1"
-        )))
-        .bind(agent_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::NotFound("agent"))?;
-        agent_accountability_from_row(&row, AuthError::Forbidden)
+        let agent = self.db.agent_rights(agent_id).await?;
+        agent_accountability(
+            agent.ok_or(AuthError::NotFound("agent"))?,
+            AuthError::Forbidden,
+        )
     }
 }
 
-/// Columns read by [`agent_accountability_from_row`] (`a` = the agent).
-const AGENT_ACCOUNTABILITY_COLUMNS: &str = "a.id AS agent_id, a.status AS agent_status, \
-     a.autonomy_level, a.cap_role_id, \
-     COALESCE(c.admin_access, false) AS cap_admin, COALESCE(c.app_access, false) AS cap_app, \
-     u.id AS owner_id, u.status AS owner_status, u.role_id, \
-     COALESCE(r.admin_access, false) AS owner_admin, COALESCE(r.app_access, false) AS owner_app";
-
-const AGENT_ACCOUNTABILITY_JOINS: &str = "JOIN ochna_users u ON u.id = a.owner_user_id \
-     LEFT JOIN ochna_roles r ON r.id = u.role_id \
-     LEFT JOIN ochna_roles c ON c.id = a.cap_role_id";
-
-/// Build an agent's [`Accountability`] from a row with
-/// [`AGENT_ACCOUNTABILITY_COLUMNS`]. An inactive owner gives `owner_inactive`,
-/// a paused agent `Forbidden`.
-fn agent_accountability_from_row(
-    row: &sqlx::postgres::PgRow,
-    owner_inactive: AuthError,
-) -> Result<Accountability> {
-    let owner_status: UserStatus = row.try_get::<String, _>("owner_status")?.parse()?;
-    if owner_status != UserStatus::Active {
+/// An inactive owner gives `owner_inactive`, a paused agent `Forbidden`.
+fn agent_accountability(a: AgentRightsRow, owner_inactive: AuthError) -> Result<Accountability> {
+    if a.owner_status.parse::<UserStatus>()? != UserStatus::Active {
         return Err(owner_inactive);
     }
-    let agent_status: AgentStatus = row.try_get::<String, _>("agent_status")?.parse()?;
-    if agent_status != AgentStatus::Active {
+    if a.agent_status.parse::<AgentStatus>()? != AgentStatus::Active {
         return Err(AuthError::Forbidden);
     }
-    let owner_id: Uuid = row.try_get("owner_id")?;
-    let cap_role_id: Option<Uuid> = row.try_get("cap_role_id")?;
-    let owner_admin: bool = row.try_get("owner_admin")?;
-    let owner_app: bool = row.try_get("owner_app")?;
-    let cap_admin: bool = row.try_get("cap_admin")?;
-    let cap_app: bool = row.try_get("cap_app")?;
     let cap = AgentCap {
-        owner_admin,
-        cap_role_id,
-        cap_admin: cap_role_id.is_some() && cap_admin,
+        owner_admin: a.owner_admin,
+        cap_role_id: a.cap_role_id,
+        cap_admin: a.cap_role_id.is_some() && a.cap_admin,
     };
-    // Admin only when both roles are admin roles (never through the owner alone).
-    let admin = owner_admin && cap.cap_admin;
-    let app_access = (owner_admin || owner_app) && (cap_role_id.is_none() || cap_admin || cap_app);
-    let autonomy: AutonomyLevel = row.try_get::<String, _>("autonomy_level")?.parse()?;
     Ok(Accountability {
-        user_id: owner_id,
-        role_id: row.try_get("role_id")?,
-        admin,
-        app_access,
+        user_id: a.owner_id,
+        role_id: a.role_id,
+        // Only when both roles are admin roles (never through the owner alone).
+        admin: a.owner_admin && cap.cap_admin,
+        app_access: (a.owner_admin || a.owner_app)
+            && (a.cap_role_id.is_none() || a.cap_admin || a.cap_app),
         ip: None,
-        agent_id: Some(row.try_get("agent_id")?),
-        on_behalf_of: Some(owner_id),
-        autonomy: Some(autonomy),
+        agent_id: Some(a.agent_id),
+        on_behalf_of: Some(a.owner_id),
+        autonomy: Some(a.autonomy_level.parse()?),
         agent_cap: Some(cap),
     })
-}
-
-fn split<T>(v: Option<Option<T>>) -> (bool, Option<T>) {
-    match v {
-        Some(inner) => (true, inner),
-        None => (false, None),
-    }
 }
 
 #[cfg(test)]
