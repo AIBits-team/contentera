@@ -10,7 +10,7 @@ async fn migrate_and_reopen_channel() {
         .unwrap();
     let legacy = Legacy::new(&"ab".repeat(32), []).unwrap();
     let vault = Arc::new(Vault::load().await.unwrap());
-    contentera_omni::migrate(&pool).await.unwrap();
+    contentera_connect::omni::migrate(&pool).await.unwrap();
     let id = Uuid::new_v4();
     let marker = Uuid::new_v4().to_string();
     let value = json!({"token":marker});

@@ -31,6 +31,7 @@ mod lead;
 pub mod log;
 mod migrations;
 pub mod monitoring;
+pub mod omni;
 mod outbox;
 mod postgres;
 pub mod save;

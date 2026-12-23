@@ -197,7 +197,7 @@ impl Omni {
         let exists: Option<(Uuid,)> =
             sqlx::query_as("SELECT id FROM ochna_omni_posts WHERE id = $1")
                 .bind(post_id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(self.db.pool())
                 .await?;
         if exists.is_none() {
             return Err(OmniError::NotFound("post"));
@@ -226,7 +226,7 @@ impl Omni {
              WHERE d.post_id = $1 ORDER BY c.name, d.id",
         )
         .bind(post_id)
-        .fetch_all(&self.pool)
+        .fetch_all(self.db.pool())
         .await?;
         let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
         let latest: Vec<(Uuid, String, i64, String, DateTime<Utc>)> = sqlx::query_as(
@@ -234,14 +234,14 @@ impl Omni {
              FROM ochna_omni_metric_latest WHERE delivery_id = ANY($1)",
         )
         .bind(&ids)
-        .fetch_all(&self.pool)
+        .fetch_all(self.db.pool())
         .await?;
         let series: Vec<(Uuid, String, i64, DateTime<Utc>)> = sqlx::query_as(
             "SELECT delivery_id, metric, value, captured_at FROM ochna_omni_metric_snapshots \
              WHERE delivery_id = ANY($1) ORDER BY captured_at, id",
         )
         .bind(&ids)
-        .fetch_all(&self.pool)
+        .fetch_all(self.db.pool())
         .await?;
         let mut deliveries = Vec::new();
         let mut totals = Map::new();
@@ -370,7 +370,7 @@ impl Omni {
             .bind(&q.kind)
             .bind(&q.source_collection)
             .bind(&q.source_item)
-            .fetch_all(&self.pool)
+            .fetch_all(self.db.pool())
             .await?;
         Ok(rows.iter().map(sum_json).collect())
     }
@@ -388,7 +388,7 @@ impl Omni {
                  FROM ochna_omni_channels c WHERE c.id = $1",
             )
             .bind(channel_id)
-            .fetch_optional(&self.pool)
+            .fetch_optional(self.db.pool())
             .await?;
         let (name, kind, status, error, cap, account_next, used) =
             ch.ok_or(OmniError::NotFound("channel"))?;
@@ -399,7 +399,7 @@ impl Omni {
                AND captured_at > now() - interval '366 days' ORDER BY captured_at, id",
         )
         .bind(channel_id)
-        .fetch_all(&self.pool)
+        .fetch_all(self.db.pool())
         .await?;
         let q = SummaryQuery {
             channel_id: Some(channel_id),
@@ -456,7 +456,7 @@ impl Omni {
                 "refreshing metrics needs the publish ability".into(),
             ));
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         #[allow(clippy::type_complexity)]
         let row: Option<(Uuid, String, String, String, Option<String>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> =
             sqlx::query_as(
@@ -504,7 +504,7 @@ impl Omni {
         .bind(channel_id)
         .execute(&mut *tx)
         .await?;
-        self.log(
+        self.log_on(
             &mut tx,
             caller.actor,
             caller.ip.clone(),
@@ -514,15 +514,15 @@ impl Omni {
             json!({ "channel": channel_id }),
         )
         .await?;
-        self.notify(&mut tx).await?;
+        contentera_connect::omni::signal_on(&mut tx).await?;
         tx.commit().await?;
         Ok(json!({ "delivery_id": delivery_id, "queued": true }))
     }
 
     /// Record a CSV export in the activity log (what was exported, not the data).
     pub async fn record_analytics_export(&self, caller: &Caller, q: &SummaryQuery) -> Result<()> {
-        let mut conn = self.pool.acquire().await?;
-        self.log(
+        let mut conn = self.db.pool().acquire().await?;
+        self.log_on(
             &mut conn,
             caller.actor,
             caller.ip.clone(),

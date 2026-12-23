@@ -3,9 +3,11 @@
 
 use chrono::{DateTime, Utc};
 use contentera_audit::Actor;
+pub use contentera_connect::omni::{
+    AttemptRecord, ChannelRecord, DeliveryFilter, DeliveryRecord, PostFilter, PostRecord,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::channel::Media;
@@ -31,36 +33,6 @@ impl Caller {
         }
     }
 }
-
-#[derive(Debug, Clone, Serialize, FromRow)]
-pub struct ChannelRecord {
-    pub id: Uuid,
-    pub kind: String,
-    pub name: String,
-    pub status: String,
-    pub config: Value,
-    pub account_label: Option<String>,
-    pub rate_per_minute: i32,
-    pub burst: i32,
-    pub backoff_until: Option<DateTime<Utc>>,
-    pub consecutive_failures: i32,
-    pub last_ok_at: Option<DateTime<Utc>>,
-    pub last_error: Option<String>,
-    pub last_error_at: Option<DateTime<Utc>>,
-    /// `ok` or `unavailable` (the token lacks the analytics permission; re-key it).
-    pub metrics_status: String,
-    pub metrics_error: Option<String>,
-    /// Reads per month cap for platforms that charge per read (`null` = the platform default).
-    pub metrics_monthly_reads: Option<i32>,
-    pub created_by: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// The columns of [`ChannelRecord`] (never `credentials`).
-pub(crate) const CHANNEL_COLUMNS: &str = "id, kind, name, status, config, account_label, \
-    rate_per_minute, burst, backoff_until, consecutive_failures, last_ok_at, last_error, \
-    last_error_at, metrics_status, metrics_error, metrics_monthly_reads, created_by, created_at, updated_at";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,30 +67,6 @@ pub struct ChannelPatch {
 fn some_nullable<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i32>>, D::Error> {
     Ok(Some(Option::deserialize(d)?))
 }
-
-#[derive(Debug, Clone, Serialize, FromRow)]
-pub struct PostRecord {
-    pub id: Uuid,
-    pub title: Option<String>,
-    pub body: String,
-    pub link: Option<String>,
-    pub media: Value,
-    pub channel_ids: Vec<Uuid>,
-    pub publish_at: Option<DateTime<Utc>>,
-    pub source_collection: Option<String>,
-    pub source_item: Option<String>,
-    pub status: String,
-    pub decision_note: Option<String>,
-    pub approved_by: Option<Value>,
-    pub approved_at: Option<DateTime<Utc>>,
-    pub created_by: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-pub(crate) const POST_COLUMNS: &str = "id, title, body, link, media, channel_ids, publish_at, \
-    source_collection, source_item, status, decision_note, approved_by, approved_at, \
-    created_by, created_at, updated_at";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -163,61 +111,6 @@ where
     T: Deserialize<'de>,
 {
     Ok(Some(Option::<T>::deserialize(d)?))
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct PostFilter {
-    pub status: Option<String>,
-    pub source_collection: Option<String>,
-    pub source_item: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, FromRow)]
-pub struct DeliveryRecord {
-    pub id: Uuid,
-    pub post_id: Uuid,
-    pub channel_id: Uuid,
-    pub state: String,
-    pub attempt: i32,
-    pub failures: i32,
-    pub max_attempts: i32,
-    pub next_attempt_at: DateTime<Utc>,
-    pub deadline: DateTime<Utc>,
-    pub idempotency_key: String,
-    pub ambiguous: bool,
-    pub external_id: Option<String>,
-    pub external_url: Option<String>,
-    pub sent_at: Option<DateTime<Utc>>,
-    pub unpublished_at: Option<DateTime<Utc>>,
-    pub last_error_class: Option<String>,
-    pub last_error: Option<String>,
-    pub last_error_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-pub(crate) const DELIVERY_COLUMNS: &str = "id, post_id, channel_id, state, attempt, failures, max_attempts, \
-    next_attempt_at, deadline, idempotency_key, ambiguous, external_id, external_url, sent_at, \
-    unpublished_at, last_error_class, last_error, last_error_at, created_at, updated_at";
-
-#[derive(Debug, Clone, Serialize, FromRow)]
-pub struct AttemptRecord {
-    pub id: i64,
-    pub attempt: i32,
-    pub node: String,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
-    pub outcome: String,
-    pub http_status: Option<i32>,
-    pub error_class: Option<String>,
-    pub message: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct DeliveryFilter {
-    pub post_id: Option<Uuid>,
-    pub channel_id: Option<Uuid>,
-    pub state: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

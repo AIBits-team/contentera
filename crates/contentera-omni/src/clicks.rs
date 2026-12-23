@@ -112,13 +112,13 @@ impl Omni {
              WHERE l.token=$1 AND d.state IN ('sending','sent')",
         )
         .bind(token)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.db.pool())
         .await?;
         if destination.is_none() || !visit.count {
             return Ok(destination);
         }
         let robot = is_robot(visit.user_agent.as_deref());
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         let day: chrono::NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE 'UTC')::date")
             .fetch_one(&mut *tx)
             .await?;
@@ -179,7 +179,7 @@ impl Omni {
         Ok(sqlx::query(
             "DELETE FROM ochna_omni_click_visitors WHERE day < (now() AT TIME ZONE 'UTC')::date - 1",
         )
-        .execute(&self.pool)
+        .execute(self.db.pool())
         .await?
         .rows_affected())
     }
@@ -205,7 +205,7 @@ impl Omni {
                 FROM ochna_omni_click_days WHERE day > (now() AT TIME ZONE 'UTC')::date - 30 GROUP BY day
               ) x),'[]')
            ) FROM totals"
-        ).fetch_one(&self.pool).await?;
+        ).fetch_one(self.db.pool()).await?;
         Ok(json!({"enabled":self.cfg.tracking_base.is_some(),"report":report}))
     }
 }

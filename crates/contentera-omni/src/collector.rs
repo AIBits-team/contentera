@@ -114,7 +114,7 @@ impl Omni {
         .bind(post_kinds)
         .bind(secs(SCHEDULE[0]))
         .bind(secs(SCHEDULE[SCHEDULE.len() - 1]))
-        .execute(&self.pool)
+        .execute(self.db.pool())
         .await?;
         Ok(())
     }
@@ -127,7 +127,7 @@ impl Omni {
         seen: &mut Vec<Uuid>,
     ) -> Result<Option<Batch>> {
         loop {
-            let mut tx = self.pool.begin().await?;
+            let mut tx = self.db.pool().begin().await?;
             #[allow(clippy::type_complexity)]
             let cand: Option<(Uuid, String, f64, Option<i32>, bool, i64)> = sqlx::query_as(
                 "SELECT c.id, c.kind, \
@@ -263,7 +263,7 @@ impl Omni {
                 .bind(batch.channel_id)
                 .bind(node)
                 .bind(truncate(&e.to_string(), 300))
-                .execute(&self.pool)
+                .execute(self.db.pool())
                 .await?;
                 return Ok(());
             }
@@ -282,7 +282,7 @@ impl Omni {
             None
         };
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.db.pool().begin().await?;
         // Fenced: a node whose lease ran out records nothing.
         let held: Option<(Uuid,)> = sqlx::query_as(
             "UPDATE ochna_omni_channels SET metrics_locked_by = NULL, metrics_locked_until = NULL \
@@ -471,7 +471,7 @@ impl Omni {
         .fetch_optional(&mut *tx)
         .await?;
         if changed.is_some() {
-            self.log(
+            self.log_on(
                 tx,
                 contentera_audit::Actor::system(),
                 None,
