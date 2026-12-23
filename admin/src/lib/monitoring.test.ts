@@ -10,7 +10,7 @@ const line = (fields: Record<string, unknown>, message = 'request failed'): LogL
 const health = (over: Partial<Health>): Health => ({
   enabled: true, generated_at: '2026-12-22T05:00:00Z', interval_secs: 60, retention_days: 7, step_secs: 60, status: 'ok', issues: [],
   metrics: [], services: [], dependencies: { valkey: 'off', nats: 'off', flex: 'off', secrets: 'off' },
-  database: { connections: null, max_connections: 100, size_bytes: null }, alerts: [], agents: { tools: [], agents: [] }, ...over
+  database: { connections: null, max_connections: 100, size_bytes: null }, backups: null, alerts: [], agents: { tools: [], agents: [] }, ...over
 });
 
 describe('numbers', () => {

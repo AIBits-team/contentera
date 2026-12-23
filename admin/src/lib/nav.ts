@@ -93,7 +93,8 @@ export const DEVELOPER_GROUPS: NavGroup[] = [
     links: [
       { href: '/developer/health', label: 'Health', icon: 'check-circle' },
       { href: '/developer/logs', label: 'Logs', icon: 'field-choice' },
-      { href: '/developer/metrics', label: 'Metrics', icon: 'analytics' }
+      { href: '/developer/metrics', label: 'Metrics', icon: 'analytics' },
+      { href: '/developer/backups', label: 'Backups', icon: 'duplicate' }
     ]
   },
   {

@@ -192,7 +192,10 @@
               {@const [tone, text] = LINKS[health.dependencies[d.id]]}
               <div class={boxClass}><dt class="min-w-0 wrap-anywhere"><b>{d.label}</b><small class="block text-sm font-normal text-muted">{d.help}</small></dt><dd class="m-0 flex-none font-semibold"><Badge {tone}>{text}</Badge></dd></div>
             {/each}
-            <div class={boxClass}><dt class="min-w-0 wrap-anywhere"><b>Backups</b><small class="block text-sm font-normal text-muted">Contentera cannot see your backups yet. Check them where they run.</small></dt><dd class="m-0 flex-none font-semibold"><Badge>Not tracked</Badge></dd></div>
+            <div class={boxClass}>
+              <dt class="min-w-0 wrap-anywhere"><b>Backups</b><small class="block text-sm font-normal text-muted">{!health.backups ? 'Contentera makes none' : health.backups.last ? `The last one is ${lasting(health.backups.last, now)} old` : 'None yet'}</small></dt>
+              <dd class="m-0 flex-none font-semibold"><a href="/developer/backups">{health.backups ? 'See all' : 'Set up'}</a></dd>
+            </div>
           </dl>
         </section>
         <section class={panelClass}>

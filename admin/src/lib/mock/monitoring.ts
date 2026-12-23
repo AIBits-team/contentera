@@ -113,6 +113,7 @@ export class MockMonitoring {
       ],
       dependencies: { valkey: 'up', nats: 'up', flex: 'up', secrets: 'off' },
       database: { connections: 27, max_connections: 100, size_bytes: 4.8 * 1024 ** 3 },
+      backups: { last: new Date(Date.now() - 6 * 3_600_000).toISOString() },
       alerts: this.events(),
       agents: {
         tools: [...by].slice(0, 5).map(([name, n]) => ({ name, calls: n, unsuccessful: 0, p95_ms: 40 })),

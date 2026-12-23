@@ -190,8 +190,11 @@ await step('items table: server-side paging with total_count (starting on page 2
   await page.waitForFunction(() => document.querySelector('[data-testid=range]')?.textContent?.includes('26–50 of 57'));
   expect((await rows().count()) === 25, `rows ${await rows().count()}`);
   await shot('03-items-page2');
+  const before = await rows().first().innerText();
   await page.getByRole('button', { name: 'Previous' }).click();
   await page.waitForFunction(() => document.querySelector('[data-testid=range]')?.textContent?.includes('1–25 of 57'));
+  // The range changes before the rows do.
+  await page.waitForFunction((old) => document.querySelector('[data-testid=item-row]')?.innerText !== old, before);
 });
 
 await step('article preview, date filter and table switch preserve list state', async () => {
@@ -524,7 +527,7 @@ await step('dark colour scheme renders', async () => {
 
 await step('developer overview, keyboard, mobile and axe in both themes', () => overviewFlow(page, shot));
 
-await step('health, logs and metrics: search, detail, alert rule, themes, phone and axe', () => monitoringFlow(page, shot));
+await step('health, logs, metrics and backups: search, detail, alert rule, plan, restore, themes, phone and axe', () => monitoringFlow(page, shot, 'contentera-admin'));
 
 await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
 
