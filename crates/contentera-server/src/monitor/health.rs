@@ -133,6 +133,7 @@ pub fn verdict(
     services: &[Service],
     dependencies: &BTreeMap<&'static str, &'static str>,
     open_alerts: &[&AlertEventRow],
+    backups: Option<&'static str>,
 ) -> (&'static str, Vec<Issue>) {
     let mut issues = Vec::new();
     for s in services {
@@ -164,6 +165,13 @@ pub fn verdict(
             severity: "warn",
             code: "alert",
             subject: a.metric.clone(),
+        });
+    }
+    if let Some(code) = backups {
+        issues.push(Issue {
+            severity: "warn",
+            code,
+            subject: String::new(),
         });
     }
     issues.sort_by_key(|i| i.severity != "down");
@@ -213,19 +221,29 @@ mod tests {
     #[test]
     fn the_worst_finding_is_the_verdict() {
         let none = BTreeMap::new();
-        assert_eq!(verdict(&[], &none, &[]).0, "collecting");
+        assert_eq!(verdict(&[], &none, &[], None).0, "collecting");
         let fine = service("ok", vec![node("a", true, json!({}))]);
-        assert_eq!(verdict(&[fine], &none, &[]), ("ok", vec![]));
+        assert_eq!(verdict(&[fine], &none, &[], None), ("ok", vec![]));
         let half = service(
             "warn",
             vec![node("a", true, json!({})), node("b", false, json!({}))],
         );
         let gone = service("down", vec![node("c", false, json!({}))]);
-        let (status, issues) = verdict(&[half, gone], &BTreeMap::from([("nats", "down")]), &[]);
+        let (status, issues) = verdict(
+            &[half, gone],
+            &BTreeMap::from([("nats", "down")]),
+            &[],
+            Some("backup_late"),
+        );
         assert_eq!(status, "down");
         assert_eq!(
             issues.iter().map(|i| i.code).collect::<Vec<_>>(),
-            ["service_down", "node_lost", "dependency_down"]
+            [
+                "service_down",
+                "node_lost",
+                "dependency_down",
+                "backup_late"
+            ]
         );
     }
 }

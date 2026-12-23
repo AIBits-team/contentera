@@ -13,6 +13,7 @@
 //! that is in use.
 
 pub mod place;
+pub mod records;
 mod seal;
 mod tool;
 

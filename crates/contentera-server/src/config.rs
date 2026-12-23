@@ -363,6 +363,8 @@ pub struct ServerOptions {
     pub trusted_proxies: Vec<ipnet::IpNet>,
     /// Built-in monitoring (`CONTENTERA_MONITORING*`, ADR-033).
     pub monitoring: crate::monitor::MonitoringOptions,
+    /// Backups of our own databases (`CONTENTERA_BACKUP_*`). `None`: not set up.
+    pub backups: Option<crate::backups::BackupOptions>,
 }
 
 /// Default of [`ServerOptions::hybrid_repair_interval`].
@@ -392,6 +394,7 @@ impl ServerOptions {
             jobs: crate::jobs::JobSettings::default(),
             trusted_proxies: Vec::new(),
             monitoring: crate::monitor::MonitoringOptions::default(),
+            backups: None,
         }
     }
 
@@ -517,6 +520,7 @@ impl ServerOptions {
             )
             .map_err(|e| Error::Config(format!("CONTENTERA_TRUSTED_PROXIES: {e}")))?,
             monitoring: crate::monitor::MonitoringOptions::from_lookup(&get)?,
+            backups: crate::backups::BackupOptions::from_lookup(&get)?,
         })
     }
 }

@@ -68,7 +68,12 @@ async fn health_view(
     let dependencies = health::dependencies(&nodes);
     let events = db.alert_events(10).await?;
     let open: Vec<_> = events.iter().filter(|e| e.resolved_at.is_none()).collect();
-    let (status, issues) = health::verdict(&services, &dependencies, &open);
+    let backups = match &st.backups {
+        Some(_) => Some(super::backups::state(db).await?),
+        None => None,
+    };
+    let trouble = backups.as_ref().and_then(|b| b.trouble);
+    let (status, issues) = health::verdict(&services, &dependencies, &open, trouble);
     let buckets = series::load(db, range.secs * 2, range.buckets * 2, None).await?;
     let tiles: Vec<_> = TILES
         .iter()
@@ -96,6 +101,8 @@ async fn health_view(
             "max_connections": max,
             "size_bytes": of("db_size"),
         },
+        // `null`: backups are not set up.
+        "backups": backups.map(|b| json!({ "last": b.last })),
         "alerts": events,
         "agents": { "tools": tools, "agents": agents },
     })))

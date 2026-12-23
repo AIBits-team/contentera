@@ -53,6 +53,30 @@ const EXCLUDED: &[(&str, &str)] = &[
         "DELETE /monitoring/alerts/{id}",
         "people decide what they are alerted about",
     ),
+    (
+        "GET /backups",
+        "people decide about backups; they hold every secret of the installation",
+    ),
+    (
+        "POST /backups",
+        "people decide about backups; they hold every secret of the installation",
+    ),
+    (
+        "PUT /backups/plan",
+        "people decide about backups; they hold every secret of the installation",
+    ),
+    (
+        "POST /backups/{name}/check",
+        "people decide about backups; they hold every secret of the installation",
+    ),
+    (
+        "POST /backups/{name}/restore",
+        "people decide about backups; they hold every secret of the installation",
+    ),
+    (
+        "DELETE /backups/{name}",
+        "people decide about backups; they hold every secret of the installation",
+    ),
     ("GET /graphql", "the GraphQL playground, a page for people"),
     (
         "POST /graphql",

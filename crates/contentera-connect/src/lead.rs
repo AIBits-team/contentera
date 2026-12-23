@@ -17,6 +17,8 @@ pub enum Duty {
     Scheduler,
     /// Publishing the change events.
     EventRelay,
+    /// Backups.
+    Backups,
 }
 
 impl Duty {
@@ -26,6 +28,7 @@ impl Duty {
         i64::from_be_bytes(match self {
             Duty::Scheduler => *b"ochnasch",
             Duty::EventRelay => *b"ochnarly",
+            Duty::Backups => *b"ochnabkp",
         })
     }
 }
