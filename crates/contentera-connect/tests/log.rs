@@ -5,8 +5,9 @@
 //! creates and drops its own database.
 
 use contentera_audit::{
-    ActivityFilter, ActivityRecord, Actor, ActorKind, AuditError, Page, RevisionRecord, actions,
+    ActivityFilter, ActivityRecord, Actor, ActorKind, Page, RevisionRecord, actions,
 };
+use contentera_connect::LogError;
 use contentera_connect::{
     Duty, PostgresConnector,
     log::{ActivityLog, STEPS, latest_data, migrate, record, record_batch},
@@ -239,7 +240,7 @@ async fn invalid_records_are_refused() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, AuditError::Invalid(_)), "{err}");
+    assert!(matches!(err, LogError::Invalid(_)), "{err}");
     drop(tx);
     db.cleanup().await;
 }

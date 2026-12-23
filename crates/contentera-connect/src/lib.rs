@@ -43,7 +43,7 @@ mod versions;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use contentera_audit::{Actor, AuditError, versions::DraftVersion};
+use contentera_audit::{Actor, versions::DraftVersion};
 use contentera_query::{
     Filter, ItemKey, Operation, Output, QueryError, ReadOp, Record, Scope, Target, VarContext,
 };
@@ -57,7 +57,7 @@ pub use activity::ActivityNote;
 pub use config::PersistedQuery;
 pub use jobs::{JobEnd, JobRow, NewJobRow};
 pub use lead::{Duty, Lead};
-pub use log::ActivityLog;
+pub use log::{ActivityLog, LogError};
 pub use migrations::Step;
 pub use outbox::{EventBatch, WaitingEvent};
 pub use postgres::PostgresConnector;
@@ -195,7 +195,7 @@ pub enum SaveError {
     #[error("unpublish_at must be after publish_at")]
     ScheduleOrder,
     #[error("activity log: {0}")]
-    Activity(#[from] AuditError),
+    Activity(#[from] LogError),
     #[error("{0}")]
     Internal(String),
 }
@@ -210,7 +210,7 @@ impl From<MarkError> for SaveError {
     fn from(e: MarkError) -> Self {
         match e {
             MarkError::Superseded => SaveError::Superseded,
-            MarkError::Database(d) => d.into(),
+            MarkError::Database(d) => SaveError::Query(QueryError::Database(d)),
         }
     }
 }
@@ -244,7 +244,7 @@ pub trait Connector: Send + Sync {
         &self,
         collection: &str,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError>;
+    ) -> Result<HashMap<Uuid, DraftVersion>, LogError>;
 
     /// Run the package as a whole.
     async fn save(&self, schema: &SchemaSnapshot, package: SavePackage)
@@ -279,7 +279,7 @@ impl Connect {
         &self,
         collection: &str,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError> {
+    ) -> Result<HashMap<Uuid, DraftVersion>, LogError> {
         if !self.main.abilities().drafts {
             return Ok(HashMap::new());
         }

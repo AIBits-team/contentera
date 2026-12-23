@@ -14,6 +14,7 @@
 //! ([`with_claim`]): the request is executed by one task, and nothing between
 //! the two layers has to know about it.
 
+use contentera_core::DatabaseError;
 use std::{future::Future, time::Duration};
 
 use contentera_query::QueryError;
@@ -461,7 +462,7 @@ pub enum MarkError {
     /// The claim was taken over by a retry (its lease ran out): this request
     /// must not write any more. Roll back.
     Superseded,
-    Database(sqlx::Error),
+    Database(DatabaseError),
 }
 
 impl std::fmt::Display for MarkError {
@@ -479,7 +480,7 @@ impl std::error::Error for MarkError {}
 
 impl From<sqlx::Error> for MarkError {
     fn from(e: sqlx::Error) -> Self {
-        MarkError::Database(e)
+        MarkError::Database(e.into())
     }
 }
 

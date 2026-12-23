@@ -7,6 +7,8 @@
 
 use std::time::Duration;
 
+use contentera_core::DatabaseError;
+
 /// Result alias for this crate.
 pub type Result<T, E = AuthError> = std::result::Result<T, E>;
 
@@ -66,7 +68,7 @@ pub enum AuthError {
 
     /// Database failure. The cause is NOT part of the display text.
     #[error("internal error")]
-    Database(#[source] sqlx::Error),
+    Database(#[source] DatabaseError),
 
     #[error("internal error")]
     Internal(String),
@@ -143,15 +145,10 @@ impl From<contentera_core::Error> for AuthError {
     }
 }
 
-impl From<sqlx::Error> for AuthError {
-    fn from(err: sqlx::Error) -> Self {
-        AuthError::Database(err)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use contentera_core::Trouble;
 
     #[test]
     fn codes_are_stable() {
@@ -172,7 +169,7 @@ mod tests {
 
     #[test]
     fn database_errors_do_not_leak_in_display() {
-        let e = AuthError::Database(sqlx::Error::RowNotFound);
+        let e = AuthError::Database(DatabaseError::new(Trouble::Other, "no such table"));
         assert_eq!(e.to_string(), "internal error");
         assert_eq!(e.http_status(), 500);
         assert!(std::error::Error::source(&e).is_some());

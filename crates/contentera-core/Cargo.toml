@@ -5,10 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# The errors of the PostgreSQL driver; only for the crates that contain it.
+postgres = ["dep:sqlx"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [lints]

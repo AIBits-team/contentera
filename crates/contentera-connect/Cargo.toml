@@ -10,7 +10,7 @@ description = "Database Connect: one contract for reading and saving items in an
 async-trait.workspace = true
 chrono.workspace = true
 contentera-audit.workspace = true
-contentera-core.workspace = true
+contentera-core = { workspace = true, features = ["postgres"] }
 contentera-db.workspace = true
 contentera-flex.workspace = true
 contentera-query.workspace = true
@@ -18,7 +18,7 @@ contentera-schema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["chrono"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

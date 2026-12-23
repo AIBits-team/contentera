@@ -1,9 +1,8 @@
 //! Recording a schema change in the activity log (ADR-009).
 
 use crate::idempotency::{Claim, MarkError, mark_committed};
-use contentera_audit::{
-    ActivityRecord, Actor, AuditError, RevisionRecord, SCHEMA_COLLECTION, actions,
-};
+use crate::log::LogError;
+use contentera_audit::{ActivityRecord, Actor, RevisionRecord, SCHEMA_COLLECTION, actions};
 use contentera_core::{Error, Result};
 use contentera_schema::{Change, ChangeReport};
 use serde_json::{Value, json};
@@ -25,9 +24,9 @@ pub struct SchemaNote {
     pub claim: Option<Claim>,
 }
 
-fn core(e: AuditError) -> Error {
+fn core(e: LogError) -> Error {
     match e {
-        AuditError::Database(d) => d.into(),
+        LogError::Database(d) => d.into(),
         other => Error::Internal(other.to_string()),
     }
 }

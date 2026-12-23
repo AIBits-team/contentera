@@ -1,11 +1,12 @@
 //! The contract, tested through [`Connect`] on a real PostgreSQL. A new
 //! connector or transport has to pass the same tests (ADR-036).
 
+use contentera_connect::LogError;
 use std::{collections::HashMap, str::FromStr, sync::Arc};
 
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
-use contentera_audit::{Actor, AuditError, Page, actions, versions::DraftVersion};
+use contentera_audit::{Actor, Page, actions, versions::DraftVersion};
 use contentera_connect::idempotency::{Begin, Claim, Effect, Keyed, Settings};
 use contentera_connect::{
     Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
@@ -843,11 +844,7 @@ impl Connector for Small {
             total_count: None,
         })
     }
-    async fn pending(
-        &self,
-        _: &str,
-        _: &[Uuid],
-    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError> {
+    async fn pending(&self, _: &str, _: &[Uuid]) -> Result<HashMap<Uuid, DraftVersion>, LogError> {
         unreachable!("drafts were never declared")
     }
     async fn save(&self, _: &SchemaSnapshot, _: SavePackage) -> Result<Saved, SaveError> {

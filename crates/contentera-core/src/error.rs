@@ -3,6 +3,8 @@
 //! It is deliberately transport-agnostic: the HTTP layer maps it onto status
 //! codes in `contentera-server`.
 
+use crate::DatabaseError;
+
 /// Result alias used across the workspace.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -38,7 +40,7 @@ pub enum Error {
     Config(String),
 
     #[error("database error: {0}")]
-    Database(sqlx::Error),
+    Database(#[from] DatabaseError),
 
     #[error("internal error: {0}")]
     Internal(String),
@@ -69,23 +71,6 @@ impl Error {
 
     pub fn conflict(msg: impl Into<String>) -> Self {
         Error::Conflict(msg.into())
-    }
-}
-
-impl From<sqlx::Error> for Error {
-    fn from(err: sqlx::Error) -> Self {
-        if let sqlx::Error::Database(db) = &err {
-            match db.code().as_deref() {
-                // lock_not_available: raised when `lock_timeout` expires.
-                Some("55P03") => return Error::Busy,
-                // unique_violation, duplicate_table, duplicate_column, duplicate_object
-                Some("23505" | "42P07" | "42701" | "42710") => {
-                    return Error::Conflict(db.message().to_string());
-                }
-                _ => {}
-            }
-        }
-        Error::Database(err)
     }
 }
 

@@ -123,7 +123,7 @@ impl FlexRuntime {
         self.store.listen().await.map_err(map_query)?;
         // Create what a previous, interrupted mirror left out.
         match self.reconcile(&schema.snapshot()).await {
-            Err(Error::Database(e)) if contentera_db::is_unavailable(&e) => Err(Error::Database(e)),
+            Err(Error::Database(e)) if e.is_unavailable() => Err(Error::Database(e)),
             Err(e) => {
                 tracing::error!(error = %e, "reconciling flex collections failed");
                 Ok(())

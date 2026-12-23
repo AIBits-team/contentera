@@ -16,7 +16,7 @@ mod model;
 pub mod versions;
 
 pub use delta::{delta, pick};
-pub use error::{AuditError, Result};
+pub use error::{InvalidRecord, Result};
 pub use model::{
     Activity, ActivityFilter, ActivityRecord, Actor, ActorKind, DEFAULT_PAGE, MAX_PAGE, Page,
     Recorded, Revision, RevisionRecord, SCHEMA_COLLECTION, actions, valid_action,

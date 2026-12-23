@@ -1,10 +1,11 @@
 //! Our own PostgreSQL behind the contract.
 
+use crate::log::LogError;
 use std::{collections::HashMap, sync::LazyLock, time::Instant};
 
 use crate::idempotency;
 use async_trait::async_trait;
-use contentera_audit::{AuditError, versions::DraftVersion};
+use contentera_audit::versions::DraftVersion;
 use contentera_flex::FlexStore;
 use contentera_query::{Output, QueryError};
 use contentera_schema::SchemaSnapshot;
@@ -98,7 +99,7 @@ impl Connector for PostgresConnector {
         &self,
         collection: &str,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError> {
+    ) -> Result<HashMap<Uuid, DraftVersion>, LogError> {
         let mut conn = self.pool.acquire().await?;
         versions::get_drafts(&mut conn, collection, ids).await
     }

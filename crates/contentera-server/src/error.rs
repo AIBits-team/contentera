@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use contentera_auth::AuthError;
-use contentera_core::Error;
+use contentera_core::{DatabaseError, Error, Trouble};
 use contentera_query::QueryError;
 use serde_json::{Value, json};
 use tracing::error;
@@ -195,11 +195,11 @@ pub(crate) fn unavailable_response(cause: impl std::fmt::Display) -> Response {
 /// The answer for a database error that is not the request's fault: the
 /// database is unavailable (`503`), or a statement ran past the pool's
 /// `statement_timeout` (`504 statement_timeout`; the `mcp` role sets one).
-fn database_trouble(inner: &sqlx::Error) -> Option<Response> {
-    if contentera_db::is_unavailable(inner) {
+fn database_trouble(inner: &DatabaseError) -> Option<Response> {
+    if inner.is_unavailable() {
         return Some(unavailable_response(inner));
     }
-    if contentera_db::is_statement_timeout(inner) {
+    if inner.trouble == Trouble::TooSlow {
         tracing::warn!(error = %inner, "statement cancelled by the statement timeout");
         return Some(respond(
             StatusCode::GATEWAY_TIMEOUT,
@@ -395,11 +395,12 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreachable_database_is_503_with_retry_after_not_500() {
-        let io = || sqlx::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        let gone = || DatabaseError::new(Trouble::Unavailable, "connection reset");
+        let bug = DatabaseError::new(Trouble::Other, "no such table");
         let cases = vec![
-            ApiError::Domain(Error::Database(sqlx::Error::PoolTimedOut)),
-            ApiError::Query(QueryError::Database(io())),
-            ApiError::Auth(AuthError::Database(sqlx::Error::PoolClosed)),
+            ApiError::Domain(Error::Database(gone())),
+            ApiError::Query(QueryError::Database(gone())),
+            ApiError::Auth(AuthError::Database(gone())),
         ];
         for e in cases {
             let resp = e.into_response();
@@ -412,7 +413,7 @@ mod tests {
             assert_eq!(v["error"]["code"], "database_unavailable");
         }
         // a bad statement is still a bug (500), not "unavailable"
-        let resp = ApiError::Domain(Error::Database(sqlx::Error::RowNotFound)).into_response();
+        let resp = ApiError::Domain(Error::Database(bug)).into_response();
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
@@ -426,7 +427,11 @@ mod tests {
         assert_eq!(resp.headers()[RETRY_AFTER], "7");
         let resp = ApiError::Auth(AuthError::TokenExpired).into_response();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-        let resp = ApiError::Auth(AuthError::Database(sqlx::Error::RowNotFound)).into_response();
+        let resp = ApiError::Auth(AuthError::Database(DatabaseError::new(
+            Trouble::Other,
+            "no such table",
+        )))
+        .into_response();
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let body = axum::body::to_bytes(resp.into_body(), 1 << 16)
             .await

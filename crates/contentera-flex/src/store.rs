@@ -25,6 +25,7 @@ use std::{
     time::Duration,
 };
 
+use contentera_core::Trouble;
 use contentera_query::{
     Bind, CreateOp, DeleteOp, MAX_BATCH, Operation, Output, QueryError, ReadOp, Record, Result,
     Scope, Target, UpdateOp, VarContext, bind_all,
@@ -650,9 +651,7 @@ impl FlexStore {
         .execute(&mut *tx)
         .await?;
         let meta = match self.lock_collection(&mut tx, collection).await {
-            Err(QueryError::Database(sqlx::Error::Database(e)))
-                if e.code().as_deref() == Some("55P03") =>
-            {
+            Err(QueryError::Database(e)) if e.trouble == Trouble::Locked => {
                 return Err(QueryError::Conflict {
                     constraint: None,
                     message: format!(
@@ -790,9 +789,7 @@ impl FlexStore {
             .execute(&mut *tx)
             .await?;
         let meta = match self.lock_collection(&mut tx, collection).await {
-            Err(QueryError::Database(sqlx::Error::Database(e)))
-                if e.code().as_deref() == Some("55P03") =>
-            {
+            Err(QueryError::Database(e)) if e.trouble == Trouble::Locked => {
                 return Err(QueryError::Conflict {
                     constraint: None,
                     message: format!(

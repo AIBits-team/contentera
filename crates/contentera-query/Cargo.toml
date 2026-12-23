@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Operation IR, filter language and SQL compiler/executor for Contentera"
 
 [dependencies]
-contentera-core.workspace = true
+contentera-core = { workspace = true, features = ["postgres"] }
 contentera-schema.workspace = true
 chrono.workspace = true
 serde.workspace = true

@@ -48,7 +48,7 @@ fn unavailable(collection: &str) -> QueryError {
 /// at once (until the health probe sees it answer again).
 fn note_failure(flex: &FlexStore, e: &QueryError) {
     if let QueryError::Database(e) = e
-        && contentera_db::is_unavailable(e)
+        && e.is_unavailable()
     {
         flex.set_available(false);
     }

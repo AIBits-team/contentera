@@ -1,6 +1,8 @@
 //! Errors of the change set service. Transport-agnostic: `contentera-server` maps
 //! them onto HTTP statuses.
 
+use contentera_core::DatabaseError;
+
 use crate::plan::PlanReport;
 
 pub type Result<T, E = ChangeSetError> = std::result::Result<T, E>;
@@ -65,7 +67,7 @@ pub enum ChangeSetError {
     NotSupported(String),
 
     #[error("database error: {0}")]
-    Database(#[from] sqlx::Error),
+    Database(#[from] DatabaseError),
 
     #[error("internal error: {0}")]
     Internal(String),

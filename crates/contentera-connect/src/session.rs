@@ -46,7 +46,11 @@ pub struct Session {
 impl PostgresConnector {
     pub async fn session(&self) -> Result<Session, QueryError> {
         Ok(Session {
-            tx: self.pool.begin().await.map_err(QueryError::Database)?,
+            tx: self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| QueryError::Database(e.into()))?,
             side: self.side(),
             main: self.clone(),
         })
@@ -74,7 +78,7 @@ impl Session {
             .bind(DDL_LOCK_KEY)
             .execute(&mut *self.tx)
             .await
-            .map_err(QueryError::Database)?;
+            .map_err(|e| QueryError::Database(e.into()))?;
         Ok(())
     }
 
@@ -105,7 +109,7 @@ impl Session {
         sqlx::query(AssertSqlSafe(sql.to_string()))
             .execute(&mut *self.tx)
             .await
-            .map_err(QueryError::Database)?;
+            .map_err(|e| QueryError::Database(e.into()))?;
         Ok(())
     }
 
@@ -149,7 +153,10 @@ impl Session {
     /// Commit after [`prepare`](Self::prepare). The main commit decides; the
     /// flex side follows, and is repaired if its commit is lost.
     pub async fn commit(self) -> Result<(), QueryError> {
-        self.tx.commit().await.map_err(QueryError::Database)?;
+        self.tx
+            .commit()
+            .await
+            .map_err(|e| QueryError::Database(e.into()))?;
         if let Some(side) = self.side {
             side.finish().await;
         }
@@ -157,7 +164,10 @@ impl Session {
     }
 
     pub async fn rollback(self) -> Result<(), QueryError> {
-        self.tx.rollback().await.map_err(QueryError::Database)
+        self.tx
+            .rollback()
+            .await
+            .map_err(|e| QueryError::Database(e.into()))
     }
 
     /// Add an activity to the log, and mark the idempotency claim with it
