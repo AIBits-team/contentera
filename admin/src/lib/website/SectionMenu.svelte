@@ -15,46 +15,16 @@
       ?.querySelector('[data-node="' + id + '"]')
       ?.scrollIntoView({ behavior: 'smooth' });
   }
+  const item =
+    'site:flex-none site:max-w-[260px] site:overflow-hidden site:text-ellipsis site:whitespace-nowrap site:min-h-11 site:p-0 site:border-0 site:rounded-none site:bg-transparent site:text-inherit site:font-body site:font-[500] site:text-[1em]/[44px] site:no-underline site:cursor-pointer site:shadow-[inset_0_-2px_transparent] site:[&:is(:hover,[aria-current])]:shadow-[inset_0_-2px_currentColor]';
   const run = (node: HTMLElement) => (editing ? undefined : sections(node));
 </script>
 
 {#key parts.map((p) => p.nodeId).join()}
-  <nav class="parts" aria-label={block.heading} data-sections use:run>
+  <nav class="parts site:flex site:flex-nowrap site:gap-x-6.5 site:gap-y-1 site:overflow-x-auto site:[scrollbar-width:none] site:py-1" aria-label={block.heading} data-sections use:run>
     {#each parts as part (part.nodeId)}
-      {#if href}<a href={'#' + part.nodeId} data-to={part.nodeId}>{part.heading}</a>
-      {:else}<button data-to={part.nodeId} onclick={(e) => !editing && jump(e, part.nodeId!)}>{part.heading}</button>{/if}
+      {#if href}<a class={item} href={'#' + part.nodeId} data-to={part.nodeId}>{part.heading}</a>
+      {:else}<button class={item} data-to={part.nodeId} onclick={(e) => !editing && jump(e, part.nodeId!)}>{part.heading}</button>{/if}
     {:else}{#if editing}<small>Add sections with a heading below. Their names appear here.</small>{/if}{/each}
   </nav>
 {/key}
-
-<style>
-  .parts {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 4px 26px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-block: 4px;
-  }
-  .parts :is(a, button) {
-    flex: none;
-    max-width: 260px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    color: inherit;
-    font: 500 1em/44px var(--body);
-    text-decoration: none;
-    cursor: pointer;
-    box-shadow: inset 0 -2px transparent;
-  }
-  .parts :is(a, button):hover,
-  .parts :is(a, button):global([aria-current]) {
-    box-shadow: inset 0 -2px currentColor;
-  }
-</style>
