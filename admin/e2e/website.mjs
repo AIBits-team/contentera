@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { checkAccessibility } from './browser-checks.mjs';
+import { cloudFlow, cloudStandIn } from './cloud.mjs';
 import { serverFlow, serverStandIn } from './server.mjs';
 
 // The website service runs beside a real server. Here a small stand-in keeps one version live.
@@ -19,8 +20,8 @@ async function websiteService(page) {
       status.history = [release];
       status.active = 'one';
     }
-    if (action.startsWith('server-')) {
-      const json = serverStandIn(status, action, route.request().postDataJSON().options);
+    if (/^(server|cloud)-/.test(action)) {
+      const json = (action.startsWith('cloud') ? cloudStandIn : serverStandIn)(status, action, route.request().postDataJSON().options);
       return route.fulfill({ headers, json });
     }
     const json = action === 'check' ? build : action === 'review' ? { ...build, digest: 'one', active: status.active } : status;
@@ -426,6 +427,7 @@ export async function websiteFlow(page, shot, live = false) {
   await checkAccessibility(page);
   await shot('pbPublish');
   if (live) await serverFlow(page, shot);
+  if (live) await cloudFlow(page, shot);
   // Lists that visitors cannot read stop publishing until they are allowed or removed.
   const drop = page.getByRole('button', { name: /^Remove the widget/ });
   if (await drop.count()) {

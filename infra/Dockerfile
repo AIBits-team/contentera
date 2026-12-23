@@ -24,6 +24,10 @@ RUN mkdir /sharp && cp package.json pnpm-lock.yaml /sharp/ && cd /sharp && pnpm 
 FROM node:22-bookworm-slim AS delivery
 WORKDIR /app
 RUN mkdir /releases && chown node:node /releases
+# Wrangler uploads websites to Cloudflare. Its 115 MB local runtime is only for development, so it is emptied.
+RUN npm install -g wrangler@4.54.0 --omit=dev --no-audit --no-fund \
+    && for f in /usr/local/lib/node_modules/wrangler/node_modules/@cloudflare/workerd-*/bin/workerd; do : > "$f"; done \
+    && rm -rf /root/.npm
 COPY --from=render-build /sharp/node_modules ./node_modules
 COPY --from=render-build /admin/build-render ./build-render
 COPY admin/render ./render
@@ -31,11 +35,8 @@ COPY admin/package.json ./
 USER node
 CMD ["node","render/server.mjs"]
 
-# Optional image for the trusted Cloudflare deployment runner.
+# The earlier name of this image, for installations that use infra/hosting.yml.
 FROM delivery AS cloudflare
-USER root
-RUN npm install -g wrangler@4.54.0 --omit=dev --no-audit --no-fund
-USER node
 
 FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS builder
 # The gateway's libz-ng-sys build needs CMake and a C++ toolchain.
