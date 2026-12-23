@@ -54,6 +54,14 @@ walks.example.org {
 
 The `remote` provider sends the whole website to a server of yours that runs `render/remote`: Caddy for HTTPS and a small receiver. One server can host many websites. Nothing is compiled there, because it uses the stock `caddy:2-alpine` and `node:22-bookworm-slim` images.
 
+An administrator connects a server in the **Publish** tab: **Connect → Your own server**. Enter the web address, download the server package, start it and press **Check connection**. No settings file is needed. The next website can use the same server without a new package.
+
+- Connected servers and their keys are in `servers.json` in the release volume, readable by the delivery process only. They are not encrypted, so protect that volume and its backups. A key leaves the service only inside the server package.
+- `www.example.org` also connects `example.org`, and the other way round. The second address forwards to the first.
+- **Remove this connection** makes Contentera forget the server and its key. The website there stays online. Connecting the same server again needs a new package on it.
+
+The same setup with settings files, for an installation that is managed as code:
+
 1. Point three kinds of DNS records at the server: a deploy address such as `deploy.example.org`, the website's main address, and any other address that should forward to it. Open ports 80 and 443. No other service can use them.
 2. Make the package. It contains a new random key, so treat it as a secret and delete it after setup.
 
@@ -62,17 +70,17 @@ The `remote` provider sends the whole website to a server of yours that runs `re
      node render/remote/package.mjs deploy.example.org SITE_ID www.example.org example.org > remote.zip
    ```
 
-3. Copy the `server` folder to the server and run `docker compose up -d` in it. If your umask is stricter than 022, first run `chmod 644 Caddyfile compose.yaml receiver.mjs`, because the containers read them as another user.
+3. Copy the `contentera-server` folder to the server and run `docker compose up -d` in it. If your umask is stricter than 022, first run `chmod 644 Caddyfile compose.yaml receiver.mjs`, because the containers read them as another user.
 4. On the CMS host, add the entry from `cms/targets.json` to your targets.json and copy `cms/tokens/NAME` into the tokens directory, readable by UID 1000. Recreate delivery with the command above.
 5. Save a release for external hosting, select this destination and deploy.
 
-For another website on the same server, add a target with the same endpoint and a copy of the same token file under the new target's name. An address stays with the first website that uses it. A website can move to a new main address, and its old address keeps working when it is listed in `aliases`.
+With settings files, for another website on the same server, add a target with the same endpoint and a copy of the same token file under the new target's name. An address stays with the first website that uses it. A website can move to a new main address, and its old address keeps working when it is listed in `aliases`.
 
 - The new version is stored completely before visitors see it. A failed upload changes nothing.
 - The server keeps the 10 newest versions. Deploying one of them again only switches it on, without an upload.
 - The first visit to an address requests its certificate. The receiver allows this only for connected addresses.
 - Websites stay online while the CMS is stopped. CMS lists stay as they were at the last deploy.
-- The key can replace every website on that server. To change it, edit `.env` on the server, run `docker compose up -d`, and update the token files.
+- The key can replace every website on that server. To change it, edit `.env` on the server, run `docker compose up -d`, and update the token files. For a server from the Publish tab, remove every connection to it, then connect it again and start the new package.
 - Back up the `websites` volume, or deploy the releases again after a loss.
 - On a host that ends HTTPS itself, run only the receiver on port 8080. The host must pass the original `Host` header. Keep port 8081 private. This setup is not tested yet.
 

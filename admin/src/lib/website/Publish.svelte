@@ -342,14 +342,27 @@
         release = versions(status.history)[0];
       }
       const zip = await call<Blob>('export', { release: release.id, options });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(zip);
-      a.download = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-version-' + release.number + '.zip';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      save(zip, name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-version-' + release.number + '.zip');
       choosing = null;
       notice = 'Version ' + release.number + ' is downloaded.';
     });
+  }
+  /** Set up a website server. Its package is a file, everything else answers with the new status. */
+  async function manage(action: string, options: object) {
+    let result: (Status & { added?: string; astray?: string[] }) | null = null;
+    await run(async () => {
+      if (action === 'server-package') return save(await call<Blob>(action, { options }), 'contentera-server.zip');
+      status = result = await call<Status>(action, { options });
+      if (!status.targets.some((t) => t.name === place)) place = 'here';
+    });
+    return result;
+  }
+  function save(file: Blob, as: string) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = as;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
   function choose(next: string) {
     place = next;
@@ -541,7 +554,7 @@
         {:else}Everything is ready. Your website can go live.{/if}
       </p>
     </div>
-    {#if error}<Alert tone="danger" flush>{error}</Alert>{/if}
+    {#if error && !choosing}<Alert tone="danger" flush>{error}</Alert>{/if}
     {#if notice}<p class="done" role="status"><Icon name="check-circle" size={20} />{notice}</p>{/if}
     <div class="columns">
       <div class="column">
@@ -594,8 +607,8 @@
           <section class="panel places" aria-label="Other places">
             <h2>Other places</h2>
             <div class="row">
-              <div class="grow"><b>Your own web address</b><p class="note">Cloudflare or your own server.</p></div>
-              <button disabled={busy} onclick={() => (choosing = 'cloudflare')}>Connect</button>
+              <div class="grow"><b>Your own web address</b><p class="note">Your own server or Cloudflare.</p></div>
+              <button disabled={busy} onclick={() => (choosing = 'server')}>Connect</button>
             </div>
             <div class="row">
               <div class="grow">
@@ -770,6 +783,8 @@
     start={choosing}
     {place}
     targets={status?.targets ?? []}
+    servers={status?.servers ?? []}
+    {manage}
     {busy}
     {error}
     {choose}

@@ -201,7 +201,7 @@ test('settings are checked and the server package matches the CMS settings', asy
   const text = (name) => Buffer.from(files[name]).toString();
   const [target] = configured(JSON.parse(text('cms/targets.json')));
   assert.deepEqual([target.domain, target.aliases], ['www.example.org', ['example.org']]);
-  assert.match(text('server/.env'), new RegExp('DEPLOY_KEY=' + text('cms/tokens/' + target.name) + '\n'));
-  for (const name of ['compose.yaml', 'Caddyfile', 'receiver.mjs']) assert.ok(files['server/' + name].length);
+  assert.match(text('contentera-server/.env'), new RegExp('DEPLOY_KEY=' + text('cms/tokens/' + target.name) + '\n'));
+  for (const name of ['compose.yaml', 'Caddyfile', 'receiver.mjs']) assert.ok(files['contentera-server/' + name].length);
   await assert.rejects(start({ dir: '/nowhere', key: 'short', host }), /DEPLOY_KEY/);
 });

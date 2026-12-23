@@ -10,6 +10,7 @@ import { fontAssets } from './fonts.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
+import { Servers } from './servers.mjs';
 const small = await readFile(new URL('../build-render/site.js', import.meta.url), 'utf8');
 const smallName = named('site', small, 'js');
 const smallFile = { [smallName]: Buffer.from(small).toString('base64') };
@@ -169,9 +170,12 @@ const sampleExtras = {
 };
 const sampleAssets = { ...mark.files, ...(await fontAssets(Object.values(sample), fontDir)) };
 await target.init();
+const servers = new Servers(target.dir);
+await servers.init();
 const hosting = new Hosting(
   target.dir,
-  process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : []
+  process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : [],
+  servers
 );
 const policy =
   "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.openstreetmap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -336,6 +340,7 @@ async function manage(req) {
     const other = current && current.site !== id;
     return {
       targets,
+      servers: servers.hosts(),
       active: current?.id ?? 'sample',
       live: current && !other ? live(current) : null,
       // Another website uses the live place now. It may be deleted since.
@@ -349,6 +354,19 @@ async function manage(req) {
     };
   };
   if (req.url === '/history') return history();
+  if (req.url === '/server-add') {
+    const added = await servers.add(id, options, hosting.fixed);
+    return { ...(await history()), added };
+  }
+  if (req.url === '/server-package') return servers.package(id, options?.name);
+  if (req.url === '/server-check') {
+    await servers.check(id, options?.name);
+    return { ...(await history()), astray: await servers.astray(servers.find(id, options?.name).target) };
+  }
+  if (req.url === '/server-remove') {
+    await servers.remove(id, options?.name);
+    return history();
+  }
   if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');
   if (req.url === '/external' || (req.url === '/export' && release)) {
     if (!target.history.some((r) => r.site === id && r.id === release)) fail(404, 'Unknown release.');

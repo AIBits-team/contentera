@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubGlobal('location', { hostname: 'localhost', port: '8081' }));
-import { changes, dropWidgets, framed, needs, pagesNote, readable, versions } from './publishing';
+import { changes, cleanAddress, dropWidgets, framed, needs, pagesNote, readable, serverFor, versions } from './publishing';
 import { parseSite, starter } from './site';
 
 const site = () => parseSite(starter());
 
 describe('publishing', () => {
+  it('reads pasted web addresses and suggests one for the server', () => {
+    expect(cleanAddress(' https://WWW.Example.com/ ')).toBe('www.example.com');
+    expect(serverFor('https://www.example.com')).toBe('deploy.example.com');
+    expect(serverFor('shop.example.com')).toBe('deploy.shop.example.com');
+    expect(serverFor('exam')).toBe('');
+  });
   it('lists what visitors must be able to read, with only the fields in use', () => {
     const s = site();
     s.pages[0].blocks[0].image = 'photo';
