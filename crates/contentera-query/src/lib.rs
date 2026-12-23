@@ -17,6 +17,7 @@ pub mod error;
 pub mod exec;
 pub mod filter;
 pub mod ir;
+pub mod key;
 
 pub use coerce::Bind;
 pub use compile::{
@@ -32,3 +33,4 @@ pub use ir::{
     CreateOp, DEFAULT_LIMIT, DeleteOp, FieldSelector, ItemVersion, MAX_BATCH, MAX_LIMIT, Operation,
     Output, ReadOp, Record, Scope, SortSpec, Target, UpdateOp, WorkflowOp,
 };
+pub use key::ItemKey;

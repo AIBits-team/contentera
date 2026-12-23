@@ -2,7 +2,8 @@
 //!
 //! Called by the enforcement point ([`crate::enforce`]) after the post-write
 //! checks passed, so every protocol (REST, GraphQL, SOAP) is covered by one
-//! code path. For typed collections the log is written inside the write's own
+//! code path. A plain save of a typed collection is recorded by Database
+//! Connect instead, with the same [`activity::record`]. For typed collections the log is written inside the write's own
 //! transaction, so a rolled-back write leaves no log; for flex collections
 //! (another database) it is written in a main-database transaction that
 //! commits right after the flex write. Schema changes are recorded through [`SchemaAudit`], an
@@ -17,16 +18,17 @@
 use std::collections::HashMap;
 
 use contentera_audit::{
-    ActivityRecord, Actor, AuditService, RevisionRecord, SCHEMA_COLLECTION, actions, delta, pick,
+    ActivityRecord, Actor, AuditService, RevisionRecord, SCHEMA_COLLECTION, actions,
 };
 use contentera_auth::{Accountability, Action};
+use contentera_connect::{ActivityNote, activity};
 use contentera_query::Record;
 use contentera_schema::{ApplyHook, Change, ChangeReport};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{enforce::RESERVED_FIELDS, error::ApiError};
+use crate::error::ApiError;
 
 /// Map an audit failure: the client sees `internal error`, the log the cause.
 pub fn audit_error(e: contentera_audit::AuditError) -> ApiError {
@@ -65,6 +67,16 @@ pub struct ItemWrite<'a> {
     pub extra: HashMap<String, Value>,
 }
 
+/// The activity of a plain write; `None` for what is not one.
+pub fn item_action(action: Action) -> Option<&'static str> {
+    match action {
+        Action::Create => Some(actions::ITEM_CREATE),
+        Action::Update => Some(actions::ITEM_UPDATE),
+        Action::Delete => Some(actions::ITEM_DELETE),
+        Action::Read | Action::Publish => None,
+    }
+}
+
 /// Record `w` on `conn` (the write's transaction for typed collections, a
 /// transaction on the main database for flex ones).
 pub async fn record_items(
@@ -75,86 +87,25 @@ pub async fn record_items(
     if w.ids.is_empty() {
         return Ok(());
     }
-    let action = match (w.workflow, w.action) {
-        (Some(wf), _) => wf,
-        (None, Action::Create) => actions::ITEM_CREATE,
-        (None, Action::Update) => actions::ITEM_UPDATE,
-        (None, Action::Delete) => actions::ITEM_DELETE,
-        (None, Action::Read | Action::Publish) => return Ok(()),
+    let Some(action) = w.workflow.or(item_action(w.action)) else {
+        return Ok(());
     };
-    let keys: Vec<String> = w.ids.iter().map(Uuid::to_string).collect();
-
-    let full = &w.full;
-    let mut previous = if w.action == Action::Update {
-        audit
-            .latest_data(conn, w.collection, &keys)
-            .await
-            .map_err(audit_error)?
-    } else {
-        HashMap::new()
+    let note = ActivityNote {
+        actor: w.actor.unwrap_or_else(|| Actor::from_accountability(w.who)),
+        ip: w.who.ip.clone(),
+        collection: w.collection.to_string(),
+        action,
+        touched: w.touched,
+        change_set: w.change_set,
+        before: w.before,
+        extra: w.extra,
     };
-    for (k, row) in &w.before {
-        previous.insert(k.clone(), row.clone());
-    }
-
-    let actor = w.actor.unwrap_or_else(|| Actor::from_accountability(w.who));
-    let bulk = keys.len();
-    let mut entries = Vec::with_capacity(bulk);
-    for key in keys {
-        let (data, change) = match w.action {
-            Action::Delete => (None, None),
-            _ => {
-                let row = full.get(&key).ok_or_else(|| {
-                    ApiError::internal(format!("written row {key} not visible to its transaction"))
-                })?;
-                let d = match (w.action, previous.get(&key)) {
-                    (Action::Update, None) => pick(row, &w.touched),
-                    (_, prev) => delta(prev, row, &RESERVED_FIELDS),
-                };
-                (Some(Value::Object(row.clone())), Some(d))
-            }
-        };
-        let mut summary = json!({});
-        if let Some(d) = &change {
-            summary["fields"] = json!(d.keys().collect::<Vec<_>>());
-        }
-        if bulk > 1 {
-            summary["bulk"] = json!(bulk);
-        }
-        if w.workflow.is_some()
-            && let Some(row) = full.get(&key)
-        {
-            for f in contentera_schema::workflow::FIELDS {
-                if let Some(v) = row.get(f) {
-                    summary[f] = v.clone();
-                }
-            }
-        }
-        if let Some(Value::Object(extra)) = w.extra.get(&key) {
-            for (k, v) in extra {
-                summary[k] = v.clone();
-            }
-        }
-        let activity = ActivityRecord::new(actor, action)
-            .item(w.collection, key.clone())
-            .ip(w.who.ip.clone())
-            .change_set(w.change_set)
-            .summary(summary);
-        let revision = RevisionRecord {
-            collection: w.collection.to_string(),
-            item_key: key,
-            data,
-            delta: change.map(Value::Object),
-        };
-        entries.push((activity, Some(revision)));
-    }
+    let keys = w.ids.iter().map(Uuid::to_string).collect();
     // A keyed request's write commits with its log entry (ADR-021).
     crate::idempotency::mark_committed(conn).await?;
-    audit
-        .record_batch(conn, entries)
+    activity::record(audit, conn, &note, keys, &w.full)
         .await
-        .map_err(audit_error)?;
-    Ok(())
+        .map_err(|e| ApiError::internal(e.to_string()))
 }
 
 /// Records an applied schema change as `schema.apply` with a revision of the

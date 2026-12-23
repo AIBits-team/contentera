@@ -161,7 +161,10 @@ impl Enforcer {
             true,
         )?;
         let mut tx = cx.backend.begin().await?;
-        if current_row(&mut tx, &cx, collection, id).await?.is_empty() {
+        if current_row(&mut tx, &cx, collection, &id.into())
+            .await?
+            .is_empty()
+        {
             return Err(not_found_item());
         }
         tx.commit().await.map_err(db_error)?;
@@ -214,7 +217,7 @@ impl Enforcer {
                 && let Target::Id(id) = target
             {
                 // Idempotence: nothing changed, show the item.
-                rows = current_row(&mut tx, &cx, collection, id).await?;
+                rows = current_row(&mut tx, &cx, collection, &id).await?;
             }
             cx.backend.commit(tx).await?;
             return Ok(rows);
@@ -224,7 +227,7 @@ impl Enforcer {
         let mut rows = applied.rows.clone();
         if let Some(w) = applied.write(who, collection, None, None, &op) {
             match &cx.backend {
-                Backend::Typed(_) | Backend::Split(..) => {
+                Backend::Typed(..) | Backend::Split(..) => {
                     record_items(&self.audit, &mut tx, w).await?;
                     cx.backend.commit(tx).await?;
                 }
@@ -240,7 +243,7 @@ impl Enforcer {
             // Nothing changed. For one item that is idempotence, not an
             // error: return it if the caller may see it.
             if let Target::Id(id) = target {
-                rows = current_row(&mut tx, &cx, collection, id).await?;
+                rows = current_row(&mut tx, &cx, collection, &id).await?;
             }
             cx.backend.commit(tx).await?;
         }
@@ -433,7 +436,7 @@ impl Enforcer {
         op.sort = vec![contentera_query::SortSpec::asc(by)];
         op.limit = batch;
         let found = backend
-            .run(snapshot, Operation::Read(op), Scope::unrestricted(), {
+            .read(snapshot, op, Scope::unrestricted(), {
                 let mut v = VarContext::anonymous();
                 v.now = as_of;
                 v
@@ -673,10 +676,10 @@ async fn current_row(
     conn: &mut PgConnection,
     cx: &Ctx,
     collection: &str,
-    id: Uuid,
+    id: &ItemKey,
 ) -> Result<Vec<Record>, ApiError> {
     let mut op = ReadOp::new(collection);
-    op.filter = Some(Filter::from_json(&json!({ "id": id.to_string() }))?);
+    op.filter = Some(Filter::from_json(&json!({ "id": id }))?);
     op.limit = 1;
     // The permission's own row filter, without the step's precondition.
     let mut scope = cx.scope.clone();

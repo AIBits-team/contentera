@@ -971,7 +971,7 @@ fn add_mutations(
                     let expected = opt_i64_arg(&ctx.args, "expected_draft_version")?;
                     let rows = rc
                         .backend
-                        .update_with(&rc.who, &cname, Target::Id(id), patch, expected)
+                        .update_with(&rc.who, &cname, Target::Id(id.into()), patch, expected)
                         .await?;
                     if rows.is_empty() {
                         return Err(GqlError::not_found("item not found").into());
@@ -1037,7 +1037,7 @@ fn add_mutations(
                 FieldFuture::new(async move {
                     let rc = ctx.data::<RequestCtx>()?;
                     let id = uuid_arg(&ctx.args, "id")?;
-                    let rows = rc.backend.delete(&rc.who, &cname, Target::Id(id)).await?;
+                    let rows = rc.backend.delete(&rc.who, &cname, Target::Id(id.into())).await?;
                     if rows.is_empty() {
                         return Err(GqlError::not_found("item not found").into());
                     }
@@ -1102,7 +1102,7 @@ fn add_workflow_mutations(
                     let id = uuid_arg(&ctx.args, "id")?;
                     let rows = rc
                         .backend
-                        .workflow(&rc.who, &cname, Target::Id(id), op(&ctx)?)
+                        .workflow(&rc.who, &cname, Target::Id(id.into()), op(&ctx)?)
                         .await?;
                     if rows.is_empty() {
                         return Err(GqlError::not_found("item not found").into());
@@ -1207,7 +1207,7 @@ fn add_workflow_mutations(
                     publish_at: date("publish_at")?,
                     unpublish_at: date("unpublish_at")?,
                 };
-                let rows = rc.backend.workflow(&rc.who, &cname, Target::Id(id), op).await?;
+                let rows = rc.backend.workflow(&rc.who, &cname, Target::Id(id.into()), op).await?;
                 if rows.is_empty() {
                     return Err(GqlError::not_found("item not found").into());
                 }
@@ -1341,6 +1341,7 @@ fn bulk_target(ctx: &ResolverContext<'_>) -> Result<Option<Target>, GqlError> {
                     k.string()
                         .map_err(|e| GqlError::invalid_request(e.message))
                         .and_then(|s| input::parse_uuid(s, "keys"))
+                        .map(Into::into)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Some(Target::Ids(ids)))

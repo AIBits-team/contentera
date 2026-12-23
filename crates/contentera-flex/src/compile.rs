@@ -20,8 +20,8 @@
 //! registry's integer ids; every value is a bind parameter.
 
 use contentera_query::{
-    Bind, Condition, FieldSelector, Filter, MAX_LIMIT, Op, QueryError, ReadOp, Result, Scope,
-    SortSpec, Target, VarContext, check_operator_for,
+    Bind, Condition, FieldSelector, Filter, ItemKey, MAX_LIMIT, Op, QueryError, ReadOp, Result,
+    Scope, SortSpec, Target, VarContext, check_operator_for,
     coerce::{Mode, coerce, escape_like},
     ir::{MAX_BATCH, MAX_SORT_KEYS},
 };
@@ -429,18 +429,25 @@ impl<'a> Cx<'a> {
     pub fn target_ids(&self, t: &Target) -> Result<(String, Vec<Bind>)> {
         let mut sql = Sql::default();
         let (extra, user) = match t {
-            Target::Id(u) => (Some(format!("e.id = {}", sql.bind(Bind::Uuid(*u)))), None),
+            Target::Id(u) => (
+                Some(format!(
+                    "e.id = {}",
+                    sql.bind(Bind::Uuid(u.require_uuid()?))
+                )),
+                None,
+            ),
             Target::Ids(ids) => {
                 if ids.len() > MAX_BATCH {
                     return Err(QueryError::LimitExceeded(format!(
                         "at most {MAX_BATCH} ids are allowed"
                     )));
                 }
+                let ids = ids
+                    .iter()
+                    .map(ItemKey::require_uuid)
+                    .collect::<Result<_>>()?;
                 (
-                    Some(format!(
-                        "e.id = ANY({})",
-                        sql.bind(Bind::UuidArray(ids.clone()))
-                    )),
+                    Some(format!("e.id = ANY({})", sql.bind(Bind::UuidArray(ids)))),
                     None,
                 )
             }

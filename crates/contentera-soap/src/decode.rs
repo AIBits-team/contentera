@@ -332,6 +332,7 @@ fn bulk_target(c: &CollectionDef, op: &Element) -> Result<Option<Target>, Fault>
                 .iter()
                 .map(|k| {
                     Uuid::parse_str(k.trimmed())
+                        .map(Into::into)
                         .map_err(|_| Fault::invalid_value("keys", "every key must be a UUID"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;

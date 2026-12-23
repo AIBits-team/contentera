@@ -270,7 +270,7 @@ async fn update_item(
         .update_with(
             &who,
             &collection,
-            Target::Id(id),
+            Target::Id(id.into()),
             patch,
             q.expected_draft_version,
         )
@@ -292,7 +292,7 @@ async fn delete_item(
     let id = parse_uuid(&id, "item")?;
     let rows = st
         .enforcer()
-        .delete(&who, &collection, Target::Id(id))
+        .delete(&who, &collection, Target::Id(id.into()))
         .await?;
     if rows.is_empty() {
         return Err(not_found_item());
@@ -307,7 +307,9 @@ fn bulk_target(keys: Option<Vec<Uuid>>, filter: Option<Value>) -> Result<Option<
             "exactly one of 'keys' or 'filter' is required",
         )),
         (Some(keys), None) if keys.is_empty() => Ok(None),
-        (Some(keys), None) => Ok(Some(Target::Ids(keys))),
+        (Some(keys), None) => Ok(Some(Target::Ids(
+            keys.into_iter().map(Into::into).collect(),
+        ))),
         (None, Some(f)) => Ok(Some(Target::Filter(Filter::from_json(&f)?))),
     }
 }
@@ -392,7 +394,7 @@ async fn one_item(
     let id = parse_uuid(id, "item")?;
     let rows = st
         .enforcer()
-        .workflow(who, collection, Target::Id(id), op)
+        .workflow(who, collection, Target::Id(id.into()), op)
         .await?;
     let row = rows.into_iter().next().ok_or_else(not_found_item)?;
     Ok(Json(json!({ "data": row })))

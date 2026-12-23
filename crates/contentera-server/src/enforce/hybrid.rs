@@ -672,6 +672,11 @@ fn split_scope(def: &CollectionDef, s: Scope) -> Result<(Scope, Scope), QueryErr
     ))
 }
 
+/// A target of UUID ids.
+pub(super) fn keys(ids: &[Uuid]) -> Target {
+    Target::Ids(ids.iter().copied().map(Into::into).collect())
+}
+
 fn id_filter(ids: &[Uuid]) -> Result<Filter, QueryError> {
     Filter::from_json(&json!({ "id": { "_in": ids } }))
 }
@@ -1078,7 +1083,7 @@ async fn overlay_redo(
 fn target_filter(t: &Target) -> Result<Filter, QueryError> {
     Ok(match t {
         Target::Id(id) => Filter::from_json(&json!({ "id": id.to_string() }))?,
-        Target::Ids(ids) => id_filter(ids)?,
+        Target::Ids(ids) => Filter::from_json(&json!({ "id": { "_in": ids } }))?,
         Target::Filter(f) => {
             if f.is_empty() {
                 return Err(QueryError::InvalidOperation(
@@ -1241,7 +1246,7 @@ async fn write(
                     snapshot,
                     Operation::Update(UpdateOp {
                         collection: u.collection.clone(),
-                        target: Target::Ids(ids.clone()),
+                        target: keys(&ids),
                         patch: typed,
                     }),
                     t_scope,
@@ -1255,7 +1260,7 @@ async fn write(
                         fc,
                         Operation::Update(UpdateOp {
                             collection: u.collection,
-                            target: Target::Ids(ids.clone()),
+                            target: keys(&ids),
                             patch: flex,
                         }),
                         f_scope,
@@ -1280,7 +1285,7 @@ async fn write(
                 snapshot,
                 Operation::Delete(DeleteOp {
                     collection: d.collection.clone(),
-                    target: Target::Ids(ids.clone()),
+                    target: keys(&ids),
                 }),
                 t_scope,
                 vars.clone(),
@@ -1291,7 +1296,7 @@ async fn write(
                     fc,
                     Operation::Delete(DeleteOp {
                         collection: d.collection,
-                        target: Target::Ids(ids.clone()),
+                        target: keys(&ids),
                     }),
                     f_scope,
                     vars.clone(),
@@ -1504,7 +1509,7 @@ async fn replay(
                         &mut f,
                         Operation::Delete(DeleteOp {
                             collection: collection.to_string(),
-                            target: Target::Ids(vec![id]),
+                            target: Target::Id(id.into()),
                         }),
                         Scope::unrestricted(),
                         vars,
@@ -1539,7 +1544,7 @@ async fn replay(
                             &mut f,
                             Operation::Update(UpdateOp {
                                 collection: collection.to_string(),
-                                target: Target::Ids(vec![id]),
+                                target: Target::Id(id.into()),
                                 patch,
                             }),
                             Scope::unrestricted(),

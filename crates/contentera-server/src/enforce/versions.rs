@@ -24,7 +24,7 @@ use contentera_schema::{
 };
 use serde_json::Map;
 
-use super::*;
+use super::{hybrid::keys, *};
 use crate::audit::audit_error;
 
 /// Name of the savepoint a draft save is validated in (and rolled back to).
@@ -301,7 +301,7 @@ impl Enforcer {
                 if !others.is_empty() {
                     let op = Operation::Update(UpdateOp {
                         collection: collection.to_string(),
-                        target: Target::Ids(others),
+                        target: keys(&others),
                         patch: u.patch.clone(),
                     });
                     rows = self
@@ -391,7 +391,7 @@ impl Enforcer {
         let dry = async {
             let op = Operation::Update(UpdateOp {
                 collection: collection.to_string(),
-                target: Target::Ids(ids.to_vec()),
+                target: keys(ids),
                 patch: patch.clone(),
             });
             let out = run_write(&mut *conn, cx, who, collection, Action::Update, op).await?;
@@ -572,7 +572,7 @@ impl Enforcer {
         change_set: Option<Uuid>,
     ) -> Result<bool, ApiError> {
         let def = def_of(cx, collection)?;
-        let ids = resolve_ids(&mut *conn, cx, collection, &Target::Id(id)).await?;
+        let ids = resolve_ids(&mut *conn, cx, collection, &Target::Id(id.into())).await?;
         if ids.is_empty() {
             return Err(not_found_item());
         }
@@ -627,7 +627,7 @@ impl Enforcer {
                         &cx.snapshot,
                         Operation::Update(UpdateOp {
                             collection: collection.to_string(),
-                            target: Target::Ids(ids.clone()),
+                            target: keys(&ids),
                             patch,
                         }),
                         Scope::unrestricted(),
@@ -818,7 +818,7 @@ pub(super) async fn transition(
                 t.snapshot,
                 Operation::Update(UpdateOp {
                     collection: collection.to_string(),
-                    target: Target::Ids(plain.clone()),
+                    target: keys(&plain),
                     patch: status_patch.clone(),
                 }),
                 scope.clone(),
@@ -840,7 +840,7 @@ pub(super) async fn transition(
                 t.snapshot,
                 Operation::Update(UpdateOp {
                     collection: collection.to_string(),
-                    target: Target::Ids(vec![*id]),
+                    target: Target::Id((*id).into()),
                     patch,
                 }),
                 scope.clone(),

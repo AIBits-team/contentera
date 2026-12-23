@@ -260,7 +260,7 @@ async fn execute(enforcer: &Enforcer, who: &Accountability, call: Call) -> Resul
                 .update_with(
                     who,
                     &collection,
-                    Target::Id(id),
+                    Target::Id(id.into()),
                     patch,
                     expected_draft_version,
                 )
@@ -270,7 +270,9 @@ async fn execute(enforcer: &Enforcer, who: &Accountability, call: Call) -> Resul
             ])
         }
         Call::Delete { collection, id } => {
-            let gone = enforcer.delete(who, &collection, Target::Id(id)).await?;
+            let gone = enforcer
+                .delete(who, &collection, Target::Id(id.into()))
+                .await?;
             if gone.is_empty() {
                 return Err(not_found_item());
             }
@@ -289,7 +291,7 @@ async fn execute(enforcer: &Enforcer, who: &Accountability, call: Call) -> Resul
         },
         Call::Workflow { collection, id, op } => {
             let changed = enforcer
-                .workflow(who, &collection, Target::Id(id), op)
+                .workflow(who, &collection, Target::Id(id.into()), op)
                 .await?;
             rows(vec![changed.into_iter().next().ok_or_else(not_found_item)?])
         }

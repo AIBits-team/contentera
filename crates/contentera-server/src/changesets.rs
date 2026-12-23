@@ -72,7 +72,7 @@ impl ItemGate for Enforcer {
                     snapshot,
                     who,
                     &collection,
-                    Target::Id(key),
+                    Target::Id(key.into()),
                     op,
                     change_set,
                 )
@@ -99,7 +99,7 @@ impl ItemGate for Enforcer {
                 reject_reserved(&data).map_err(gate_error_sync)?;
                 let op = Operation::Update(UpdateOp {
                     collection: collection.clone(),
-                    target: Target::Id(key),
+                    target: Target::Id(key.into()),
                     patch: data,
                 });
                 (collection, Action::Update, op)
@@ -107,7 +107,7 @@ impl ItemGate for Enforcer {
             ItemWrite::Delete { collection, key } => {
                 let op = Operation::Delete(DeleteOp {
                     collection: collection.clone(),
-                    target: Target::Id(key),
+                    target: Target::Id(key.into()),
                 });
                 (collection, Action::Delete, op)
             }

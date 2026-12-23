@@ -549,7 +549,7 @@ mod tests {
         });
         round_trip(Call::BulkUpdate {
             collection: col(),
-            target: Some(Target::Ids(vec![id, Uuid::new_v4()])),
+            target: Some(Target::Ids(vec![id.into(), Uuid::new_v4().into()])),
             patch: rec(json!({"live": false})),
         });
         round_trip(Call::BulkUpdate {
