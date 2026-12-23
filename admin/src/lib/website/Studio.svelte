@@ -1,6 +1,6 @@
 <script lang="ts">
   import { beforeNavigate } from '$app/navigation';
-  import { tick, untrack } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { api, describeError, type Item } from '../api';
   import { library } from '../studio/media';
   import { imageSource } from '../studio/content';
@@ -14,6 +14,8 @@
     badge = $state({ text: '', tone: '' });
   import Checks from './Checks.svelte';
   import MotionPanel from './MotionPanel.svelte';
+  import MotionPicker from './MotionPicker.svelte';
+  import AddContent from './AddContent.svelte';
   import VisitorTester from './VisitorTester.svelte';
   import { play, type Audience } from './animate';
   import type { Motion } from './motion';
@@ -52,7 +54,7 @@
     });
   }
   import Board from './Board.svelte';
-  import { rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
+  import { regions, rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
   import Library from './Library.svelte';
   import Handles from './Handles.svelte';
   import DesignControls from './DesignControls.svelte';
@@ -136,8 +138,11 @@
     c = $state(0),
     custom = $state('12'),
     search = $state(''),
-    widgetName = $state('');
-  let typePopup = $state(false);
+    widgetName = $state(''),
+    filing = $state(false);
+  /** A second card under the toolbar. Settings hide it. */
+  let popup = $state<'' | 'text' | 'motion'>('');
+  const lettered = ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'];
   let layers = $state(true);
   let inspector = $state(true);
 
@@ -155,9 +160,25 @@
     const node = document.querySelector<HTMLElement>('.canvas section.active');
     if (node) stopMotion = play(node, m);
   }
-  function showDesign() {
+  function toggle(name: typeof popup) {
+    popup = popup === name && !settings ? '' : name;
+    settings = false;
+  }
+  /** New rows go above the footer. */
+  const ending = () => regions(page.grids, page.blocks).tail;
+  function appendRow(widths: number[]) {
+    const at = ending();
+    change((s) => s.pages[index].grids.splice(at, 0, row(widths)));
+    if (error) return;
+    pick(layoutRows.filter((n) => n.siblings === page.grids)[at].group[0]);
     inspector = true;
-    tab = 'Design';
+    tab = 'Widgets';
+    panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
+    void tick().then(() => document.querySelector('.canvas .chosen')?.scrollIntoView({ block: 'center' }));
+  }
+  function showDesign(to: 'Design' | 'Animation' = 'Design') {
+    inspector = true;
+    tab = to;
     panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
     settings = false;
   }
@@ -277,6 +298,7 @@
   }
   function choose(i: number) {
     widgetName = '';
+    if (part !== i) popup = '';
     part = i;
     pick(locate(page, i));
     selected = true;
@@ -356,33 +378,64 @@
       if (b.action === i) delete b.action;
       else if (b.action !== undefined && b.action > i) b.action--;
   }
+  /** Keeps the toolbar above the selected element and its card beside it, inside the canvas. */
   function float(node: HTMLElement) {
     const anchor = node.parentElement!;
+    // The top layer: animations and rounded corners of the website do not touch the tools.
+    node.showPopover?.();
+    let box = anchor.getBoundingClientRect();
+    let later: ReturnType<typeof setTimeout>;
     function position() {
-      const box = anchor.getBoundingClientRect();
+      // A preview moves the element. The tools stay where they were until it ends.
+      if (anchor.getAnimations().some((a) => a.playState === 'running')) {
+        clearTimeout(later);
+        later = setTimeout(position, 150);
+      } else box = anchor.getBoundingClientRect();
       const bounds = anchor.closest('.canvas')!.getBoundingClientRect();
-      const left = node.querySelector('.options')
-        ? box.right + node.offsetWidth + 12 < bounds.right
-          ? box.right + 8
-          : box.left - node.offsetWidth - 8 > bounds.left
-            ? box.left - node.offsetWidth - 8
-            : box.left
-        : box.left;
-      node.style.left = Math.max(bounds.left + 4, Math.min(left, bounds.right - node.offsetWidth - 4)) + 'px';
-      const top = bounds.top + (anchor.closest('.canvas')?.querySelector('.tools')?.clientHeight ?? 52);
-      const y = box.top - 42 >= top ? box.top - 42 : Math.max(top, box.top + 30);
-      node.style.top = Math.max(top, Math.min(y, bounds.bottom - node.offsetHeight - 6)) + 'px';
+      const quick = node.querySelector<HTMLElement>('.quick')!;
+      const card = node.querySelector<HTMLElement>('.sheet');
+      const roof = bounds.top + (anchor.closest('.canvas')?.querySelector('.tools')?.clientHeight ?? 52) + 6;
+      const tall = quick.offsetHeight;
+      const wanted = box.top - tall - 8 >= roof ? box.top - tall - 8 : box.top + 34;
+      const top = Math.max(roof, Math.min(wanted, bounds.bottom - tall - 8));
+      const left = Math.max(bounds.left + 8, Math.min(box.left, bounds.right - quick.offsetWidth - 8));
+      node.style.top = top + 'px';
+      node.style.left = left + 'px';
       node.style.visibility = box.bottom < bounds.top + 48 || box.top > bounds.bottom ? 'hidden' : 'visible';
+      if (!card) return;
+      const width = card.offsetWidth;
+      const side =
+        box.right + width + 16 < bounds.right
+          ? box.right + 8
+          : box.left - width - 16 > bounds.left
+            ? box.left - width - 8
+            : bounds.right - width - 12;
+      card.style.left = Math.max(bounds.left + 8, side) + 'px';
+      const under = top + tall + 8;
+      const room = bounds.bottom - under - 12;
+      // Low on the screen the card opens upwards.
+      const up = room < 320 && top - roof > room;
+      card.style.maxHeight = Math.min(560, up ? top - roof - 8 : room) + 'px';
+      card.style.top = (up ? Math.max(roof, top - card.offsetHeight - 8) : under) + 'px';
     }
     const observer = new ResizeObserver(position);
+    const watch = () => {
+      const card = node.querySelector('.sheet');
+      if (card) observer.observe(card);
+      position();
+    };
+    const cards = new MutationObserver(watch);
+    cards.observe(node, { childList: true });
     observer.observe(node);
     observer.observe(anchor);
     window.addEventListener('scroll', position, true);
     window.addEventListener('resize', position);
-    position();
+    watch();
     return {
       destroy() {
+        clearTimeout(later);
         observer.disconnect();
+        cards.disconnect();
         window.removeEventListener('scroll', position, true);
         window.removeEventListener('resize', position);
       }
@@ -754,12 +807,12 @@
       }
       if (panel) panel = '';
       else if (settings) settings = false;
+      else if (popup) popup = '';
       else selected = false;
     }
   }}
 />
 {#snippet properties()}
-  <strong>{current.kind} settings</strong>
   {#if current.kind === 'Button' && !redesigned}
     <label>
       Page action<select
@@ -814,58 +867,55 @@
         Detach
       </button>{/if}
   {/if}
-  <label>
-    Background<input
-      type="color"
-      value={current.color}
-      onchange={(e) =>
-        update(part, {
-          ...current,
-          color: e.currentTarget.value,
-          settings: { ...current.settings, override: true }
-        })}
-    />
-  </label>
-  {#if site.theme}<button
-      onclick={() =>
-        update(part, {
-          ...current,
-          color: '#ffffff',
-          settings: { ...current.settings, override: false }
-        })}
-    >
-      Use theme background
-    </button>{/if}
   {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}<button onclick={() => media()}>
       Choose cover
     </button>
     {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
         Default cover
       </button>{/if}{/if}
-  <label>
-    Move to<select
-      value={locate(page, part).r + '-' + locate(page, part).c}
-      onchange={(e) => {
-        const [a, b] = e.currentTarget.value.split('-').map(Number);
-        insert(part, cells(page.grids)[a][b]);
-      }}
-    >
-      {#each cells(page.grids).flat() as x (x.r + '-' + x.c)}<option value={x.r + '-' + x.c}>
-          Grid {x.r + 1} · Cell {x.c + 1}
-        </option>{/each}
-    </select>
-  </label>
-  <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
-  <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
-  <button
-    disabled={page.blocks.length === 1}
-    onclick={() => {
-      change((s) => remove(s.pages[index], part));
-      selected = settings = false;
-    }}
-  >
-    Remove
-  </button>
+  <details>
+    <summary>Background</summary>
+    <label>
+      Background<input
+        type="color"
+        value={current.color}
+        onchange={(e) =>
+          update(part, {
+            ...current,
+            color: e.currentTarget.value,
+            settings: { ...current.settings, override: true }
+          })}
+      />
+    </label>
+    {#if site.theme}<button
+        onclick={() =>
+          update(part, {
+            ...current,
+            color: '#ffffff',
+            settings: { ...current.settings, override: false }
+          })}
+      >
+        Use theme background
+      </button>{/if}
+  </details>
+  <details bind:open={filing}>
+    <summary>Position and library</summary>
+    <label>
+      Move to<select
+        value={locate(page, part).r + '-' + locate(page, part).c}
+        onchange={(e) => {
+          const [a, b] = e.currentTarget.value.split('-').map(Number);
+          insert(part, cells(page.grids)[a][b]);
+        }}
+      >
+        {#each cells(page.grids).flat() as x (x.r + '-' + x.c)}<option value={x.r + '-' + x.c}>
+            Grid {x.r + 1} · Cell {x.c + 1}
+          </option>{/each}
+      </select>
+    </label>
+    <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
+    <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
+  </details>
 {/snippet}
 {#snippet refresh()}
   {#if !redesigned}<div class="refresh">
@@ -874,32 +924,84 @@
       <button onclick={() => (dialog = 'upgrade')}>Compare designs</button>
     </div>{/if}
 {/snippet}
+{#snippet card(title: string, name: string, body: Snippet, close: () => void)}
+  <div class="sheet" role="group" aria-label={title}>
+    <div class="top">
+      <strong>{title}</strong>
+      <button aria-label={'Close ' + title.toLowerCase()} onclick={close}><Icon name="close" size={18} /></button>
+    </div>
+    <div class={name}>{@render body()}</div>
+    <div class="foot"><button class="primary" onclick={close}>Done</button></div>
+  </div>
+{/snippet}
+{#snippet lettering()}{#key part}<DesignControls
+      inline
+      block={current}
+      value={appearance}
+      save={styleWidget}
+      change={(b) => update(part, b)}
+    />{/key}{/snippet}
+{#snippet moving()}<MotionPicker
+    block={current}
+    save={(b) => update(part, b)}
+    play={perform}
+    visits={!!site.visits}
+    more={() => {
+      popup = '';
+      showDesign('Animation');
+    }}
+  />{/snippet}
 {#snippet toolbar()}
   <Handles value={appearance} save={styleWidget} />
-  <div class="floating" class:dragging={drag !== null} use:float>
-    <div class="quick">
-      <button onclick={() => (settings = !settings)} aria-expanded={settings}><Icon name="settings" size={16} />Settings</button>
-      <button aria-label="Design selected widget" onclick={showDesign}>Design</button>
-      {#if ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<button
+  <div class="floating" class:dragging={drag !== null} popover="manual" use:float>
+    <div class="quick" role="toolbar" aria-label={current.kind + ' tools'}>
+      <button
+        class="word"
+        aria-expanded={settings}
+        onclick={() => {
+          settings = !settings;
+          popup = '';
+        }}
+      >
+        <Icon name="settings" size={18} />Settings
+      </button>
+      {#if lettered.includes(current.kind)}<button
+          class="word"
           aria-label="Format text"
-          aria-expanded={typePopup}
-          onclick={() => {
-            typePopup = !typePopup;
-            settings = false;
-          }}
+          data-tip="Text style"
+          aria-expanded={popup === 'text' && !settings}
+          onclick={() => toggle('text')}
         >
           Aa
         </button>{/if}
+      <button
+        class="word"
+        class:used={!!current.motions}
+        aria-expanded={popup === 'motion' && !settings}
+        onclick={() => toggle('motion')}
+      >
+        Animate
+      </button>
+      <button class="word" aria-label="Design selected widget" data-tip="Colors, sizes and spacing" onclick={() => showDesign()}>
+        Design
+      </button>
+      <button class="word" onclick={ask}><Icon name="spark" size={18} />AI</button>
+      <span class="rule"></span>
       {#if mode !== 'C'}
-        <button aria-label="Move up" disabled={!part} onclick={() => move(part, part - 1)}><Icon name="chevron-up" size={16} /></button>
+        <button aria-label="Move up" data-tip="Move up" disabled={!part} onclick={() => move(part, part - 1)}>
+          <Icon name="chevron-up" size={18} />
+        </button>
         <button
           aria-label="Move down"
+          data-tip="Move down"
           disabled={part === page.blocks.length - 1}
           onclick={() => move(part, part + 1)}
         >
-          <Icon name="chevron-down" size={16} />
+          <Icon name="chevron-down" size={18} />
         </button>
         <button
+          aria-label="Copy"
+          data-tip="Make a copy below"
           onclick={() =>
             insert(
               {
@@ -912,29 +1014,44 @@
               part + 1
             )}
         >
-          Copy
+          <Icon name="duplicate" size={18} />
         </button>
       {/if}
-      <button onclick={ask}><Icon name="spark" size={16} />AI</button>
-      <button aria-label="Close toolbar" onclick={() => (selected = settings = false)}><Icon name="close" size={16} /></button>
-    </div>
-    {#if typePopup && !settings && ['Hero', 'Heading', 'Text', 'Newsletter', 'Articles'].includes(current.kind)}<div
-        class="types"
+      <button
+        aria-label="Remove element"
+        data-tip="Remove"
+        disabled={page.blocks.length === 1}
+        onclick={() => {
+          change((s) => remove(s.pages[index], part));
+          selected = settings = false;
+          popup = '';
+        }}
       >
-        {#key part}<DesignControls
-            inline
-            block={current}
-            value={appearance}
-            save={styleWidget}
-            change={(b) => update(part, b)}
-          />{/key}
-      </div>{/if}
-    {#if settings}
-      <div class="options">
-        {@render properties()}
-        <button class="primary" onclick={() => (settings = false)}>Done</button>
-      </div>{/if}
+        <Icon name="delete" size={18} />
+      </button>
+      <button aria-label="Close toolbar" data-tip="Close" onclick={() => (selected = settings = false)}>
+        <Icon name="close" size={18} />
+      </button>
+    </div>
+    {#if settings}{@render card(current.kind + ' settings', 'options', properties, () => (settings = false))}
+    {:else if popup === 'text' && lettered.includes(current.kind)}{@render card(
+        'Text style',
+        'types',
+        lettering,
+        () => (popup = '')
+      )}
+    {:else if popup === 'motion'}{@render card('Animate', 'moves', moving, () => (popup = ''))}{/if}
   </div>
+{/snippet}
+{#snippet append()}
+  <AddContent
+    add={appendRow}
+    templates={() => {
+      const last = layoutRows.filter((n) => n.siblings === page.grids)[ending() - 1];
+      if (last) pick(last.group[0]);
+      dialog = 'templates';
+    }}
+  />
 {/snippet}
 
 <div class="studio" class:wideview={wide}>
@@ -1307,6 +1424,7 @@
                 active={selected ? part : -1}
                 select={choose}
                 {toolbar}
+                {append}
                 {adjust}
                 pick={(x) => {
                   pick(x);
@@ -1392,7 +1510,7 @@
                 </button>
                 <button onclick={() => (tab = 'Layout')}>2 · Add a layout</button>
                 <button onclick={() => (tab = 'Widgets')}>3 · Insert a widget</button>
-                <button onclick={showDesign}>4 · Style the selection</button>
+                <button onclick={() => showDesign()}>4 · Style the selection</button>
                 <button onclick={ask}>5 · Refine with AI</button>
                 <button onclick={test}>6 · Preview website</button>
               </div>
@@ -1941,39 +2059,195 @@
   .floating {
     zoom: var(--inverse, 1);
     position: fixed;
-    z-index: 9;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
     color: var(--text);
-    font: 14px system-ui;
+    font: var(--text-control) / 1.4 var(--font-sans);
+    text-align: left;
     max-width: calc(100vw - 32px);
+    /* The website sets its own accent. Tools keep the one of the editor. */
+    --accent: var(--editor-accent);
+    --brand: var(--editor-accent);
   }
   .quick {
     display: flex;
-    background: var(--ink-chip);
-    border-radius: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    width: max-content;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 4px;
+    border: 1px solid var(--border-soft);
+    border-radius: 24px;
+    background: var(--surface);
     box-shadow: var(--shadow-raised);
   }
   .quick button {
-    background: transparent;
-    color: white;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
     border: 0;
-    padding: 8px;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--text);
+    font: 500 var(--text-control) / 1 var(--font-sans);
+    white-space: nowrap;
   }
-  .quick button:hover {
-    background: var(--ink-border);
+  .quick .word {
+    padding: 0 13px;
   }
-  .options {
-    width: min(270px, 80vw);
-    max-height: 45vh;
-    overflow: auto;
+  .quick button:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+  .quick button[aria-expanded='true'] {
+    background: var(--selected);
+    color: var(--link);
+  }
+  .quick button:disabled {
+    color: var(--meta);
+    opacity: 0.5;
+  }
+  /* A dot tells that the element has an animation. */
+  .quick .used::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--editor-accent);
+  }
+  .rule {
+    width: 1px;
+    height: 22px;
+    margin: 0 4px;
+    background: var(--border);
+  }
+  .quick [data-tip]:is(:hover, :focus-visible)::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 1;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    translate: -50%;
+    padding: 6px 10px;
+    border-radius: var(--radius-1);
+    background: var(--ink-chip);
+    color: var(--ink-text);
+    font: 500 var(--text-xs) / 1.3 var(--font-sans);
+    pointer-events: none;
+  }
+  .sheet {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    width: min(340px, calc(100vw - 32px));
+    box-sizing: border-box;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-card);
     background: var(--surface);
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    padding: 14px;
     box-shadow: var(--shadow-raised);
+    overflow: hidden;
+  }
+  .top,
+  .foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 8px 20px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .top strong {
+    font-size: var(--text-body);
+    font-weight: var(--weight-strong);
+    letter-spacing: -0.02em;
+  }
+  .top button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-2);
+  }
+  .top button:hover {
+    background: var(--surface-2);
+  }
+  .foot {
+    justify-content: flex-end;
+    padding: 10px 16px;
+    border: 0;
+    border-top: 1px solid var(--border-soft);
+  }
+  .foot button {
+    min-height: 40px;
+    padding: 0 22px;
+    border-radius: var(--radius-pill);
+  }
+  .options,
+  .types,
+  .moves {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 16px 20px;
+  }
+  .floating :global(:is(.options, .moves) :is(input:not([type='checkbox'], [type='color']), select, textarea)) {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-2);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--text-field) / 1.35 var(--font-sans);
+  }
+  .floating :global(:is(.options, .moves) :is(input:not([type='checkbox'], [type='color']), select, textarea):focus-visible) {
+    border-color: var(--editor-accent);
+    outline: 3px solid color-mix(in srgb, var(--editor-accent) 25%, transparent);
+    outline-offset: 0;
+  }
+  .options :global(:is(details, fieldset)) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid var(--border-soft);
+  }
+  .options :global(summary) {
+    padding: 13px 0;
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+  .options :global(details[open]) {
+    padding-bottom: 14px;
+  }
+  .options :global(small) {
+    display: block;
+    margin: 8px 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    line-height: 1.45;
   }
   .options label {
     display: block;
-    margin: 10px 0;
+    margin: 0 0 16px;
+    font-weight: 500;
   }
   .options :is(input, textarea, select),
   aside :is(input, select) {
@@ -2542,16 +2816,6 @@
     .wideview .work {
       padding: 0;
     }
-  }
-  .types {
-    background: var(--surface);
-    color: var(--text);
-    max-height: 38vh;
-    overflow: auto;
-    padding: 12px;
-    width: min(285px, 80vw);
-    box-shadow: var(--shadow);
-    border-radius: 12px;
   }
 
   header {
