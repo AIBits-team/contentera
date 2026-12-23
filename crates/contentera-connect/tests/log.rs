@@ -7,7 +7,10 @@
 use contentera_audit::{
     ActivityFilter, ActivityRecord, Actor, ActorKind, AuditError, Page, RevisionRecord, actions,
 };
-use contentera_connect::log::{ActivityLog, STEPS, latest_data, migrate, record, record_batch};
+use contentera_connect::{
+    Duty, PostgresConnector,
+    log::{ActivityLog, STEPS, latest_data, migrate, record, record_batch},
+};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
@@ -438,4 +441,58 @@ async fn the_outbox_follows_committed_item_revisions_only_while_enabled() {
     assert_eq!(rows[1].1["version"], 1);
     assert_ne!(rows[0].1["id"], rows[1].1["id"], "one event id per entry");
     db.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiting_events_stay_until_they_are_published() {
+    let db = Db::new().await;
+    let connector = PostgresConnector::new(db.pool.clone());
+    connector.collect_events().await.unwrap();
+    sqlx::query(
+        "INSERT INTO ochna_event_outbox (subject, payload) \
+         SELECT 'items.a', jsonb_build_object('id', n) FROM generate_series(1, 3) n",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let batch = connector.waiting_events(2).await.unwrap();
+    assert_eq!(batch.events.len(), 2);
+    drop(batch);
+    assert_eq!(connector.waiting_events(9).await.unwrap().events.len(), 3);
+
+    let batch = connector.waiting_events(2).await.unwrap();
+    batch.published().await.unwrap();
+    let left = connector.waiting_events(9).await.unwrap().events;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].payload["id"], 3, "oldest first");
+
+    let hour = std::time::Duration::from_secs(3600);
+    assert_eq!(connector.purge_events(hour).await.unwrap(), 0);
+    db.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_copy_leads_at_a_time() {
+    let db = Db::new().await;
+    let connector = PostgresConnector::new(db.pool.clone());
+    let mut lead = connector.try_lead(Duty::Scheduler).await.unwrap().unwrap();
+    assert!(lead.still_held().await);
+    assert!(connector.try_lead(Duty::Scheduler).await.unwrap().is_none());
+    assert!(
+        connector
+            .try_lead(Duty::EventRelay)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    drop(lead);
+    for _ in 0..100 {
+        if connector.try_lead(Duty::Scheduler).await.unwrap().is_some() {
+            return db.cleanup().await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the lead was not given up");
 }

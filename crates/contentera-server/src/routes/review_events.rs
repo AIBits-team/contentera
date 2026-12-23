@@ -8,8 +8,9 @@ use axum::{
         sse::{Event, KeepAlive},
     },
 };
+use contentera_connect::PostgresConnector;
+use contentera_query::QueryError;
 use futures_util::stream;
-use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
@@ -19,23 +20,25 @@ use crate::{error::ApiError, extract::Authed, state::AppState};
 pub(crate) struct Reviews(Arc<Mutex<Option<broadcast::WeakSender<Uuid>>>>);
 
 impl Reviews {
-    async fn subscribe(&self, pool: &PgPool) -> Result<broadcast::Receiver<Uuid>, ApiError> {
+    async fn subscribe(
+        &self,
+        db: &PostgresConnector,
+    ) -> Result<broadcast::Receiver<Uuid>, ApiError> {
         let mut slot = self.0.lock().await;
         if let Some(tx) = slot.as_ref().and_then(broadcast::WeakSender::upgrade) {
             return Ok(tx.subscribe());
         }
-        let mut listener = PgListener::connect_with(pool).await.map_err(unavailable)?;
-        listener.listen("ochna_review").await.map_err(unavailable)?;
+        let mut signals = db.review_signals().await.map_err(unavailable)?;
         let (tx, rx) = broadcast::channel(128);
         *slot = Some(tx.downgrade());
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     () = tx.closed() => break,
-                    result = listener.try_recv() => {
+                    id = signals.next_text() => {
                         // Disconnect subscribers on any notification gap. They re-read on reconnect.
-                        let Ok(Some(event)) = result else { break };
-                        if let Ok(id) = Uuid::parse_str(event.payload()) {
+                        let Some(id) = id else { break };
+                        if let Ok(id) = Uuid::parse_str(&id) {
                             let _ = tx.send(id);
                         }
                     }
@@ -46,7 +49,7 @@ impl Reviews {
     }
 }
 
-fn unavailable(_: sqlx::Error) -> ApiError {
+fn unavailable(_: QueryError) -> ApiError {
     ApiError::http(
         axum::http::StatusCode::SERVICE_UNAVAILABLE,
         "review_offline",
@@ -58,7 +61,7 @@ pub(super) async fn events(
     Authed(who): Authed,
     State(st): State<AppState>,
 ) -> Result<Response, ApiError> {
-    let rx = st.reviews.subscribe(st.schema.pool()).await?;
+    let rx = st.reviews.subscribe(st.auth.db()).await?;
     // Limit the lifetime of an authorization snapshot, including idle connections.
     let until = tokio::time::Instant::now() + Duration::from_secs(60);
     let events = stream::unfold(

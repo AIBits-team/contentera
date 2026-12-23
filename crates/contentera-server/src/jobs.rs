@@ -29,10 +29,11 @@ use std::{sync::Arc, time::Duration};
 use async_nats::jetstream;
 use chrono::{DateTime, SecondsFormat, Utc};
 use contentera_changeset::{Author, ChangeSetService};
+use contentera_connect::{JobEnd, JobRow, NewJobRow, PostgresConnector};
 use contentera_core::{Error, Result};
 use contentera_mcp::capability::{CapabilityRegistry, JobRequest, JobState, JobStatus, ToolError};
+use contentera_query::QueryError;
 use serde_json::Value;
-use sqlx::{PgPool, Row, postgres::PgRow};
 use uuid::Uuid;
 
 /// Default of `CONTENTERA_JOBS_LEASE_SECS`.
@@ -159,7 +160,7 @@ impl JobSettings {
 
 /// One stored job.
 #[derive(Debug, Clone)]
-pub struct JobRow {
+pub struct Job {
     pub id: Uuid,
     pub capability: String,
     pub title: String,
@@ -174,50 +175,45 @@ pub struct JobRow {
     pub cancel_requested: bool,
     pub attempts: i32,
     pub max_attempts: i32,
-    pub lease_owner: Option<String>,
-    pub lease_until: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-const COLUMNS: &str = "id, capability, title, input, author, owner_id, status, status_message, \
-     result, error, failure, cancel_requested, attempts, max_attempts, lease_owner, lease_until, \
-     created_at, updated_at, expires_at";
-
 fn rfc3339(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-impl JobRow {
-    fn from_row(r: &PgRow) -> std::result::Result<Self, sqlx::Error> {
-        let status: String = r.try_get("status")?;
-        let author: Value = r.try_get("author")?;
-        Ok(JobRow {
-            id: r.try_get("id")?,
-            capability: r.try_get("capability")?,
-            title: r.try_get("title")?,
-            input: r.try_get("input")?,
-            author: serde_json::from_value(author).map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
-            owner_id: r.try_get("owner_id")?,
-            status: JobStatus::parse(&status).ok_or_else(|| {
-                sqlx::Error::Decode(format!("unknown job status '{status}'").into())
+impl TryFrom<JobRow> for Job {
+    type Error = QueryError;
+
+    fn try_from(r: JobRow) -> std::result::Result<Self, QueryError> {
+        Ok(Job {
+            id: r.id,
+            capability: r.capability,
+            title: r.title,
+            input: r.input,
+            author: serde_json::from_value(r.author)
+                .map_err(|e| QueryError::Internal(format!("author of job {}: {e}", r.id)))?,
+            owner_id: r.owner_id,
+            status: JobStatus::parse(&r.status).ok_or_else(|| {
+                QueryError::Internal(format!("unknown job status '{}'", r.status))
             })?,
-            status_message: r.try_get("status_message")?,
-            result: r.try_get("result")?,
-            error: r.try_get("error")?,
-            failure: r.try_get("failure")?,
-            cancel_requested: r.try_get("cancel_requested")?,
-            attempts: r.try_get("attempts")?,
-            max_attempts: r.try_get("max_attempts")?,
-            lease_owner: r.try_get("lease_owner")?,
-            lease_until: r.try_get("lease_until")?,
-            created_at: r.try_get("created_at")?,
-            updated_at: r.try_get("updated_at")?,
-            expires_at: r.try_get("expires_at")?,
+            status_message: r.status_message,
+            result: r.result,
+            error: r.error,
+            failure: r.failure,
+            cancel_requested: r.cancel_requested,
+            attempts: r.attempts,
+            max_attempts: r.max_attempts,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            expires_at: r.expires_at,
         })
     }
+}
 
+impl Job {
     /// The job as its caller sees it.
     pub fn state(&self) -> JobState {
         let ttl_ms = self.expires_at.map(|e| {
@@ -265,14 +261,10 @@ pub enum Finish {
     Cancelled,
 }
 
-fn secs(d: Duration) -> f64 {
-    d.as_secs_f64()
-}
-
 /// The jobs of an installation: the table, the settings and (with NATS) the
 /// work queue. Every node has one; only `all` and `worker` nodes run jobs.
 pub struct Jobs {
-    pool: PgPool,
+    db: PostgresConnector,
     settings: JobSettings,
     node_id: String,
     bus: Option<JobBus>,
@@ -280,7 +272,7 @@ pub struct Jobs {
 
 impl Jobs {
     pub fn new(
-        pool: PgPool,
+        db: PostgresConnector,
         settings: JobSettings,
         node_id: impl Into<String>,
         events: Option<&crate::events::Events>,
@@ -294,7 +286,7 @@ impl Jobs {
             ready: tokio::sync::OnceCell::new(),
         });
         Jobs {
-            pool,
+            db,
             settings,
             node_id: node_id.into(),
             bus,
@@ -307,26 +299,30 @@ impl Jobs {
 
     /// Store a job (status `working`, no worker yet) and wake a worker up.
     /// Returns once the row is committed.
-    pub async fn create(&self, author: &Author, owner: Uuid, job: JobRequest) -> Result<JobRow> {
+    pub async fn create(
+        &self,
+        author: &Author,
+        owner: Uuid,
+        job: JobRequest,
+    ) -> std::result::Result<Job, QueryError> {
         let id = Uuid::new_v4();
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO ochna_jobs (id, capability, title, input, author, owner_id, max_attempts, \
-             catalogue_version, expires_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9)) \
-             RETURNING {COLUMNS}"
-        )))
-        .bind(id)
-        .bind(&job.capability)
-        .bind(job.title.chars().take(200).collect::<String>())
-        .bind(&job.input)
-        .bind(serde_json::to_value(author).map_err(|e| Error::Config(e.to_string()))?)
-        .bind(owner)
-        .bind(self.settings.max_attempts as i32)
-        .bind(job.catalogue_version)
-        .bind(secs(self.settings.retention))
-        .fetch_one(&self.pool)
-        .await?;
-        let job = JobRow::from_row(&row)?;
+        let author =
+            serde_json::to_value(author).map_err(|e| QueryError::Internal(e.to_string()))?;
+        let job: Job = self
+            .db
+            .add_job(NewJobRow {
+                id,
+                capability: job.capability,
+                title: job.title.chars().take(200).collect(),
+                input: job.input,
+                author,
+                owner_id: owner,
+                max_attempts: self.settings.max_attempts as i32,
+                catalogue_version: job.catalogue_version,
+                keep_for: self.settings.retention,
+            })
+            .await?
+            .try_into()?;
         if let Some(bus) = &self.bus
             && let Err(e) = bus.publish(id).await
         {
@@ -337,133 +333,67 @@ impl Jobs {
         Ok(job)
     }
 
-    pub async fn get(&self, id: Uuid) -> Result<Option<JobRow>> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM ochna_jobs WHERE id = $1"
-        )))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| JobRow::from_row(&r)).transpose()?)
+    pub async fn get(&self, id: Uuid) -> std::result::Result<Option<Job>, QueryError> {
+        self.db.job(id).await?.map(Job::try_from).transpose()
     }
 
     /// Ask a job to stop: one no worker holds is cancelled at once, a running
     /// one is cancelled by its worker if it has not proposed its changes yet.
-    pub async fn cancel(&self, id: Uuid) -> Result<Option<JobRow>> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE ochna_jobs SET cancel_requested = true, updated_at = now(), \
-             status = CASE WHEN lease_until IS NULL OR lease_until < now() THEN 'cancelled' ELSE status END, \
-             finished_at = CASE WHEN lease_until IS NULL OR lease_until < now() THEN now() ELSE finished_at END, \
-             status_message = CASE WHEN lease_until IS NULL OR lease_until < now() \
-                 THEN 'Cancelled before it ran.' ELSE 'Cancelling.' END \
-             WHERE id = $1 AND status = 'working' RETURNING {COLUMNS}"
-        )))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        match row {
-            Some(r) => Ok(Some(JobRow::from_row(&r)?)),
-            None => self.get(id).await,
-        }
+    pub async fn cancel(&self, id: Uuid) -> std::result::Result<Option<Job>, QueryError> {
+        self.db.cancel_job(id).await?.map(Job::try_from).transpose()
     }
 
     /// Claim job `id` (or, with `None`, the oldest job nobody holds) for this
     /// node: one more attempt, a fresh lease.
-    pub async fn claim(&self, id: Option<Uuid>) -> Result<Option<JobRow>> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "WITH c AS (SELECT id FROM ochna_jobs \
-                 WHERE status = 'working' AND (lease_until IS NULL OR lease_until < now()) \
-                   AND ($1::uuid IS NULL OR id = $1) \
-                 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
-             UPDATE ochna_jobs j SET attempts = j.attempts + 1, lease_owner = $2, \
-                 lease_until = now() + make_interval(secs => $3), \
-                 started_at = coalesce(j.started_at, now()), updated_at = now(), \
-                 status_message = 'Running.' \
-             FROM c WHERE j.id = c.id RETURNING {}",
-            COLUMNS
-                .split(", ")
-                .map(|c| format!("j.{c}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )))
-        .bind(id)
-        .bind(&self.node_id)
-        .bind(secs(self.settings.lease))
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| JobRow::from_row(&r)).transpose()?)
+    pub async fn claim(&self, id: Option<Uuid>) -> std::result::Result<Option<Job>, QueryError> {
+        self.db
+            .claim_job(id, &self.node_id, self.settings.lease)
+            .await?
+            .map(Job::try_from)
+            .transpose()
     }
 
     /// Extend the lease of attempt `attempt`; `false` when it is no longer
     /// this attempt's (finished, or claimed again).
-    async fn renew(&self, id: Uuid, attempt: i32) -> Result<bool> {
-        Ok(sqlx::query(
-            "UPDATE ochna_jobs SET lease_until = now() + make_interval(secs => $3) \
-             WHERE id = $1 AND attempts = $2 AND status = 'working' AND lease_owner = $4",
-        )
-        .bind(id)
-        .bind(attempt)
-        .bind(secs(self.settings.lease))
-        .bind(&self.node_id)
-        .execute(&self.pool)
-        .await?
-        .rows_affected()
-            == 1)
+    async fn renew(&self, id: Uuid, attempt: i32) -> std::result::Result<bool, QueryError> {
+        self.db
+            .renew_job(id, attempt, &self.node_id, self.settings.lease)
+            .await
     }
 
     /// End attempt `attempt`; `false` when it was no longer this attempt's.
-    pub async fn finish(&self, id: Uuid, attempt: i32, how: Finish) -> Result<bool> {
-        let (status, message, result, error, failure) = match how {
-            Finish::Completed(Ok(v)) => (
-                JobStatus::Completed,
-                "Done.".to_string(),
-                Some(v),
-                None,
-                None,
-            ),
-            Finish::Completed(Err(e)) => (
-                JobStatus::Completed,
-                format!("Done with an error: {}", e.message),
-                None,
-                Some(e.to_json()["error"].clone()),
-                None,
-            ),
-            Finish::Failed(why) => (JobStatus::Failed, why.clone(), None, None, Some(why)),
-            Finish::Cancelled => (
-                JobStatus::Cancelled,
-                "Cancelled.".to_string(),
-                None,
-                None,
-                None,
-            ),
+    pub async fn finish(
+        &self,
+        id: Uuid,
+        attempt: i32,
+        how: Finish,
+    ) -> std::result::Result<bool, QueryError> {
+        let end = |status: JobStatus, message: String| JobEnd {
+            status: status.as_str(),
+            message,
+            result: None,
+            error: None,
+            failure: None,
         };
-        Ok(sqlx::query(
-            "UPDATE ochna_jobs SET status = $3, status_message = $4, result = $5, error = $6, \
-             failure = $7, lease_until = NULL, updated_at = now(), \
-             finished_at = now() \
-             WHERE id = $1 AND attempts = $2 AND status = 'working'",
-        )
-        .bind(id)
-        .bind(attempt)
-        .bind(status.as_str())
-        .bind(message)
-        .bind(result)
-        .bind(error)
-        .bind(failure)
-        .execute(&self.pool)
-        .await?
-        .rows_affected()
-            == 1)
-    }
-
-    /// Delete jobs past their retention.
-    pub async fn purge(&self) -> Result<u64> {
-        Ok(
-            sqlx::query("DELETE FROM ochna_jobs WHERE expires_at < now() AND status <> 'working'")
-                .execute(&self.pool)
-                .await?
-                .rows_affected(),
-        )
+        let end = match how {
+            Finish::Completed(Ok(v)) => JobEnd {
+                result: Some(v),
+                ..end(JobStatus::Completed, "Done.".into())
+            },
+            Finish::Completed(Err(e)) => JobEnd {
+                error: Some(e.to_json()["error"].clone()),
+                ..end(
+                    JobStatus::Completed,
+                    format!("Done with an error: {}", e.message),
+                )
+            },
+            Finish::Failed(why) => JobEnd {
+                failure: Some(why.clone()),
+                ..end(JobStatus::Failed, why)
+            },
+            Finish::Cancelled => end(JobStatus::Cancelled, "Cancelled.".into()),
+        };
+        self.db.end_job(id, attempt, end).await
     }
 }
 
@@ -627,7 +557,7 @@ impl Runner {
                         }
                     }
                 }
-                _ = purge.tick() => match self.jobs.purge().await {
+                _ = purge.tick() => match self.jobs.db.purge_jobs().await {
                     Ok(0) => {}
                     Ok(n) => tracing::debug!(deleted = n, "jobs past their retention deleted"),
                     Err(e) => tracing::debug!(error = %e, "purging old jobs failed"),
@@ -652,7 +582,7 @@ impl Runner {
     }
 
     /// Run one claimed attempt to its end.
-    pub async fn run_claimed(&self, job: JobRow, msg: Option<jetstream::Message>) {
+    pub async fn run_claimed(&self, job: Job, msg: Option<jetstream::Message>) {
         let (id, attempt) = (job.id, job.attempts);
         let ack = |msg: Option<jetstream::Message>| async move {
             if let Some(m) = msg {
@@ -728,7 +658,7 @@ impl Runner {
     }
 
     /// The capability's work, as the caller who started the job.
-    async fn execute(&self, job: &JobRow) -> std::result::Result<Value, ToolError> {
+    async fn execute(&self, job: &Job) -> std::result::Result<Value, ToolError> {
         let who = match self.changesets.author_accountability(&job.author).await {
             Ok(w) => w,
             Err(e) => {

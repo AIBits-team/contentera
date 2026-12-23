@@ -10,7 +10,7 @@ use sqlx::{AssertSqlSafe, FromRow, PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    PostgresConnector, Session,
+    PostgresConnector, Session, Signals,
     migrations::{Migrations, Step},
 };
 
@@ -174,6 +174,11 @@ fn stored_seq(seq: usize) -> Result<i32> {
 }
 
 impl PostgresConnector {
+    /// Hears every new or changed change set; the text is its id.
+    pub async fn review_signals(&self) -> Result<Signals> {
+        self.signals("ochna_review").await
+    }
+
     pub async fn change_set(&self, id: Uuid) -> Result<Option<ChangeSetRow>> {
         load(&mut *self.pool.acquire().await?, id, false).await
     }

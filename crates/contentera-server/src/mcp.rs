@@ -114,7 +114,7 @@ impl ServerBackend {
         &self,
         who: &Accountability,
         id: Uuid,
-    ) -> Result<crate::jobs::JobRow, ToolError> {
+    ) -> Result<crate::jobs::Job, ToolError> {
         let not_found = || ToolError::not_found(format!("job {id} not found"));
         if who.is_anonymous() {
             return Err(not_found());

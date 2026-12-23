@@ -104,7 +104,7 @@ impl AppState {
             &settings,
         );
         let jobs = Arc::new(crate::jobs::Jobs::new(
-            schema.pool().clone(),
+            auth.db().clone(),
             crate::jobs::JobSettings::default(),
             schema.node_id().to_string(),
             None,

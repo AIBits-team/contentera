@@ -24,14 +24,7 @@ use std::{
     time::Duration,
 };
 
-use sqlx::{PgConnection, PgPool};
-
-/// Advisory lock key of the scheduler ('ochnasch').
-pub const SCHEDULER_LOCK_KEY: i64 = 0x6f63_686e_6173_6368;
-
-/// The longest the liveness check of the lock connection may take before the
-/// leadership is given up.
-const LOCK_CHECK_BOUND: Duration = Duration::from_secs(5);
+use contentera_connect::{Duty, PostgresConnector};
 
 /// Whether this node leads a job right now (shared with `/ready` and `/metrics`).
 #[derive(Debug, Clone, Default)]
@@ -56,28 +49,11 @@ impl Drop for Leading {
     }
 }
 
-async fn try_lead(pool: &PgPool, key: i64) -> Result<Option<PgConnection>, sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
-        .bind(key)
-        .fetch_one(&mut *conn)
-        .await?;
-    // A connection that holds the lock never goes back to the pool.
-    Ok(got.then(|| conn.detach()))
-}
-
-async fn still_holds(conn: &mut PgConnection) -> bool {
-    matches!(
-        tokio::time::timeout(LOCK_CHECK_BOUND, sqlx::query("SELECT 1").execute(conn)).await,
-        Ok(Ok(_))
-    )
-}
-
-/// Run `pass` every `every` while this node holds the advisory lock `key`;
+/// Run `pass` every `every` while this node has the lead of `duty`;
 /// try to take it every `retry` otherwise.
 pub fn spawn<F, Fut>(
-    pool: PgPool,
-    key: i64,
+    db: PostgresConnector,
+    duty: Duty,
     job: &'static str,
     every: Duration,
     retry: Duration,
@@ -90,8 +66,8 @@ where
 {
     tokio::spawn(async move {
         loop {
-            match try_lead(&pool, key).await {
-                Ok(Some(mut conn)) => {
+            match db.try_lead(duty).await {
+                Ok(Some(mut lead)) => {
                     let _leading = Leading(flag.clone());
                     flag.set(true);
                     tracing::info!(job, "this node is the leader");
@@ -99,7 +75,7 @@ where
                     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     loop {
                         tick.tick().await;
-                        if !still_holds(&mut conn).await {
+                        if !lead.still_held().await {
                             tracing::warn!(job, "lost the leader lock connection; competing again");
                             break;
                         }
