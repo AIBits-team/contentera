@@ -173,18 +173,16 @@ pub async fn consume(
             // The first refusal of the day, then every 100th: a runaway agent
             // must not fill the log.
             if u.denied_today == 1 || u.denied_today % 100 == 0 {
-                let activity = ActivityRecord::new(
-                    Actor::from_accountability(who),
-                    actions::AGENT_BUDGET_EXCEEDED,
-                )
-                .item(AGENT_COLLECTION, agent.to_string())
-                .ip(who.ip.clone())
-                .summary(json!({
-                    "budget": u.budget.field(),
-                    "limit": u.limit,
-                    "used": u.used,
-                    "denied_today": u.denied_today,
-                }));
+                let activity =
+                    ActivityRecord::new(Actor::from(who), actions::AGENT_BUDGET_EXCEEDED)
+                        .item(AGENT_COLLECTION, agent.to_string())
+                        .ip(who.ip.clone())
+                        .summary(json!({
+                            "budget": u.budget.field(),
+                            "limit": u.limit,
+                            "used": u.used,
+                            "denied_today": u.denied_today,
+                        }));
                 let logged = async {
                     let mut tx = audit.pool().begin().await?;
                     audit.record(&mut tx, activity, None).await?;

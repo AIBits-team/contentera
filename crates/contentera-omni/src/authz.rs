@@ -70,7 +70,7 @@ impl Access {
 
     pub fn caller(&self, who: &Accountability) -> Caller {
         Caller {
-            actor: Actor::from_accountability(who),
+            actor: Actor::from(who),
             ip: who.ip.clone(),
             can_approve: self.publish,
         }

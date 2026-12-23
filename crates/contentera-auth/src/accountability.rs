@@ -88,6 +88,24 @@ pub struct AgentCap {
     pub cap_admin: bool,
 }
 
+/// The actor that the activity log names for a request.
+///
+/// A user's JWT and their API tokens both resolve to the user. An agent
+/// (ADR-010) is recorded with `on_behalf_of` set to its owner.
+impl From<&Accountability> for contentera_audit::Actor {
+    fn from(who: &Accountability) -> Self {
+        match who.actor() {
+            Actor::Anonymous => Self::anonymous(),
+            Actor::User { id } => Self::user(id),
+            Actor::Agent { id, owner } => Self {
+                kind: contentera_audit::ActorKind::Agent,
+                id,
+                on_behalf_of: Some(owner),
+            },
+        }
+    }
+}
+
 /// Who is acting, in one value (for audit records and logs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -225,6 +243,8 @@ impl Default for Accountability {
 
 #[cfg(test)]
 mod tests {
+    use contentera_audit::{Actor as LogActor, ActorKind};
+
     use super::*;
 
     #[test]
@@ -312,5 +332,36 @@ mod tests {
         assert_eq!(AutonomyLevel::default(), AutonomyLevel::Draft);
         assert!("Draft".parse::<AutonomyLevel>().is_err());
         assert!("admin".parse::<AutonomyLevel>().is_err());
+    }
+
+    #[test]
+    fn actor_from_agent_accountability() {
+        let owner = Uuid::new_v4();
+        let agent = Uuid::new_v4();
+        assert_eq!(
+            LogActor::from(&Accountability::anonymous()).kind,
+            ActorKind::Anonymous
+        );
+        let user = Accountability::user(owner, None, false, true);
+        assert_eq!(LogActor::from(&user), LogActor::user(owner));
+        let mut who = Accountability::user(owner, None, false, true);
+        who.agent_id = Some(agent);
+        who.on_behalf_of = Some(owner);
+        let a = LogActor::from(&who);
+        assert_eq!(a.kind, ActorKind::Agent);
+        assert_eq!(a.id, agent);
+        assert_eq!(a.on_behalf_of, Some(owner));
+    }
+
+    #[test]
+    fn actor_from_accountability() {
+        let anon = Accountability::anonymous();
+        assert_eq!(LogActor::from(&anon), LogActor::anonymous());
+        let mut who = Accountability::anonymous();
+        who.user_id = Uuid::new_v4();
+        let a = LogActor::from(&who);
+        assert_eq!(a.kind, ActorKind::User);
+        assert_eq!(a.id, who.user_id);
+        assert_eq!(a.on_behalf_of, None);
     }
 }

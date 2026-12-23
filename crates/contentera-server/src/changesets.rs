@@ -166,7 +166,7 @@ impl ItemGate for Enforcer {
         if let Err(e) = crate::idempotency::mark_committed(session.conn()).await {
             return Err(gate_error(e).await);
         }
-        let activity = ActivityRecord::new(Actor::from_accountability(who), event.action())
+        let activity = ActivityRecord::new(Actor::from(who), event.action())
             .item(CHANGE_SET_COLLECTION, change_set.to_string())
             .change_set(Some(change_set))
             .ip(who.ip.clone())

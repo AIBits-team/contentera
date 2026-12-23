@@ -437,7 +437,7 @@ async fn record(
     action: &'static str,
     rule: &Rule,
 ) -> Result<(), ApiError> {
-    let a = ActivityRecord::new(Actor::from_accountability(who), action)
+    let a = ActivityRecord::new(Actor::from(who), action)
         .item("$alerts", rule.id.to_string())
         .ip(who.ip.clone())
         .summary(json!({

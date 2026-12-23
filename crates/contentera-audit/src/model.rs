@@ -3,7 +3,6 @@
 //! ([`Activity`], [`Revision`]).
 
 use chrono::{DateTime, Utc};
-use contentera_auth::Accountability;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -130,29 +129,6 @@ impl Actor {
             id,
             on_behalf_of: None,
         }
-    }
-
-    /// The actor behind a request.
-    ///
-    /// A user's JWT and their API tokens both resolve to the user, so both are
-    /// recorded as [`ActorKind::User`]. An agent (ADR-010) is recorded as
-    /// [`ActorKind::Agent`] with `on_behalf_of` set to its owner.
-    pub fn from_accountability(who: &Accountability) -> Actor {
-        match who.actor() {
-            contentera_auth::Actor::Anonymous => Actor::anonymous(),
-            contentera_auth::Actor::User { id } => Actor::user(id),
-            contentera_auth::Actor::Agent { id, owner } => Actor {
-                kind: ActorKind::Agent,
-                id,
-                on_behalf_of: Some(owner),
-            },
-        }
-    }
-}
-
-impl From<&Accountability> for Actor {
-    fn from(who: &Accountability) -> Self {
-        Actor::from_accountability(who)
     }
 }
 
@@ -341,25 +317,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn actor_from_agent_accountability() {
-        let owner = Uuid::new_v4();
-        let agent = Uuid::new_v4();
-        assert_eq!(
-            Actor::from_accountability(&Accountability::anonymous()).kind,
-            ActorKind::Anonymous
-        );
-        let user = Accountability::user(owner, None, false, true);
-        assert_eq!(Actor::from_accountability(&user), Actor::user(owner));
-        let mut who = Accountability::user(owner, None, false, true);
-        who.agent_id = Some(agent);
-        who.on_behalf_of = Some(owner);
-        let a = Actor::from_accountability(&who);
-        assert_eq!(a.kind, ActorKind::Agent);
-        assert_eq!(a.id, agent);
-        assert_eq!(a.on_behalf_of, Some(owner));
-    }
-
-    #[test]
     fn action_names() {
         for ok in [
             actions::ITEM_CREATE,
@@ -381,18 +338,6 @@ mod tests {
         ] {
             assert!(!valid_action(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn actor_from_accountability() {
-        let anon = Accountability::anonymous();
-        assert_eq!(Actor::from_accountability(&anon), Actor::anonymous());
-        let mut who = Accountability::anonymous();
-        who.user_id = Uuid::new_v4();
-        let a = Actor::from(&who);
-        assert_eq!(a.kind, ActorKind::User);
-        assert_eq!(a.id, who.user_id);
-        assert_eq!(a.on_behalf_of, None);
     }
 
     #[test]

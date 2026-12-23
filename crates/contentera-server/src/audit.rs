@@ -98,12 +98,11 @@ impl ApplyHook for SchemaAudit<'_> {
             "operations": report.operations.iter().map(|o| o.kind.clone()).collect::<Vec<_>>(),
         });
         crate::idempotency::mark_committed_core(tx).await?;
-        let activity =
-            ActivityRecord::new(Actor::from_accountability(self.who), actions::SCHEMA_APPLY)
-                .item(SCHEMA_COLLECTION, name.clone())
-                .ip(self.who.ip.clone())
-                .change_set(self.change_set)
-                .summary(summary);
+        let activity = ActivityRecord::new(Actor::from(self.who), actions::SCHEMA_APPLY)
+            .item(SCHEMA_COLLECTION, name.clone())
+            .ip(self.who.ip.clone())
+            .change_set(self.change_set)
+            .summary(summary);
         let revision = RevisionRecord {
             collection: SCHEMA_COLLECTION.to_string(),
             item_key: name,

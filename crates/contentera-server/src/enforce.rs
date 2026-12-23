@@ -643,7 +643,7 @@ fn has_workflow(snapshot: &SchemaSnapshot, collection: &str) -> bool {
 
 fn author(who: &Accountability, change_set: Option<Uuid>) -> Author {
     Author {
-        actor: Actor::from_accountability(who),
+        actor: Actor::from(who),
         ip: who.ip.clone(),
         change_set,
     }

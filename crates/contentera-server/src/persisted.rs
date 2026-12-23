@@ -94,14 +94,11 @@ pub async fn record(
     q: &PersistedQuery,
     change_set: Option<Uuid>,
 ) -> Result<(), contentera_audit::AuditError> {
-    let a = ActivityRecord::new(
-        Actor::from_accountability(who),
-        format!("graphql.persisted_query_{verb}"),
-    )
-    .item("$graphql_persisted_queries", &q.name)
-    .change_set(change_set)
-    .ip(who.ip.clone())
-    .summary(json!({ "name": q.name, "sha256": q.sha256 }));
+    let a = ActivityRecord::new(Actor::from(who), format!("graphql.persisted_query_{verb}"))
+        .item("$graphql_persisted_queries", &q.name)
+        .change_set(change_set)
+        .ip(who.ip.clone())
+        .summary(json!({ "name": q.name, "sha256": q.sha256 }));
     audit.record(session.conn(), a, None).await.map(|_| ())
 }
 

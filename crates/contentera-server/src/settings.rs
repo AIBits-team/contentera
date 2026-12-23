@@ -108,7 +108,7 @@ pub async fn record_set(
     after: Option<&Value>,
     change_set: Option<Uuid>,
 ) -> Result<(), contentera_audit::AuditError> {
-    let a = ActivityRecord::new(Actor::from_accountability(who), "settings.set")
+    let a = ActivityRecord::new(Actor::from(who), "settings.set")
         .item("$settings", key)
         .change_set(change_set)
         .ip(who.ip.clone())
