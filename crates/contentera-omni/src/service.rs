@@ -13,7 +13,6 @@ use contentera_connect::{
     },
 };
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
@@ -94,15 +93,15 @@ fn platform_error(e: ChannelError) -> OmniError {
 }
 
 impl Omni {
-    /// Migrate and build the engine on `pool`.
-    pub async fn start(pool: PgPool, vault: Vault, cfg: OmniConfig) -> Result<Omni> {
-        contentera_connect::omni::migrate(&pool)
+    /// Migrate and build the engine on `db`.
+    pub async fn start(db: PostgresConnector, vault: Vault, cfg: OmniConfig) -> Result<Omni> {
+        db.migrate_omni()
             .await
             .map_err(|e| OmniError::Internal(e.to_string()))?;
         let adapters = Adapters::new(&cfg)?;
         let omni = Omni {
-            audit: ActivityLog::new(pool.clone()),
-            db: PostgresConnector::new(pool),
+            audit: db.log(),
+            db,
             vault: Arc::new(vault),
             cfg: Arc::new(cfg),
             adapters,
@@ -208,31 +207,6 @@ impl Omni {
             .record(None, activity)
             .await
             .map_err(|e| OmniError::Internal(e.to_string()))
-    }
-
-    /// Like [`log`](Self::log), for the code that still has its own
-    /// transaction.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn log_on(
-        &self,
-        conn: &mut sqlx::PgConnection,
-        actor: contentera_audit::Actor,
-        ip: Option<String>,
-        action: &str,
-        collection: &str,
-        key: Uuid,
-        summary: Value,
-    ) -> Result<()> {
-        contentera_connect::log::record(
-            conn,
-            ActivityRecord::new(actor, action)
-                .item(collection, key.to_string())
-                .ip(ip)
-                .summary(summary),
-            None,
-        )
-        .await?;
-        Ok(())
     }
 
     // ------------------------------------------------------------ channels

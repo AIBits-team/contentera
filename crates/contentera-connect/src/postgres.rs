@@ -48,6 +48,11 @@ impl PostgresConnector {
         &self.pool
     }
 
+    /// The server is stopping, and nothing can be read or written any more.
+    pub fn is_closed(&self) -> bool {
+        self.pool.is_closed()
+    }
+
     pub(crate) fn backend(
         &self,
         schema: &SchemaSnapshot,

@@ -24,7 +24,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "mul
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-sqlx = { workspace = true, features = ["chrono"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -37,6 +36,7 @@ http-body = { version = "1", optional = true }
 # Enables the mock platforms for this crate's own tests, so `cargo test -p contentera-omni` works alone.
 contentera-omni = { path = ".", features = ["test-support"] }
 axum.workspace = true
+sqlx = { workspace = true, features = ["chrono"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

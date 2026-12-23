@@ -15,12 +15,15 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
-use sqlx::PgConnection;
+use chrono::Utc;
+use contentera_connect::{
+    Session,
+    omni::{DueReading, Reading},
+};
 use uuid::Uuid;
 
 use crate::{
-    Omni, Result,
+    Caller, Omni, Result,
     adapters::Adapters,
     channel::{ChannelError, ErrorClass, Kind},
     http::truncate,
@@ -36,10 +39,6 @@ const CHANNELS_PER_PASS: usize = 16;
 const RATE_LIMIT_WAIT: Duration = Duration::from_secs(15 * 60);
 /// Account metrics are read this often.
 const ACCOUNT_INTERVAL: Duration = Duration::from_secs(24 * 3600);
-
-fn secs(d: Duration) -> f64 {
-    d.as_secs_f64()
-}
 
 /// The kinds that read post metrics and those that read account metrics.
 pub(crate) fn metric_kinds() -> (Vec<String>, Vec<String>) {
@@ -60,16 +59,9 @@ pub(crate) fn metric_kinds() -> (Vec<String>, Vec<String>) {
     (of(true), of(false))
 }
 
-struct Due {
-    delivery_id: Uuid,
-    external_id: String,
-    sent_at: DateTime<Utc>,
-    failures: i32,
-}
-
 struct Batch {
     channel_id: Uuid,
-    due: Vec<Due>,
+    due: Vec<DueReading>,
     account: bool,
 }
 
@@ -84,7 +76,11 @@ impl Omni {
         if post_kinds.is_empty() && account_kinds.is_empty() {
             return Ok(0);
         }
-        self.seed_metric_schedule(&post_kinds).await?;
+        // Every recently sent delivery of a reading kind gets its schedule row.
+        if !post_kinds.is_empty() {
+            let (first, last) = (SCHEDULE[0], SCHEDULE[SCHEDULE.len() - 1]);
+            self.db.plan_readings(&post_kinds, first, last).await?;
+        }
         let mut seen: Vec<Uuid> = Vec::new();
         let mut reads = 0;
         for _ in 0..CHANNELS_PER_PASS {
@@ -97,28 +93,6 @@ impl Omni {
         Ok(reads)
     }
 
-    /// Give every recently sent delivery of a reading kind its schedule row.
-    async fn seed_metric_schedule(&self, post_kinds: &[String]) -> Result<()> {
-        if post_kinds.is_empty() {
-            return Ok(());
-        }
-        sqlx::query(
-            "INSERT INTO ochna_omni_metric_schedule (delivery_id, channel_id, next_at) \
-             SELECT d.id, d.channel_id, d.sent_at + make_interval(secs => $2) \
-             FROM ochna_omni_deliveries d JOIN ochna_omni_channels c ON c.id = d.channel_id \
-             WHERE d.state = 'sent' AND d.external_id IS NOT NULL AND d.unpublished_at IS NULL \
-               AND d.sent_at > now() - make_interval(secs => $3) AND c.kind = ANY($1) \
-               AND NOT EXISTS (SELECT 1 FROM ochna_omni_metric_schedule s WHERE s.delivery_id = d.id) \
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(post_kinds)
-        .bind(secs(SCHEDULE[0]))
-        .bind(secs(SCHEDULE[SCHEDULE.len() - 1]))
-        .execute(self.db.pool())
-        .await?;
-        Ok(())
-    }
-
     /// Lease one channel with something due, take a token and pick its batch.
     async fn claim_metrics(
         &self,
@@ -127,121 +101,57 @@ impl Omni {
         seen: &mut Vec<Uuid>,
     ) -> Result<Option<Batch>> {
         loop {
-            let mut tx = self.db.pool().begin().await?;
-            #[allow(clippy::type_complexity)]
-            let cand: Option<(Uuid, String, f64, Option<i32>, bool, i64)> = sqlx::query_as(
-                "SELECT c.id, c.kind, \
-                        LEAST(c.burst::float8, c.bucket_tokens + GREATEST(0, EXTRACT(EPOCH FROM now() - c.bucket_updated_at)) \
-                              * c.rate_per_minute / 60.0), \
-                        c.metrics_monthly_reads, \
-                        (c.kind = ANY($1) AND (c.account_metrics_next_at IS NULL OR c.account_metrics_next_at <= now())), \
-                        COALESCE((SELECT u.reads::int8 FROM ochna_omni_metric_usage u WHERE u.channel_id = c.id \
-                                  AND u.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) \
-                 FROM ochna_omni_channels c \
-                 WHERE c.status = 'active' AND c.metrics_status = 'ok' \
-                   AND (c.backoff_until IS NULL OR c.backoff_until <= now()) \
-                   AND (c.metrics_backoff_until IS NULL OR c.metrics_backoff_until <= now()) \
-                   AND (c.metrics_locked_until IS NULL OR c.metrics_locked_until <= now()) \
-                   AND NOT (c.id = ANY($2)) \
-                   AND NOT EXISTS (SELECT 1 FROM ochna_omni_deliveries d WHERE d.channel_id = c.id \
-                        AND (d.state = 'sending' OR (d.state = 'queued' AND d.next_attempt_at <= now()))) \
-                   AND ((c.kind = ANY($1) AND (c.account_metrics_next_at IS NULL OR c.account_metrics_next_at <= now())) \
-                        OR EXISTS (SELECT 1 FROM ochna_omni_metric_schedule s WHERE s.channel_id = c.id \
-                                   AND NOT s.done AND s.next_at <= now())) \
-                 ORDER BY c.id \
-                 FOR NO KEY UPDATE OF c SKIP LOCKED LIMIT 1",
-            )
-            .bind(account_kinds)
-            .bind(&*seen)
-            .fetch_optional(&mut *tx)
-            .await?;
-            let Some((channel_id, kind, tokens, cap, account_due, used)) = cand else {
-                tx.commit().await?;
+            // A session that is dropped changes nothing.
+            let mut session = self.db.session().await?;
+            let Some(channel) = session.due_channel(account_kinds, seen).await? else {
                 return Ok(None);
             };
-            seen.push(channel_id);
-            let Some(kind) = Kind::parse(&kind) else {
-                tx.commit().await?;
+            seen.push(channel.id);
+            let Some(kind) = Kind::parse(&channel.kind) else {
                 continue;
             };
             let support = Adapters::metrics_support(kind);
-            if tokens < 1.0 {
+            if channel.tokens < 1.0 {
                 // Publishing needs the token more; try in a later pass.
-                tx.commit().await?;
                 continue;
             }
-            let cap = cap
+            let cap = channel
+                .cap
                 .map(|n| n.max(0) as i64)
                 .or(support.default_monthly_reads.map(i64::from));
-            let mut left = cap.map(|c| (c - used).max(0));
+            let mut left = cap.map(|c| (c - channel.used).max(0));
             if left == Some(0) {
-                tx.commit().await?;
                 continue;
             }
             // Posts past the platform's age limit cannot be read: stop them.
             if let Some(age) = support.max_post_age {
-                sqlx::query(
-                    "UPDATE ochna_omni_metric_schedule s SET done = true, \
-                     last_error = 'older than the platform reports metrics for' \
-                     FROM ochna_omni_deliveries d WHERE d.id = s.delivery_id AND s.channel_id = $1 \
-                       AND NOT s.done AND d.sent_at < now() - make_interval(secs => $2)",
-                )
-                .bind(channel_id)
-                .bind(secs(age))
-                .execute(&mut *tx)
-                .await?;
+                session.end_old_readings(channel.id, age).await?;
             }
             let mut limit = support.batch.max(1) as i64;
             if let Some(l) = left {
                 limit = limit.min(l);
             }
-            let due: Vec<(Uuid, String, DateTime<Utc>, i32)> = if support.post.is_empty() {
+            let due = if support.post.is_empty() {
                 Vec::new()
             } else {
-                sqlx::query_as(
-                    "SELECT s.delivery_id, d.external_id, d.sent_at, s.failures \
-                     FROM ochna_omni_metric_schedule s JOIN ochna_omni_deliveries d ON d.id = s.delivery_id \
-                     WHERE s.channel_id = $1 AND NOT s.done AND s.next_at <= now() \
-                       AND d.external_id IS NOT NULL AND d.sent_at IS NOT NULL \
-                     ORDER BY s.next_at, s.delivery_id \
-                     FOR UPDATE OF s SKIP LOCKED LIMIT $2",
-                )
-                .bind(channel_id)
-                .bind(limit)
-                .fetch_all(&mut *tx)
-                .await?
+                session.due_readings(channel.id, limit).await?
             };
             if let Some(l) = left.as_mut() {
                 *l -= due.len() as i64;
             }
-            let account = account_due && left.is_none_or(|l| l > 0);
+            let account = channel.account_due && left.is_none_or(|l| l > 0);
             if due.is_empty() && !account {
-                tx.commit().await?;
+                session.commit().await?;
                 continue;
             }
-            sqlx::query(
-                "UPDATE ochna_omni_channels SET bucket_tokens = $2, bucket_updated_at = now(), \
-                 metrics_locked_by = $3, metrics_locked_until = now() + make_interval(secs => $4) \
-                 WHERE id = $1",
-            )
-            .bind(channel_id)
-            .bind(tokens - 1.0)
-            .bind(node)
-            .bind(secs(self.cfg.lease))
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
+            session.set_bucket(channel.id, channel.tokens - 1.0).await?;
+            session
+                .lease_readings(channel.id, node, self.cfg.lease)
+                .await?;
+            session.commit().await?;
             return Ok(Some(Batch {
-                channel_id,
-                due: due
-                    .into_iter()
-                    .map(|(delivery_id, external_id, sent_at, failures)| Due {
-                        delivery_id,
-                        external_id,
-                        sent_at,
-                        failures,
-                    })
-                    .collect(),
+                channel_id: channel.id,
+                due,
                 account,
             }));
         }
@@ -255,16 +165,10 @@ impl Omni {
                 // A credential that cannot be loaded (vault, secret binding):
                 // the channel's own delivery path reports it; pause reads.
                 tracing::warn!(channel = %batch.channel_id, error = %e, "metrics: cannot load the channel");
-                sqlx::query(
-                    "UPDATE ochna_omni_channels SET metrics_backoff_until = now() + interval '1 hour', \
-                     metrics_error = $3, metrics_locked_by = NULL, metrics_locked_until = NULL \
-                     WHERE id = $1 AND metrics_locked_by = $2",
-                )
-                .bind(batch.channel_id)
-                .bind(node)
-                .bind(truncate(&e.to_string(), 300))
-                .execute(self.db.pool())
-                .await?;
+                let error = truncate(&e.to_string(), 300);
+                self.db
+                    .postpone_readings(batch.channel_id, node, Duration::from_secs(3600), &error)
+                    .await?;
                 return Ok(());
             }
         };
@@ -282,58 +186,40 @@ impl Omni {
             None
         };
 
-        let mut tx = self.db.pool().begin().await?;
+        let mut session = self.db.session().await?;
         // Fenced: a node whose lease ran out records nothing.
-        let held: Option<(Uuid,)> = sqlx::query_as(
-            "UPDATE ochna_omni_channels SET metrics_locked_by = NULL, metrics_locked_until = NULL \
-             WHERE id = $1 AND metrics_locked_by = $2 RETURNING id",
-        )
-        .bind(batch.channel_id)
-        .bind(node)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if held.is_none() {
-            tx.rollback().await?;
+        if !session.release_readings(batch.channel_id, node).await? {
+            session.rollback().await?;
             return Ok(());
         }
         let reads = ids.len() + usize::from(account.is_some());
         if reads > 0 {
-            sqlx::query(
-                "INSERT INTO ochna_omni_metric_usage (channel_id, month, reads) \
-                 VALUES ($1, date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2) \
-                 ON CONFLICT (channel_id, month) DO UPDATE SET reads = ochna_omni_metric_usage.reads + EXCLUDED.reads",
-            )
-            .bind(batch.channel_id)
-            .bind(reads as i32)
-            .execute(&mut *tx)
-            .await?;
+            session.count_reads(batch.channel_id, reads as i32).await?;
         }
         match posts {
-            Some(Ok(found)) => self.record_posts(&mut tx, &batch, found).await?,
+            Some(Ok(found)) => record_posts(&mut session, &batch, found).await?,
             Some(Err(e)) => {
-                self.record_error(&mut tx, &batch, &e, adapter.classify_error(&e))
+                self.record_error(&mut session, &batch, &e, adapter.classify_error(&e))
                     .await?
             }
             None => {}
         }
         match account {
             Some(Ok(values)) => {
-                for v in values {
-                    record_account(&mut tx, batch.channel_id, &v).await?;
+                for v in &values {
+                    session
+                        .add_account_reading(batch.channel_id, reading(v))
+                        .await?;
                 }
-                sqlx::query(
-                    "UPDATE ochna_omni_channels SET account_metrics_next_at = now() + make_interval(secs => $2) \
-                     WHERE id = $1",
-                )
-                .bind(batch.channel_id)
-                .bind(secs(ACCOUNT_INTERVAL))
-                .execute(&mut *tx)
-                .await?;
+                session
+                    .plan_account_reading(batch.channel_id, ACCOUNT_INTERVAL, None)
+                    .await?;
             }
             Some(Err(e)) => {
                 let class = adapter.classify_error(&e);
                 if e.credentials_invalid {
-                    self.mark_unavailable(&mut tx, batch.channel_id, &e).await?;
+                    self.mark_unavailable(&mut session, batch.channel_id, &e)
+                        .await?;
                 } else {
                     let wait = match class {
                         ErrorClass::RateLimited { retry_after } => {
@@ -341,93 +227,32 @@ impl Omni {
                         }
                         _ => Duration::from_secs(3600),
                     };
-                    sqlx::query(
-                        "UPDATE ochna_omni_channels SET account_metrics_next_at = now() + make_interval(secs => $2), \
-                         metrics_error = $3 WHERE id = $1",
-                    )
-                    .bind(batch.channel_id)
-                    .bind(secs(wait))
-                    .bind(truncate(&e.to_string(), 300))
-                    .execute(&mut *tx)
-                    .await?;
+                    let error = truncate(&e.to_string(), 300);
+                    session
+                        .plan_account_reading(batch.channel_id, wait, Some(&error))
+                        .await?;
                 }
             }
             None => {}
         }
-        tx.commit().await?;
-        Ok(())
-    }
-
-    async fn record_posts(
-        &self,
-        tx: &mut PgConnection,
-        batch: &Batch,
-        found: Vec<PostMetrics>,
-    ) -> Result<()> {
-        let now = Utc::now();
-        for d in &batch.due {
-            let Some(pm) = found.iter().find(|p| p.external_id == d.external_id) else {
-                // The platform no longer has it (deleted there) or reports nothing.
-                sqlx::query(
-                    "UPDATE ochna_omni_metric_schedule SET done = true, last_at = now(), \
-                     last_error = 'the platform did not return this post' WHERE delivery_id = $1",
-                )
-                .bind(d.delivery_id)
-                .execute(&mut *tx)
-                .await?;
-                continue;
-            };
-            for v in &pm.values {
-                record_post_value(&mut *tx, batch.channel_id, d.delivery_id, v).await?;
-            }
-            let age = (now - d.sent_at).to_std().unwrap_or_default();
-            match next_step(age) {
-                Some(step) => {
-                    sqlx::query(
-                        "UPDATE ochna_omni_metric_schedule SET step = $2, \
-                         next_at = $3, last_at = now(), failures = 0, last_error = NULL, done = false \
-                         WHERE delivery_id = $1",
-                    )
-                    .bind(d.delivery_id)
-                    .bind(step as i16)
-                    .bind(d.sent_at + SCHEDULE[step])
-                    .execute(&mut *tx)
-                    .await?;
-                }
-                None => {
-                    sqlx::query(
-                        "UPDATE ochna_omni_metric_schedule SET step = $2, last_at = now(), \
-                         failures = 0, last_error = NULL, done = true WHERE delivery_id = $1",
-                    )
-                    .bind(d.delivery_id)
-                    .bind(SCHEDULE.len() as i16)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-            }
-        }
+        session.commit().await?;
         Ok(())
     }
 
     async fn record_error(
         &self,
-        tx: &mut PgConnection,
+        session: &mut Session,
         batch: &Batch,
         e: &ChannelError,
         class: ErrorClass,
     ) -> Result<()> {
         if e.credentials_invalid {
-            return self.mark_unavailable(tx, batch.channel_id, e).await;
+            return self.mark_unavailable(session, batch.channel_id, e).await;
         }
         if let ErrorClass::RateLimited { retry_after } = class {
-            sqlx::query(
-                "UPDATE ochna_omni_channels SET metrics_backoff_until = now() + make_interval(secs => $2) \
-                 WHERE id = $1",
-            )
-            .bind(batch.channel_id)
-            .bind(secs(retry_after.unwrap_or(RATE_LIMIT_WAIT)))
-            .execute(&mut *tx)
-            .await?;
+            session
+                .pause_readings(batch.channel_id, retry_after.unwrap_or(RATE_LIMIT_WAIT))
+                .await?;
             return Ok(());
         }
         let message = truncate(&e.to_string(), 300);
@@ -435,24 +260,17 @@ impl Omni {
             let failures = d.failures + 1;
             let wait = Duration::from_secs(3600 * (1u64 << (failures - 1).clamp(0, 4) as u32))
                 .min(Duration::from_secs(24 * 3600));
-            sqlx::query(
-                "UPDATE ochna_omni_metric_schedule SET failures = $2, last_error = $3, \
-                 next_at = now() + make_interval(secs => $4), done = $5 WHERE delivery_id = $1",
-            )
-            .bind(d.delivery_id)
-            .bind(failures)
-            .bind(&message)
-            .bind(secs(wait))
-            .bind(failures >= MAX_FAILURES)
-            .execute(&mut *tx)
-            .await?;
+            let again = (failures < MAX_FAILURES).then_some(wait);
+            session
+                .set_reading_failed(d.delivery_id, failures, &message, again)
+                .await?;
         }
         Ok(())
     }
 
     async fn mark_unavailable(
         &self,
-        tx: &mut PgConnection,
+        session: &mut Session,
         channel_id: Uuid,
         e: &ChannelError,
     ) -> Result<()> {
@@ -462,19 +280,10 @@ impl Omni {
             ),
             500,
         );
-        let changed: Option<(Uuid,)> = sqlx::query_as(
-            "UPDATE ochna_omni_channels SET metrics_status = 'unavailable', metrics_error = $2 \
-             WHERE id = $1 AND metrics_status = 'ok' RETURNING id",
-        )
-        .bind(channel_id)
-        .bind(&message)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if changed.is_some() {
-            self.log_on(
-                tx,
-                contentera_audit::Actor::system(),
-                None,
+        if session.refuse_readings(channel_id, &message).await? {
+            self.log(
+                session,
+                &Caller::system(),
                 actions::METRICS_UNAVAILABLE,
                 crate::service::CHANNELS_COLLECTION,
                 channel_id,
@@ -486,49 +295,35 @@ impl Omni {
     }
 }
 
-fn as_i64(v: u64) -> i64 {
-    i64::try_from(v).unwrap_or(i64::MAX)
+fn reading(v: &MetricValue) -> Reading<'_> {
+    Reading {
+        metric: v.metric.as_str(),
+        value: i64::try_from(v.value).unwrap_or(i64::MAX),
+        platform_metric: &v.platform_metric,
+    }
 }
 
-/// Keep the latest value; add a snapshot row only when the value changed.
-async fn record_post_value(
-    tx: &mut PgConnection,
-    channel_id: Uuid,
-    delivery_id: Uuid,
-    v: &MetricValue,
-) -> Result<()> {
-    sqlx::query(
-        "WITH prev AS (SELECT value FROM ochna_omni_metric_latest WHERE delivery_id = $1 AND metric = $2), \
-         up AS (INSERT INTO ochna_omni_metric_latest (delivery_id, metric, value, platform_metric, captured_at) \
-                VALUES ($1, $2, $3, $4, now()) \
-                ON CONFLICT (delivery_id, metric) DO UPDATE SET value = EXCLUDED.value, \
-                platform_metric = EXCLUDED.platform_metric, captured_at = EXCLUDED.captured_at) \
-         INSERT INTO ochna_omni_metric_snapshots (channel_id, delivery_id, metric, value, platform_metric) \
-         SELECT $5, $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM prev WHERE value = $3)",
-    )
-    .bind(delivery_id)
-    .bind(v.metric.as_str())
-    .bind(as_i64(v.value))
-    .bind(&v.platform_metric)
-    .bind(channel_id)
-    .execute(&mut *tx)
-    .await?;
-    Ok(())
-}
-
-async fn record_account(tx: &mut PgConnection, channel_id: Uuid, v: &MetricValue) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO ochna_omni_metric_snapshots (channel_id, delivery_id, metric, value, platform_metric) \
-         SELECT $1, NULL, $2, $3, $4 WHERE NOT EXISTS ( \
-           SELECT 1 FROM (SELECT value FROM ochna_omni_metric_snapshots \
-                          WHERE channel_id = $1 AND delivery_id IS NULL AND metric = $2 \
-                          ORDER BY captured_at DESC, id DESC LIMIT 1) l WHERE l.value = $3)",
-    )
-    .bind(channel_id)
-    .bind(v.metric.as_str())
-    .bind(as_i64(v.value))
-    .bind(&v.platform_metric)
-    .execute(&mut *tx)
-    .await?;
+async fn record_posts(session: &mut Session, batch: &Batch, found: Vec<PostMetrics>) -> Result<()> {
+    let now = Utc::now();
+    for d in &batch.due {
+        let Some(pm) = found.iter().find(|p| p.external_id == d.external_id) else {
+            // The platform no longer has it (deleted there) or reports nothing.
+            session
+                .end_reading(d.delivery_id, "the platform did not return this post")
+                .await?;
+            continue;
+        };
+        for v in &pm.values {
+            session
+                .add_reading(batch.channel_id, d.delivery_id, reading(v))
+                .await?;
+        }
+        let age = (now - d.sent_at).to_std().unwrap_or_default();
+        let next = next_step(age);
+        let step = next.unwrap_or(SCHEDULE.len()) as i16;
+        session
+            .set_reading_done(d.delivery_id, step, next.map(|n| d.sent_at + SCHEDULE[n]))
+            .await?;
+    }
     Ok(())
 }

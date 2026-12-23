@@ -516,9 +516,9 @@ impl Omni {
         let task = tokio::spawn(async move {
             let mut signals = delivery_signals(&me).await;
             loop {
-                // The pool is shutting down: stop, and give the LISTEN
+                // The database is being closed: stop, and give the LISTEN
                 // connection back (closing waits for it).
-                if me.db.pool().is_closed() {
+                if me.db.is_closed() {
                     return;
                 }
                 if let Err(e) = me.tick(&node).await {

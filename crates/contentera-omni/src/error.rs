@@ -66,9 +66,3 @@ impl OmniError {
         }
     }
 }
-
-impl From<sqlx::Error> for OmniError {
-    fn from(e: sqlx::Error) -> Self {
-        OmniError::Database(e.into())
-    }
-}

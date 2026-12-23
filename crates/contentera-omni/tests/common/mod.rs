@@ -129,9 +129,13 @@ impl Env {
         let ms = MockMastodon::start(MS_TOKEN).await;
         let mut cfg = test_config(&tg, &fb);
         adjust(&mut cfg);
-        let omni = Omni::start(db.pool.clone(), Vault::new(KEY, []).unwrap(), cfg)
-            .await
-            .unwrap();
+        let omni = Omni::start(
+            contentera_connect::PostgresConnector::new(db.pool.clone()),
+            Vault::new(KEY, []).unwrap(),
+            cfg,
+        )
+        .await
+        .unwrap();
         // High rates: tests that exercise the limiter set their own.
         let tg_ch = omni
             .create_channel(

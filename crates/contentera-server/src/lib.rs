@@ -367,7 +367,7 @@ impl Node {
         {
             Some(settings) => {
                 let engine = contentera_omni::Omni::start(
-                    service.pool().clone(),
+                    contentera_connect::PostgresConnector::new(service.pool().clone()),
                     settings.vault.clone(),
                     settings.config.clone(),
                 )
