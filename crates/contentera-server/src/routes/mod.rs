@@ -102,7 +102,7 @@ pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
             let routes = crate::mcp::routes(&state);
             layered(state, cors, body_limit, routes, false)
         }
-        ServiceRole::Worker | ServiceRole::Scheduler => {
+        ServiceRole::Worker | ServiceRole::Scheduler | ServiceRole::Connect => {
             layered(state, cors, body_limit, Router::new(), false)
         }
     }
