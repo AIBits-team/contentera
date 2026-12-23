@@ -346,6 +346,7 @@
       theme && !fresh && 'site:rounded-theme site:shadow-theme',
       tinted && 'tinted site:rounded-theme site:overflow-hidden',
       b.responsive && styled,
+      kind === 'cover' && 'poster',
       kind === 'center' ? 'site:[--alignment:center]' : b.responsive && aligned,
       guided && 'site:scroll-mt-[76px]',
       /* A banner that is over, closed or meant for another screen leaves no gap. */
