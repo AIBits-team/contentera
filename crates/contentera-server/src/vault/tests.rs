@@ -10,7 +10,7 @@ async fn migrate_and_reopen_channel() {
         .unwrap();
     let legacy = Legacy::new(&"ab".repeat(32), []).unwrap();
     let vault = Arc::new(Vault::load().await.unwrap());
-    contentera_connect::PostgresConnector::new(pool.clone())
+    contentera_connect::Database::new(pool.clone())
         .migrate_omni()
         .await
         .unwrap();
@@ -32,7 +32,7 @@ async fn migrate_and_reopen_channel() {
     let managed = legacy.with_channels(vault.clone());
     for _ in 0..2 {
         Omni::start(
-            contentera_connect::PostgresConnector::new(pool.clone()),
+            contentera_connect::Database::new(pool.clone()),
             managed.clone(),
             OmniConfig::default(),
         )

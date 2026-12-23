@@ -7,14 +7,18 @@ use contentera_audit::{
     Activity, ActivityFilter, ActivityRecord, Actor, ActorKind, InvalidRecord, Page, Recorded,
     Revision, RevisionRecord,
 };
+use contentera_connect_macros::served;
 use contentera_core::DatabaseError;
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
 use uuid::Uuid;
 
-use crate::migrations::{Migrations, Step};
+use crate::{
+    PostgresConnector,
+    migrations::{Migrations, Step},
+};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum LogError {
     #[error("database error: {0}")]
     Database(#[from] DatabaseError),
@@ -75,20 +79,11 @@ macro_rules! revision_select {
     };
 }
 
-/// Writes and reads the activity log and revisions. Cheap to clone.
-#[derive(Clone)]
-pub struct ActivityLog {
-    pool: PgPool,
-}
-
-impl ActivityLog {
-    /// [`migrate`] must have run on `pool`.
-    pub fn new(pool: PgPool) -> Self {
-        ActivityLog { pool }
-    }
-
+/// The activity log and its revisions.
+#[served(Database)]
+impl PostgresConnector {
     /// Append an activity that belongs to no other change.
-    pub async fn append(&self, activity: ActivityRecord) -> Result<Recorded> {
+    pub async fn append_activity(&self, activity: ActivityRecord) -> Result<Recorded> {
         let mut tx = self.pool.begin().await?;
         let recorded = record(&mut tx, activity, None).await?;
         tx.commit().await?;
@@ -96,6 +91,7 @@ impl ActivityLog {
     }
 
     /// Activities matching `filter`, newest first, and the total when asked.
+    #[reads]
     pub async fn list_activity(
         &self,
         filter: &ActivityFilter,
@@ -129,6 +125,7 @@ impl ActivityLog {
     }
 
     /// Revisions of one item, newest first, and the total when asked.
+    #[reads]
     pub async fn list_revisions(
         &self,
         collection: &str,
@@ -165,6 +162,7 @@ impl ActivityLog {
     }
 
     /// One revision by id.
+    #[reads]
     pub async fn get_revision(&self, id: i64) -> Result<Option<Revision>> {
         let row = sqlx::query(concat!(revision_select!(), " WHERE r.id = $1"))
             .bind(id)

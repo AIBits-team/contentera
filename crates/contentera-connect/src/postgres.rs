@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     Abilities, Connector, Health, LogError, ReadRequest, SaveError, SavePackage, Saved,
-    backend::Backend, hybrid, log::ActivityLog, save, versions,
+    backend::Backend, hybrid, save, versions,
 };
 
 type Tx = Transaction<'static, Postgres>;
@@ -29,10 +29,6 @@ pub struct PostgresConnector {
 }
 
 impl PostgresConnector {
-    pub fn log(&self) -> ActivityLog {
-        ActivityLog::new(self.pool.clone())
-    }
-
     pub fn new(pool: PgPool) -> Self {
         PostgresConnector { pool, flex: None }
     }
@@ -40,6 +36,11 @@ impl PostgresConnector {
     /// Connect to the database at `url`.
     pub async fn connect(url: &str, settings: PoolSettings) -> contentera_core::Result<Self> {
         Ok(Self::new(contentera_db::connect_with(url, settings).await?))
+    }
+
+    /// [`Self::connect`] for a pool that may never be needed.
+    pub fn lazy(url: &str, settings: PoolSettings) -> contentera_core::Result<Self> {
+        Ok(Self::new(contentera_db::connect_lazy(url, settings)?))
     }
 
     /// Create or upgrade the tables of the CMS itself. Safe to call again
@@ -55,7 +56,16 @@ impl PostgresConnector {
     /// Give every connection back. No new one is handed out from the moment
     /// this is called; the future ends when the last one is back.
     pub fn close(&self) -> impl Future<Output = ()> + '_ {
-        self.pool.close()
+        let main = self.pool.close();
+        let flex = self.flex.as_ref().map(FlexStore::close);
+        async move {
+            match flex {
+                Some(flex) => {
+                    tokio::join!(main, flex);
+                }
+                None => main.await,
+            }
+        }
     }
 
     /// Serve flex and hybrid collections from this store.

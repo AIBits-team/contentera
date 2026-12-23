@@ -24,7 +24,7 @@ use std::{
     time::Duration,
 };
 
-use contentera_connect::{Duty, PostgresConnector};
+use contentera_connect::{Database, Duty};
 
 /// Whether this node leads a job right now (shared with `/ready` and `/metrics`).
 #[derive(Debug, Clone, Default)]
@@ -52,7 +52,7 @@ impl Drop for Leading {
 /// Run `pass` every `every` while this node has the lead of `duty`;
 /// try to take it every `retry` otherwise.
 pub fn spawn<F, Fut>(
-    db: PostgresConnector,
+    db: Database,
     duty: Duty,
     job: &'static str,
     every: Duration,

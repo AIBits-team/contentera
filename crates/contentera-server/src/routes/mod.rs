@@ -209,7 +209,6 @@ pub(crate) fn rest_only(state: AppState) -> Router {
 impl AppState {
     pub fn enforcer(&self) -> Enforcer {
         Enforcer::new(self.schema.clone(), self.auth.clone())
-            .with_flex(self.flex.as_ref().map(|f| f.store().clone()))
     }
 }
 
@@ -355,8 +354,8 @@ async fn ready(State(st): State<AppState>) -> Response {
                     "unavailable"
                 });
             }
-            if let Some(flex) = &st.flex {
-                body["flex"] = json!(if flex.store().is_available() {
+            if let Some(available) = svc.db().flex_available() {
+                body["flex"] = json!(if available {
                     "available"
                 } else {
                     "unavailable"

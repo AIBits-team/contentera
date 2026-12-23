@@ -29,7 +29,7 @@ use std::{sync::Arc, time::Duration};
 use async_nats::jetstream;
 use chrono::{DateTime, SecondsFormat, Utc};
 use contentera_changeset::{Author, ChangeSetService};
-use contentera_connect::{JobEnd, JobRow, NewJobRow, PostgresConnector};
+use contentera_connect::{Database, JobEnd, JobRow, NewJobRow};
 use contentera_core::{Error, Result};
 use contentera_mcp::capability::{CapabilityRegistry, JobRequest, JobState, JobStatus, ToolError};
 use contentera_query::QueryError;
@@ -264,7 +264,7 @@ pub enum Finish {
 /// The jobs of an installation: the table, the settings and (with NATS) the
 /// work queue. Every node has one; only `all` and `worker` nodes run jobs.
 pub struct Jobs {
-    db: PostgresConnector,
+    db: Database,
     settings: JobSettings,
     node_id: String,
     bus: Option<JobBus>,
@@ -272,7 +272,7 @@ pub struct Jobs {
 
 impl Jobs {
     pub fn new(
-        db: PostgresConnector,
+        db: Database,
         settings: JobSettings,
         node_id: impl Into<String>,
         events: Option<&crate::events::Events>,
@@ -369,7 +369,7 @@ impl Jobs {
         how: Finish,
     ) -> std::result::Result<bool, QueryError> {
         let end = |status: JobStatus, message: String| JobEnd {
-            status: status.as_str(),
+            status: status.as_str().into(),
             message,
             result: None,
             error: None,

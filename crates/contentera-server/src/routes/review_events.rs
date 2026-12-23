@@ -8,7 +8,7 @@ use axum::{
         sse::{Event, KeepAlive},
     },
 };
-use contentera_connect::PostgresConnector;
+use contentera_connect::Database;
 use contentera_query::QueryError;
 use futures_util::stream;
 use tokio::sync::{Mutex, broadcast};
@@ -20,10 +20,7 @@ use crate::{error::ApiError, extract::Authed, state::AppState};
 pub(crate) struct Reviews(Arc<Mutex<Option<broadcast::WeakSender<Uuid>>>>);
 
 impl Reviews {
-    async fn subscribe(
-        &self,
-        db: &PostgresConnector,
-    ) -> Result<broadcast::Receiver<Uuid>, ApiError> {
+    async fn subscribe(&self, db: &Database) -> Result<broadcast::Receiver<Uuid>, ApiError> {
         let mut slot = self.0.lock().await;
         if let Some(tx) = slot.as_ref().and_then(broadcast::WeakSender::upgrade) {
             return Ok(tx.subscribe());

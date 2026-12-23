@@ -78,6 +78,8 @@ async fn a_node_with_busy_workers_shuts_down_in_time() {
         db, flex_db, node, ..
     } = env;
     let pool = node.service.pool().clone();
+    // Behind a service the connections are not this node's.
+    let own = !node.service.db().is_remote();
     let started = Instant::now();
     let report = node.shutdown(Duration::from_secs(2)).await;
     let took = started.elapsed();
@@ -85,8 +87,8 @@ async fn a_node_with_busy_workers_shuts_down_in_time() {
     assert!(report.tasks_stopped, "{report:?}");
     // The request still holds its connection: the pool cannot be closed
     // cleanly, but the node does not wait for it.
-    assert!(!report.pools_closed, "{report:?}");
-    assert!(pool.is_closed());
+    assert_eq!(report.pools_closed, !own, "{report:?}");
+    assert_eq!(pool.is_closed(), own);
 
     drop(lock);
     let _ = stuck.await;

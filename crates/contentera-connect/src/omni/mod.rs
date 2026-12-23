@@ -2,12 +2,13 @@
 //! deliveries, clicks and the platforms' numbers. Who may approve, what fits a platform and when to try again is
 //! decided by `contentera-omni`.
 
-mod channels;
-mod clicks;
-mod numbers;
-mod posts;
-mod queue;
-mod readings;
+use contentera_connect_macros::served;
+pub(crate) mod channels;
+pub(crate) mod clicks;
+pub(crate) mod numbers;
+pub(crate) mod posts;
+pub(crate) mod queue;
+pub(crate) mod readings;
 
 use contentera_query::QueryError;
 
@@ -26,14 +27,15 @@ pub use queue::{
 pub use readings::{DueChannel, DueReading, Reading, ReadingState};
 
 use crate::{
-    PostgresConnector, Session, Signals,
+    PostgresConnector,
     migrations::{Migrations, Step},
+    session::OpenSession,
 };
 
 type Result<T> = std::result::Result<T, QueryError>;
 
 /// The channel that wakes the workers.
-const WAKE: &str = "contentera_omni";
+pub(crate) const WAKE: &str = "contentera_omni";
 
 const MIGRATIONS: Migrations = Migrations {
     what: "omni",
@@ -70,19 +72,17 @@ pub const STEPS: &[Step] = &[
     },
 ];
 
+#[served(Database)]
 impl PostgresConnector {
     /// Apply all pending steps; returns the names applied by this call.
-    pub async fn migrate_omni(&self) -> contentera_core::Result<Vec<&'static str>> {
-        MIGRATIONS.run(&self.pool).await
-    }
-
-    /// Hears when there is something to deliver.
-    pub async fn delivery_signals(&self) -> Result<Signals> {
-        self.signals(WAKE).await
+    pub async fn migrate_omni(&self) -> contentera_core::Result<Vec<String>> {
+        let applied = MIGRATIONS.run(&self.pool).await?;
+        Ok(applied.into_iter().map(String::from).collect())
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Wake the workers once this session commits.
     pub async fn signal_deliveries(&mut self) -> Result<()> {
         sqlx::query("SELECT pg_notify($1, 'wake')")

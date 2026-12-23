@@ -37,7 +37,7 @@ use std::time::Duration;
 use axum::Router;
 use contentera_auth::{AuthService, ListenerHandle};
 use contentera_connect::{
-    Duty, FlexRuntime, PoolSettings, PostgresConnector, SchemaService,
+    Database, Duty, FlexRuntime, PoolSettings, SchemaService,
     schema::sync::{self, SyncConfig, SyncTasks},
 };
 use contentera_core::{Config, Error, Result};
@@ -176,7 +176,6 @@ pub struct Node {
     /// This node's enforcement point (tests drive the scheduler through it).
     pub enforcer: enforce::Enforcer,
     state: AppState,
-    flex: Option<std::sync::Arc<FlexRuntime>>,
     _scheduler: Task,
     _sync: SyncTasks,
     _policy: ListenerHandle,
@@ -203,8 +202,13 @@ impl Node {
     /// is never cancelled by it.
     pub async fn start(cfg: &Config, opts: ServerOptions) -> Result<Node> {
         let settings = pool_settings(cfg, &opts);
+        let sync = SyncConfig {
+            debounce: cfg.sync_debounce,
+            poll_interval: cfg.sync_poll_interval,
+            lease: cfg.schema_lease,
+        };
         if !settings.statement_timeout.is_zero() {
-            let boot = PostgresConnector::connect(
+            let boot = Database::connect(
                 &cfg.database_url,
                 PoolSettings {
                     max_connections: 1,
@@ -217,31 +221,43 @@ impl Node {
             boot.close().await;
             migrated?;
         }
-        let db = PostgresConnector::connect(&cfg.database_url, settings).await?;
-        Node::start_on(
-            db,
-            cfg.node_id.clone(),
-            SyncConfig {
-                debounce: cfg.sync_debounce,
-                poll_interval: cfg.sync_poll_interval,
-                lease: cfg.schema_lease,
-            },
-            opts,
-        )
-        .await
+        let db = Database::connect(&cfg.database_url, settings).await?;
+        Node::start_with(db, cfg.node_id.clone(), sync, opts).await
     }
 
     /// Like [`Node::start`] on an open database (used by tests).
     pub async fn start_on(
-        db: impl Into<PostgresConnector>,
+        db: impl Into<Database>,
+        node_id: String,
+        sync_cfg: SyncConfig,
+        opts: ServerOptions,
+    ) -> Result<Node> {
+        let db = db.into();
+        #[cfg(feature = "through-service")]
+        let db = db.through_service(opts.flex.clone());
+        Node::start_with(db, node_id, sync_cfg, opts).await
+    }
+
+    async fn start_with(
+        db: Database,
         node_id: String,
         sync_cfg: SyncConfig,
         opts: ServerOptions,
     ) -> Result<Node> {
         let role = opts.role;
         let maintenance = role.runs_maintenance();
-        let db = db.into();
         db.migrate().await?;
+        let mut service = SchemaService::start(db.clone(), node_id)
+            .await?
+            .with_lease(sync_cfg.lease);
+        // The flex database is opened only when configured, by the node that
+        // has the main database. It starts even when that is down (flex
+        // requests answer 503 until it is back).
+        if let Some(cfg) = opts.flex.as_ref().filter(|_| !db.is_remote()) {
+            let flex = FlexRuntime::connect(cfg, &service).await?;
+            service = service.with_flex(flex);
+        }
+        let db = service.db();
         let valkey = match &opts.valkey {
             Some(settings) => Some(std::sync::Arc::new(valkey::Valkey::connect(settings)?)),
             None => None,
@@ -315,18 +331,6 @@ impl Node {
             })
         }));
 
-        let mut service = SchemaService::start(db.clone(), node_id)
-            .await?
-            .with_lease(sync_cfg.lease);
-        // The flex database is opened only when configured. A node starts
-        // even when it is down (flex requests answer 503 until it is back).
-        let flex = match &opts.flex {
-            Some(cfg) => Some(FlexRuntime::connect(cfg, &service).await?),
-            None => None,
-        };
-        if let Some(flex) = &flex {
-            service = service.with_flex_hook(flex.clone());
-        }
         let sync = sync::spawn(service.clone(), sync_cfg);
         // Change events (ADR-028): every node with NATS turns the outbox
         // trigger on and listens to schema events; the `all` and `worker`
@@ -369,7 +373,6 @@ impl Node {
         };
         let state = AppState::new(service.clone(), auth.clone())
             .with_omni(omni.clone(), omni_worker.is_some())
-            .with_flex(flex.clone())
             .with_graphql(opts.graphql.clone())
             .with_soap(opts.soap.clone())
             .with_mcp(opts.mcp.clone())
@@ -468,7 +471,7 @@ impl Node {
         // are serialised by row locks.
         let repair_every = opts
             .hybrid_repair_interval
-            .filter(|_| flex.is_some() && maintenance);
+            .filter(|_| db.flex_available().is_some() && maintenance);
         let hybrid_repair = Task(repair_every.map(|every| {
             let enforcer = enforcer.clone();
             tokio::spawn(async move {
@@ -518,14 +521,20 @@ impl Node {
             .spawn()
         }));
         let monitor = Task(monitor::spawn(state.clone()));
-        let backups = Task(opts.backups.clone().filter(|_| maintenance).map(|options| {
-            backups::spawn(
-                auth.db().clone(),
-                options,
-                opts.scheduler.leader_retry,
-                state.metrics.backup_leader.clone(),
-            )
-        }));
+        let makes_backups = maintenance && (!db.is_remote() || cfg!(feature = "through-service"));
+        let backups = Task(
+            opts.backups
+                .clone()
+                .filter(|_| makes_backups)
+                .map(|options| {
+                    backups::spawn(
+                        auth.db().clone(),
+                        options,
+                        opts.scheduler.leader_retry,
+                        state.metrics.backup_leader.clone(),
+                    )
+                }),
+        );
         let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
         tracing::info!(role = role.as_str(), "node role");
         Ok(Node {
@@ -536,7 +545,6 @@ impl Node {
             omni,
             router,
             enforcer,
-            flex,
             _scheduler: scheduler,
             _sync: sync,
             _policy: policy,
@@ -603,7 +611,6 @@ impl Node {
         let Node {
             service,
             auth,
-            flex,
             omni,
             _scheduler: scheduler,
             _sync: sync,
@@ -649,9 +656,7 @@ impl Node {
         // dropped in the middle of a query is then closed, where it would
         // otherwise be pinged, and the ping waits for that query to end.
         let db = service.db();
-        let flex_store = flex.as_ref().map(|f| f.store().clone());
-        let close_main = db.close();
-        let close_flex = flex_store.as_ref().map(|f| f.close());
+        let close = db.close();
         drop((omni_worker, omni, auth));
         let stop_tasks = async {
             tokio::join!(
@@ -666,14 +671,6 @@ impl Node {
         if tokio::time::timeout(left(), stop_tasks).await.is_err() {
             tasks_stopped = false;
         }
-        let close = async {
-            match close_flex {
-                Some(f) => {
-                    tokio::join!(close_main, f);
-                }
-                None => close_main.await,
-            }
-        };
         let pools_closed = tokio::time::timeout(left(), close).await.is_ok();
         if !pools_closed {
             tracing::warn!(

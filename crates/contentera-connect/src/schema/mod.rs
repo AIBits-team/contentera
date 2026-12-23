@@ -24,7 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::PostgresConnector;
+use crate::{Database, PostgresConnector};
+use contentera_connect_macros::served;
 use contentera_core::{Error, Result};
 use contentera_schema::{
     ApplyOptions, Change, ChangeReport, CollectionDef, CollectionMode, CompiledOp, FieldStorage,
@@ -96,10 +97,10 @@ pub trait FlexHook: Send + Sync {
     }
 }
 
-/// Owns the pool and this node's snapshot handle.
+/// Owns the way to the database and this node's snapshot handle.
 #[derive(Clone)]
 pub struct SchemaService {
-    pool: PgPool,
+    db: Database,
     handle: SchemaHandle,
     node_id: String,
     flex: Option<Arc<dyn FlexHook>>,
@@ -155,21 +156,33 @@ impl Freshness {
     }
 }
 
+#[served(Database)]
+impl PostgresConnector {
+    /// The number of the newest schema change.
+    #[reads]
+    pub async fn schema_version(&self) -> Result<i64> {
+        store::current_version_conn(&mut *self.pool.acquire().await?).await
+    }
+
+    /// The schema as it is stored now.
+    #[reads]
+    pub async fn schema(&self) -> Result<SchemaSnapshot> {
+        store::load_snapshot(&self.pool).await
+    }
+}
+
 impl SchemaService {
     /// Load the initial snapshot from the registry. Migrations must have run.
-    pub async fn start(
-        db: impl Into<PostgresConnector>,
-        node_id: impl Into<String>,
-    ) -> Result<Self> {
-        let pool = db.into().pool().clone();
-        let snapshot = store::load_snapshot(&pool).await?;
+    pub async fn start(db: impl Into<Database>, node_id: impl Into<String>) -> Result<Self> {
+        let db = db.into();
+        let snapshot = db.schema().await?;
         info!(
             version = snapshot.version,
             collections = snapshot.collections.len(),
             "schema snapshot loaded"
         );
         let service = SchemaService {
-            pool,
+            db,
             handle: SchemaHandle::new(snapshot),
             node_id: node_id.into(),
             flex: None,
@@ -179,6 +192,10 @@ impl SchemaService {
                 Arc::new(f)
             },
         };
+        // A service looks after its indexes itself.
+        if service.db.is_remote() {
+            return Ok(service);
+        }
         match service.drop_invalid_indexes().await {
             Ok(Some(n)) if n > 0 => info!(dropped = n, "invalid indexes dropped"),
             Ok(_) => {}
@@ -190,8 +207,18 @@ impl SchemaService {
     /// Install the hook that mirrors flex collection changes (see [`FlexHook`]).
     /// Without one, changes to flex collections are refused.
     pub fn with_flex_hook(mut self, hook: Arc<dyn FlexHook>) -> Self {
+        #[cfg(feature = "through-service")]
+        if self.db.is_remote() {
+            self.db = Database::Here(PostgresConnector::new(self.db.pool().clone()));
+        }
         self.flex = Some(hook);
         self
+    }
+
+    /// Serve and change flex and hybrid collections with this flex database.
+    pub fn with_flex(mut self, flex: Arc<flex::FlexRuntime>) -> Self {
+        self.db = self.db.with_flex(Some(flex.store().clone()));
+        self.with_flex_hook(flex)
     }
 
     /// How long this node may serve requests without comparing its schema
@@ -228,17 +255,17 @@ impl SchemaService {
 
     /// Whether flex collections can be created and changed on this node.
     pub fn flex_enabled(&self) -> bool {
-        self.flex.is_some()
+        self.flex.is_some() || (self.db.is_remote() && self.db.flex_available().is_some())
     }
 
     /// The database this schema belongs to.
-    pub fn db(&self) -> PostgresConnector {
-        PostgresConnector::new(self.pool.clone())
+    pub fn db(&self) -> Database {
+        self.db.clone()
     }
 
     /// For tests that look at the tables.
     pub fn pool(&self) -> &PgPool {
-        &self.pool
+        self.db.pool()
     }
 
     pub fn handle(&self) -> &SchemaHandle {
@@ -256,8 +283,25 @@ impl SchemaService {
     /// Re-read the registry if the database is ahead of this node, and swap the
     /// snapshot in. Returns true if the live snapshot changed.
     pub async fn refresh_if_stale(&self) -> Result<bool> {
-        let mut conn = self.pool.acquire().await?;
+        if self.db.is_remote() {
+            if self.db.schema_version().await? <= self.handle.version() {
+                self.freshness.mark();
+                return Ok(false);
+            }
+            return Ok(self.learn(self.db.schema().await?));
+        }
+        let mut conn = self.pool().acquire().await?;
         self.refresh_on(&mut conn).await
+    }
+
+    fn learn(&self, snapshot: SchemaSnapshot) -> bool {
+        let version = snapshot.version;
+        let swapped = self.handle.swap_if_newer(snapshot);
+        self.freshness.mark();
+        if swapped {
+            info!(node = %self.node_id, version, "schema snapshot swapped");
+        }
+        swapped
     }
 
     /// [`refresh_if_stale`](Self::refresh_if_stale) on `conn`, which has no
@@ -268,14 +312,7 @@ impl SchemaService {
             self.freshness.mark();
             return Ok(false);
         }
-        let snapshot = store::load_snapshot_on(conn).await?;
-        let version = snapshot.version;
-        let swapped = self.handle.swap_if_newer(snapshot);
-        self.freshness.mark();
-        if swapped {
-            info!(node = %self.node_id, version, "schema snapshot swapped");
-        }
-        Ok(swapped)
+        Ok(self.learn(store::load_snapshot_on(conn).await?))
     }
 
     /// Plan and (unless dry-run / unconfirmed) apply a change.
@@ -295,16 +332,25 @@ impl SchemaService {
 
     /// `note` is recorded inside the change's transaction, once the change is
     /// applied (and only then).
-    async fn run(
+    pub(crate) async fn run(
         &self,
         change: Change,
         opts: ApplyOptions,
         note: Option<&SchemaNote>,
     ) -> Result<ChangeReport> {
+        if let Some(answer) = self.db.apply_there(&change, opts, note).await {
+            let report = answer?;
+            if report.applied
+                && let Err(e) = self.refresh_if_stale().await
+            {
+                warn!(error = %e, "post-commit snapshot refresh failed; sync loop will retry");
+            }
+            return Ok(report);
+        }
         if change.builds_index() && !opts.dry_run {
             return self.apply_building_index(change, opts, note).await;
         }
-        let mut conn = self.pool.acquire().await?;
+        let mut conn = self.pool().acquire().await?;
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
         let mut result = self
             .apply_in_tx(&mut tx, &change, opts, true, change.builds_index())
@@ -395,7 +441,7 @@ impl SchemaService {
         opts: ApplyOptions,
         note: Option<&SchemaNote>,
     ) -> Result<ChangeReport> {
-        let mut conn = self.pool.acquire().await?;
+        let mut conn = self.pool().acquire().await?;
         lock_session(&mut conn).await?;
         // A build on a large table takes as long as it takes: no
         // `statement_timeout` (an `mcp` node's pool sets one) for this session.
@@ -537,7 +583,7 @@ impl SchemaService {
     /// too); returns how many were dropped, `None` when the lock was busy.
     /// Called when the service starts.
     pub async fn drop_invalid_indexes(&self) -> Result<Option<usize>> {
-        let mut conn = self.pool.acquire().await?;
+        let mut conn = self.pool().acquire().await?;
         let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(DDL_LOCK_KEY)
             .fetch_one(&mut *conn)

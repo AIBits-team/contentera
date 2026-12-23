@@ -1235,13 +1235,13 @@ async fn login_throttle_sessions_and_permissions_hold_across_two_api_nodes() {
     assert_eq!(s, StatusCode::CREATED, "{b2}");
     let anon_b = Client::new(&b);
     assert_ne!(anon_b.get("/items/note").await.0, StatusCode::OK);
-    let pool = env.db.pool(1).await;
-    let connector = contentera_connect::PostgresConnector::new(pool.clone());
-    let mut session = connector.session().await.unwrap();
+    let pool = env.db.pool(5).await;
+    let connector = contentera_connect::Database::new(pool.clone());
     sqlx::query("ALTER TABLE ochna_permissions DISABLE TRIGGER ochna_permissions_notify")
-        .execute(session.conn())
+        .execute(&pool)
         .await
         .unwrap();
+    let mut session = connector.session().await.unwrap();
     contentera_auth::replace_permissions_in(
         &mut session,
         None,
@@ -1252,11 +1252,11 @@ async fn login_throttle_sessions_and_permissions_hold_across_two_api_nodes() {
     )
     .await
     .unwrap();
+    session.commit().await.unwrap();
     sqlx::query("ALTER TABLE ochna_permissions ENABLE TRIGGER ochna_permissions_notify")
-        .execute(session.conn())
+        .execute(&pool)
         .await
         .unwrap();
-    session.commit().await.unwrap();
     pool.close().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_ne!(

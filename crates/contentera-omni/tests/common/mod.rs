@@ -130,7 +130,7 @@ impl Env {
         let mut cfg = test_config(&tg, &fb);
         adjust(&mut cfg);
         let omni = Omni::start(
-            contentera_connect::PostgresConnector::new(db.pool.clone()),
+            contentera_connect::Database::new(db.pool.clone()),
             Vault::new(KEY, []).unwrap(),
             cfg,
         )

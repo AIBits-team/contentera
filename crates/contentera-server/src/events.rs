@@ -39,7 +39,7 @@ use std::{
 };
 
 use async_nats::jetstream;
-use contentera_connect::PostgresConnector;
+use contentera_connect::Database;
 use contentera_core::{Error, Result};
 
 /// Default stream name (`CONTENTERA_NATS_STREAM`).
@@ -289,7 +289,7 @@ impl Events {
     /// Publish the outbox, oldest first, until it is empty (or a batch
     /// fails, which leaves its rows for the next pass). Answers how many
     /// events were published.
-    pub async fn relay(&self, db: &PostgresConnector) -> std::result::Result<u64, String> {
+    pub async fn relay(&self, db: &Database) -> std::result::Result<u64, String> {
         self.ensure_stream().await?;
         let mut total = 0u64;
         loop {

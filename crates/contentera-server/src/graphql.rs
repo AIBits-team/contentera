@@ -208,10 +208,9 @@ impl Backend for ServerBackend {
 pub fn service(
     schema: SchemaService,
     auth: contentera_auth::AuthService,
-    flex: Option<contentera_flex::FlexStore>,
     options: GraphqlOptions,
 ) -> Arc<GraphqlService> {
-    let backend = ServerBackend::new(Enforcer::new(schema.clone(), auth).with_flex(flex), schema);
+    let backend = ServerBackend::new(Enforcer::new(schema.clone(), auth), schema);
     Arc::new(GraphqlService::new(Arc::new(backend), options))
 }
 

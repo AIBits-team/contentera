@@ -19,10 +19,9 @@ use axum::http::StatusCode;
 use contentera_audit::Actor;
 use contentera_auth::{Accountability, Action, AuthService, PolicySnapshot, ResolvedPermission};
 use contentera_connect::{
-    ActivityLog, Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved,
+    ActivityLog, Author, Connect, Database, ReadRequest, SaveError, SavePackage, Saved,
     SchemaService, Session, VisibleItems, Write,
 };
-use contentera_flex::FlexStore;
 use contentera_query::{
     CreateOp, DeleteOp, FieldSelector, Filter, ItemKey, Operation, Output, QueryError, ReadOp,
     Record, Scope, SortSpec, Target, UpdateOp, VarContext,
@@ -66,7 +65,7 @@ pub struct Enforcer {
     connect: Connect,
     /// What `connect` stands for, for the saves on a change set's own
     /// transaction.
-    main: PostgresConnector,
+    main: Database,
 }
 
 /// Everything resolved for one operation.
@@ -93,13 +92,6 @@ impl Enforcer {
     /// The activity log this enforcer records writes in.
     pub fn audit(&self) -> &ActivityLog {
         &self.audit
-    }
-
-    /// Serve flex and hybrid collections from this store.
-    pub fn with_flex(mut self, flex: Option<FlexStore>) -> Self {
-        self.main = self.main.with_flex(flex);
-        self.connect = Connect::new(Arc::new(self.main.clone()));
-        self
     }
 
     /// Replay the flex part of committed hybrid writes whose flex commit was
@@ -448,7 +440,7 @@ impl Enforcer {
     }
 
     /// The database that holds change sets, with the items they write.
-    pub fn main(&self) -> &PostgresConnector {
+    pub fn main(&self) -> &Database {
         &self.main
     }
 

@@ -26,7 +26,7 @@ use axum::{
 };
 use contentera_auth::Accountability;
 use contentera_connect::{
-    PostgresConnector,
+    Database,
     idempotency::{self as store, Begin, Effect, Finished, Keyed, Outcome, Settings, Stored},
 };
 use contentera_core::{Error, Result};
@@ -439,7 +439,7 @@ pub fn superseded() -> ApiError {
 }
 
 /// Delete expired records, at most [`PURGE_ROUNDS`] batches per call.
-pub async fn purge(db: &PostgresConnector) -> std::result::Result<u64, QueryError> {
+pub async fn purge(db: &Database) -> std::result::Result<u64, QueryError> {
     let mut total = 0;
     for _ in 0..PURGE_ROUNDS {
         let n = db.purge_keyed(PURGE_BATCH).await?;
