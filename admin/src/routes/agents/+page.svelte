@@ -299,7 +299,7 @@
 
   {#if editing !== null}
     <AgentDialog open title={editing?'Edit agent':'New agent'} onclose={()=>{if(!saving)editing=null}}>
-    <form class="card mb-4 grid max-w-208 gap-3" onsubmit={save} novalidate data-testid="agent-form">
+    <form class="grid gap-3 pb-3" onsubmit={save} novalidate data-testid="agent-form">
 
       <p class="mt-0 text-muted">
         {t("An agent can only use permissions shared by its owner and its cap role. Both must be administrators to grant administrator access. Agent tokens expire after 24 hours by default.")}

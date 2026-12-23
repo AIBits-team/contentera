@@ -5,7 +5,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
-  import { baseUrl, isMock, simulateRemoteChange, expireMockAccessTokens } from '#lib/api/index.ts';
+  import { api, baseUrl, isMock, simulateRemoteChange, expireMockAccessTokens } from '#lib/api/index.ts';
   import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
   import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
   import Toaster from '#lib/components/kit/Toaster.svelte';
@@ -63,6 +63,26 @@
     }
   });
 
+  // The dot on the bell: a change waits for this person's approval. Read again on every page change.
+  let waiting = $state(0);
+  $effect(() => {
+    void path;
+    if (!signedIn || !auth.hasAppAccess || publicSite) {
+      waiting = 0;
+      return;
+    }
+    let current = true;
+    api
+      .listChangeSets({ status: 'proposed', limit: 20 })
+      .then((sets) => {
+        if (current) waiting = sets.filter((s) => s.abilities?.approve.allowed === true).length;
+      })
+      .catch(() => {
+        if (current) waiting = 0; // the Reviews page itself shows what went wrong
+      });
+    return () => (current = false);
+  });
+
   // Close the mobile menu after navigating.
   $effect(() => {
     void path;
@@ -103,6 +123,22 @@
     return isActivePath(href, path);
   }
   const activeLabel = $derived(routes.find((r) => active(r.href))?.label ?? 'Contentera');
+  const results = $derived(routes.filter((r) => r.label.toLowerCase().includes(query.trim().toLowerCase())));
+
+  /** Enter opens the first result, the arrow keys move through the list. */
+  function searchKeys(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const input = e.target instanceof HTMLInputElement;
+    if (e.key === 'Enter' && input && !e.isComposing && results.length) {
+      e.preventDefault();
+      searching = false;
+      void goto(results[0].href);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, a')];
+      const next = stops.indexOf(e.target as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1);
+      stops[Math.min(stops.length - 1, Math.max(0, next))]?.focus();
+    }
+  }
   function search() {
     query = '';
     searching = true;
@@ -192,7 +228,7 @@
   </main>
 {:else}
   <div class="app grid min-h-dvh grid-cols-[15rem_minmax(0,1fr)] has-[.writing.focus]:grid-cols-1 has-[.writing.live]:grid-cols-1 max-lg:grid-cols-1" data-portal={portal}>
-    <nav class="sticky top-0 flex h-dvh flex-col self-start overflow-y-auto border-r border-line-soft bg-panel px-4 pb-4 max-lg:fixed max-lg:inset-y-0 max-lg:right-auto max-lg:left-0 max-lg:z-20 max-lg:hidden max-lg:w-60 max-lg:pt-19 max-lg:[&.open]:flex [.app:has(.writing.focus)_&]:hidden [.app:has(.writing.live)_&]:hidden" id="sidebar" class:open={menuOpen} aria-label="Main">
+    <nav class="sticky top-0 flex h-dvh flex-col self-start overflow-y-auto border-r border-line-soft bg-panel px-3 pb-4 [scrollbar-width:thin] max-lg:fixed max-lg:inset-y-0 max-lg:right-auto max-lg:left-0 max-lg:z-20 max-lg:hidden max-lg:w-60 max-lg:pt-19 max-lg:[&.open]:flex [.app:has(.writing.focus)_&]:hidden [.app:has(.writing.live)_&]:hidden" id="sidebar" class:open={menuOpen} aria-label="Main">
       <a class="flex items-center gap-2 px-2 pt-5.5 pb-5 font-display text-[22px] leading-[normal] font-bold tracking-[-0.04em] text-fg no-underline" href={HOME_PATH}>
         <Logo />
         Contentera
@@ -285,8 +321,8 @@
           </span>
           <ConnectionStatus />
           <ThemeToggle />
-          <a class="grid size-11 place-items-center rounded-full text-fg hover:bg-line-soft" href="/change-sets" aria-label="Review notifications">
-            <Icon name="bell" />
+          <a class="grid size-11 place-items-center rounded-full text-fg hover:bg-line-soft" href="/change-sets" aria-label={waiting ? `Reviews, ${waiting} waiting for you` : 'Reviews'}>
+            <span class="relative grid"><Icon name="bell" />{#if waiting}<span class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" data-testid="reviews-waiting"></span>{/if}</span>
           </a>
           <span class="max-sm:hidden" data-testid="current-user">
             <span class={avatarClass} aria-hidden="true">
@@ -318,14 +354,16 @@
 
 {#if searching && signedIn}
   <Dialog open title="Search workspace" onclose={() => (searching = false)}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the keys act on the field and links inside) -->
+    <div role="search" onkeydown={searchKeys}>
     <label class="grid gap-2">
-      Pages and collections<input class="w-full" type="search" placeholder="Find a workspace page…" bind:value={query} />
+      <!-- svelte-ignore a11y_autofocus (the person opened this dialog to type) -->
+      Pages and collections<input class="w-full" type="search" placeholder="Find a page or collection…" autofocus bind:value={query} />
     </label>
     <div class="mt-3 grid max-h-[48vh] overflow-auto">
-      {#each routes.filter((r) => r.label
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())) as item (item.href)}
+      {#each results as item (item.href)}
         <a class="flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-0 text-fg no-underline hover:bg-selected [&_svg]:text-link" href={item.href} onclick={() => (searching = false)}><Icon name={item.icon} />{item.label}</a>
       {:else}<p>No matching pages or collections.</p>{/each}
+    </div>
     </div>
   </Dialog>{/if}

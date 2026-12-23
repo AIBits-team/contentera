@@ -23,6 +23,11 @@
 /* A hover style applies to every pointer, as it did before Tailwind. */
 @custom-variant hover (&:hover);
 
+/* Keep room for the scroll bar, so the page does not jump between long and short screens. */
+:root:has(.app) {
+  scrollbar-gutter: stable;
+}
+
 :root {
   color-scheme: light dark;
 }

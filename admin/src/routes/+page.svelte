@@ -108,9 +108,9 @@
   {#if mapping}
     {#if current}
       <section class="card">
-        <label class="mb-4 block">Show connections from
+        <label class="mb-4 flex flex-wrap items-center gap-3">Show connections from
           <select value={current.name} onchange={e => focus = e.currentTarget.value}>
-            {#each typed as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+            {#each typed as c (c.name)}<option value={c.name}>{displayName(c)}</option>{/each}
           </select>
         </label>
         {#key current.name}
@@ -123,8 +123,8 @@
       </section>
     {:else}<p>Connections need typed collections.</p>{/if}
   {:else}
-  <div class="mb-2 flex flex-wrap items-baseline gap-3">
-  <input class="mb-4 w-[min(100%,32rem)]" type="search" placeholder="Find a collection or field…" aria-label="Find a collection or field" bind:value={term} />
+  <div class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+  <input class="w-[min(100%,32rem)]" type="search" placeholder="Find a collection or field…" aria-label="Find a collection or field" bind:value={term} />
   <label class="text-sm"><input type="checkbox" bind:checked={technical}/> Show technical details</label>
   </div>
   {#if !matches.length}<p role="status">No matching collections. <button onclick={()=>term=""}>Clear search</button></p>{/if}
@@ -162,7 +162,7 @@
           <ul aria-label="Fields of {displayName(col)}" class="grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,245px),1fr))] gap-2.5 p-0">
             {#each col.fields as f (f.name)}
               {@const owner=keyOwner(col,f.name)}
-              <li class="flex flex-wrap items-center gap-2 rounded-md bg-page p-4 text-sm wrap-anywhere [&_button]:ml-auto">
+              <li class="flex flex-wrap content-start items-center gap-2 rounded-md bg-page p-4 text-sm wrap-anywhere [&_button]:ml-auto">
                 <strong class="w-full text-md font-label first-letter:uppercase">{f.name.replaceAll('_',' ')}</strong>
                 <span class="text-muted">{FIELD_TYPE_LABELS[f.type] ?? f.type}</span>
                 {#if owner}<small class={noteClass}>key of {owner.name}</small>{/if}

@@ -96,7 +96,7 @@
 </script>
 
 <svelte:head>
-  <title>Change sets · Contentera admin</title>
+  <title>Reviews · Contentera admin</title>
 </svelte:head>
 
 {#if preview}<Dialog open title={preview.title} onclose={()=>preview=null}>

@@ -116,6 +116,20 @@
     accent-color: var(--accent, var(--color-accent));
     @apply m-0 size-4;
   }
+  /* Beside plain text, sit on the middle of the line */
+  :is(input[type='checkbox'], input[type='radio']):not(.site *) {
+    vertical-align: -0.15em;
+  }
+  /* The button of a file picker looks like every other button */
+  input[type='file']:not(.site *)::file-selector-button {
+    font: inherit;
+    font-weight: 500;
+    color: var(--color-fg);
+    background: var(--color-panel);
+    border: 1px solid var(--color-line);
+    border-radius: 30px;
+    @apply mr-3 min-h-11 cursor-pointer px-4 py-2;
+  }
   label {
     font-size: var(--label-size);
     font-weight: var(--label-weight);
@@ -209,6 +223,10 @@
   .page-title {
     @apply mb-4 flex flex-wrap items-center justify-between gap-3;
   }
+  /* A neutral tag has the colour of the page, so beside a page title it needs the panel colour. */
+  .page-title > .tag {
+    @apply bg-panel;
+  }
   .page-title h1 {
     @apply m-0;
   }
@@ -246,7 +264,7 @@
   }
 
   .tag {
-    @apply inline-block rounded-[24px] bg-page px-2.5 py-1.25 text-xs leading-[1.2] font-label whitespace-nowrap text-fg;
+    @apply inline-block rounded-[24px] bg-page px-2.5 py-1.25 text-xs leading-[1.2] font-label whitespace-nowrap text-fg first-letter:uppercase;
   }
   .tag.ok {
     @apply bg-ok-bg text-ok-fg;

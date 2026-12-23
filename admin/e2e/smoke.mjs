@@ -185,6 +185,21 @@ await step('sidebar lists the collections', async () => {
   expect(items.map((t) => t.trim()).join(',') === 'Articles,Tags,Authors,Books', `got ${items}`);
 });
 
+await step('search: opens ready to type, Enter opens the first match, no false notification dot', async () => {
+  const start = page.url();
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Find a page or collection…').waitFor();
+  await page.keyboard.type('auth');
+  await page.keyboard.press('ArrowDown');
+  expect((await page.evaluate(() => document.activeElement?.textContent?.trim())) === 'Authors', 'arrow key should reach the first match');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/content\/authors/);
+  expect((await page.getByTestId('reviews-waiting').count()) === 0, 'nothing waits, so the bell has no dot');
+  await page.goBack();
+  await page.waitForURL(start);
+});
+
 await step('items table: server-side paging with total_count (starting on page 2 from the login redirect)', async () => {
   await rows().first().waitFor();
   await page.waitForFunction(() => document.querySelector('[data-testid=range]')?.textContent?.includes('26–50 of 57'));
@@ -216,12 +231,12 @@ await step('article preview, date filter and table switch preserve list state', 
 });
 
 await step('sorting by a column updates aria-sort and the URL', async () => {
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=views/);
   const th = page.locator('th[aria-sort]');
   await th.first().waitFor();
   expect((await th.first().getAttribute('aria-sort')) === 'ascending', 'ascending');
-  await page.getByRole('button', { name: /^views/ }).click();
+  await page.getByRole('button', { name: /^views/i }).click();
   await page.waitForURL(/sort=-views/);
 });
 
@@ -288,7 +303,7 @@ await step('create form validates, maps server errors onto fields, then creates'
   await page.locator('#' + (await page.getByLabel(/^title/).getAttribute('id')) + '-err').waitFor();
   await page.getByLabel(/^title/).fill('Smoke test article');
   await page.getByLabel(/^slug/).fill('postgres-notes-1'); // already taken: 409 conflict on slug
-  await page.getByLabel(/^views/).fill('12');
+  await page.getByLabel(/^views/i).fill('12');
   await page.getByTestId('save-item').click();
   await page.locator('[data-field=slug] .field-error').waitFor();
   expect((await page.locator('[data-field=slug] .field-error').innerText()).includes('unique'), 'unique message');

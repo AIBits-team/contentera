@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayName, displayNameOf } from '#lib/collection-name.ts';
   import { modeOf } from '#lib/collection-mode.ts';
   import type { Collection } from '#lib/api/index.ts';
 
@@ -12,7 +13,7 @@
   let { collections, source, links, connect, focusCollection }: Props = $props();
   let search = $state('');
   const available = $derived(collections.filter(c => modeOf(c) === 'typed' && c.name !== source));
-  const targets = $derived(available.filter(c => c.name.includes(search.trim().toLowerCase()))
+  const targets = $derived(available.filter(c => (displayName(c) + ' ' + c.name).toLowerCase().includes(search.trim().toLowerCase()))
     .map(c => ({ ...c, matches: links.filter(l => l.target === c.name) })));
   const height = $derived(Math.max(240, targets.length * 110));
   let canvas = $state<HTMLDivElement>()!;
@@ -80,7 +81,7 @@
   {#if connect}
     <p class="text-sm text-muted" aria-live="polite">
       {#if selected}
-        Choose where to connect {selected}. <button type="button" onclick={clear}>Cancel</button>
+        Choose where to connect {displayNameOf(selected, collections)}. <button type="button" onclick={clear}>Cancel</button>
       {:else}
         Drag the + onto another card, or select + and then the destination. Only typed collections can connect.
       {/if}
@@ -103,8 +104,8 @@
         </svg>
         <div class="node absolute top-1/2 left-[2%] grid w-[26%] -translate-y-1/2 gap-1.25 rounded-[13px] border border-accent bg-panel px-5 py-3.5 shadow-[0_5px_16px_#19204010] [&.active]:outline-3 [&.active]:outline-link" data-node={source} class:active={selected === source || hover === source}>
           {#if selected && selected !== source}
-            <button class="truncate" type="button" onclick={() => choose(source)}>{source}</button>
-          {:else}<strong class="truncate">{source}</strong>{/if}
+            <button class="truncate" type="button" onclick={() => choose(source)}>{displayNameOf(source, collections)}</button>
+          {:else}<strong class="truncate">{displayNameOf(source, collections)}</strong>{/if}
           <small class="text-sm text-muted">{links.length} outgoing</small>
           {#if connect}{@render handle(source)}{/if}
         </div>
@@ -116,8 +117,8 @@
               <button class="truncate border-0 bg-transparent p-0 text-left font-semibold hover:not-disabled:bg-line-soft" type="button" onclick={() => {
                 if (selected) choose(target.name);
                 else focusCollection?.(target.name);
-              }}>{target.name}</button>
-            {:else}<strong class="truncate">{target.name}</strong>{/if}
+              }}>{displayName(target)}</button>
+            {:else}<strong class="truncate">{displayName(target)}</strong>{/if}
             <small class="text-sm text-muted">{target.fields.length} fields</small>
             {#if focusCollection && connect}{@render handle(target.name)}{/if}
             {#if matches.length}

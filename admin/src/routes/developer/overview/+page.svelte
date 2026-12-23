@@ -88,7 +88,7 @@
     return groups;
   });
   const none = t('No data yet');
-  const scope = $derived(calls ? t('Sample size · ') + calls.total + t(' / 24h') : t('Activity unavailable'));
+  const scope = $derived(calls ? calls.total + (calls.total === 1 ? t(' tool call in 24 hours') : t(' tool calls in 24 hours')) : t('Activity unavailable'));
   const tiles = $derived([
     [t('P95 latency'), calls?.total ? calls.p95 + t(' ms') : none, scope],
     [t('Error rate'), calls?.total ? number.format(100*calls.errors/calls.total) + '%' : none, scope],
@@ -115,7 +115,7 @@
   {#if audit && (!calls || !days)}
     <Alert tone="warn">{t('Some activity could not be loaded. Refresh to retry.')}</Alert>
   {/if}
-  <section class="relative isolate mb-5 overflow-hidden rounded-2xl bg-ink p-[clamp(28px,3.5vw,52px)] wrap-anywhere text-ink-text shadow-card"><div class="absolute top-[-35%] right-0 -z-1 h-[170%] w-[45%] max-[700px]:opacity-40"><Orbit/></div>Requests · last 24 hours<strong class="my-3 block text-hero leading-[1.08] font-semibold tracking-hero">{calls?calls.total.toLocaleString():none}</strong><span>Agent runs today · {days?days[6].count:none}</span></section>
+  <section class="relative isolate mb-5 overflow-hidden rounded-2xl bg-ink p-[clamp(28px,3.5vw,52px)] wrap-anywhere text-ink-text shadow-card"><div class="absolute top-[-35%] right-0 -z-1 h-[170%] w-[45%] max-[700px]:opacity-40"><Orbit/></div>Agent tool calls · last 24 hours<strong class="my-3 block text-hero leading-[1.08] font-semibold tracking-hero">{calls?calls.total.toLocaleString():none}</strong><span>Agent runs today · {days?days[6].count:none}</span></section>
   <div class="@container grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-5 tabular-nums [--chart:var(--color-chart-1)]">
     <div class="tiles col-span-full grid grid-cols-4 gap-5 @max-[768px]:grid-cols-2">
       {#each tiles as [label,value,hint] (label)}

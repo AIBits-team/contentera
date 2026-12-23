@@ -75,14 +75,14 @@
     {:else if clicks.enabled}<p>Include a link in a new post. Results appear after delivery.</p>{/if}
   </section>
 {/if}
-<header class={headerClass}>
-  <h2>Publishing activity</h2>
+<header class={['mb-4', headerClass]}>
+  <h2 class="m-0">Publishing activity</h2>
   <button disabled={busy} onclick={refresh}>Refresh activity</button>
 </header>
 {#if !busy && !error}<WeeklyPosts {posts} />{/if}
 {#if busy}<p role="status">Loading activity…</p>
 {:else if error}<p role="alert">{error}</p>
-{:else if !posts.length}<p class="card">No posts yet. Create a post to see publishing activity here.</p>
+{:else if !posts.length}<p class="card mt-5">No posts yet. Create a post to see publishing activity here.</p>
 {:else}
   <p class="text-muted">
     Based on the latest {posts.length} visible {posts.length === 1 ? 'post' : 'posts'} including drafts. Each post

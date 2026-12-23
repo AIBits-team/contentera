@@ -5,8 +5,8 @@
   import { isoToLocalInput, localInputToIso, formatTimestamp } from '#lib/datetime.ts';
   import { limit, omni, type Channel, type Post } from '#lib/omni.ts';
   import { t } from '#lib/overview.ts';
-  let { trackingBase, channels, editing, submitted, source }: {
-    trackingBase?:string|null; channels: Channel[]; editing?: Post; submitted: (post: Post) => void; source: Pick<URLSearchParams, 'get'>;
+  let { connect, trackingBase, channels, editing, submitted, source }: {
+    connect?: () => void; trackingBase?:string|null; channels: Channel[]; editing?: Post; submitted: (post: Post) => void; source: Pick<URLSearchParams, 'get'>;
   } = $props();
   const original = untrack(() => editing);
   let message = $state(original?.body ?? '');
@@ -50,7 +50,9 @@
 </script>
 
 {#if !active.length}
-  <EmptyState title={t('No active channels')} description={t('Connect or enable a channel before composing.')} />
+  <EmptyState title={t('No active channels')} description={t('Connect or enable a channel before composing.')}>
+    {#snippet action()}{#if connect}<Button variant="primary" onclick={connect}>{t('Connect a channel')}</Button>{/if}{/snippet}
+  </EmptyState>
 {:else}
   <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))] items-start gap-5">
     <form class="card grid min-w-0 gap-4 wrap-anywhere" onsubmit={submit}>

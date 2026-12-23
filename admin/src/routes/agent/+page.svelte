@@ -6,6 +6,8 @@
   import { auth } from '#lib/stores/auth.svelte.ts';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
+  import Button from '#lib/components/kit/Button.svelte';
+  import EmptyState from '#lib/components/kit/EmptyState.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api, describeError, isMock, mcpEndpoint, mockAgentToken, type Agent, type ChangeSet } from '#lib/api/index.ts';
   import { loadAgentToken, looksLikeAgentToken, saveAgentToken } from '#lib/agent/connection.ts';
@@ -219,7 +221,7 @@
       }
     } catch (err) {
       if (signal.aborted) {
-        entries.push({ id: nextId++, kind: 'problem', text: 'Stopped. Check Change sets for any proposal already sent.' });
+        entries.push({ id: nextId++, kind: 'problem', text: 'Stopped. Check Reviews for any proposal already sent.' });
         return;
       }
       const refused = err instanceof McpError && (err.status === 401 || err.status === 403);
@@ -248,7 +250,7 @@
 </script>
 
 <svelte:head>
-  <title>Agent panel · Contentera admin</title>
+  <title>Assistant · Contentera admin</title>
 </svelte:head>
 
 <PageHeader title="Assistant" />
@@ -264,9 +266,17 @@
 {:else if loading}
   <p class="text-muted" role="status">Loading your agents…</p>
 {:else if agents.length === 0}
-  <Alert tone="warn" testid="no-agents">
-    <p>You have no agents yet. An administrator creates an agent for you (Administration, Agents) and gives you its token.</p>
-  </Alert>
+  <div class="card">
+    <EmptyState
+      title="You have no agents yet"
+      description={auth.isAdmin
+        ? 'The assistant works through an agent. Create one, then issue its token.'
+        : 'The assistant works through an agent. Ask an administrator to create one for you and give you its token.'}
+      testid="no-agents"
+    >
+      {#snippet action()}{#if auth.isAdmin}<Button href="/agents" variant="primary">Create an agent</Button>{/if}{/snippet}
+    </EmptyState>
+  </div>
 {:else if agent}
   <div class="grid grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] items-start gap-5 max-[832px]:grid-cols-1">
     <section class="card agent" aria-labelledby="agent-h" data-testid="agent-card">

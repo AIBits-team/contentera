@@ -55,7 +55,7 @@
 </script>
 
 <svelte:head>
-  <title>Edit {label} item · Contentera admin</title>
+  <title>Edit entry · {label} · Contentera admin</title>
 </svelte:head>
 
 <nav class="mb-2 flex flex-wrap items-center justify-between gap-3 text-sm text-muted" aria-label="Breadcrumb">

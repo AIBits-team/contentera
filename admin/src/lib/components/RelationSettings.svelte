@@ -24,6 +24,7 @@
     validateRelations,
     type RelationRow
   } from '#lib/collection-relations.ts';
+  import { displayName, displayNameOf } from '#lib/collection-name.ts';
   import { MAX_ANNOTATION } from '#lib/collection-form.ts';
   import { applyLabel, requiresConfirmation, worstClass } from '#lib/plan.ts';
   import { live } from '#lib/stores/live.svelte.ts';
@@ -37,6 +38,13 @@
   }
 
   let { collection, collections }: Props = $props();
+
+  /** What happens to the linked items' links when the item they point to is deleted. */
+  const ON_DELETE_LABELS: Record<string, string> = {
+    restrict: 'Stop the deletion (restrict)',
+    cascade: 'Delete the linked items too (cascade)',
+    set_null: 'Clear the link (set null)'
+  };
 
   const columns: Column[] = [
     { key: 'name', label: 'Relation' },
@@ -255,12 +263,12 @@
 {#if formOpen}
   <Dialog
     open
-    title={saved ? 'Edit relation ' + saved.name : 'Add a relation to ' + collection.name}
+    title={saved ? 'Edit relation ' + saved.name : 'Add a relation to ' + displayName(collection)}
     onclose={closeForm}
     testid="relation-dialog"
   >
     <div class="grid gap-3">
-      <strong>Each item in {collection.name} can link to {row.kind === 'many_to_many' ? 'multiple items' : 'one item'} in {row.target || 'another collection'}.</strong>
+      <strong>Each item in {displayName(collection)} can link to {row.kind === 'many_to_many' ? 'multiple items' : 'one item'} in {row.target ? displayNameOf(row.target, collections) : 'another collection'}.</strong>
       <div class="grid gap-1">
         <label for="rel-name">Relation name</label>
         <input
@@ -283,15 +291,16 @@
         <label for="rel-target">Target collection</label>
         <select id="rel-target" bind:value={row.target} disabled={saved !== null || busy}>
           <option value="">Choose a collection</option>
-          {#each targets as target (target)}<option value={target}>{target}</option>{/each}
+          {#each targets as target (target)}<option value={target}>{displayNameOf(target, collections)}</option>{/each}
         </select>
       </div>
       <details open>
-        <summary>Advanced settings</summary>
+        <summary class="cursor-pointer text-control font-medium">Advanced settings</summary>
+      <div class="mt-3 grid gap-3">
       <div class="grid gap-1">
         <label for="rel-on-delete">On delete</label>
         <select id="rel-on-delete" bind:value={row.on_delete} disabled={busy}>
-          {#each onDeleteOptions as rule (rule)}<option value={rule}>{rule}</option>{/each}
+          {#each onDeleteOptions as rule (rule)}<option value={rule}>{ON_DELETE_LABELS[rule] ?? rule}</option>{/each}
         </select>
       </div>
       {#if row.kind === 'many_to_one'}
@@ -311,6 +320,7 @@
       <div class="grid gap-1">
         <label for="rel-agent-hint">Agent hint <span class="text-sm [font-weight:normal] text-muted">(optional)</span></label>
         <textarea class="w-full resize-y [font:inherit]" id="rel-agent-hint" rows="2" maxlength={MAX_ANNOTATION} bind:value={row.agent_hint} disabled={busy}></textarea>
+      </div>
       </div>
       </details>
       {#if showErrors && rowError}<p class="m-0 text-sm text-danger-fg" role="alert">{rowError}</p>{/if}
