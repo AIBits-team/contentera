@@ -9,43 +9,15 @@ use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
-use contentera_connect::Session;
+use contentera_connect::{PersistedQuery, Session};
+use contentera_query::QueryError;
 use contentera_schema::OpClass;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
 use uuid::Uuid;
 
 use crate::settings::{changed_by, db_error};
-
-/// One stored query.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PersistedQuery {
-    pub id: Uuid,
-    pub name: String,
-    pub sha256: String,
-    pub query: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub created_by: Option<Uuid>,
-}
-
-const COLUMNS: &str = "id, name, sha256, query, description, created_at, created_by";
-
-fn from_row(r: &PgRow) -> PersistedQuery {
-    PersistedQuery {
-        id: r.get("id"),
-        name: r.get("name"),
-        sha256: r.get("sha256"),
-        query: r.get("query"),
-        description: r.get("description"),
-        created_at: r.get("created_at"),
-        created_by: r.get("created_by"),
-    }
-}
 
 /// Lower-case hex sha256 of a query text, as clients send it.
 pub fn sha256_hex(query: &str) -> String {
@@ -95,94 +67,28 @@ pub fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-pub async fn list(pool: &PgPool) -> Result<Vec<PersistedQuery>, sqlx::Error> {
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM ochna_graphql_persisted_queries ORDER BY name"
-    )))
-    .fetch_all(pool)
-    .await?;
-    Ok(rows.iter().map(from_row).collect())
-}
-
-/// By name, or by sha256 (64 hex characters, case ignored).
-pub async fn find(
-    pool: &PgPool,
-    name_or_hash: &str,
-) -> Result<Option<PersistedQuery>, sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    find_in(&mut conn, name_or_hash, false).await
-}
-
-async fn find_in(
-    conn: &mut PgConnection,
-    name_or_hash: &str,
-    lock: bool,
-) -> Result<Option<PersistedQuery>, sqlx::Error> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM ochna_graphql_persisted_queries \
-         WHERE name = $1 OR sha256 = lower($1){}",
-        if lock { " FOR UPDATE" } else { "" }
-    )))
-    .bind(name_or_hash)
-    .fetch_optional(&mut *conn)
-    .await?;
-    Ok(row.as_ref().map(from_row))
-}
-
-/// Why an insert failed.
-pub enum AddError {
-    Exists(String),
-    Db(sqlx::Error),
-}
-
-/// Store a checked query on `conn`.
-pub async fn add_in(
-    conn: &mut PgConnection,
+/// Store a checked query. `Err` says what it clashes with.
+pub async fn add(
+    session: &mut Session,
     q: &NewQuery,
     by: Option<Uuid>,
-) -> Result<PersistedQuery, AddError> {
+) -> Result<Result<PersistedQuery, String>, QueryError> {
     let hash = sha256_hex(&q.query);
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO ochna_graphql_persisted_queries (id, name, sha256, query, description, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING {COLUMNS}"
-    )))
-    .bind(Uuid::new_v4())
-    .bind(&q.name)
-    .bind(&hash)
-    .bind(&q.query)
-    .bind(&q.description)
-    .bind(by)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(AddError::Db)?;
-    match row {
-        Some(r) => Ok(from_row(&r)),
-        None => Err(AddError::Exists(format!(
+    let stored = session
+        .add_persisted_query(&q.name, &hash, &q.query, q.description.as_deref(), by)
+        .await?;
+    Ok(stored.ok_or_else(|| {
+        format!(
             "a persisted query named '{}' or with the same text (sha256 {hash}) already exists",
             q.name
-        ))),
-    }
+        )
+    }))
 }
 
-/// Delete by name on `conn`; returns what was deleted.
-pub async fn drop_in(
-    conn: &mut PgConnection,
-    name: &str,
-) -> Result<Option<PersistedQuery>, sqlx::Error> {
-    let Some(q) = find_in(conn, name, true).await? else {
-        return Ok(None);
-    };
-    sqlx::query("DELETE FROM ochna_graphql_persisted_queries WHERE id = $1")
-        .bind(q.id)
-        .execute(&mut *conn)
-        .await?;
-    Ok(Some(q))
-}
-
-/// Record `graphql.persisted_query_<verb>` in the activity log on `conn`.
+/// Record `graphql.persisted_query_<verb>` in the activity log, in `session`.
 pub async fn record(
     audit: &AuditService,
-    conn: &mut PgConnection,
+    session: &mut Session,
     who: &Accountability,
     verb: &str,
     q: &PersistedQuery,
@@ -196,7 +102,7 @@ pub async fn record(
     .change_set(change_set)
     .ip(who.ip.clone())
     .summary(json!({ "name": q.name, "sha256": q.sha256 }));
-    audit.record(conn, a, None).await.map(|_| ())
+    audit.record(session.conn(), a, None).await.map(|_| ())
 }
 
 #[derive(Debug, Deserialize)]
@@ -267,28 +173,18 @@ impl OpHandler for GraphqlOps {
         };
         match parse(op, payload)? {
             Op::Add(q) => {
-                let stored = match add_in(session.conn(), &q, changed_by(cx.who)).await {
-                    Ok(s) => s,
-                    Err(AddError::Exists(m)) => {
-                        return Err(GateError {
-                            status: 409,
-                            code: "conflict".into(),
-                            message: m,
-                        });
-                    }
-                    Err(AddError::Db(e)) => return Err(db_error(e)),
-                };
-                if cx.change_set.is_some() {
-                    record(
-                        &self.audit,
-                        session.conn(),
-                        cx.who,
-                        "add",
-                        &stored,
-                        cx.change_set,
-                    )
+                let stored = add(session, &q, changed_by(cx.who))
                     .await
-                    .map_err(log)?;
+                    .map_err(db_error)?
+                    .map_err(|message| GateError {
+                        status: 409,
+                        code: "conflict".into(),
+                        message,
+                    })?;
+                if cx.change_set.is_some() {
+                    record(&self.audit, session, cx.who, "add", &stored, cx.change_set)
+                        .await
+                        .map_err(log)?;
                 }
                 Ok(ExtApplied {
                     affected_rows: 1,
@@ -301,7 +197,8 @@ impl OpHandler for GraphqlOps {
                 })
             }
             Op::Drop(name) => {
-                let gone = drop_in(session.conn(), &name)
+                let gone = session
+                    .drop_persisted_query(&name)
                     .await
                     .map_err(db_error)?
                     .ok_or_else(|| GateError {
@@ -310,16 +207,9 @@ impl OpHandler for GraphqlOps {
                         message: format!("no persisted query '{name}'"),
                     })?;
                 if cx.change_set.is_some() {
-                    record(
-                        &self.audit,
-                        session.conn(),
-                        cx.who,
-                        "drop",
-                        &gone,
-                        cx.change_set,
-                    )
-                    .await
-                    .map_err(log)?;
+                    record(&self.audit, session, cx.who, "drop", &gone, cx.change_set)
+                        .await
+                        .map_err(log)?;
                 }
                 Ok(ExtApplied {
                     affected_rows: 1,

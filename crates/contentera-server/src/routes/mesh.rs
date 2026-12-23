@@ -18,7 +18,7 @@ use super::data;
 use crate::{
     error::ApiError,
     extract::{Admin, ApiJson, HumanAdmin},
-    persisted::{self, AddError, NewQuery},
+    persisted::{self, NewQuery},
     settings::changed_by,
     state::AppState,
 };
@@ -32,12 +32,8 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-fn db(e: sqlx::Error) -> ApiError {
-    ApiError::from(contentera_core::Error::from(e))
-}
-
 async fn list(_a: Admin, State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
-    Ok(data(persisted::list(st.schema.pool()).await.map_err(db)?))
+    Ok(data(st.enforcer().main().persisted_queries().await?))
 }
 
 async fn get_one(
@@ -45,7 +41,7 @@ async fn get_one(
     State(st): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    match persisted::find(st.schema.pool(), &name).await.map_err(db)? {
+    match st.enforcer().main().persisted_query(&name).await? {
         Some(q) => Ok(data(q)),
         None => Err(ApiError::not_found(format!("no persisted query '{name}'"))),
     }
@@ -58,18 +54,14 @@ async fn add(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     q.check()
         .map_err(|m| ApiError::http(StatusCode::BAD_REQUEST, "validation_failed", m))?;
-    let mut tx = st.schema.pool().begin().await.map_err(db)?;
-    let stored = match persisted::add_in(&mut tx, &q, changed_by(&who)).await {
-        Ok(s) => s,
-        Err(AddError::Exists(m)) => {
-            return Err(ApiError::http(StatusCode::CONFLICT, "conflict", m));
-        }
-        Err(AddError::Db(e)) => return Err(db(e)),
-    };
-    persisted::record(&st.audit, &mut tx, &who, "add", &stored, None)
+    let mut session = st.enforcer().main().session().await?;
+    let stored = persisted::add(&mut session, &q, changed_by(&who))
+        .await?
+        .map_err(|m| ApiError::http(StatusCode::CONFLICT, "conflict", m))?;
+    persisted::record(&st.audit, &mut session, &who, "add", &stored, None)
         .await
         .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
-    tx.commit().await.map_err(db)?;
+    session.commit().await?;
     Ok((StatusCode::CREATED, data(stored)))
 }
 
@@ -78,13 +70,13 @@ async fn drop_one(
     State(st): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let mut tx = st.schema.pool().begin().await.map_err(db)?;
-    let Some(gone) = persisted::drop_in(&mut tx, &name).await.map_err(db)? else {
+    let mut session = st.enforcer().main().session().await?;
+    let Some(gone) = session.drop_persisted_query(&name).await? else {
         return Err(ApiError::not_found(format!("no persisted query '{name}'")));
     };
-    persisted::record(&st.audit, &mut tx, &who, "drop", &gone, None)
+    persisted::record(&st.audit, &mut session, &who, "drop", &gone, None)
         .await
         .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
-    tx.commit().await.map_err(db)?;
+    session.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

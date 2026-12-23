@@ -336,9 +336,11 @@ async fn resolve_persisted(
         }
         return Ok(raw);
     };
-    let stored = crate::persisted::find(st.schema.pool(), &reference)
-        .await
-        .map_err(|e| ApiError::from(contentera_core::Error::from(e)))?
+    let stored = st
+        .enforcer()
+        .main()
+        .persisted_query(&reference)
+        .await?
         .ok_or_else(|| {
             ApiError::http(
                 StatusCode::BAD_REQUEST,

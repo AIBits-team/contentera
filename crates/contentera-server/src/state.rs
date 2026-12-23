@@ -5,7 +5,7 @@ use std::sync::Arc;
 use contentera_audit::AuditService;
 use contentera_auth::AuthService;
 use contentera_changeset::ChangeSetService;
-use contentera_connect::{FlexRuntime, SchemaService};
+use contentera_connect::{FlexRuntime, PostgresConnector, SchemaService};
 use contentera_graphql::{GraphqlOptions, GraphqlService};
 use contentera_mcp::McpOptions;
 use contentera_soap::SoapService;
@@ -97,7 +97,9 @@ impl AppState {
             None,
             GraphqlOptions::default(),
         );
-        let settings = Arc::new(crate::settings::Settings::new(schema.pool().clone()));
+        let settings = Arc::new(crate::settings::Settings::new(PostgresConnector::new(
+            schema.pool().clone(),
+        )));
         let audit = AuditService::new(schema.pool().clone());
         let changesets = changesets(
             &schema,
