@@ -1,21 +1,18 @@
 //! Registry persistence: loading snapshots and writing registry rows.
 //!
 //! All statements here are fixed strings with bound parameters (no DDL, no
-//! string building). DDL lives in [`crate::ddl`] and is executed by
-//! [`crate::service`].
+//! string building). DDL lives in [`contentera_schema::ddl`] and is executed
+//! by [`super::SchemaService`].
 
 use std::collections::HashMap;
 
 use contentera_core::{Error, Result, Value};
+use contentera_schema::{
+    CollectionDef, CollectionMode, FieldDef, FieldStorage, FieldType, FlexSettings, IndexDef,
+    IndexKey, OnDelete, RelationDef, RelationKind, SchemaSnapshot, WorkflowMode,
+};
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
-
-use crate::{
-    field::{FieldDef, FieldStorage, FieldType},
-    index::{IndexDef, IndexKey},
-    model::{CollectionDef, CollectionMode, FlexSettings, SchemaSnapshot, WorkflowMode},
-    relation::{OnDelete, RelationDef, RelationKind},
-};
 
 /// What `ochna_relations.config` holds (the columns hold the rest).
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -101,14 +98,6 @@ fn collection_from_row(r: &sqlx::postgres::PgRow) -> Result<CollectionDef> {
         relations: Vec::new(),
         indexes: Vec::new(),
     })
-}
-
-/// Cheap poll of the global version counter.
-pub async fn current_version(pool: &PgPool) -> Result<i64> {
-    let v: i64 = sqlx::query_scalar("SELECT version FROM ochna_schema_counter")
-        .fetch_one(pool)
-        .await?;
-    Ok(v)
 }
 
 /// Build a snapshot of the whole registry. Runs in a single REPEATABLE READ

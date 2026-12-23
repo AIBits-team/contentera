@@ -6,11 +6,10 @@
 use std::sync::Arc;
 
 use contentera_auth::{Accountability, Action};
-use contentera_connect::Session;
+use contentera_connect::{SchemaService, Session};
 use contentera_query::{Filter, ReadOp, Record};
 use contentera_schema::{
-    ApplyOptions, CollectionDef, FieldDef, IndexDef, OpClass, RelationDef, SchemaService,
-    SchemaSnapshot, store,
+    ApplyOptions, CollectionDef, FieldDef, IndexDef, OpClass, RelationDef, SchemaSnapshot,
 };
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
@@ -132,7 +131,7 @@ impl Executor<'_> {
         ops: &[ChangeOp],
         mode: Mode,
     ) -> Result<Vec<Outcome>, ChangeSetError> {
-        let mut snapshot = Arc::new(store::load_snapshot_in(session.conn()).await?);
+        let mut snapshot = Arc::new(session.schema().await?);
         let mut out = Vec::with_capacity(ops.len());
         for (seq, op) in ops.iter().enumerate() {
             let mut plan = OpPlan {
@@ -224,7 +223,7 @@ impl Executor<'_> {
                         ));
                     }
                     if schema_changed {
-                        snapshot = Arc::new(store::load_snapshot_in(session.conn()).await?);
+                        snapshot = Arc::new(session.schema().await?);
                     }
                     out.push(Outcome { plan, inverse });
                 }
@@ -735,10 +734,9 @@ impl Executor<'_> {
         };
 
         let change = s.to_change();
-        let report = self
-            .schema
-            .apply_in(
-                session.conn(),
+        let report = session
+            .change_schema(
+                self.schema,
                 &change,
                 ApplyOptions {
                     dry_run: false,

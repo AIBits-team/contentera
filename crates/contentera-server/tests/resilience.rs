@@ -11,8 +11,8 @@ use axum::{
     http::{Method, StatusCode},
 };
 use common::*;
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_flex::FlexConfig;
-use contentera_schema::sync::SyncConfig;
 use serde_json::json;
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;

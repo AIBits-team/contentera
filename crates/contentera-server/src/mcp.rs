@@ -29,12 +29,13 @@ use contentera_auth::{Accountability, Action, AuthService, Budget, CapabilitySco
 use contentera_changeset::{
     ChangeOp, ChangeSet, ChangeSetService, Decision, ListFilter, PlanReport, Proposal, Status,
 };
+use contentera_connect::SchemaService;
 use contentera_mcp::capability::{
     Access, CapabilityRegistry, InvokeRecord, JobRequest, JobState, toolsets,
 };
 use contentera_mcp::{Backend, McpOptions, ReadParams as McpReadParams, Reads, ToolError};
 use contentera_query::Output;
-use contentera_schema::{SchemaService, SchemaSnapshot};
+use contentera_schema::SchemaSnapshot;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use contentera_auth::{Accountability, ApprovalLevel, AuthService, AutonomyLevel, UserStatus};
-use contentera_connect::PostgresConnector;
-use contentera_schema::{OpClass, SchemaService, store};
+use contentera_connect::{PostgresConnector, SchemaService};
+use contentera_schema::OpClass;
 use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -356,7 +356,7 @@ impl ChangeSetService {
         session.limit_statements(30).await?;
         // The base version cannot move during the run.
         session.lock_schema().await?;
-        let base = store::current_version_conn(session.conn()).await?;
+        let base = session.schema_version().await?;
         let outcomes = self
             .executor(who, None, None, is_undo)
             .run(&mut session, ops, Mode::Trial)
@@ -602,7 +602,7 @@ impl ChangeSetService {
             }
         };
         let ops: Vec<ChangeOp> = set.ops.iter().map(|o| o.payload.clone()).collect();
-        let current = store::current_version_conn(session.conn()).await?;
+        let current = session.schema_version().await?;
 
         if current != stored_plan.base_schema_version {
             session.begin_trial().await?;

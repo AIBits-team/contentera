@@ -17,7 +17,6 @@ pub mod error;
 pub mod events;
 pub mod ext_ops;
 pub mod extract;
-pub mod flex;
 pub mod graphql;
 pub mod idempotency;
 pub mod jobs;
@@ -36,11 +35,11 @@ use std::time::Duration;
 
 use axum::Router;
 use contentera_auth::{AuthService, ListenerHandle};
-use contentera_core::{Config, Error, Result};
-use contentera_schema::{
-    SchemaService,
-    sync::{self, SyncConfig, SyncTasks},
+use contentera_connect::{
+    FlexRuntime, SchemaService,
+    schema::sync::{self, SyncConfig, SyncTasks},
 };
+use contentera_core::{Config, Error, Result};
 use sqlx::PgPool;
 
 pub use config::{
@@ -192,7 +191,7 @@ pub struct Node {
     /// This node's enforcement point (tests drive the scheduler through it).
     pub enforcer: enforce::Enforcer,
     state: AppState,
-    flex: Option<std::sync::Arc<flex::FlexRuntime>>,
+    flex: Option<std::sync::Arc<FlexRuntime>>,
     _scheduler: Task,
     _sync: SyncTasks,
     _policy: ListenerHandle,
@@ -335,7 +334,7 @@ impl Node {
         // The flex database is opened only when configured. A node starts
         // even when it is down (flex requests answer 503 until it is back).
         let flex = match &opts.flex {
-            Some(cfg) => Some(flex::FlexRuntime::connect(cfg, &service).await?),
+            Some(cfg) => Some(FlexRuntime::connect(cfg, &service).await?),
             None => None,
         };
         if let Some(flex) = &flex {

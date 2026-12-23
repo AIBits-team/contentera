@@ -127,6 +127,6 @@ mod tests {
     fn lock_key_differs_from_the_other_crates() {
         // contentera-auth uses 'ochnauth', the schema service 'ochnaDL1'.
         assert_ne!(ADVISORY_LOCK_KEY, 0x6f63_686e_6175_7468);
-        assert_ne!(ADVISORY_LOCK_KEY, contentera_schema::service::DDL_LOCK_KEY);
+        assert_ne!(ADVISORY_LOCK_KEY, contentera_connect::schema::DDL_LOCK_KEY);
     }
 }

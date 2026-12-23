@@ -5,8 +5,9 @@
 
 use std::str::FromStr;
 
+use contentera_connect::SchemaService;
 use contentera_query::{Operation, Output, QueryError, Scope, VarContext, execute};
-use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef, SchemaService};
+use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef};
 use serde_json::Value;
 use sqlx::{
     AssertSqlSafe, PgPool,

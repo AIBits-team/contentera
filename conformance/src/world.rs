@@ -8,8 +8,9 @@ use axum::{
     http::{Method, Request},
 };
 use contentera_auth::{AuthConfig, PasswordParams};
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_flex::{FlexConfig, FlexStore};
-use contentera_schema::{SchemaSnapshot, sync::SyncConfig};
+use contentera_schema::SchemaSnapshot;
 use contentera_server::{CorsPolicy, Node, ServerOptions};
 use http_body_util::BodyExt;
 use serde_json::{Value as Json, json};

@@ -10,7 +10,7 @@ use axum::{
     http::{Method, Request, StatusCode},
 };
 use contentera_auth::{AuthConfig, PasswordParams};
-use contentera_schema::sync::SyncConfig;
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_server::{CorsPolicy, Node, ServerOptions};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};

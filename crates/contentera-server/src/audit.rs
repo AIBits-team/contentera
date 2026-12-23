@@ -7,7 +7,8 @@ use contentera_audit::{
     ActivityRecord, Actor, AuditService, RevisionRecord, SCHEMA_COLLECTION, actions,
 };
 use contentera_auth::Accountability;
-use contentera_schema::{ApplyHook, Change, ChangeReport};
+use contentera_connect::ApplyHook;
+use contentera_schema::{Change, ChangeReport};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;

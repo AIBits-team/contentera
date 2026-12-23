@@ -77,9 +77,10 @@ async fn relations_create_constraints_and_survive_a_reload() {
     assert!(a.field("author_id").unwrap().nullable);
     assert_eq!(a.relations[1].junction.as_deref(), Some("j_article__tags"));
     // the registry gives back exactly what was applied
-    let reloaded = contentera_schema::store::load_snapshot(&db.pool)
+    let reloaded = contentera_connect::SchemaService::start(db.pool.clone(), "again")
         .await
-        .unwrap();
+        .unwrap()
+        .snapshot();
     assert_eq!(reloaded.collection("article"), Some(a));
     let json = serde_json::to_value(a).unwrap();
     assert_eq!(json["relations"][0]["on_delete"], "set_null");

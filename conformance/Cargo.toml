@@ -11,6 +11,7 @@ contentera-server = { path = "../crates/contentera-server" }
 contentera-graphql.workspace = true
 contentera-soap.workspace = true
 contentera-query.workspace = true
+contentera-connect.workspace = true
 contentera-schema = { workspace = true }
 contentera-auth.workspace = true
 contentera-db.workspace = true

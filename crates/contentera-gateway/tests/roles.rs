@@ -12,7 +12,7 @@ use std::{
 
 use common::*;
 use contentera_auth::{AuthConfig, PasswordParams};
-use contentera_schema::sync::SyncConfig;
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_server::{Node, ServerOptions, ServiceRole};
 use serde_json::{Value, json};
 use sqlx::{

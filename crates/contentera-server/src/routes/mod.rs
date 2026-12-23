@@ -227,7 +227,7 @@ pub const SCHEMA_VERSION_HEADER: &str = "x-contentera-schema-version";
 /// Before a request is served, make sure this node's schema is not older than
 /// the database's: if the last comparison is older than the lease (a node that
 /// was frozen, or whose listener lost a notification) compare now and reload
-/// if behind ([`contentera_schema::SchemaService::ensure_fresh`]). A request
+/// if behind ([`contentera_connect::SchemaService::ensure_fresh`]). A request
 /// whose `X-Contentera-Schema-Version` is newer than this node's snapshot
 /// compares and reloads at once, whatever the lease says. If the database
 /// cannot be asked the request goes on with the snapshot it has (and fails by

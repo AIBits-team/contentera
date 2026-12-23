@@ -19,11 +19,10 @@
 
 use std::{str::FromStr, time::Instant};
 
+use contentera_connect::SchemaService;
 use contentera_flex::{AttributeSpec, CollectionOptions, FlexStore};
 use contentera_query::{Operation, Scope, VarContext};
-use contentera_schema::{
-    ApplyOptions, Change, CollectionDef, FieldDef, FieldType, SchemaService, SchemaSnapshot,
-};
+use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef, FieldType, SchemaSnapshot};
 use serde_json::{Value, json};
 use sqlx::{
     AssertSqlSafe, PgPool, Row,

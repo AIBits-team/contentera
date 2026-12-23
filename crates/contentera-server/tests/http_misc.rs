@@ -7,7 +7,7 @@ use axum::{
     http::{Method, StatusCode},
 };
 use common::*;
-use contentera_schema::sync::SyncConfig;
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_server::CorsPolicy;
 use serde_json::{Value, json};
 

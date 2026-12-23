@@ -8,7 +8,7 @@ use chrono::{Duration, Utc};
 use contentera_audit::{Actor, AuditError, AuditService, Page, actions, versions::DraftVersion};
 use contentera_connect::{
     Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
-    SavePackage, Saved, VisibleItems, Write,
+    SavePackage, Saved, SchemaService, VisibleItems, Write,
 };
 use contentera_db::idempotency::{self, Begin, Claim, Effect, Keyed, Settings};
 use contentera_flex::{AttributeSpec, CollectionOptions, FlexStore};
@@ -18,7 +18,7 @@ use contentera_query::{
 };
 use contentera_schema::{
     ApplyOptions, Change, CollectionDef, CollectionMode, FieldDef, FieldStorage, FieldType,
-    RelationDef, SchemaService, SchemaSnapshot, WorkflowMode,
+    RelationDef, SchemaSnapshot, WorkflowMode,
 };
 use serde_json::{Value, json};
 use sqlx::{

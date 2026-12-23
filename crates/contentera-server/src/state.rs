@@ -5,12 +5,12 @@ use std::sync::Arc;
 use contentera_audit::AuditService;
 use contentera_auth::AuthService;
 use contentera_changeset::ChangeSetService;
+use contentera_connect::{FlexRuntime, SchemaService};
 use contentera_graphql::{GraphqlOptions, GraphqlService};
 use contentera_mcp::McpOptions;
-use contentera_schema::SchemaService;
 use contentera_soap::SoapService;
 
-use crate::{enforce::Enforcer, flex::FlexRuntime, openapi::OpenApiCache};
+use crate::{enforce::Enforcer, openapi::OpenApiCache};
 
 /// Default of `CONTENTERA_REQUEST_TIMEOUT_SECS`.
 pub const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);

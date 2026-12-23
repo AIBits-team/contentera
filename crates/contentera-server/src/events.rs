@@ -354,7 +354,7 @@ impl Events {
     /// database's on each one.
     pub fn spawn_schema_listener(
         self: &Arc<Self>,
-        schema: contentera_schema::SchemaService,
+        schema: contentera_connect::SchemaService,
     ) -> tokio::task::JoinHandle<()> {
         let events = self.clone();
         tokio::spawn(async move {

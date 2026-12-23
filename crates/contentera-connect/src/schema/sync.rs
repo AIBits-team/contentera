@@ -18,7 +18,7 @@ use sqlx::{PgPool, postgres::PgListener};
 use tokio::{sync::Notify, task::JoinHandle, time};
 use tracing::{debug, error, info, warn};
 
-use crate::service::{NOTIFY_CHANNEL, SchemaService};
+use super::{NOTIFY_CHANNEL, SchemaService};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SyncConfig {

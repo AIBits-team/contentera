@@ -8,11 +8,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
 };
+use contentera_connect::SchemaService;
 use contentera_core::{Error, Value};
 use contentera_schema::{
     ApplyOptions, Change, ChangeReport, CollectionDef, CollectionMode, CollectionPatch, FieldDef,
     FieldPatch, FieldStorage, FieldType, FlexSettings, IndexDef, OnDelete, RelationDef,
-    RelationPatch, SchemaService, SchemaSnapshot, WorkflowMode,
+    RelationPatch, SchemaSnapshot, WorkflowMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
