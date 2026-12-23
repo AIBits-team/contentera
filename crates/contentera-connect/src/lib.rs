@@ -55,6 +55,7 @@ use idempotency::{Claim, MarkError};
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
 pub use config::PersistedQuery;
+pub use contentera_db::PoolSettings;
 pub use jobs::{JobEnd, JobRow, NewJobRow};
 pub use lead::{Duty, Lead};
 pub use log::{ActivityLog, LogError};

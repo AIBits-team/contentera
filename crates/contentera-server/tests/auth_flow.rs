@@ -550,7 +550,7 @@ async fn weak_bootstrap_password_stops_startup() {
         email: "root@example.com".into(),
         password: "short".into(),
     });
-    let r = contentera_server::Node::start_with_pool(
+    let r = contentera_server::Node::start_on(
         db.pool(5).await,
         "n1".into(),
         SyncConfig::default(),

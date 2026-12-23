@@ -232,7 +232,7 @@ impl World {
             opts.flex = Some(FlexConfig::new(flex_url(&url, &name)));
             flex = Some((fpool, name));
         }
-        let node = Node::start_with_pool(pool.clone(), "conf".into(), SyncConfig::default(), opts)
+        let node = Node::start_on(pool.clone(), "conf".into(), SyncConfig::default(), opts)
             .await
             .expect("start the node");
 

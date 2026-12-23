@@ -36,11 +36,10 @@ use std::time::Duration;
 use axum::Router;
 use contentera_auth::{AuthService, ListenerHandle};
 use contentera_connect::{
-    Duty, FlexRuntime, SchemaService,
+    Duty, FlexRuntime, PoolSettings, PostgresConnector, SchemaService,
     schema::sync::{self, SyncConfig, SyncTasks},
 };
 use contentera_core::{Config, Error, Result};
-use sqlx::PgPool;
 
 pub use config::{
     AdminBootstrap, CorsPolicy, McpDatabase, SchedulerOptions, ServerOptions, ServiceRole,
@@ -84,8 +83,8 @@ pub async fn with_shutdown_deadline<T>(
 /// The pool settings of a node: the `mcp` and `agent` roles have their own
 /// size and statement timeout (`CONTENTERA_MCP_DB_*`), every other role the
 /// general ones (`CONTENTERA_DB_*`).
-pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolSettings {
-    let mut s = contentera_db::PoolSettings {
+pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> PoolSettings {
+    let mut s = PoolSettings {
         max_connections: cfg.db_max_connections,
         acquire_timeout: cfg.db_acquire_timeout,
         connect_wait: cfg.db_connect_wait,
@@ -96,20 +95,6 @@ pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolS
         s.statement_timeout = opts.mcp_db.statement_timeout;
     }
     s
-}
-
-/// Run every migration of the main database (registry, audit, auth, change
-/// sets). Idempotent; concurrent nodes are serialised by advisory locks.
-pub async fn migrate(pool: &PgPool) -> Result<()> {
-    contentera_db::run_migrations(pool).await?;
-    contentera_connect::log::migrate(pool).await?;
-    contentera_connect::accounts::migrate(pool)
-        .await
-        .map_err(|e| auth_err(e.into()))?;
-    contentera_connect::change_sets::migrate(pool)
-        .await
-        .map_err(|e| Error::Config(format!("change set migrations: {e}")))?;
-    Ok(())
 }
 
 /// Serve `router` on `listener` until `stop` turns true, then stop accepting
@@ -217,22 +202,22 @@ impl Node {
     pub async fn start(cfg: &Config, opts: ServerOptions) -> Result<Node> {
         let settings = pool_settings(cfg, &opts);
         if !settings.statement_timeout.is_zero() {
-            let boot = contentera_db::connect_with(
+            let boot = PostgresConnector::connect(
                 &cfg.database_url,
-                contentera_db::PoolSettings {
+                PoolSettings {
                     max_connections: 1,
                     statement_timeout: std::time::Duration::ZERO,
                     ..settings
                 },
             )
             .await?;
-            let migrated = migrate(&boot).await;
+            let migrated = boot.migrate().await;
             boot.close().await;
             migrated?;
         }
-        let pool = contentera_db::connect_with(&cfg.database_url, settings).await?;
-        Node::start_with_pool(
-            pool,
+        let db = PostgresConnector::connect(&cfg.database_url, settings).await?;
+        Node::start_on(
+            db,
             cfg.node_id.clone(),
             SyncConfig {
                 debounce: cfg.sync_debounce,
@@ -244,21 +229,22 @@ impl Node {
         .await
     }
 
-    /// Like [`Node::start`] with an existing pool (used by tests).
-    pub async fn start_with_pool(
-        pool: PgPool,
+    /// Like [`Node::start`] on an open database (used by tests).
+    pub async fn start_on(
+        db: impl Into<PostgresConnector>,
         node_id: String,
         sync_cfg: SyncConfig,
         opts: ServerOptions,
     ) -> Result<Node> {
         let role = opts.role;
         let maintenance = role.runs_maintenance();
-        migrate(&pool).await?;
+        let db = db.into();
+        db.migrate().await?;
         let valkey = match &opts.valkey {
             Some(settings) => Some(std::sync::Arc::new(valkey::Valkey::connect(settings)?)),
             None => None,
         };
-        let mut auth = AuthService::init(pool.clone(), opts.auth.clone())
+        let mut auth = AuthService::init(db.clone(), opts.auth.clone())
             .await
             .map_err(auth_err)?;
         // Valkey shares the login throttle, the revoked sessions and the
@@ -327,7 +313,7 @@ impl Node {
             })
         }));
 
-        let mut service = SchemaService::start(pool, node_id)
+        let mut service = SchemaService::start(db.clone(), node_id)
             .await?
             .with_lease(sync_cfg.lease);
         // The flex database is opened only when configured. A node starts
@@ -367,7 +353,7 @@ impl Node {
         {
             Some(settings) => {
                 let engine = contentera_omni::Omni::start(
-                    contentera_connect::PostgresConnector::new(service.pool().clone()),
+                    db.clone(),
                     settings.vault.clone(),
                     settings.config.clone(),
                 )
@@ -596,7 +582,7 @@ impl Node {
     /// The omni worker may finish the pass it is in; every other task is
     /// aborted and awaited, so the connections it held (the `LISTEN`
     /// connections in particular) are back in the pool before it is closed.
-    /// `PgPool::close` waits for every connection, so it is bounded too: a
+    /// Closing waits for every connection, so it is bounded too: a
     /// request still running past the grace period must not keep the process
     /// alive.
     pub async fn shutdown(self, within: Duration) -> ShutdownReport {
@@ -648,10 +634,10 @@ impl Node {
         // Mark the pools closed before anything is aborted: a connection
         // dropped in the middle of a query is then closed, where it would
         // otherwise be pinged, and the ping waits for that query to end.
-        let pool = service.pool().clone();
-        let flex_pool = flex.as_ref().map(|f| f.store().pool().clone());
-        let close_main = pool.close();
-        let close_flex = flex_pool.as_ref().map(|p| p.close());
+        let db = service.db();
+        let flex_store = flex.as_ref().map(|f| f.store().clone());
+        let close_main = db.close();
+        let close_flex = flex_store.as_ref().map(|f| f.close());
         drop((omni_worker, omni, auth));
         let stop_tasks = async {
             tokio::join!(
@@ -677,7 +663,7 @@ impl Node {
         let pools_closed = tokio::time::timeout(left(), close).await.is_ok();
         if !pools_closed {
             tracing::warn!(
-                in_use = (pool.size() as usize).saturating_sub(pool.num_idle()),
+                in_use = db.connections().used,
                 "database connections still in use at the end of the shutdown grace; exiting anyway"
             );
         }

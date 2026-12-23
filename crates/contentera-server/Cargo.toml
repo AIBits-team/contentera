@@ -23,7 +23,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json"] }
 contentera-plugin.workspace = true
 contentera-connect.workspace = true
 contentera-core.workspace = true
-contentera-db.workspace = true
 contentera-schema.workspace = true
 contentera-flex.workspace = true
 contentera-query.workspace = true
@@ -53,6 +52,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+contentera-db.workspace = true
 wat = "1.252"
 base64.workspace = true
 contentera-omni = { workspace = true, features = ["test-support"] }

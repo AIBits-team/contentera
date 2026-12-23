@@ -1,11 +1,11 @@
 //! Our own PostgreSQL behind the contract.
 
-use crate::log::LogError;
 use std::{collections::HashMap, sync::LazyLock, time::Instant};
 
 use crate::idempotency;
 use async_trait::async_trait;
 use contentera_audit::versions::DraftVersion;
+use contentera_db::PoolSettings;
 use contentera_flex::FlexStore;
 use contentera_query::{Output, QueryError};
 use contentera_schema::SchemaSnapshot;
@@ -14,8 +14,8 @@ use tracing::warn;
 use uuid::Uuid;
 
 use crate::{
-    Abilities, Connector, Health, ReadRequest, SaveError, SavePackage, Saved, backend::Backend,
-    hybrid, log::ActivityLog, save, versions,
+    Abilities, Connector, Health, LogError, ReadRequest, SaveError, SavePackage, Saved,
+    backend::Backend, hybrid, log::ActivityLog, save, versions,
 };
 
 type Tx = Transaction<'static, Postgres>;
@@ -37,14 +37,34 @@ impl PostgresConnector {
         PostgresConnector { pool, flex: None }
     }
 
+    /// Connect to the database at `url`.
+    pub async fn connect(url: &str, settings: PoolSettings) -> contentera_core::Result<Self> {
+        Ok(Self::new(contentera_db::connect_with(url, settings).await?))
+    }
+
+    /// Create or upgrade the tables of the CMS itself. Safe to call again
+    /// and from several copies of the server at once.
+    pub async fn migrate(&self) -> contentera_core::Result<()> {
+        contentera_db::run_migrations(&self.pool).await?;
+        crate::log::migrate(&self.pool).await?;
+        crate::accounts::migrate(&self.pool).await?;
+        crate::change_sets::migrate(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Give every connection back. No new one is handed out from the moment
+    /// this is called; the future ends when the last one is back.
+    pub fn close(&self) -> impl Future<Output = ()> + '_ {
+        self.pool.close()
+    }
+
     /// Serve flex and hybrid collections from this store.
     pub fn with_flex(mut self, flex: Option<FlexStore>) -> Self {
         self.flex = flex;
         self
     }
 
-    /// For the parts that do not go through Database Connect yet, and for
-    /// tests that look at the tables.
+    /// For tests that look at the tables.
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
@@ -69,6 +89,12 @@ impl PostgresConnector {
             Some(flex) => hybrid::repair(&self.pool, flex, schema, None).await,
             None => Ok(0),
         }
+    }
+}
+
+impl From<PgPool> for PostgresConnector {
+    fn from(pool: PgPool) -> Self {
+        Self::new(pool)
     }
 }
 

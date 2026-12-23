@@ -123,7 +123,7 @@ fn label(raw: &str) -> String {
 pub async fn metrics(State(st): State<AppState>) -> Response {
     let m = &st.metrics;
     let node = label(st.schema.node_id());
-    let pool = st.schema.pool();
+    let connections = st.schema.db().connections();
     let mut out = String::new();
     line(
         &mut out,
@@ -163,7 +163,7 @@ pub async fn metrics(State(st): State<AppState>) -> Response {
         "gauge",
         "Open connections of this node's PostgreSQL pool.",
         &node,
-        pool.size(),
+        connections.open,
     );
     line(
         &mut out,
@@ -171,7 +171,7 @@ pub async fn metrics(State(st): State<AppState>) -> Response {
         "gauge",
         "Idle connections of this node's PostgreSQL pool.",
         &node,
-        pool.num_idle(),
+        connections.open - connections.used,
     );
     line(
         &mut out,
