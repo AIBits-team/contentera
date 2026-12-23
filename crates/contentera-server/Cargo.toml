@@ -57,6 +57,8 @@ wat = "1.252"
 base64.workspace = true
 contentera-omni = { workspace = true, features = ["test-support"] }
 http-body-util.workspace = true
+tempfile = "3"
+url = "2"
 
 [lints]
 workspace = true

@@ -29,6 +29,8 @@ pub struct Metrics {
     scheduler_passes: AtomicU64,
     /// This node leads the change event relay.
     pub(crate) relay_leader: crate::leader::LeaderFlag,
+    /// This node makes the backups.
+    pub(crate) backup_leader: crate::leader::LeaderFlag,
     /// Requests and capability calls, with their durations.
     pub http: crate::monitor::http::HttpStats,
     items_published: AtomicU64,

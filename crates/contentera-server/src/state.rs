@@ -71,6 +71,8 @@ pub struct AppState {
     pub metrics: Arc<crate::metrics::Metrics>,
     /// Samples, stored logs and alerts of this node (ADR-033).
     pub monitoring: Arc<crate::monitor::MonitoringOptions>,
+    /// Backups of our own databases; `None` when they are not set up.
+    pub backups: Option<Arc<crate::backups::BackupOptions>>,
     /// Runtime settings of the API layer and auth (ADR-030).
     pub settings: Arc<crate::settings::Settings>,
     /// Long jobs (ADR-031).
@@ -128,6 +130,7 @@ impl AppState {
             events: None,
             metrics: Arc::new(crate::metrics::Metrics::default()),
             monitoring: Arc::default(),
+            backups: None,
             jobs,
             closing: Arc::new(tokio::sync::watch::Sender::new(false)),
             trusted_proxies: Arc::from([]),
@@ -156,6 +159,11 @@ impl AppState {
     /// Monitor this node with these options.
     pub fn with_monitoring(mut self, options: crate::monitor::MonitoringOptions) -> Self {
         self.monitoring = Arc::new(options);
+        self
+    }
+
+    pub fn with_backups(mut self, options: Option<crate::backups::BackupOptions>) -> Self {
+        self.backups = options.map(Arc::new);
         self
     }
 

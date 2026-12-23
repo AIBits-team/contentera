@@ -7,6 +7,7 @@
 
 pub mod admin_site;
 pub mod audit;
+pub mod backups;
 pub mod budget;
 pub mod changesets;
 mod client_ip;
@@ -185,6 +186,7 @@ pub struct Node {
     _relay: Task,
     _jobs: Task,
     _monitor: Task,
+    _backups: Task,
     _schema_events: Task,
     _policy_announcements: Option<cluster::PolicyListener>,
     _omni_worker: Option<contentera_omni::WorkerHandle>,
@@ -385,6 +387,7 @@ impl Node {
             )))
             .with_trusted_proxies(&opts.trusted_proxies)
             .with_monitoring(opts.monitoring.clone())
+            .with_backups(opts.backups.clone())
             .with_events(events.clone())
             .with_budgets(match (&valkey, &opts.valkey) {
                 (Some(v), Some(settings)) => {
@@ -515,6 +518,14 @@ impl Node {
             .spawn()
         }));
         let monitor = Task(monitor::spawn(state.clone()));
+        let backups = Task(opts.backups.clone().filter(|_| maintenance).map(|options| {
+            backups::spawn(
+                auth.db().clone(),
+                options,
+                opts.scheduler.leader_retry,
+                state.metrics.backup_leader.clone(),
+            )
+        }));
         let router = routes::router(state.clone(), &opts.cors, opts.body_limit);
         tracing::info!(role = role.as_str(), "node role");
         Ok(Node {
@@ -535,6 +546,7 @@ impl Node {
             _relay: relay,
             _jobs: job_runner,
             _monitor: monitor,
+            _backups: backups,
             _schema_events: schema_events,
             _policy_announcements: policy_announcements,
             _omni_worker: omni_worker,
@@ -602,6 +614,7 @@ impl Node {
             _relay: relay,
             _jobs: job_runner,
             _monitor: monitor,
+            _backups: backups,
             _schema_events: schema_events,
             _policy_announcements: policy_announcements,
             _omni_worker: mut omni_worker,
@@ -613,6 +626,7 @@ impl Node {
             let _ = tokio::time::timeout(left() / 4, v.quit()).await;
         }
         monitor.stop().await;
+        backups.stop().await;
         let _ = tokio::time::timeout(left() / 4, monitor::farewell(&state)).await;
         relay.stop().await;
         // Jobs in flight stop here; their leases run out and another worker

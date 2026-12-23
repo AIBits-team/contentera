@@ -29,6 +29,7 @@ pub mod activity;
 pub mod admin;
 pub mod agents;
 pub mod auth;
+pub mod backups;
 pub mod change_sets;
 pub mod expand;
 pub mod items;
@@ -125,6 +126,7 @@ fn api_routes() -> Router<AppState> {
         .merge(settings::routes())
         .merge(mesh::routes())
         .merge(monitoring::routes())
+        .merge(backups::routes())
         .merge(crate::graphql::routes())
         .merge(soap::routes())
 }

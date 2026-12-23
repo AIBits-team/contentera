@@ -41,6 +41,10 @@ pub(crate) const MIGRATIONS: Migrations = Migrations {
             name: "0005_jobs",
             sql: include_str!("../../migrations/0005_jobs.sql"),
         },
+        Step {
+            name: "0006_backups",
+            sql: include_str!("../../migrations/0006_backups.sql"),
+        },
     ],
 };
 

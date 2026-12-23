@@ -1540,6 +1540,68 @@ fn monitoring_paths(paths: &mut Map<String, Value>) {
     );
 }
 
+/// Backups of the server's own databases (DC13).
+fn backup_paths(paths: &mut Map<String, Value>) {
+    let object = |description: &str| {
+        json!({ "description": description, "content": json_content(json!({
+        "type": "object", "properties": { "data": { "type": "object" } }, "required": ["data"] })) })
+    };
+    let refused = |mut responses: Value| {
+        responses["401"] = error_response("authentication required");
+        responses["403"] = error_response(
+            "an administrator who is a person is required; restoring and deleting need a password sign-in within the last five minutes",
+        );
+        responses
+    };
+    let asked = |id: &str, summary: &str| {
+        let mut responses = json!({
+            "202": object("the run; GET /backups shows how it goes"),
+            "409": error_response("backups are not set up, or the same thing waits already"),
+        });
+        if id != "makeBackup" {
+            responses["404"] = error_response("no such backup");
+        }
+        json!({ "operationId": id, "summary": summary, "tags": ["backups"], "responses": refused(responses) })
+    };
+    let number = |min: i64, max: i64, description: &str| json!({ "type": "integer", "minimum": min, "maximum": max, "description": description });
+    let plan = json!({ "type": "object", "properties": {
+        "every": { "type": "string", "enum": ["hour", "day", "week", "never"] },
+        "hour": number(0, 23, "in UTC"),
+        "weekday": number(1, 7, "1 is Monday"),
+        "keep_days": number(1, 3650, "every backup of this many days is kept"),
+        "keep_months": number(0, 120, "the last backup of a month is kept this many months"),
+        "check_weekly": { "type": "boolean", "description": "restore a backup into a temporary database once a week" },
+    }, "required": ["every", "hour", "weekday", "keep_days", "keep_months", "check_weekly"] });
+    paths.insert(
+        "/backups".into(),
+        json!({
+            "get": { "operationId": "getBackups", "summary": "The plan, the backups and the last runs (administrators who are people)", "tags": ["backups"],
+                "responses": refused(json!({ "200": object("the state") })) },
+            "post": asked("makeBackup", "Make a backup now (administrators who are people)"),
+        }),
+    );
+    paths.insert(
+        "/backups/plan".into(),
+        json!({ "put": { "operationId": "setBackupPlan", "summary": "Change when backups are made and how long they are kept (administrators who are people)", "tags": ["backups"],
+            "requestBody": { "required": true, "content": json_content(plan) },
+            "responses": refused(json!({ "200": object("the plan"), "400": error_response("invalid value") })) } }),
+    );
+    let name =
+        json!([{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }]);
+    paths.insert(
+        "/backups/{name}".into(),
+        json!({ "parameters": name, "delete": asked("deleteBackup", "Delete a backup (administrators who are people)") }),
+    );
+    paths.insert(
+        "/backups/{name}/check".into(),
+        json!({ "parameters": name, "post": asked("checkBackup", "Restore a backup into temporary databases to see that it works (administrators who are people)") }),
+    );
+    paths.insert(
+        "/backups/{name}/restore".into(),
+        json!({ "parameters": name, "post": asked("restoreBackup", "Restore a backup into new databases; the ones in use stay as they are (administrators who are people)") }),
+    );
+}
+
 /// Settings and GraphQL persisted queries (ADR-030).
 fn mesh_paths(paths: &mut Map<String, Value>) {
     let setting = json!({ "type": "object", "properties": {
@@ -1624,6 +1686,7 @@ pub fn build(snapshot: &SchemaSnapshot) -> Value {
     agent_paths(&mut paths);
     mesh_paths(&mut paths);
     monitoring_paths(&mut paths);
+    backup_paths(&mut paths);
     omni_paths(&mut paths);
     paths.insert("/plugins/{name}/invoke".into(), json!({"post":{
         "summary":"Invoke an approved plugin with an administrator session",
