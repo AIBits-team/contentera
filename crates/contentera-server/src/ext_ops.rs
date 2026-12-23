@@ -447,7 +447,7 @@ impl OpHandler for ItemsOps {
                         cx.snapshot.clone(),
                         cx.who,
                         &s.collection,
-                        Target::Id(s.key),
+                        Target::Id(s.key.into()),
                         WorkflowOp::Schedule {
                             publish_at: s.publish_at.clone(),
                             unpublish_at: s.unpublish_at.clone(),

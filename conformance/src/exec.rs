@@ -367,7 +367,9 @@ fn target(t: &BulkTarget) -> Result<Option<Target>, String> {
     Ok(match t {
         BulkTarget::Keys(k) if k.is_empty() => None,
         BulkTarget::Keys(k) => Some(Target::Ids(
-            k.iter().map(|s| uuid(s)).collect::<Result<_, _>>()?,
+            k.iter()
+                .map(|s| uuid(s).map(Into::into))
+                .collect::<Result<_, _>>()?,
         )),
         BulkTarget::Filter(f) => Some(Target::Filter(filter(f)?)),
     })

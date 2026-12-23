@@ -3,9 +3,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use serde_json::{Map, Value as Json};
-use uuid::Uuid;
 
-use crate::filter::Filter;
+use crate::{filter::Filter, key::ItemKey};
 
 /// A record's data: field name -> JSON value.
 pub type Record = Map<String, Json>;
@@ -217,13 +216,13 @@ pub struct DeleteOp {
     pub target: Target,
 }
 
-/// Which rows an update or delete applies to. JSON: `{"id": "<uuid>"}`,
-/// `{"ids": ["<uuid>", ...]}` or `{"filter": {...}}`.
+/// Which rows an update or delete applies to. JSON: `{"id": <key>}`,
+/// `{"ids": [<key>, ...]}` or `{"filter": {...}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
-    Id(Uuid),
-    Ids(Vec<Uuid>),
+    Id(ItemKey),
+    Ids(Vec<ItemKey>),
     Filter(Filter),
 }
 
@@ -334,6 +333,7 @@ pub struct Output {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use uuid::Uuid;
 
     use super::*;
 
@@ -381,12 +381,12 @@ mod tests {
     fn targets_parse() {
         let id = Uuid::new_v4();
         let t: Target = serde_json::from_value(json!({"id": id})).unwrap();
-        assert_eq!(t, Target::Id(id));
+        assert_eq!(t, Target::Id(id.into()));
         let t: Target = serde_json::from_value(json!({"ids": [id]})).unwrap();
-        assert_eq!(t, Target::Ids(vec![id]));
+        assert_eq!(t, Target::Ids(vec![id.into()]));
         let t: Target = serde_json::from_value(json!({"filter": {"a": 1}})).unwrap();
         assert!(matches!(t, Target::Filter(_)));
-        assert!(serde_json::from_value::<Target>(json!({"id": "nope"})).is_err());
+        assert!(serde_json::from_value::<Target>(json!({"id": 1.5})).is_err());
         assert!(serde_json::from_value::<Target>(json!({"where": {}})).is_err());
     }
 

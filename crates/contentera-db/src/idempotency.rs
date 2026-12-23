@@ -497,9 +497,15 @@ async fn mark(conn: &mut PgConnection, claim: &Claim, effect: Effect) -> Result<
 /// request's; the caller must then roll back.
 pub async fn mark_committed(conn: &mut PgConnection) -> Result<(), MarkError> {
     match current() {
-        Some(claim) => mark(conn, &claim, Effect::Committed).await,
+        Some(claim) => mark_committed_for(conn, &claim).await,
         None => Ok(()),
     }
+}
+
+/// [`mark_committed`] for a claim that came with the write instead of the
+/// task that runs it.
+pub async fn mark_committed_for(conn: &mut PgConnection, claim: &Claim) -> Result<(), MarkError> {
+    mark(conn, claim, Effect::Committed).await
 }
 
 /// Before a write that cannot share a transaction with this database (the

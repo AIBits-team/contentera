@@ -379,7 +379,7 @@ async fn generated_schema_validates_the_requests_clients_send() {
         },
         Call::BulkUpdate {
             collection: "thing".into(),
-            target: Some(Target::Ids(vec![id])),
+            target: Some(Target::Ids(vec![id.into()])),
             patch: rec(json!({"ok": false})),
         },
         Call::BulkUpdate {
@@ -603,7 +603,7 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
             &admin,
             &Call::BulkUpdate {
                 collection: "thing".into(),
-                target: Some(Target::Ids(ids.clone())),
+                target: Some(Target::Ids(ids.iter().copied().map(Into::into).collect())),
                 patch: rec(json!({"qty": 100})),
             },
             v,
@@ -684,7 +684,7 @@ async fn every_operation_works_in_both_soap_versions_with_every_field_type() {
                 &admin,
                 &Call::BulkDelete {
                     collection: "thing".into(),
-                    target: Some(Target::Ids(ids[..1].to_vec()))
+                    target: Some(Target::Ids(vec![ids[0].into()]))
                 },
                 v
             )
@@ -1357,7 +1357,7 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             "bulk by keys skips foreign rows",
             Call::BulkUpdate {
                 collection: "article".into(),
-                target: Some(Target::Ids(vec![mine, foil_draft])),
+                target: Some(Target::Ids(vec![mine.into(), foil_draft.into()])),
                 patch: rec(json!({"body": "edited"})),
             },
         )
@@ -1458,7 +1458,12 @@ async fn author_scenario(a: &mut Actor<'_>, foil_draft: Uuid, foil_review: Uuid)
             "bulk delete by keys",
             Call::BulkDelete {
                 collection: "article".into(),
-                target: Some(Target::Ids(vec![mine, ok2, foil_draft, foil_review])),
+                target: Some(Target::Ids(vec![
+                    mine.into(),
+                    ok2.into(),
+                    foil_draft.into(),
+                    foil_review.into()
+                ])),
             }
         )
         .await,
@@ -1780,7 +1785,7 @@ async fn field_restrictions_scope_checks_and_public_access_agree_with_rest() {
         assert_eq!(agree(&env, &s, &moved).await, failed(403, "forbidden"));
         let moved_bulk = Call::BulkUpdate {
             collection: "article".into(),
-            target: Some(Target::Ids(vec![id])),
+            target: Some(Target::Ids(vec![id.into()])),
             patch: rec(json!({"owner": elsewhere})),
         };
         assert_eq!(agree(&env, &s, &moved_bulk).await, failed(403, "forbidden"));

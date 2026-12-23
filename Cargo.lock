@@ -866,6 +866,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "contentera-connect"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "contentera-audit",
+ "contentera-db",
+ "contentera-query",
+ "contentera-schema",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "contentera-core"
 version = "0.0.1"
 dependencies = [
@@ -1089,6 +1105,7 @@ dependencies = [
  "contentera-audit",
  "contentera-auth",
  "contentera-changeset",
+ "contentera-connect",
  "contentera-core",
  "contentera-db",
  "contentera-flex",

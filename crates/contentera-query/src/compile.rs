@@ -25,6 +25,7 @@ use crate::{
     error::{QueryError, Result},
     filter::{Condition, Filter, Op, VarContext},
     ir::*,
+    key::ItemKey,
 };
 
 /// Most bind parameters PostgreSQL accepts in one statement.
@@ -1026,17 +1027,21 @@ impl<'a> Cx<'a> {
     fn target_condition(&self, t: &Target, sql: &mut Sql) -> Result<Option<String>> {
         let id = self.qcol(&self.col("id")?);
         Ok(match t {
-            Target::Id(u) => Some(format!("{id} = {}", sql.bind(Bind::Uuid(*u)))),
+            Target::Id(u) => Some(format!(
+                "{id} = {}",
+                sql.bind(Bind::Uuid(u.require_uuid()?))
+            )),
             Target::Ids(ids) => {
                 if ids.len() > MAX_BATCH {
                     return Err(QueryError::LimitExceeded(format!(
                         "at most {MAX_BATCH} ids are allowed"
                     )));
                 }
-                Some(format!(
-                    "{id} = ANY({})",
-                    sql.bind(Bind::UuidArray(ids.clone()))
-                ))
+                let ids = ids
+                    .iter()
+                    .map(ItemKey::require_uuid)
+                    .collect::<Result<_>>()?;
+                Some(format!("{id} = ANY({})", sql.bind(Bind::UuidArray(ids))))
             }
             Target::Filter(f) => {
                 if f.is_empty() {

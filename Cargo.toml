@@ -6,6 +6,7 @@ members = [
     "crates/contentera-schema",
     "crates/contentera-server",
     "crates/contentera-query",
+    "crates/contentera-connect",
     "crates/contentera-auth",
     "crates/contentera-graphql",
     "crates/contentera-soap",
@@ -36,6 +37,7 @@ contentera-core = { path = "crates/contentera-core" }
 contentera-db = { path = "crates/contentera-db" }
 contentera-schema = { path = "crates/contentera-schema" }
 contentera-flex = { path = "crates/contentera-flex" }
+contentera-connect = { path = "crates/contentera-connect" }
 contentera-query = { path = "crates/contentera-query" }
 contentera-auth = { path = "crates/contentera-auth" }
 contentera-graphql = { path = "crates/contentera-graphql" }
