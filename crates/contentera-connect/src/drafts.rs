@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use chrono::DateTime;
-use contentera_audit::{actions, versions};
+use contentera_audit::actions;
 use contentera_query::{ItemKey, Operation, QueryError, Record, Scope, Target};
 use contentera_schema::{
     CollectionDef,
@@ -27,6 +27,7 @@ use crate::{
     SaveError, Saved,
     activity::SYSTEM_FIELDS,
     save::{Entry, Run, overlay, touched, uuids_of},
+    versions,
 };
 
 type Result<T> = std::result::Result<T, SaveError>;

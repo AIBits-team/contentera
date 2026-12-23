@@ -58,7 +58,7 @@ async fn add(
     let stored = persisted::add(&mut session, &q, changed_by(&who))
         .await?
         .map_err(|m| ApiError::http(StatusCode::CONFLICT, "conflict", m))?;
-    persisted::record(&st.audit, &mut session, &who, "add", &stored, None)
+    persisted::record(&mut session, &who, "add", &stored, None)
         .await
         .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
     session.commit().await?;
@@ -74,7 +74,7 @@ async fn drop_one(
     let Some(gone) = session.drop_persisted_query(&name).await? else {
         return Err(ApiError::not_found(format!("no persisted query '{name}'")));
     };
-    persisted::record(&st.audit, &mut session, &who, "drop", &gone, None)
+    persisted::record(&mut session, &who, "drop", &gone, None)
         .await
         .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
     session.commit().await?;

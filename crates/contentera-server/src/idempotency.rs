@@ -10,10 +10,10 @@
 //! content type and the body.
 //!
 //! Exactly once across crashes: every write path marks the claim inside its
-//! own transaction ([`mark_committed`]), so "this key's write committed" is
-//! known exactly; a retry may take over a claim whose holder vanished only
-//! when nothing of it committed, and the old holder can then no longer
-//! commit (the marker checks the claim's token).
+//! own transaction (the claim travels with the write), so "this key's write
+//! committed" is known exactly; a retry may take over a claim whose holder
+//! vanished only when nothing of it committed, and the old holder can then no
+//! longer commit (the marker checks the claim's token).
 
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ use axum::{
 use contentera_auth::Accountability;
 use contentera_core::{Error, Result};
 use contentera_db::idempotency::{
-    self as store, Begin, Effect, Finished, Keyed, MarkError, Outcome, Settings, Stored,
+    self as store, Begin, Effect, Finished, Keyed, Outcome, Settings, Stored,
 };
 use serde_json::{Value, json};
 
@@ -442,26 +442,6 @@ pub fn superseded() -> ApiError {
         "idempotency_key_in_use",
         "this request's Idempotency-Key was taken over by a retry; it was not applied",
     )
-}
-
-fn mark_error(e: MarkError) -> ApiError {
-    match e {
-        MarkError::Superseded => superseded(),
-        MarkError::Database(e) => ApiError::Query(contentera_query::QueryError::from(e)),
-    }
-}
-
-/// Inside a write's transaction: the keyed request's write commits with it.
-pub async fn mark_committed(conn: &mut sqlx::PgConnection) -> std::result::Result<(), ApiError> {
-    store::mark_committed(conn).await.map_err(mark_error)
-}
-
-/// [`mark_committed`] for the schema layer's error type.
-pub async fn mark_committed_core(conn: &mut sqlx::PgConnection) -> Result<()> {
-    store::mark_committed(conn).await.map_err(|e| match e {
-        MarkError::Superseded => Error::Conflict(e.to_string()),
-        MarkError::Database(d) => Error::from(d),
-    })
 }
 
 /// Delete expired records, at most [`PURGE_ROUNDS`] batches per call.

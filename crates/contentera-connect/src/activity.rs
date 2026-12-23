@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use contentera_audit::{ActivityRecord, Actor, AuditService, RevisionRecord, actions, delta, pick};
+use contentera_audit::{ActivityRecord, Actor, RevisionRecord, actions, delta, pick};
 use contentera_query::Record;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::SaveError;
+use crate::{SaveError, log};
 
 /// Columns the server sets itself; a delta leaves them out.
 pub const SYSTEM_FIELDS: [&str; 3] = ["id", "created_at", "updated_at"];
@@ -38,7 +38,6 @@ pub struct ActivityNote {
 /// Append one activity and one revision for each of `keys` on `conn`. `full`
 /// holds every column of the written rows by key (empty for deletes).
 pub async fn record(
-    audit: &AuditService,
     conn: &mut PgConnection,
     note: &ActivityNote,
     keys: Vec<String>,
@@ -51,7 +50,7 @@ pub async fn record(
     let mut previous = if created || deleted {
         HashMap::new()
     } else {
-        audit.latest_data(conn, &note.collection, &keys).await?
+        log::latest_data(conn, &note.collection, &keys).await?
     };
     for (k, row) in &note.before {
         previous.insert(k.clone(), row.clone());
@@ -104,6 +103,6 @@ pub async fn record(
         };
         entries.push((activity, Some(revision)));
     }
-    audit.record_batch(conn, entries).await?;
+    log::record_batch(conn, entries).await?;
     Ok(())
 }

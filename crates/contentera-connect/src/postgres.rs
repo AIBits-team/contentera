@@ -3,10 +3,7 @@
 use std::{collections::HashMap, sync::LazyLock, time::Instant};
 
 use async_trait::async_trait;
-use contentera_audit::{
-    AuditError, AuditService,
-    versions::{self, DraftVersion},
-};
+use contentera_audit::{AuditError, versions::DraftVersion};
 use contentera_db::idempotency;
 use contentera_flex::FlexStore;
 use contentera_query::{Output, QueryError};
@@ -17,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     Abilities, Connector, Health, ReadRequest, SaveError, SavePackage, Saved, backend::Backend,
-    hybrid, save,
+    hybrid, log::ActivityLog, save, versions,
 };
 
 type Tx = Transaction<'static, Postgres>;
@@ -27,17 +24,16 @@ type Tx = Transaction<'static, Postgres>;
 #[derive(Clone)]
 pub struct PostgresConnector {
     pub(crate) pool: PgPool,
-    pub(crate) audit: AuditService,
     pub(crate) flex: Option<FlexStore>,
 }
 
 impl PostgresConnector {
+    pub fn log(&self) -> ActivityLog {
+        ActivityLog::new(self.pool.clone())
+    }
+
     pub fn new(pool: PgPool) -> Self {
-        PostgresConnector {
-            audit: AuditService::new(pool.clone()),
-            pool,
-            flex: None,
-        }
+        PostgresConnector { pool, flex: None }
     }
 
     /// Serve flex and hybrid collections from this store.
@@ -155,7 +151,7 @@ impl PostgresConnector {
             _ => None,
         };
         let on = log.as_mut().unwrap_or(&mut tx);
-        save::record(&self.audit, on, p.claim.as_ref(), entries).await?;
+        save::record(on, p.claim.as_ref(), entries).await?;
         Ok((tx, log, saved))
     }
 }

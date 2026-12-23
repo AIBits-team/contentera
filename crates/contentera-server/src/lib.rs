@@ -102,10 +102,7 @@ pub fn pool_settings(cfg: &Config, opts: &ServerOptions) -> contentera_db::PoolS
 /// sets). Idempotent; concurrent nodes are serialised by advisory locks.
 pub async fn migrate(pool: &PgPool) -> Result<()> {
     contentera_db::run_migrations(pool).await?;
-    contentera_audit::migrate(pool).await.map_err(|e| match e {
-        contentera_audit::AuditError::Database(e) => Error::Database(e),
-        other => Error::Config(other.to_string()),
-    })?;
+    contentera_connect::log::migrate(pool).await?;
     contentera_connect::accounts::migrate(pool)
         .await
         .map_err(|e| auth_err(e.into()))?;

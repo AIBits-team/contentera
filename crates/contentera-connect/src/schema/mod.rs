@@ -33,8 +33,11 @@ use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use tracing::{debug, info, warn};
 
 pub mod flex;
+mod note;
 pub(crate) mod store;
 pub mod sync;
+
+pub use note::SchemaNote;
 
 /// Postgres NOTIFY channel used to announce new schema versions.
 pub const NOTIFY_CHANNEL: &str = "ochna_schema";
@@ -89,28 +92,6 @@ pub trait FlexHook: Send + Sync {
     /// in a [`Session`](crate::Session), which therefore refuses such changes. The default does nothing.
     fn settle<'a>(&'a self, _change: &'a Change, _committed: bool) -> HookFuture<'a> {
         Box::pin(async { Ok(()) })
-    }
-}
-
-/// Code that must run inside the transaction of an applied schema change,
-/// after the DDL and registry writes and before the commit (the server records
-/// the change in the activity log this way). An error rolls the whole change
-/// back. Not called for dry runs, unconfirmed or no-op changes.
-pub trait ApplyHook: Sync {
-    fn after_apply<'a>(
-        &'a self,
-        tx: &'a mut PgConnection,
-        change: &'a Change,
-        report: &'a ChangeReport,
-    ) -> impl std::future::Future<Output = Result<()>> + Send + 'a;
-}
-
-/// The hook that does nothing ([`SchemaService::apply`]).
-pub struct NoHook;
-
-impl ApplyHook for NoHook {
-    async fn after_apply(&self, _: &mut PgConnection, _: &Change, _: &ChangeReport) -> Result<()> {
-        Ok(())
     }
 }
 
@@ -288,19 +269,29 @@ impl SchemaService {
 
     /// Plan and (unless dry-run / unconfirmed) apply a change.
     pub async fn apply(&self, change: Change, opts: ApplyOptions) -> Result<ChangeReport> {
-        self.apply_with(change, opts, &NoHook).await
+        self.run(change, opts, None).await
     }
 
-    /// [`Self::apply`], running `hook` inside the change's transaction once
-    /// the change is applied (and only then).
-    pub async fn apply_with<H: ApplyHook>(
+    /// [`Self::apply`], recorded in the activity log.
+    pub async fn apply_with(
         &self,
         change: Change,
         opts: ApplyOptions,
-        hook: &H,
+        note: &SchemaNote,
+    ) -> Result<ChangeReport> {
+        self.run(change, opts, Some(note)).await
+    }
+
+    /// `note` is recorded inside the change's transaction, once the change is
+    /// applied (and only then).
+    async fn run(
+        &self,
+        change: Change,
+        opts: ApplyOptions,
+        note: Option<&SchemaNote>,
     ) -> Result<ChangeReport> {
         if change.builds_index() && !opts.dry_run {
-            return self.apply_building_index(change, opts, hook).await;
+            return self.apply_building_index(change, opts, note).await;
         }
         let mut conn = self.pool.acquire().await?;
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
@@ -309,7 +300,8 @@ impl SchemaService {
             .await;
         if let Ok(report) = &result
             && report.applied
-            && let Err(e) = hook.after_apply(&mut tx, &change, report).await
+            && let Some(note) = note
+            && let Err(e) = note.record(&mut tx, &change, report).await
         {
             result = Err(e);
         }
@@ -386,11 +378,11 @@ impl SchemaService {
     /// 4. apply the change in a registry transaction as usual, skipping the
     ///    built index; if that fails, the index is dropped again;
     /// 5. release the session lock.
-    async fn apply_building_index<H: ApplyHook>(
+    async fn apply_building_index(
         &self,
         change: Change,
         opts: ApplyOptions,
-        hook: &H,
+        note: Option<&SchemaNote>,
     ) -> Result<ChangeReport> {
         let mut conn = self.pool.acquire().await?;
         lock_session(&mut conn).await?;
@@ -400,7 +392,7 @@ impl SchemaService {
             .execute(&mut *conn)
             .await
         {
-            Ok(_) => self.build_and_apply(&mut conn, &change, opts, hook).await,
+            Ok(_) => self.build_and_apply(&mut conn, &change, opts, note).await,
             Err(e) => Err(e.into()),
         };
         let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
@@ -432,12 +424,12 @@ impl SchemaService {
         Ok(report)
     }
 
-    async fn build_and_apply<H: ApplyHook>(
+    async fn build_and_apply(
         &self,
         conn: &mut PgConnection,
         change: &Change,
         opts: ApplyOptions,
-        hook: &H,
+        note: Option<&SchemaNote>,
     ) -> Result<ChangeReport> {
         // 2. plan under the lock
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
@@ -496,7 +488,8 @@ impl SchemaService {
         let mut result = self.apply_in_tx(&mut tx, change, opts, true, true).await;
         if let Ok(report) = &result
             && report.applied
-            && let Err(e) = hook.after_apply(&mut tx, change, report).await
+            && let Some(note) = note
+            && let Err(e) = note.record(&mut tx, change, report).await
         {
             result = Err(e);
         }

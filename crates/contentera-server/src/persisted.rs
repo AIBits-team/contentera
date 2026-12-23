@@ -4,12 +4,12 @@
 //! "persisted_query.add" | "persisted_query.drop", "payload": {...}}`).
 
 use async_trait::async_trait;
-use contentera_audit::{ActivityRecord, Actor, AuditService};
+use contentera_audit::{ActivityRecord, Actor};
 use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
-use contentera_connect::{PersistedQuery, Session};
+use contentera_connect::{PersistedQuery, SaveError, Session};
 use contentera_query::QueryError;
 use contentera_schema::OpClass;
 use serde::{Deserialize, Serialize};
@@ -87,19 +87,18 @@ pub async fn add(
 
 /// Record `graphql.persisted_query_<verb>` in the activity log, in `session`.
 pub async fn record(
-    audit: &AuditService,
     session: &mut Session,
     who: &Accountability,
     verb: &str,
     q: &PersistedQuery,
     change_set: Option<Uuid>,
-) -> Result<(), contentera_audit::AuditError> {
+) -> Result<(), SaveError> {
     let a = ActivityRecord::new(Actor::from(who), format!("graphql.persisted_query_{verb}"))
         .item("$graphql_persisted_queries", &q.name)
         .change_set(change_set)
         .ip(who.ip.clone())
         .summary(json!({ "name": q.name, "sha256": q.sha256 }));
-    audit.record(session.conn(), a, None).await.map(|_| ())
+    session.record(None, a).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -132,9 +131,7 @@ fn parse(op: &str, payload: &Value) -> Result<Op, GateError> {
 }
 
 /// The `graphql` extension domain.
-pub struct GraphqlOps {
-    pub audit: AuditService,
-}
+pub struct GraphqlOps;
 
 #[async_trait]
 impl OpHandler for GraphqlOps {
@@ -163,7 +160,7 @@ impl OpHandler for GraphqlOps {
         op: &str,
         payload: &Value,
     ) -> Result<ExtApplied, GateError> {
-        let log = |e: contentera_audit::AuditError| GateError {
+        let log = |e: SaveError| GateError {
             status: 500,
             code: "internal_error".into(),
             message: format!("activity log: {e}"),
@@ -179,7 +176,7 @@ impl OpHandler for GraphqlOps {
                         message,
                     })?;
                 if cx.change_set.is_some() {
-                    record(&self.audit, session, cx.who, "add", &stored, cx.change_set)
+                    record(session, cx.who, "add", &stored, cx.change_set)
                         .await
                         .map_err(log)?;
                 }
@@ -204,7 +201,7 @@ impl OpHandler for GraphqlOps {
                         message: format!("no persisted query '{name}'"),
                     })?;
                 if cx.change_set.is_some() {
-                    record(&self.audit, session, cx.who, "drop", &gone, cx.change_set)
+                    record(session, cx.who, "drop", &gone, cx.change_set)
                         .await
                         .map_err(log)?;
                 }

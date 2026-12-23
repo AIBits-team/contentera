@@ -5,7 +5,7 @@ use std::{collections::HashMap, str::FromStr, sync::Arc};
 
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
-use contentera_audit::{Actor, AuditError, AuditService, Page, actions, versions::DraftVersion};
+use contentera_audit::{Actor, AuditError, Page, actions, versions::DraftVersion};
 use contentera_connect::{
     Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
     SavePackage, Saved, SchemaService, VisibleItems, Write,
@@ -67,7 +67,7 @@ impl Db {
             .unwrap_or_else(|e| panic!("cannot connect to test PostgreSQL at {url}: {e}"));
         let (name, pool) = database(&admin, &base).await;
         contentera_db::run_migrations(&pool).await.unwrap();
-        contentera_audit::migrate(&pool).await.unwrap();
+        contentera_connect::log::migrate(&pool).await.unwrap();
         let schema = SchemaService::start(pool.clone(), "test-node")
             .await
             .unwrap();
@@ -154,7 +154,7 @@ impl Db {
 
     async fn history(&self, collection: &str, key: &str) -> Vec<contentera_audit::Revision> {
         let page = Page::default();
-        let audit = AuditService::new(self.pool.clone());
+        let audit = contentera_connect::ActivityLog::new(self.pool.clone());
         audit.list_revisions(collection, key, page).await.unwrap().0
     }
 
