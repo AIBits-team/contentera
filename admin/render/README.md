@@ -24,6 +24,17 @@ An address of your own can be added later. Create the CNAME record that the tab 
 - When Cloudflare refuses a key, the tab asks for a new one and then sends the version again. The website stays online meanwhile.
 - **Remove this connection** deletes the key here. The project stays in Cloudflare.
 
+## Netlify
+
+**Connect → Netlify** has the same steps and keeps its keys in the same file. The differences:
+
+- A Netlify personal access token cannot be limited, so it opens the whole account of its owner.
+- Names are shared by everyone on Netlify. A name that is taken is refused, and another one can be chosen.
+- Each new version uses credits of the Netlify plan (15 of 300 a month on the free plan, December 2026). A version that Netlify still has is restored instead of uploaded again.
+- Netlify accepts 3 versions a minute and 100 a day.
+- `www.example.org` and `example.org` belong together, so the tab shows a record for each. Netlify forwards the second one.
+- The files are sent with the Netlify API. No extra tool is needed.
+
 ## Optional direct deployment
 
 On the trusted Docker host, set CONTENTERA_HOSTING_DIR to an absolute path outside the checkout. Create a writable sites directory and private tokens directory inside it. The delivery process uses UID 1000. Restrict access to the operator and delivery process. Create targets.json with only the destinations needed, using real CMS site IDs and dedicated domains.

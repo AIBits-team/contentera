@@ -5,6 +5,7 @@
     { key: 'page', type: 'edit' },
     { key: 'account_settings', type: 'read' }
   ]);
+  export type Provider = keyof typeof services;
   const services = {
     pages: {
       label: 'Cloudflare',
@@ -18,6 +19,15 @@
       naming: 'If the name is taken, Cloudflare adds a few letters. You see the final address before you publish.',
       domain:
         'Start with www or another word. An address without it, such as example.com, only works when Cloudflare manages the domain.'
+    },
+    netlify: {
+      label: 'Netlify',
+      suffix: '.netlify.app',
+      keys: 'https://app.netlify.com/user/applications#personal-access-tokens',
+      create: 'Sign in and choose New access token. Give it a name, choose when it ends, then Generate token.',
+      rights: 'Netlify keys cannot be limited, so this key opens your whole Netlify account.',
+      naming: credits,
+      domain: 'Visitors can open it with and without www.'
     }
   };
 </script>
@@ -28,9 +38,10 @@
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
   import Icon from '../components/Icon.svelte';
-  import { cleanAddress, projectFor, type Account, type Managed, type Target } from './publishing';
+  import { cleanAddress, credits, projectFor, type Account, type Managed, type Target } from './publishing';
 
   let {
+    provider,
     name,
     target,
     address,
@@ -42,6 +53,7 @@
     back,
     close
   }: {
+    provider: Provider;
     name: string;
     /** The connected place, or null to connect a new one. */
     target: Target | null;
@@ -57,8 +69,7 @@
     close: () => void;
   } = $props();
 
-  const provider = 'pages';
-  const service = services[provider];
+  const service = $derived(services[provider]);
   let key = $state(''),
     accounts = $state.raw<Account[]>([]),
     account = $state(''),
@@ -201,7 +212,9 @@
       {#if target.address?.live}
         <p class={okClass}><Icon name="check-circle" size={22} />{target.address.domain} works.</p>
       {:else if target.address}
-        <p class="m-0">Add this record where you bought the address.</p>
+        <p class="m-0">
+          Add {target.address.records.length > 1 ? 'these records' : 'this record'} where you bought the address.
+        </p>
         <table class="w-full border-collapse text-sm">
           <thead><tr><th class={cellClass} scope="col">Type</th><th class={cellClass} scope="col">Name</th><th class={cellClass} scope="col">Value</th></tr></thead>
           <tbody>

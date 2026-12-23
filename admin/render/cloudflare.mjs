@@ -3,6 +3,7 @@ import { check } from './hosting.mjs';
 
 const api = 'https://api.cloudflare.com/client/v4';
 export const label = 'Cloudflare';
+export const accountId = /^[a-f0-9]{32}$/;
 
 /** Answers with the result, or null for something that does not exist. */
 async function call(request, key, path, method = 'GET', body) {

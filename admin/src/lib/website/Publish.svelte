@@ -16,6 +16,7 @@
   import {
     addressOf,
     changes,
+    credits,
     delivery,
     dropWidgets,
     findProblems,
@@ -143,6 +144,7 @@
 
   function providerName(provider: string) {
     if (provider === 'pages') return 'Cloudflare Pages';
+    if (provider === 'netlify') return 'Netlify';
     if (provider === 'workers') return 'Cloudflare';
     return ['vps', 'remote'].includes(provider) ? 'Your own server' : 'Your web address';
   }
@@ -547,6 +549,7 @@
         </Alert>
       {/if}
       {#if target}{@render refusedKey()}{/if}
+      {#if target?.provider === 'netlify'}<p class="m-0 text-sm text-muted">{credits}</p>{/if}
       {#if lists && !target}
         <label class="flex gap-3 text-control text-fg">
           <input class="size-5 flex-none" type="checkbox" bind:checked={keepLists} />
@@ -669,7 +672,7 @@
           <section class="flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:order-3 @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start" aria-label="Other places">
             <h2 class="m-0 text-lg">Other places</h2>
             <div class={rowClass}>
-              <div class={growClass}><b class="font-label">A public website</b><p class="m-0 text-sm text-muted">Cloudflare Pages or your own server.</p></div>
+              <div class={growClass}><b class="font-label">A public website</b><p class="m-0 text-sm text-muted">Cloudflare Pages, Netlify or your own server.</p></div>
               <button class="self-center" disabled={busy} onclick={() => open('pages')}>Connect</button>
             </div>
             <div class={rowClass}>

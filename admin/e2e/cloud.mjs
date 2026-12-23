@@ -16,8 +16,8 @@ export function cloudStandIn(status, action, options) {
     status.targets = [
       {
         name: 'cloud-one',
-        provider: 'pages',
-        domain: free,
+        provider: options.provider,
+        domain: options.provider === 'pages' ? free : options.project + '.netlify.app',
         owner: options.owner,
         refused: false,
         revision: 'one',
@@ -40,7 +40,7 @@ export function cloudStandIn(status, action, options) {
   return status;
 }
 
-/** Connects Cloudflare Pages in the Publish view, adds an address, then removes it all again. */
+/** Connects Cloudflare Pages in the Publish view, adds an address, removes it all again, then connects Netlify. */
 export async function cloudFlow(page, shot) {
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
   const dialog = page.getByRole('dialog');
@@ -83,7 +83,32 @@ export async function cloudFlow(page, shot) {
   await dialog.getByText('Works.').waitFor();
   await checkAccessibility(page);
   await shot('pbCloudSettings');
+  // From the list of places, a removed one leaves this computer selected.
+  await page.keyboard.press('Escape');
+  await click('Change');
+  await click('Settings');
   await click('Remove this connection');
   await click('Remove connection');
+  await click('Use this computer');
+  await where.getByText('This computer').waitFor();
+  // Netlify has the same steps, and says what a version costs before it is published.
+  await click('Connect');
+  await dialog.getByRole('radio', { name: /^Netlify/ }).check();
+  await click('Connect Netlify');
+  await dialog.getByText('opens your whole Netlify account').waitFor();
+  await dialog.getByLabel('Key').fill('a-key-of-the-owner');
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await dialog.getByText('https://my-website.netlify.app').waitFor();
+  await dialog.getByText('uses 15 Netlify credits').waitFor();
+  await checkAccessibility(page);
+  await shot('pbNetlifyName');
+  await click('Use this address');
+  await where.getByText('my-website.netlify.app').waitFor();
+  await where.getByText('uses 15 Netlify credits').waitFor();
+  await click('Change');
+  await click('Settings');
+  await click('Remove this connection');
+  await click('Remove connection');
+  await click('Use this computer');
   await where.getByText('This computer').waitFor();
 }
