@@ -2,6 +2,7 @@
   import { faceStyle } from './typography';
   import Widget from './Widget.svelte';
   import { legacy, nav, defaults, contrast, grows, type Theme } from './catalog';
+  import Freeform from './Freeform.svelte';
   import { rows, balance, regions, type Cell } from './grid';
   import { modern, band, joined, palette, paint } from './look';
   import { fontStack, webfonts } from './catalog';
@@ -34,7 +35,8 @@
     fragment = false,
     play,
     toolbar,
-    append
+    append,
+    freeform
   }: {
     theme?: Theme;
     page: WebPage;
@@ -61,6 +63,8 @@
     toolbar?: Snippet;
     /** Shown where a new row would land: at the end of the content, above the footer. */
     append?: Snippet;
+    /** The editor's handles for a freeform row, by the number of its layout row. */
+    freeform?: Snippet<[number]>;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
     let data = props;
@@ -269,6 +273,177 @@
               </button>{/if}{/each}
         </nav>{/if}
     </div>{/if}
+  {#snippet element(cell: Cell, i: number)}
+    {@const b = page.blocks[i]}
+    <section
+      data-node={b.nodeId}
+      data-motion={live && b.motions ? JSON.stringify(b.motions) : undefined}
+      data-show={live && b.show ? JSON.stringify(b.show) : undefined}
+      data-enter={live && waiting(b) ? '' : undefined}
+      use:perform={b}
+      id={href && (fresh || guided) ? b.nodeId : undefined}
+      class:tinted={fresh && !!b.settings?.override}
+      class:active={active === i}
+      use:zone={{ cell, at: i, key: 'b' + i }}
+      class:before={over === 'b' + i}
+      class:after={over === 'afterb' + i}
+      style:--desktop-width={b.responsive?.Desktop?.width
+        ? b.responsive.Desktop.width + '%'
+        : undefined}
+      style:--desktop-padding={b.responsive?.Desktop?.padding?.map((n) => n + 'px').join(' ')}
+      style:--phone-width={b.responsive?.Phone?.width ? b.responsive.Phone.width + '%' : undefined}
+      style:--phone-padding={b.responsive?.Phone?.padding?.map((n) => n + 'px').join(' ')}
+      style:--tablet-width={b.responsive?.Tablet?.width ? b.responsive.Tablet.width + '%' : undefined}
+      style:--tablet-padding={b.responsive?.Tablet?.padding?.map((n) => n + 'px').join(' ')}
+      class:styled={!!b.responsive}
+      style:--desktop-space={b.responsive?.Desktop?.space !== undefined
+        ? b.responsive.Desktop.space + 'px'
+        : undefined}
+      style:--desktop-align={b.responsive?.Desktop?.align}
+      style:--desktop-size={b.responsive?.Desktop?.size !== undefined
+        ? b.responsive.Desktop.size + 'px'
+        : undefined}
+      style:--desktop-ink={b.responsive?.Desktop?.ink}
+      style:--tablet-space={b.responsive?.Tablet?.space !== undefined
+        ? b.responsive.Tablet.space + 'px'
+        : undefined}
+      style:--tablet-align={b.responsive?.Tablet?.align}
+      style:--tablet-size={b.responsive?.Tablet?.size !== undefined
+        ? b.responsive.Tablet.size + 'px'
+        : undefined}
+      style:--tablet-ink={b.responsive?.Tablet?.ink}
+      style:--phone-space={b.responsive?.Phone?.space !== undefined
+        ? b.responsive.Phone.space + 'px'
+        : undefined}
+      style:--phone-align={b.responsive?.Phone?.align}
+      style:--phone-size={b.responsive?.Phone?.size !== undefined
+        ? b.responsive.Phone.size + 'px'
+        : undefined}
+      style:--phone-ink={b.responsive?.Phone?.ink}
+      class:hero={b.kind === 'Hero'}
+      class:reverse={hero(b) === 'reverse'}
+      class:center={hero(b) === 'center'}
+      class:poster={hero(b) === 'cover'}
+      style={surface(b)}
+      style:--focus={(b.settings?.focus ?? 50) + '%'}
+      style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
+    >
+      {#if active === i && toolbar}{@render toolbar()}{/if}
+      <div class="inside" class:compact={b.kind === 'Image'}>
+        {#if select}<button
+            class="selector"
+            draggable="true"
+            ondragstart={(e) => start?.(e, i)}
+            onclick={() => select?.(i)}
+          >
+            {b.kind} · {i + 1}
+          </button>{/if}
+        {#if !legacy.includes(b.kind)}
+          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} />
+          {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
+        {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
+          <Buttons block={b} {page} {href} {follow} {editLink} />
+        {:else if b.kind === 'Button'}
+          {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
+              class="cta"
+              onclick={() => select?.(i)}
+            >
+              Choose an action
+            </button>{/if}
+        {:else if b.kind !== 'Image'}
+          {#if update}
+            <div
+              role="textbox"
+              aria-label={'Heading ' + (i + 1)}
+              tabindex="0"
+              class="heading"
+              style={faceStyle(b.typography?.heading)}
+              contenteditable="plaintext-only"
+              onfocus={() => select?.(i)}
+              use:edit={{ i, key: 'heading', value: b.heading }}
+            ></div>
+            {#if b.kind !== 'Heading'}<div
+                role="textbox"
+                aria-label={'Description ' + (i + 1)}
+                tabindex="0"
+                class="copy"
+                style={faceStyle(b.typography?.text)}
+                contenteditable="plaintext-only"
+                onfocus={() => select?.(i)}
+                use:edit={{ i, key: 'text', value: b.text }}
+              ></div>{/if}
+          {:else}
+            <svelte:element
+              this={i === titleIndex ? 'h1' : 'h2'}
+              class="heading"
+              style={faceStyle(b.typography?.heading)}
+            >
+              {#if b.typography?.heading?.href}<a
+                  style="color:inherit"
+                  href={b.typography.heading.href}
+                >
+                  {b.heading}
+                </a>{:else}{b.heading}{/if}
+            </svelte:element>
+            {#if b.text && b.kind !== 'Heading'}<p class="copy" style={faceStyle(b.typography?.text)}>
+                {#if b.typography?.text?.href}<a style="color:inherit" href={b.typography.text.href}>
+                    {b.text}
+                  </a>{:else}{b.text}{/if}
+              </p>{/if}
+          {/if}
+        {/if}{#if b.kind === 'Articles'}
+          {#await articles()}<small>Loading stories…</small>
+          {:then items}
+            <div class="stories">
+              {#each items as a, k (k)}<article>
+                  {#if fresh}<div class="shot"><Art n={k + 1} /></div>{:else}<img
+                      loading="lazy"
+                      decoding="async"
+                      src={art[(k + 1) % 4]}
+                      alt=""
+                    />{/if}<strong>
+                    {a.title}
+                  </strong>
+                  <p>{a.summary}</p>
+                </article>{:else}<p>No public articles yet.</p>{/each}
+            </div>
+          {:catch}<p>
+              {select
+                ? 'No public feed. Allow public reads of title and summary on articles to show stories.'
+                : 'Stories are unavailable.'}
+            </p>{/await}
+        {/if}
+        {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind)}<Buttons
+            block={b}
+            {page}
+            {href}
+            {follow}
+            {editLink}
+          />{/if}
+        {#if !fresh && !hasNav && i === 0 && !owned.includes(0)}{@render link(0)}{/if}
+        {#if !fresh && !hasNav && b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
+            1
+          )}{/if}
+      </div>
+      {#if b.kind === 'Hero' || b.kind === 'Image'}
+        {#if b.image}
+          {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
+              class="cover"
+              src={img.src}
+              srcset={img.srcset}
+              sizes={img.srcset && (b.kind === 'Hero' && !['center', 'cover'].includes(hero(b))
+                ? '(max-width:700px) 100vw, 50vw'
+                : '100vw')}
+              loading={img.srcset && i !== firstPicture ? 'lazy' : undefined}
+              fetchpriority={img.srcset && i === firstPicture ? 'high' : undefined}
+              alt={b.settings?.alt || img.alt}
+            />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
+        {:else if fresh}<div class="cover"><Art n={index + i} label={b.settings?.alt} /></div>
+        {:else}<img class="cover" src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
+        {#if hero(b) === 'cover'}<div class="veil" style:opacity={(b.settings?.shade ?? 55) / 100}></div>{/if}
+      {/if}
+    </section>
+  {/snippet}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
       resizing?.r === r ? resizing.widths : (columns(r) ?? layout[r].grid.spans)}
     <div class="grid" style:--gap={layout[r].grid.gap + 'px'}>
@@ -288,7 +463,7 @@
           class:filled={!!cell.count || !!cell.children.length}
           use:zone={{ cell, key }}
         >
-          {#if pick}<button class="slot" onclick={() => pick?.(cell)}>
+          {#if pick && !layout[r].grid.free}<button class="slot" onclick={() => pick?.(cell)}>
               Grid {r + 1} · Cell {c + 1} · {widths[c]}/12 {cell.count || cell.children.length
                 ? ''
                 : '+ Add widget'}
@@ -309,183 +484,24 @@
               ⋮
             </button>
           {/if}
-          {#each page.blocks.slice(cell.start, cell.start + cell.count) as b, k (k)}
+          {#each { length: layout[r].grid.free ? 0 : cell.count }, k (k)}
             {@const i = cell.start + k}
             {#if select}<div
                 class="line"
                 class:over={over === 'b' + i}
                 use:zone={{ cell, at: i, key: 'b' + i }}
               ></div>{/if}
-            <section
-              data-node={b.nodeId}
-              data-motion={live && b.motions ? JSON.stringify(b.motions) : undefined}
-              data-show={live && b.show ? JSON.stringify(b.show) : undefined}
-              data-enter={live && waiting(b) ? '' : undefined}
-              use:perform={b}
-              id={href && (fresh || guided) ? b.nodeId : undefined}
-              class:tinted={fresh && !!b.settings?.override}
-              class:active={active === i}
-              use:zone={{ cell, at: i, key: 'b' + i }}
-              class:before={over === 'b' + i}
-              class:after={over === 'afterb' + i}
-              style:--desktop-width={b.responsive?.Desktop?.width
-                ? b.responsive.Desktop.width + '%'
-                : undefined}
-              style:--desktop-padding={b.responsive?.Desktop?.padding?.map((n) => n + 'px').join(' ')}
-              style:--phone-width={b.responsive?.Phone?.width ? b.responsive.Phone.width + '%' : undefined}
-              style:--phone-padding={b.responsive?.Phone?.padding?.map((n) => n + 'px').join(' ')}
-              style:--tablet-width={b.responsive?.Tablet?.width ? b.responsive.Tablet.width + '%' : undefined}
-              style:--tablet-padding={b.responsive?.Tablet?.padding?.map((n) => n + 'px').join(' ')}
-              class:styled={!!b.responsive}
-              style:--desktop-space={b.responsive?.Desktop?.space !== undefined
-                ? b.responsive.Desktop.space + 'px'
-                : undefined}
-              style:--desktop-align={b.responsive?.Desktop?.align}
-              style:--desktop-size={b.responsive?.Desktop?.size !== undefined
-                ? b.responsive.Desktop.size + 'px'
-                : undefined}
-              style:--desktop-ink={b.responsive?.Desktop?.ink}
-              style:--tablet-space={b.responsive?.Tablet?.space !== undefined
-                ? b.responsive.Tablet.space + 'px'
-                : undefined}
-              style:--tablet-align={b.responsive?.Tablet?.align}
-              style:--tablet-size={b.responsive?.Tablet?.size !== undefined
-                ? b.responsive.Tablet.size + 'px'
-                : undefined}
-              style:--tablet-ink={b.responsive?.Tablet?.ink}
-              style:--phone-space={b.responsive?.Phone?.space !== undefined
-                ? b.responsive.Phone.space + 'px'
-                : undefined}
-              style:--phone-align={b.responsive?.Phone?.align}
-              style:--phone-size={b.responsive?.Phone?.size !== undefined
-                ? b.responsive.Phone.size + 'px'
-                : undefined}
-              style:--phone-ink={b.responsive?.Phone?.ink}
-              class:hero={b.kind === 'Hero'}
-              class:reverse={hero(b) === 'reverse'}
-              class:center={hero(b) === 'center'}
-              class:poster={hero(b) === 'cover'}
-              style={surface(b)}
-              style:--focus={(b.settings?.focus ?? 50) + '%'}
-              style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
-            >
-              {#if active === i && toolbar}{@render toolbar()}{/if}
-              <div class="inside" class:compact={b.kind === 'Image'}>
-                {#if select}<button
-                    class="selector"
-                    draggable="true"
-                    ondragstart={(e) => start?.(e, i)}
-                    onclick={() => select?.(i)}
-                  >
-                    {b.kind} · {i + 1}
-                  </button>{/if}
-                {#if !legacy.includes(b.kind)}
-                  <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} />
-                  {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
-                {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
-                  <Buttons block={b} {page} {href} {follow} {editLink} />
-                {:else if b.kind === 'Button'}
-                  {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
-                      class="cta"
-                      onclick={() => select?.(i)}
-                    >
-                      Choose an action
-                    </button>{/if}
-                {:else if b.kind !== 'Image'}
-                  {#if update}
-                    <div
-                      role="textbox"
-                      aria-label={'Heading ' + (i + 1)}
-                      tabindex="0"
-                      class="heading"
-                      style={faceStyle(b.typography?.heading)}
-                      contenteditable="plaintext-only"
-                      onfocus={() => select?.(i)}
-                      use:edit={{ i, key: 'heading', value: b.heading }}
-                    ></div>
-                    {#if b.kind !== 'Heading'}<div
-                        role="textbox"
-                        aria-label={'Description ' + (i + 1)}
-                        tabindex="0"
-                        class="copy"
-                        style={faceStyle(b.typography?.text)}
-                        contenteditable="plaintext-only"
-                        onfocus={() => select?.(i)}
-                        use:edit={{ i, key: 'text', value: b.text }}
-                      ></div>{/if}
-                  {:else}
-                    <svelte:element
-                      this={i === titleIndex ? 'h1' : 'h2'}
-                      class="heading"
-                      style={faceStyle(b.typography?.heading)}
-                    >
-                      {#if b.typography?.heading?.href}<a
-                          style="color:inherit"
-                          href={b.typography.heading.href}
-                        >
-                          {b.heading}
-                        </a>{:else}{b.heading}{/if}
-                    </svelte:element>
-                    {#if b.text && b.kind !== 'Heading'}<p class="copy" style={faceStyle(b.typography?.text)}>
-                        {#if b.typography?.text?.href}<a style="color:inherit" href={b.typography.text.href}>
-                            {b.text}
-                          </a>{:else}{b.text}{/if}
-                      </p>{/if}
-                  {/if}
-                {/if}{#if b.kind === 'Articles'}
-                  {#await articles()}<small>Loading stories…</small>
-                  {:then items}
-                    <div class="stories">
-                      {#each items as a, k (k)}<article>
-                          {#if fresh}<div class="shot"><Art n={k + 1} /></div>{:else}<img
-                              loading="lazy"
-                              decoding="async"
-                              src={art[(k + 1) % 4]}
-                              alt=""
-                            />{/if}<strong>
-                            {a.title}
-                          </strong>
-                          <p>{a.summary}</p>
-                        </article>{:else}<p>No public articles yet.</p>{/each}
-                    </div>
-                  {:catch}<p>
-                      {select
-                        ? 'No public feed. Allow public reads of title and summary on articles to show stories.'
-                        : 'Stories are unavailable.'}
-                    </p>{/await}
-                {/if}
-                {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind)}<Buttons
-                    block={b}
-                    {page}
-                    {href}
-                    {follow}
-                    {editLink}
-                  />{/if}
-                {#if !fresh && !hasNav && i === 0 && !owned.includes(0)}{@render link(0)}{/if}
-                {#if !fresh && !hasNav && b.kind === 'Newsletter' && !owned.includes(1) && i > 0 && i === page.blocks.findIndex((part) => part.kind === 'Newsletter')}{@render link(
-                    1
-                  )}{/if}
-              </div>
-              {#if b.kind === 'Hero' || b.kind === 'Image'}
-                {#if b.image}
-                  {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
-                      class="cover"
-                      src={img.src}
-                      srcset={img.srcset}
-                      sizes={img.srcset && (b.kind === 'Hero' && !['center', 'cover'].includes(hero(b))
-                        ? '(max-width:700px) 100vw, 50vw'
-                        : '100vw')}
-                      loading={img.srcset && i !== firstPicture ? 'lazy' : undefined}
-                      fetchpriority={img.srcset && i === firstPicture ? 'high' : undefined}
-                      alt={b.settings?.alt || img.alt}
-                    />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
-                {:else if fresh}<div class="cover"><Art n={index + i} label={b.settings?.alt} /></div>
-                {:else}<img class="cover" src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
-                {#if hero(b) === 'cover'}<div class="veil" style:opacity={(b.settings?.shade ?? 55) / 100}></div>{/if}
-              {/if}
-            </section>
+            {@render element(cell, i)}
           {/each}
-          {#if select}<div class="end" class:over={over === key}>Drop here</div>{/if}
+          {#if layout[r].grid.free}<Freeform
+              free={layout[r].grid.free}
+              gap={layout[r].grid.gap}
+              blocks={page.blocks.slice(cell.start, cell.start + cell.count)}
+            >
+              {#snippet part(k)}{@render element(cell, cell.start + k)}{/snippet}
+              {#snippet tools()}{@render freeform?.(r)}{/snippet}
+            </Freeform>{/if}
+          {#if select && !layout[r].grid.free}<div class="end" class:over={over === key}>Drop here</div>{/if}
           {#each cell.children as child (child)}{@render draw(child)}{/each}
         </div>{/each}
     </div>{/snippet}

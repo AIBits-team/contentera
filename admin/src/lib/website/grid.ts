@@ -1,4 +1,5 @@
 import { parseBand, type Band } from './look';
+import { admit, dismiss, parseFree, permute, type Free } from './free';
 import type { Block, WebPage } from './site';
 export type Grid = {
   Tablet?: number[];
@@ -8,6 +9,8 @@ export type Grid = {
   gap: number;
   children?: Grid[][];
   band?: Band;
+  /** Elements stand anywhere on the row instead of in columns. */
+  free?: Free;
 };
 export function valid(spans: number[]) {
   return (
@@ -19,6 +22,10 @@ export function valid(spans: number[]) {
 }
 export function row(spans = [12], count = 0): Grid {
   return { spans, counts: spans.map((_, i) => (i ? 0 : count)), gap: 16 };
+}
+/** An empty row for elements that stand anywhere, with some height to drop them in. */
+export function freeRow(): Grid {
+  return { ...row(), free: { Desktop: [], min: { Desktop: 2800 } } };
 }
 export function migrate(blocks: Block[]) {
   return blocks.map(() => row([12], 1));
@@ -67,6 +74,10 @@ export function parseGrids(raw: unknown, size: number): Grid[] {
         grid.children = g.children.map((group: unknown) => read(group, depth + 1));
         if (!grid.children?.some((group) => group.length)) delete grid.children;
       }
+      if (g.free !== undefined) {
+        if (depth > 1 || grid.spans.length > 1 || grid.children) throw Error('Invalid freeform row.');
+        grid.free = parseFree(g.free, grid.counts[0]);
+      }
       return grid;
     });
   }
@@ -109,6 +120,7 @@ export function cells(grids: Grid[]) {
 }
 export function nest(grids: Grid[], cell: Cell, spans: number[]) {
   const g = rows(grids)[cell.r].grid;
+  if (g.free) throw Error('A freeform row holds elements, not columns. Add the columns as a new row.');
   g.children ??= g.spans.map(() => []);
   const child = row(spans);
   g.children[cell.c].push(child);
@@ -127,6 +139,7 @@ export function locate(p: WebPage, i: number) {
     .find((x) => x.start <= i && i < x.start + x.count)!;
 }
 export function resize(g: Grid, spans: number[]) {
+  if (g.free) throw Error('A freeform row has no columns.');
   if (g.children) {
     if (spans.length < g.spans.length) throw Error('Move nested grids before removing columns.');
     g.children = spans.map((_, i) => g.children?.[i] ?? []);
@@ -141,16 +154,42 @@ export function resize(g: Grid, spans: number[]) {
   g.spans = spans;
 }
 export function remove(p: WebPage, i: number) {
-  const { r, c } = locate(p, i);
-  rows(p.grids)[r].grid.counts[c]--;
+  const { r, c, start } = locate(p, i);
+  const { grid } = rows(p.grids)[r];
+  grid.counts[c]--;
+  if (grid.free) dismiss(grid.free, i - start);
   return p.blocks.splice(i, 1)[0];
 }
 export function place(p: WebPage, source: number | Block, cell: Cell, at = cell.start + cell.count) {
   const b = typeof source === 'number' ? remove(p, source) : source;
   if (typeof source === 'number' && source < at) at--;
   p.blocks.splice(at, 0, b);
-  rows(p.grids)[cell.r].grid.counts[cell.c]++;
+  const { grid, start } = rows(p.grids)[cell.r];
+  grid.counts[cell.c]++;
+  if (grid.free) admit(grid.free, at - start, b.kind, grid.gap);
   return at;
+}
+/** Puts the elements of a freeform row in another order. Their places move with them. */
+export function rearrange(p: WebPage, r: number, order: number[]) {
+  const { grid, start, size } = rows(p.grids)[r];
+  const chunk = p.blocks.slice(start, start + size);
+  p.blocks.splice(start, size, ...order.map((i) => chunk[i]));
+  permute(grid.free!, order);
+}
+/** Moves an element to the position of another one. Returns where it is now. */
+export function move(p: WebPage, i: number, j: number) {
+  const from = locate(p, i),
+    to = locate(p, j);
+  const layout = rows(p.grids);
+  const free = [from, to].map((cell) => layout[cell.r].grid.free);
+  if (free[0] && from.r === to.r) {
+    const order = [...Array(from.count).keys()];
+    order.splice(j - from.start, 0, order.splice(i - from.start, 1)[0]);
+    rearrange(p, from.r, order);
+    free[0].own = true;
+  } else if (free.some(Boolean)) return place(p, i, to, i < j ? j : j + 1);
+  else p.blocks.splice(j, 0, p.blocks.splice(i, 1)[0]);
+  return j;
 }
 export function shiftRow(p: WebPage, r: number, to: number) {
   const { start, size, siblings, index, grid } = rows(p.grids)[r];
