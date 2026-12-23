@@ -8,10 +8,12 @@ description = "Database Connect: one contract for reading and saving items in an
 
 [dependencies]
 async-trait.workspace = true
+chrono.workspace = true
 contentera-audit.workspace = true
 contentera-db.workspace = true
 contentera-query.workspace = true
 contentera-schema.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

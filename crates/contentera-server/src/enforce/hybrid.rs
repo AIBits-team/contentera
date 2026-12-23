@@ -331,12 +331,11 @@ impl Split {
     }
 
     /// `SAVEPOINT` / `ROLLBACK TO` / `RELEASE` on the side transaction too.
-    pub async fn side_sql(&self, sql: &str) -> Result<(), ApiError> {
-        let mut g = self.side().await.map_err(ApiError::Query)?;
+    pub async fn side_sql(&self, sql: &str) -> Result<(), QueryError> {
+        let mut g = self.side().await?;
         sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
             .execute(g.conn())
-            .await
-            .map_err(db_error)?;
+            .await?;
         Ok(())
     }
 
@@ -688,7 +687,7 @@ fn and(a: Option<Filter>, b: Filter) -> Filter {
     }
 }
 
-fn ids_of(rows: &[Record]) -> Vec<Uuid> {
+pub(super) fn ids_of(rows: &[Record]) -> Vec<Uuid> {
     rows.iter()
         .filter_map(|r| r.get("id").and_then(Value::as_str))
         .filter_map(|s| Uuid::parse_str(s).ok())

@@ -1,21 +1,23 @@
 //! The contract, tested through [`Connect`] on a real PostgreSQL. A new
 //! connector or transport has to pass the same tests (ADR-036).
 
-use std::{str::FromStr, sync::Arc};
+use std::{collections::HashMap, str::FromStr, sync::Arc};
 
 use async_trait::async_trait;
-use contentera_audit::{Actor, AuditService, Page, actions};
+use chrono::{Duration, Utc};
+use contentera_audit::{Actor, AuditError, AuditService, Page, actions, versions::DraftVersion};
 use contentera_connect::{
-    Abilities, ActivityNote, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
-    SavePackage, VisibleItems,
+    Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
+    SavePackage, Saved, VisibleItems, Write,
 };
 use contentera_db::idempotency::{self, Begin, Effect, Keyed, Settings};
 use contentera_query::{
-    Filter, ItemKey, Operation, Output, QueryError, ReadOp, Scope, SortSpec, VarContext,
+    Filter, ItemKey, Operation, Output, QueryError, ReadOp, Record, Scope, SortSpec, Target,
+    VarContext,
 };
 use contentera_schema::{
     ApplyOptions, Change, CollectionDef, FieldDef, FieldType, RelationDef, SchemaService,
-    SchemaSnapshot,
+    SchemaSnapshot, WorkflowMode,
 };
 use serde_json::{Value, json};
 use sqlx::{
@@ -70,7 +72,9 @@ impl Db {
             ],
         )
         .with_relation(RelationDef::many_to_one("author", "author"));
-        for c in [author, post] {
+        let mut page = CollectionDef::new("page", vec![field("title", FieldType::String)]);
+        page.workflow = WorkflowMode::DraftPublish;
+        for c in [author, post, page] {
             schema
                 .apply(Change::CreateCollection(c), ApplyOptions::default())
                 .await
@@ -85,7 +89,7 @@ impl Db {
         }
     }
 
-    async fn save(&self, p: SavePackage) -> Result<Output, SaveError> {
+    async fn save(&self, p: SavePackage) -> Result<Saved, SaveError> {
         self.connect.save(&self.schema.snapshot(), p).await
     }
 
@@ -105,10 +109,43 @@ impl Db {
         out.rows.iter().map(|r| r["title"].clone()).collect()
     }
 
-    async fn history(&self, key: &str) -> Vec<contentera_audit::Revision> {
+    async fn history(&self, collection: &str, key: &str) -> Vec<contentera_audit::Revision> {
         let page = Page::default();
         let audit = AuditService::new(self.pool.clone());
-        audit.list_revisions("post", key, page).await.unwrap().0
+        audit.list_revisions(collection, key, page).await.unwrap().0
+    }
+
+    /// A new page, published.
+    async fn page(&self, title: &str) -> Uuid {
+        let op = json!({"op": "create", "collection": "page", "items": [{"title": title, "status": "draft"}]});
+        let made = self.save(package(op)).await.unwrap().rows.remove(0);
+        let id = made["id"].as_str().unwrap().parse().unwrap();
+        self.save(publish(id, None)).await.unwrap();
+        id
+    }
+
+    /// The page as visitors see it.
+    async fn live(&self, id: Uuid) -> Record {
+        let mut op = ReadOp::new("page");
+        op.filter = Some(filter(json!({ "id": id })));
+        self.read(op, Scope::default())
+            .await
+            .unwrap()
+            .rows
+            .remove(0)
+    }
+
+    async fn pending(&self, id: Uuid) -> Option<DraftVersion> {
+        let mut found = self.connect.pending("page", &[id]).await.unwrap();
+        found.remove(&id)
+    }
+
+    async fn actions(&self, id: Uuid) -> Vec<String> {
+        sqlx::query_scalar("SELECT action FROM ochna_activity WHERE item_key = $1 ORDER BY id")
+            .bind(id.to_string())
+            .fetch_all(&self.pool)
+            .await
+            .unwrap()
     }
 
     async fn log_size(&self) -> i64 {
@@ -130,36 +167,53 @@ impl Db {
     }
 }
 
-fn package(op: Value, action: &'static str, touched: &[&str]) -> SavePackage {
-    let op: Operation = serde_json::from_value(op).unwrap();
+fn write(collection: &str, write: Write) -> SavePackage {
     SavePackage {
-        activity: ActivityNote {
-            actor: Actor::system(),
-            ip: None,
-            collection: op.collection().to_string(),
-            action,
-            touched: touched.iter().map(ToString::to_string).collect(),
-            change_set: None,
-            before: Default::default(),
-            extra: Default::default(),
-        },
-        op,
+        collection: collection.into(),
+        write,
         scope: Scope::default(),
         vars: VarContext::anonymous(),
         references: Vec::new(),
         validation: None,
+        by: Author {
+            actor: Actor::system(),
+            ip: None,
+            change_set: None,
+        },
         claim: None,
     }
 }
 
+fn package(op: Value) -> SavePackage {
+    let op: Operation = serde_json::from_value(op).unwrap();
+    let collection = op.collection().to_string();
+    write(&collection, Write::Items { op, expected: None })
+}
+
 fn create(items: Value) -> SavePackage {
-    let op = json!({"op": "create", "collection": "post", "items": items});
-    package(op, actions::ITEM_CREATE, &[])
+    package(json!({"op": "create", "collection": "post", "items": items}))
 }
 
 fn update(target: Value, patch: Value) -> SavePackage {
-    let op = json!({"op": "update", "collection": "post", "target": target, "patch": patch});
-    package(op, actions::ITEM_UPDATE, &["title"])
+    package(json!({"op": "update", "collection": "post", "target": target, "patch": patch}))
+}
+
+/// An edit of a page that expects the pending version `expected`.
+fn edit(id: Uuid, patch: Value, expected: Option<i64>) -> SavePackage {
+    let op = json!({"op": "update", "collection": "page", "target": {"id": id}, "patch": patch});
+    let op = serde_json::from_value(op).unwrap();
+    write("page", Write::Items { op, expected })
+}
+
+fn publish(id: Uuid, expected: Option<i64>) -> SavePackage {
+    let target = Target::Id(id.into());
+    write("page", Write::Publish { target, expected })
+}
+
+fn schedule(id: Uuid, patch: Value) -> SavePackage {
+    let target = Target::Id(id.into());
+    let patch = patch.as_object().cloned().unwrap();
+    write("page", Write::Schedule { target, patch })
 }
 
 fn filter(v: Value) -> Filter {
@@ -175,7 +229,7 @@ async fn a_save_writes_the_item_and_its_history_together() {
     assert_eq!(row["title"], "a");
     assert!(!row.contains_key("secret"), "not readable for the caller");
     let id = row["id"].as_str().unwrap().to_string();
-    let made = db.history(&id).await;
+    let made = db.history("post", &id).await;
     assert_eq!(made.len(), 1);
     assert_eq!(made[0].data.as_ref().unwrap()["secret"], "s");
 
@@ -183,9 +237,9 @@ async fn a_save_writes_the_item_and_its_history_together() {
         .await
         .unwrap();
     let gone = json!({"op": "delete", "collection": "post", "target": {"ids": [id]}});
-    let out = db.save(package(gone, actions::ITEM_DELETE, &[])).await;
+    let out = db.save(package(gone)).await;
     assert_eq!(out.unwrap().rows.len(), 1);
-    let all = db.history(&id).await;
+    let all = db.history("post", &id).await;
     assert_eq!(all.len(), 3);
     assert_eq!(all[1].delta, Some(json!({"title": "b"})));
     assert_eq!(all[0].data, None);
@@ -231,7 +285,7 @@ async fn a_refused_save_leaves_nothing_behind() {
 async fn a_hidden_reference_looks_like_a_missing_one() {
     let db = Db::create().await;
     let op = json!({"op": "create", "collection": "author", "items": [{"name": "x"}]});
-    let out = db.save(package(op, actions::ITEM_CREATE, &[])).await;
+    let out = db.save(package(op)).await;
     let author = out.unwrap().rows[0]["id"].as_str().unwrap().to_string();
     let with = |id: &str, visible: &str| {
         let mut p = create(json!([{"title": "t", "author_id": id}]));
@@ -310,6 +364,147 @@ async fn reads_keep_to_the_scope_and_ids_to_their_kind() {
     db.drop().await;
 }
 
+#[tokio::test]
+async fn an_edit_of_a_published_item_waits_for_publishing() {
+    let db = Db::create().await;
+    let id = db.page("one").await;
+
+    let saved = db.save(edit(id, json!({"title": "two"}), Some(0))).await;
+    let saved = saved.unwrap();
+    assert_eq!(saved.rows[0]["title"], "two", "the editor sees the draft");
+    let first = saved.draft_version.unwrap();
+    assert_eq!(db.live(id).await["title"], "one");
+    assert_eq!(db.pending(id).await.unwrap().version, first);
+
+    // Somebody who saw no draft, or an older one, does not overwrite it.
+    for stale in [0, first + 1] {
+        for p in [
+            edit(id, json!({"title": "x"}), Some(stale)),
+            publish(id, Some(stale)),
+        ] {
+            let e = db.save(p).await.unwrap_err();
+            assert!(
+                matches!(e, SaveError::VersionConflict { expected, current }
+                    if expected == stale && current == first),
+                "{e}"
+            );
+        }
+    }
+
+    db.save(publish(id, Some(first))).await.unwrap();
+    assert_eq!(db.live(id).await["title"], "two");
+    assert!(db.pending(id).await.is_none());
+    // Publishing again changes nothing and logs nothing.
+    assert!(db.save(publish(id, None)).await.unwrap().rows.is_empty());
+    assert_eq!(
+        db.actions(id).await,
+        [
+            actions::ITEM_CREATE,
+            actions::ITEM_PUBLISH,
+            actions::ITEM_DRAFT,
+            actions::ITEM_PUBLISH
+        ]
+    );
+    let last = db.history("page", &id.to_string()).await.remove(0);
+    let delta = last.delta.unwrap();
+    assert_eq!(delta["title"], "two", "compared with the published item");
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_refused_draft_leaves_nothing_behind() {
+    let db = Db::create().await;
+    let id = db.page("one").await;
+    let before = db.log_size().await;
+
+    let mut p = edit(id, json!({"title": "two"}), None);
+    p.validation = Some(filter(json!({"title": "one"})));
+    let e = db.save(p).await.unwrap_err();
+    assert!(matches!(e, SaveError::ValidationFailed { rows: 1 }));
+    let mut p = edit(id, json!({"title": "two"}), None);
+    p.scope.filter = Some(filter(json!({"title": "one"})));
+    assert!(matches!(db.save(p).await, Err(SaveError::OutsideScope)));
+
+    assert!(db.pending(id).await.is_none());
+    assert_eq!(db.log_size().await, before);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_draft_can_be_discarded_or_folded_into_an_unpublished_item() {
+    let db = Db::create().await;
+    let id = db.page("one").await;
+    let discard = |key: Uuid| {
+        let key = key.into();
+        write(
+            "page",
+            Write::Discard {
+                key,
+                expected: None,
+            },
+        )
+    };
+    let draft = db.save(edit(id, json!({"title": "two"}), None)).await;
+    let version = draft.unwrap().draft_version;
+    let gone = db.save(discard(id)).await.unwrap();
+    assert_eq!(gone.draft_version, version);
+    assert_eq!(db.save(discard(id)).await.unwrap(), Saved::default());
+    let missing = db.save(discard(Uuid::new_v4())).await;
+    assert!(matches!(missing, Err(SaveError::NotFound)));
+    assert_eq!(db.live(id).await["title"], "one");
+
+    db.save(edit(id, json!({"title": "three"}), None))
+        .await
+        .unwrap();
+    let down = Write::Unpublish {
+        target: Target::Id(id.into()),
+        archive: true,
+    };
+    db.save(write("page", down)).await.unwrap();
+    let row = db.live(id).await;
+    assert_eq!(
+        (&row["title"], &row["status"]),
+        (&json!("three"), &json!("archived"))
+    );
+    assert!(db.pending(id).await.is_none());
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn due_items_are_published_and_unpublished_once() {
+    let db = Db::create().await;
+    let id = db.page("one").await;
+    let at = |minutes| (Utc::now() + Duration::minutes(minutes)).to_rfc3339();
+    let nothing = db.save(schedule(id, json!({"publish_at": at(5)}))).await;
+    assert!(matches!(nothing, Err(SaveError::NothingToPublish)));
+    db.save(edit(id, json!({"title": "two"}), None))
+        .await
+        .unwrap();
+    let wrong = json!({"publish_at": at(10), "unpublish_at": at(5)});
+    let wrong = db.save(schedule(id, wrong)).await;
+    assert!(matches!(wrong, Err(SaveError::ScheduleOrder)));
+    let right = json!({"publish_at": at(5), "unpublish_at": at(10)});
+    db.save(schedule(id, right)).await.unwrap();
+
+    let run = async |minutes, due: Write| {
+        let mut p = write("page", due);
+        p.vars.now = Utc::now() + Duration::minutes(minutes);
+        db.save(p).await.unwrap().rows.len()
+    };
+    assert_eq!(run(1, Write::PublishDue { limit: 10 }).await, 0);
+    // Every node runs the schedule: one of them gets the item.
+    let (a, b) = tokio::join!(
+        run(6, Write::PublishDue { limit: 10 }),
+        run(6, Write::PublishDue { limit: 10 })
+    );
+    assert_eq!(a + b, 1);
+    assert_eq!(db.live(id).await["title"], "two");
+    assert_eq!(run(6, Write::UnpublishDue { limit: 10 }).await, 0);
+    assert_eq!(run(11, Write::UnpublishDue { limit: 10 }).await, 1);
+    assert_eq!(db.live(id).await["status"], "draft");
+    db.drop().await;
+}
+
 /// A database that declares almost nothing and must never be asked for more.
 struct Small(Abilities);
 
@@ -328,7 +523,14 @@ impl Connector for Small {
             total_count: None,
         })
     }
-    async fn save(&self, _: &SchemaSnapshot, _: SavePackage) -> Result<Output, SaveError> {
+    async fn pending(
+        &self,
+        _: &str,
+        _: &[Uuid],
+    ) -> Result<HashMap<Uuid, DraftVersion>, AuditError> {
+        unreachable!("drafts were never declared")
+    }
+    async fn save(&self, _: &SchemaSnapshot, _: SavePackage) -> Result<Saved, SaveError> {
         unreachable!("saving was never declared")
     }
 }

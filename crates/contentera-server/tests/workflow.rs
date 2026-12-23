@@ -1044,6 +1044,45 @@ async fn flex_collections_publish_hide_drafts_and_schedule() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_does_not_wait_for_an_unavailable_flex_database() {
+    let env = Env::with_flex().await;
+    // The collections are handled by name: the typed one comes last.
+    for (name, mode) in [
+        ("a_flex", "flex"),
+        ("b_hybrid", "hybrid"),
+        ("c_typed", "typed"),
+    ] {
+        let storage = if mode == "hybrid" { "flex" } else { "typed" };
+        let (s, b) = env
+            .admin
+            .post(
+                "/schema/collections",
+                json!({"name": name, "mode": mode, "workflow": "draft_publish", "fields": [
+                    {"name": "title", "type": "string"},
+                    {"name": "body", "type": "string", "storage": storage}]}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let uri = format!("/items/{name}");
+        let (s, b) = env.admin.post(&uri, json!({"title": "due"})).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let uri = format!("{uri}/{}/schedule", b["data"]["id"].as_str().unwrap());
+        let at = json!({"publish_at": in_future(3600)});
+        let (s, b) = env.admin.put(&uri, at).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    }
+    let later = Utc::now() + Duration::hours(2);
+    // A node without the flex database publishes what it can ...
+    let bare = env.db.node("bare").await;
+    let run = bare.enforcer.run_scheduled(later, 10).await.unwrap();
+    assert_eq!(run.published, 1);
+    // ... and the rest follows where it can be reached.
+    let run = env.node.enforcer.run_scheduled(later, 10).await.unwrap();
+    assert_eq!(run.published, 2);
+    env.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn enabling_the_workflow_on_a_flex_collection_keeps_its_items_visible() {
     let env = Env::with_flex().await;
     let (s, b) = env

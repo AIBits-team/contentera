@@ -1,8 +1,9 @@
 //! What a database can do, and the check of a request against it.
 
-use contentera_query::{Filter, Op, Operation, QueryError, Scope, Target};
+use contentera_query::{DeleteOp, Filter, Op, Operation, QueryError, Scope, Target, UpdateOp};
+use contentera_schema::SchemaSnapshot;
 
-use crate::{ReadRequest, SavePackage};
+use crate::{ReadRequest, SavePackage, Write};
 
 type Result<T> = std::result::Result<T, QueryError>;
 
@@ -55,6 +56,8 @@ pub struct Abilities {
     pub offset: bool,
     /// Whole [`SavePackage`]s. `false`: the database is read-only for us.
     pub save: bool,
+    /// The content workflow: pending versions, publishing and schedules.
+    pub drafts: bool,
 }
 
 impl Abilities {
@@ -76,6 +79,7 @@ impl Abilities {
             count: true,
             offset: true,
             save: true,
+            drafts: true,
         }
     }
 
@@ -87,15 +91,24 @@ impl Abilities {
         self.check_scope(&r.scope)
     }
 
-    pub(crate) fn check_save(&self, p: &SavePackage) -> Result<()> {
+    pub(crate) fn check_save(&self, schema: &SchemaSnapshot, p: &SavePackage) -> Result<()> {
         need(self.save, "saving")?;
-        if let Operation::Read(_) = &p.op {
-            return Err(QueryError::InvalidOperation("a save cannot read".into()));
-        }
-        if let Operation::Update(contentera_query::UpdateOp { target, .. })
-        | Operation::Delete(contentera_query::DeleteOp { target, .. }) = &p.op
-            && let Target::Filter(f) = target
-        {
+        let workflow = schema
+            .collection(&p.collection)
+            .is_some_and(|c| c.has_workflow());
+        need(self.drafts || !workflow, "a content workflow")?;
+        let target = match &p.write {
+            Write::Items { op, .. } => match op {
+                Operation::Update(UpdateOp { target, .. })
+                | Operation::Delete(DeleteOp { target, .. }) => Some(target),
+                Operation::Create(_) | Operation::Read(_) => None,
+            },
+            Write::Publish { target, .. }
+            | Write::Unpublish { target, .. }
+            | Write::Schedule { target, .. } => Some(target),
+            Write::Discard { .. } | Write::PublishDue { .. } | Write::UnpublishDue { .. } => None,
+        };
+        if let Some(Target::Filter(f)) = target {
             self.check_filter(Some(f))?;
         }
         for r in &p.references {
