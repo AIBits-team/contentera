@@ -2,19 +2,22 @@
 //! changes and bootstrap. See the crate README for the token lifecycle.
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use contentera_connect::{
+    Session,
+    accounts::{NewRefreshToken, NewTokenRow, NewUserRow, SignInRow, TokenOf, TokenState},
+};
 use uuid::Uuid;
 
 use crate::{
     accountability::Accountability,
-    error::{AuthError, Result, unique_violation},
+    error::{AuthError, Result},
     models::{
-        ADMIN_ROLE_NAME, API_TOKEN_COLUMNS, ApiTokenInfo, BootstrapOutcome, CreatedApiToken,
-        NewUser, TokenPair, USER_COLUMNS, User, UserStatus,
+        ADMIN_ROLE_NAME, ApiTokenInfo, BootstrapOutcome, CreatedApiToken, NewUser, TokenPair, User,
+        UserStatus,
     },
     password::{normalize_email, validate_password},
     secret::SecretString,
-    service::{AuthService, revoke_all_refresh_tokens},
+    service::{AuthService, stored_user},
     session::{RefreshDecision, RefreshState, evaluate_refresh},
     tokens::{
         api_token_display_prefix, generate_api_token, generate_refresh_token, hash_token,
@@ -27,8 +30,6 @@ use crate::{
 const MAX_LOGIN_PASSWORD_BYTES: usize = 1024;
 /// Key used to throttle current-password guesses in `change_password`.
 const CHANGE_PASSWORD_THROTTLE_IP: &str = "change-password";
-/// Advisory lock key for bootstrap ('ochnaadm').
-const BOOTSTRAP_LOCK_KEY: i64 = 0x6f63_686e_6161_646d;
 
 /// Extract the token from an `Authorization: Bearer <token>` header value.
 pub fn bearer_from_header(header: &str) -> Option<&str> {
@@ -41,56 +42,13 @@ pub fn bearer_from_header(header: &str) -> Option<&str> {
     }
 }
 
-/// A user joined with the flags of their role.
-struct AuthRow {
-    id: Uuid,
-    password_hash: Option<String>,
-    status: UserStatus,
-    role_id: Option<Uuid>,
-    admin: bool,
-    app: bool,
+/// The user, if they may act.
+fn active(user: Option<SignInRow>) -> Option<SignInRow> {
+    user.filter(|u| u.status == UserStatus::Active.as_str())
 }
 
-impl AuthRow {
-    fn from_row(row: &PgRow) -> Result<AuthRow> {
-        let status: String = row.try_get("status")?;
-        Ok(AuthRow {
-            id: row.try_get("id")?,
-            password_hash: row.try_get("password_hash")?,
-            status: status.parse()?,
-            role_id: row.try_get("role_id")?,
-            admin: row.try_get("admin")?,
-            app: row.try_get("app")?,
-        })
-    }
-
-    fn accountability(&self) -> Accountability {
-        Accountability::user(self.id, self.role_id, self.admin, self.app)
-    }
-}
-
-const AUTH_ROW_SELECT: &str = "SELECT u.id, u.password_hash, u.status, u.role_id, \
-     COALESCE(r.admin_access, false) AS admin, COALESCE(r.app_access, false) AS app \
-     FROM ochna_users u LEFT JOIN ochna_roles r ON r.id = u.role_id";
-
-async fn auth_row_by_email(conn: &mut PgConnection, email: &str) -> Result<Option<AuthRow>> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{AUTH_ROW_SELECT} WHERE u.email = $1"
-    )))
-    .bind(email)
-    .fetch_optional(conn)
-    .await?;
-    row.as_ref().map(AuthRow::from_row).transpose()
-}
-
-async fn auth_row_by_id(conn: &mut PgConnection, id: Uuid) -> Result<Option<AuthRow>> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{AUTH_ROW_SELECT} WHERE u.id = $1"
-    )))
-    .bind(id)
-    .fetch_optional(conn)
-    .await?;
-    row.as_ref().map(AuthRow::from_row).transpose()
+fn accountability(u: &SignInRow) -> Accountability {
+    Accountability::user(u.id, u.role_id, u.admin, u.app)
 }
 
 impl AuthService {
@@ -125,10 +83,7 @@ impl AuthService {
 
         let normalized = normalize_email(email).ok();
         let row = match &normalized {
-            Some(e) => {
-                let mut conn = self.pool.acquire().await?;
-                auth_row_by_email(&mut conn, e).await?
-            }
+            Some(e) => self.db.sign_in_by_email(e).await?,
             None => None,
         };
 
@@ -141,7 +96,7 @@ impl AuthService {
             }
         };
 
-        let Some(row) = row.filter(|r| password_ok && r.status == UserStatus::Active) else {
+        let Some(row) = active(row).filter(|_| password_ok) else {
             self.limiter.record_failure(&key, ip).await;
             if let Some(l) = ip_limiter {
                 l.record_failure("", ip).await;
@@ -155,25 +110,22 @@ impl AuthService {
             && self.passwords.needs_rehash(old)
             && let Ok(new_hash) = self.passwords.hash(password).await
         {
-            let _ = sqlx::query(
-                "UPDATE ochna_users SET password_hash = $2 WHERE id = $1 AND password_hash = $3",
-            )
-            .bind(row.id)
-            .bind(new_hash)
-            .bind(old)
-            .execute(&self.pool)
-            .await;
+            let _ = self.db.rehash_password(row.id, old, &new_hash).await;
         }
 
-        sqlx::query("UPDATE ochna_users SET last_login_at = now() WHERE id = $1")
-            .bind(row.id)
-            .execute(&self.pool)
-            .await?;
-
-        let mut conn = self.pool.acquire().await?;
+        self.db.signed_in(row.id).await?;
         let session = Uuid::new_v4();
-        let (refresh, _) =
-            insert_refresh_token(&mut conn, &self.cfg, row.id, session, ip, user_agent).await?;
+        let refresh = generate_refresh_token()?;
+        self.db
+            .add_refresh_token(NewRefreshToken {
+                user_id: row.id,
+                family_id: session,
+                hash: &hash_token(refresh.expose()),
+                ttl: self.cfg.refresh_ttl,
+                user_agent: user_agent.map(|s| truncate(s, 512)),
+                ip: ip.map(|s| truncate(s, 64)),
+            })
+            .await?;
         self.token_pair(&row, refresh, session, true)
     }
 
@@ -194,74 +146,47 @@ impl AuthService {
             return Err(AuthError::TokenInvalid);
         }
         let hash = hash_token(refresh_token);
-        let mut tx = self.pool.begin().await?;
-        let row = sqlx::query(
-            "SELECT id, user_id, family_id, token_hash, \
-                    revoked_at IS NOT NULL AS revoked, replaced_by IS NOT NULL AS replaced, \
-                    expires_at <= now() AS expired \
-             FROM ochna_refresh_tokens WHERE token_hash = $1 FOR UPDATE",
-        )
-        .bind(&hash[..])
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AuthError::TokenInvalid)?;
-
-        let stored: Vec<u8> = row.try_get("token_hash")?;
-        if !hashes_equal(&stored, &hash) {
-            return Err(AuthError::TokenInvalid);
-        }
-        let (id, user_id, family_id): (Uuid, Uuid, Uuid) = (
-            row.try_get("id")?,
-            row.try_get("user_id")?,
-            row.try_get("family_id")?,
-        );
+        let mut session = self.db.session().await?;
+        let token = session
+            .lock_refresh_token(&hash)
+            .await?
+            .filter(|t| hashes_equal(&t.token_hash, &hash))
+            .ok_or(AuthError::TokenInvalid)?;
+        let (user_id, family_id) = (token.user_id, token.family_id);
         let state = RefreshState {
-            revoked: row.try_get("revoked")?,
-            replaced: row.try_get("replaced")?,
-            expired: row.try_get("expired")?,
+            revoked: token.revoked,
+            replaced: token.replaced,
+            expired: token.expired,
         };
 
         match evaluate_refresh(state) {
             RefreshDecision::ReuseDetected => {
-                sqlx::query(
-                    "UPDATE ochna_refresh_tokens SET revoked_at = now() \
-                     WHERE family_id = $1 AND revoked_at IS NULL",
-                )
-                .bind(family_id)
-                .execute(&mut *tx)
-                .await?;
-                tx.commit().await?; // the revocation must persist
-                self.sessions_ended(&[family_id]).await;
+                session.end_token_family(family_id).await?;
+                session.commit().await?; // the revocation must persist
+                self.sessions_ended(vec![family_id]).await;
                 tracing::warn!(%user_id, %family_id, "refresh token reuse detected; family revoked");
                 Err(AuthError::TokenInvalid)
             }
             RefreshDecision::Expired => Err(AuthError::TokenExpired),
             RefreshDecision::Rotate => {
-                let user = auth_row_by_id(&mut tx, user_id).await?;
-                let Some(user) = user.filter(|u| u.status == UserStatus::Active) else {
-                    sqlx::query(
-                        "UPDATE ochna_refresh_tokens SET revoked_at = now() \
-                         WHERE family_id = $1 AND revoked_at IS NULL",
-                    )
-                    .bind(family_id)
-                    .execute(&mut *tx)
-                    .await?;
-                    tx.commit().await?;
-                    self.sessions_ended(&[family_id]).await;
+                let Some(user) = active(session.sign_in(user_id).await?) else {
+                    session.end_token_family(family_id).await?;
+                    session.commit().await?;
+                    self.sessions_ended(vec![family_id]).await;
                     return Err(AuthError::TokenInvalid);
                 };
-                let (new_secret, new_id) =
-                    insert_refresh_token(&mut tx, &self.cfg, user_id, family_id, ip, user_agent)
-                        .await?;
-                sqlx::query(
-                    "UPDATE ochna_refresh_tokens SET revoked_at = now(), replaced_by = $2 WHERE id = $1",
-                )
-                .bind(id)
-                .bind(new_id)
-                .execute(&mut *tx)
-                .await?;
-                tx.commit().await?;
-                self.token_pair(&user, new_secret, family_id, false)
+                let secret = generate_refresh_token()?;
+                let new = NewRefreshToken {
+                    user_id,
+                    family_id,
+                    hash: &hash_token(secret.expose()),
+                    ttl: self.cfg.refresh_ttl,
+                    user_agent: user_agent.map(|s| truncate(s, 512)),
+                    ip: ip.map(|s| truncate(s, 64)),
+                };
+                session.replace_refresh_token(token.id, new).await?;
+                session.commit().await?;
+                self.token_pair(&user, secret, family_id, false)
             }
         }
     }
@@ -276,42 +201,27 @@ impl AuthService {
         // The session ends even when its tokens were already revoked (a
         // logout after a reuse was detected), so it is named whatever the
         // update touched.
-        let family: Option<Uuid> =
-            sqlx::query_scalar("SELECT family_id FROM ochna_refresh_tokens WHERE token_hash = $1")
-                .bind(&hash[..])
-                .fetch_optional(&self.pool)
-                .await?;
-        let Some(family) = family else {
+        let Some(family) = self.db.refresh_token_family(&hash).await? else {
             return Ok(());
         };
-        sqlx::query(
-            "UPDATE ochna_refresh_tokens SET revoked_at = now() \
-             WHERE revoked_at IS NULL AND family_id = $1",
-        )
-        .bind(family)
-        .execute(&self.pool)
-        .await?;
-        self.sessions_ended(&[family]).await;
+        self.db.end_token_family(family).await?;
+        self.sessions_ended(vec![family]).await;
         Ok(())
     }
 
     /// Revoke every refresh token (all sessions) of a user.
     pub async fn revoke_all_sessions(&self, user_id: Uuid) -> Result<u64> {
-        let mut conn = self.pool.acquire().await?;
-        let (n, sessions) = revoke_all_refresh_tokens(&mut conn, user_id).await?;
-        drop(conn);
-        self.sessions_ended(&sessions).await;
-        Ok(n)
+        let mut session = self.db.session().await?;
+        let ended = session.revoke_refresh_tokens(user_id).await?;
+        session.commit().await?;
+        let revoked = ended.len() as u64;
+        self.sessions_ended(ended).await;
+        Ok(revoked)
     }
 
     /// Delete refresh tokens that expired before now. Run it periodically.
     pub async fn purge_expired_tokens(&self) -> Result<u64> {
-        Ok(
-            sqlx::query("DELETE FROM ochna_refresh_tokens WHERE expires_at < now()")
-                .execute(&self.pool)
-                .await?
-                .rows_affected(),
-        )
+        Ok(self.db.purge_refresh_tokens().await?)
     }
 
     /// Vault access requires a current human administrator and a real password login.
@@ -331,17 +241,15 @@ impl AuthService {
         {
             return Err(AuthError::TokenInvalid);
         }
-        let mut conn = self.pool.acquire().await?;
-        let row = auth_row_by_id(&mut conn, claims.sub)
-            .await?
-            .filter(|u| u.status == UserStatus::Active && u.admin)
+        let user = active(self.db.sign_in(claims.sub).await?)
+            .filter(|u| u.admin)
             .ok_or(AuthError::TokenInvalid)?;
-        Ok(row.id)
+        Ok(user.id)
     }
 
     fn token_pair(
         &self,
-        user: &AuthRow,
+        user: &SignInRow,
         refresh: SecretString,
         session: Uuid,
         password_login: bool,
@@ -381,54 +289,35 @@ impl AuthService {
         let token = generate_api_token()?;
         let hash = hash_token(token.expose());
         let prefix = api_token_display_prefix(token.expose());
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO ochna_api_tokens (user_id, name, token_hash, prefix, expires_at) \
-             VALUES ($1, $2, $3, $4, $5) RETURNING {API_TOKEN_COLUMNS}"
-        )))
-        .bind(user_id)
-        .bind(name)
-        .bind(&hash[..])
-        .bind(prefix)
-        .bind(expires_at)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| {
-            if crate::error::is_fk_violation(&e) {
-                AuthError::NotFound("user")
-            } else {
-                e.into()
-            }
-        })?;
+        let stored = self
+            .db
+            .add_token(
+                TokenOf::User,
+                NewTokenRow {
+                    owner_id: user_id,
+                    name,
+                    hash: &hash,
+                    prefix: &prefix,
+                    expires_at,
+                },
+            )
+            .await?;
         Ok(CreatedApiToken {
-            info: ApiTokenInfo::from_row(&row)?,
+            info: stored.ok_or(AuthError::NotFound("user"))?.into(),
             token,
         })
     }
 
     pub async fn revoke_api_token(&self, token_id: Uuid) -> Result<()> {
-        let res = sqlx::query(
-            "UPDATE ochna_api_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1",
-        )
-        .bind(token_id)
-        .execute(&self.pool)
-        .await?;
-        if res.rows_affected() == 0 {
+        if !self.db.revoke_token(TokenOf::User, token_id, None).await? {
             return Err(AuthError::NotFound("api token"));
         }
         Ok(())
     }
 
     pub async fn list_api_tokens(&self, user_id: Uuid) -> Result<Vec<ApiTokenInfo>> {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {API_TOKEN_COLUMNS} FROM ochna_api_tokens WHERE user_id = $1 \
-             ORDER BY created_at DESC"
-        )))
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(ApiTokenInfo::from_row)
-        .collect()
+        let tokens = self.db.tokens(TokenOf::User, user_id).await?;
+        Ok(tokens.into_iter().map(ApiTokenInfo::from).collect())
     }
 
     // --------------------------------------------------------------- bearer
@@ -461,12 +350,8 @@ impl AuthService {
             return Err(AuthError::TokenInvalid);
         }
         if self.cfg.revalidate_jwt || claims.admin {
-            let mut conn = self.pool.acquire().await?;
-            let user = auth_row_by_id(&mut conn, claims.sub)
-                .await?
-                .filter(|u| u.status == UserStatus::Active)
-                .ok_or(AuthError::TokenInvalid)?;
-            return Ok(user.accountability());
+            let user = active(self.db.sign_in(claims.sub).await?).ok_or(AuthError::TokenInvalid)?;
+            return Ok(accountability(&user));
         }
         Ok(Accountability::user(
             claims.sub,
@@ -493,49 +378,35 @@ impl AuthService {
             return Err(AuthError::TokenInvalid);
         }
         let hash = hash_token(token);
-        let row = sqlx::query(
-            "SELECT t.id AS token_id, t.token_hash, t.revoked_at IS NOT NULL AS revoked, \
-                    COALESCE(t.expires_at <= now(), false) AS expired, \
-                    (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS touch, \
-                    u.id, u.password_hash, u.status, u.role_id, \
-                    COALESCE(r.admin_access, false) AS admin, COALESCE(r.app_access, false) AS app \
-             FROM ochna_api_tokens t \
-             JOIN ochna_users u ON u.id = t.user_id \
-             LEFT JOIN ochna_roles r ON r.id = u.role_id \
-             WHERE t.token_hash = $1",
-        )
-        .bind(&hash[..])
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::TokenInvalid)?;
+        let found = self
+            .db
+            .user_token(&hash)
+            .await?
+            .ok_or(AuthError::TokenInvalid)?;
+        Self::check_token(&found.token, &hash)?;
+        let user = active(Some(found.user)).ok_or(AuthError::TokenInvalid)?;
+        self.token_used(TokenOf::User, &found.token).await;
+        Ok(accountability(&user))
+    }
 
-        let stored: Vec<u8> = row.try_get("token_hash")?;
-        if !hashes_equal(&stored, &hash) {
+    /// Whether a stored long-lived token is the presented one and still valid.
+    pub(crate) fn check_token(token: &TokenState, hash: &[u8]) -> Result<()> {
+        if !hashes_equal(&token.token_hash, hash) || token.revoked {
             return Err(AuthError::TokenInvalid);
         }
-        if row.try_get::<bool, _>("revoked")? {
-            return Err(AuthError::TokenInvalid);
-        }
-        if row.try_get::<bool, _>("expired")? {
+        if token.expired {
             return Err(AuthError::TokenExpired);
         }
-        let user = AuthRow::from_row(&row)?;
-        if user.status != UserStatus::Active {
-            return Err(AuthError::TokenInvalid);
+        Ok(())
+    }
+
+    /// Best effort, and at most once a minute per token.
+    pub(crate) async fn token_used(&self, of: TokenOf, token: &TokenState) {
+        if token.touch
+            && let Err(e) = self.db.token_used(of, token.token_id).await
+        {
+            tracing::debug!(error = %e, "could not update when a token was last used");
         }
-        if row.try_get::<bool, _>("touch")? {
-            let token_id: Uuid = row.try_get("token_id")?;
-            // Best effort and at most once a minute per token.
-            if let Err(e) =
-                sqlx::query("UPDATE ochna_api_tokens SET last_used_at = now() WHERE id = $1")
-                    .bind(token_id)
-                    .execute(&self.pool)
-                    .await
-            {
-                tracing::debug!(error = %e, "could not update api token last_used_at");
-            }
-        }
-        Ok(user.accountability())
     }
 
     // ------------------------------------------------------------- passwords
@@ -548,12 +419,12 @@ impl AuthService {
         current_password: &str,
         new_password: &str,
     ) -> Result<()> {
-        let (email, hash): (String, Option<String>) =
-            sqlx::query_as("SELECT email, password_hash FROM ochna_users WHERE id = $1")
-                .bind(user_id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or(AuthError::NotFound("user"))?;
+        let user = self
+            .db
+            .sign_in(user_id)
+            .await?
+            .ok_or(AuthError::NotFound("user"))?;
+        let (email, hash) = (user.email, user.password_hash);
 
         let throttle_ip = Some(CHANGE_PASSWORD_THROTTLE_IP);
         if let Err(retry_after) = self.limiter.check(&email, throttle_ip).await {
@@ -584,26 +455,14 @@ impl AuthService {
     /// completing an invitation). Applies the password policy and revokes all
     /// refresh tokens of the user.
     pub async fn set_password(&self, user_id: Uuid, new_password: &str) -> Result<()> {
-        let email: String = sqlx::query_scalar("SELECT email FROM ochna_users WHERE id = $1")
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(AuthError::NotFound("user"))?;
+        let email = self.get_user(user_id).await?.email;
         validate_password(new_password, Some(&email))?;
-        let new_hash = self.passwords.hash(new_password).await?;
-        let mut tx = self.pool.begin().await?;
-        // An invited user becomes active once they have a password.
-        sqlx::query(
-            "UPDATE ochna_users SET password_hash = $2, updated_at = now(), \
-             status = CASE WHEN status = 'invited' THEN 'active' ELSE status END WHERE id = $1",
-        )
-        .bind(user_id)
-        .bind(new_hash)
-        .execute(&mut *tx)
-        .await?;
-        let (_, sessions) = revoke_all_refresh_tokens(&mut tx, user_id).await?;
-        tx.commit().await?;
-        self.sessions_ended(&sessions).await;
+        let hash = self.passwords.hash(new_password).await?;
+        let mut session = self.db.session().await?;
+        session.set_password(user_id, &hash).await?;
+        let ended = session.revoke_refresh_tokens(user_id).await?;
+        session.commit().await?;
+        self.sessions_ended(ended).await;
         Ok(())
     }
 
@@ -619,47 +478,18 @@ impl AuthService {
 
         // Cheap pre-check so a startup with existing users never pays for a hash
         // or fails on a password that is no longer relevant.
-        let any_user: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ochna_users)")
-            .fetch_one(&self.pool)
-            .await?;
-        let hash = if any_user {
+        let hash = if self.db.has_users().await? {
             None
         } else {
             validate_password(password, Some(&email))?;
             Some(self.passwords.hash(password).await?)
         };
 
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(BOOTSTRAP_LOCK_KEY)
-            .execute(&mut *tx)
-            .await?;
-
-        sqlx::query(
-            "INSERT INTO ochna_roles (name, description, admin_access, app_access, is_system) \
-             VALUES ($1, 'Built-in administrator role', true, true, true) \
-             ON CONFLICT (lower(name)) DO NOTHING",
-        )
-        .bind(ADMIN_ROLE_NAME)
-        .execute(&mut *tx)
-        .await?;
-        let admin_role_id: Uuid = sqlx::query_scalar(
-            "SELECT id FROM ochna_roles WHERE lower(name) = lower($1) AND is_system",
-        )
-        .bind(ADMIN_ROLE_NAME)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| {
-            AuthError::Config(
-                "a non-built-in role named Administrator already exists; rename it".into(),
-            )
-        })?;
-
-        let has_users: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ochna_users)")
-            .fetch_one(&mut *tx)
-            .await?;
+        let mut session = self.db.session().await?;
+        session.lock_first_user().await?;
+        let admin_role_id = administrator_role(&mut session).await?;
         let mut created_user = None;
-        if !has_users {
+        if !session.has_users().await? {
             let hash = match hash {
                 Some(h) => h,
                 // Users disappeared between the pre-check and the lock (rare).
@@ -668,25 +498,19 @@ impl AuthService {
                     self.passwords.hash(password).await?
                 }
             };
-            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "INSERT INTO ochna_users (email, password_hash, status, role_id) \
-                 VALUES ($1, $2, 'active', $3) RETURNING {USER_COLUMNS}"
-            )))
-            .bind(&email)
-            .bind(hash)
-            .bind(admin_role_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| {
-                if unique_violation(&e).is_some() {
-                    AuthError::UserExists
-                } else {
-                    e.into()
-                }
-            })?;
-            created_user = Some(User::from_row(&row)?);
+            let stored = session
+                .add_user(NewUserRow {
+                    email: &email,
+                    password_hash: Some(&hash),
+                    first_name: None,
+                    last_name: None,
+                    status: UserStatus::Active.as_str(),
+                    role_id: Some(admin_role_id),
+                })
+                .await?;
+            created_user = Some(stored_user(stored)?);
         }
-        tx.commit().await?;
+        session.commit().await?;
         if let Some(u) = &created_user {
             tracing::info!(user_id = %u.id, "bootstrapped first administrator");
         }
@@ -706,54 +530,25 @@ impl AuthService {
 
     /// Ensure the built-in Administrator role exists and return its id.
     pub async fn bootstrap_admin_role(&self) -> Result<Uuid> {
-        sqlx::query(
-            "INSERT INTO ochna_roles (name, description, admin_access, app_access, is_system) \
-             VALUES ($1, 'Built-in administrator role', true, true, true) \
-             ON CONFLICT (lower(name)) DO NOTHING",
-        )
-        .bind(ADMIN_ROLE_NAME)
-        .execute(&self.pool)
-        .await?;
-        sqlx::query_scalar("SELECT id FROM ochna_roles WHERE lower(name) = lower($1) AND is_system")
-            .bind(ADMIN_ROLE_NAME)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| AuthError::Config("a non-built-in Administrator role exists".into()))
+        let mut session = self.db.session().await?;
+        let id = administrator_role(&mut session).await?;
+        session.commit().await?;
+        Ok(id)
     }
 }
 
-/// Insert a new refresh token row and return its secret and id.
-async fn insert_refresh_token(
-    conn: &mut PgConnection,
-    cfg: &crate::config::AuthConfig,
-    user_id: Uuid,
-    family_id: Uuid,
-    ip: Option<&str>,
-    user_agent: Option<&str>,
-) -> Result<(SecretString, Uuid)> {
-    let secret = generate_refresh_token()?;
-    let hash = hash_token(secret.expose());
-    let id = Uuid::new_v4();
-    let ttl_secs = cfg.refresh_ttl.as_secs_f64();
-    sqlx::query(
-        "INSERT INTO ochna_refresh_tokens \
-         (id, user_id, token_hash, family_id, expires_at, user_agent, ip) \
-         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5), $6, $7)",
-    )
-    .bind(id)
-    .bind(user_id)
-    .bind(&hash[..])
-    .bind(family_id)
-    .bind(ttl_secs)
-    .bind(user_agent.map(|s| truncate(s, 512)))
-    .bind(ip.map(|s| truncate(s, 64)))
-    .execute(conn)
-    .await?;
-    Ok((secret, id))
+async fn administrator_role(session: &mut Session) -> Result<Uuid> {
+    let role = session.administrator_role(ADMIN_ROLE_NAME).await?;
+    role.ok_or_else(|| {
+        AuthError::Config(
+            "a non-built-in role named Administrator already exists; rename it".into(),
+        )
+    })
 }
 
-fn truncate(s: &str, max: usize) -> String {
-    s.chars().take(max).collect()
+/// At most the first `max` characters.
+fn truncate(s: &str, max: usize) -> &str {
+    s.char_indices().nth(max).map_or(s, |(end, _)| &s[..end])
 }
 
 #[cfg(test)]
@@ -769,5 +564,12 @@ mod tests {
         assert_eq!(bearer_from_header("Bearer"), None);
         assert_eq!(bearer_from_header("Bearer "), None);
         assert_eq!(bearer_from_header(""), None);
+    }
+
+    #[test]
+    fn truncating_counts_characters() {
+        assert_eq!(truncate("héllo", 2), "hé");
+        assert_eq!(truncate("hi", 2), "hi");
+        assert_eq!(truncate("", 2), "");
     }
 }

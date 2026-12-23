@@ -4,7 +4,7 @@
 use std::{fmt, str::FromStr};
 
 use chrono::{DateTime, Utc};
-use contentera_connect::accounts::RoleRow;
+use contentera_connect::accounts::{RoleRow, TokenRow, UserRow};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use sqlx::{Row, postgres::PgRow};
@@ -150,26 +150,23 @@ pub struct User {
     pub last_login_at: Option<DateTime<Utc>>,
 }
 
-impl User {
-    pub(crate) fn from_row(row: &PgRow) -> Result<User> {
-        let status: String = row.try_get("status")?;
+impl TryFrom<UserRow> for User {
+    type Error = AuthError;
+
+    fn try_from(u: UserRow) -> Result<User> {
         Ok(User {
-            id: row.try_get("id")?,
-            email: row.try_get("email")?,
-            first_name: row.try_get("first_name")?,
-            last_name: row.try_get("last_name")?,
-            status: status.parse()?,
-            role_id: row.try_get("role_id")?,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-            last_login_at: row.try_get("last_login_at")?,
+            id: u.id,
+            email: u.email,
+            first_name: u.first_name,
+            last_name: u.last_name,
+            status: u.status.parse()?,
+            role_id: u.role_id,
+            created_at: u.created_at,
+            updated_at: u.updated_at,
+            last_login_at: u.last_login_at,
         })
     }
 }
-
-/// Explicit column list: never `SELECT *`, so `password_hash` cannot leak in.
-pub(crate) const USER_COLUMNS: &str = "id, email, first_name, last_name, status, role_id, \
-                                       created_at, updated_at, last_login_at";
 
 #[derive(Debug, Clone)]
 pub struct NewUser {
@@ -251,23 +248,20 @@ pub struct ApiTokenInfo {
     pub revoked_at: Option<DateTime<Utc>>,
 }
 
-impl ApiTokenInfo {
-    pub(crate) fn from_row(row: &PgRow) -> Result<ApiTokenInfo> {
-        Ok(ApiTokenInfo {
-            id: row.try_get("id")?,
-            user_id: row.try_get("user_id")?,
-            name: row.try_get("name")?,
-            prefix: row.try_get("prefix")?,
-            created_at: row.try_get("created_at")?,
-            expires_at: row.try_get("expires_at")?,
-            last_used_at: row.try_get("last_used_at")?,
-            revoked_at: row.try_get("revoked_at")?,
-        })
+impl From<TokenRow> for ApiTokenInfo {
+    fn from(t: TokenRow) -> ApiTokenInfo {
+        ApiTokenInfo {
+            id: t.id,
+            user_id: t.owner_id,
+            name: t.name,
+            prefix: t.prefix,
+            created_at: t.created_at,
+            expires_at: t.expires_at,
+            last_used_at: t.last_used_at,
+            revoked_at: t.revoked_at,
+        }
     }
 }
-
-pub(crate) const API_TOKEN_COLUMNS: &str =
-    "id, user_id, name, prefix, created_at, expires_at, last_used_at, revoked_at";
 
 /// Returned once at creation: the only time the plaintext token exists.
 #[derive(Debug, Clone)]
@@ -428,23 +422,20 @@ pub struct AgentTokenInfo {
     pub revoked_at: Option<DateTime<Utc>>,
 }
 
-impl AgentTokenInfo {
-    pub(crate) fn from_row(row: &PgRow) -> Result<AgentTokenInfo> {
-        Ok(AgentTokenInfo {
-            id: row.try_get("id")?,
-            agent_id: row.try_get("agent_id")?,
-            name: row.try_get("name")?,
-            prefix: row.try_get("prefix")?,
-            created_at: row.try_get("created_at")?,
-            expires_at: row.try_get("expires_at")?,
-            last_used_at: row.try_get("last_used_at")?,
-            revoked_at: row.try_get("revoked_at")?,
-        })
+impl From<TokenRow> for AgentTokenInfo {
+    fn from(t: TokenRow) -> AgentTokenInfo {
+        AgentTokenInfo {
+            id: t.id,
+            agent_id: t.owner_id,
+            name: t.name,
+            prefix: t.prefix,
+            created_at: t.created_at,
+            expires_at: t.expires_at,
+            last_used_at: t.last_used_at,
+            revoked_at: t.revoked_at,
+        }
     }
 }
-
-pub(crate) const AGENT_TOKEN_COLUMNS: &str =
-    "id, agent_id, name, prefix, created_at, expires_at, last_used_at, revoked_at";
 
 /// Returned once at creation: the only time the plaintext agent token exists.
 #[derive(Debug, Clone)]
