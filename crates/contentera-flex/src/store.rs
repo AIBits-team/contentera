@@ -830,7 +830,7 @@ impl FlexStore {
         match op {
             Operation::Read(r) => self.read(r, scope, vars).await,
             op => {
-                self.ensure_inferred(&op, &scope, &vars).await?;
+                self.ensure_inferred(None, &op, &scope, &vars).await?;
                 let mut tx = self.inner.pool.begin().await?;
                 let out = self.write(&mut tx, op, &scope, &vars).await?;
                 tx.commit().await?;
@@ -865,7 +865,8 @@ impl FlexStore {
                 run_read(conn, &meta, &plan).await
             }
             op => {
-                self.ensure_inferred(&op, &scope, &vars).await?;
+                self.ensure_inferred(Some(&mut *conn), &op, &scope, &vars)
+                    .await?;
                 self.write(conn, op, &scope, &vars).await
             }
         }
@@ -896,9 +897,14 @@ impl FlexStore {
     }
 
     /// Define attributes that the write mentions but the registry lacks, when
-    /// the collection infers attributes. Runs before the write transaction.
+    /// the collection infers attributes. Runs before the write.
+    ///
+    /// `conn`: the connection the caller already holds. The registry is then
+    /// read on it: writers that hold a connection each and wait for one more
+    /// would block each other once they hold the whole pool.
     async fn ensure_inferred(
         &self,
+        conn: Option<&mut PgConnection>,
         op: &Operation,
         scope: &Scope,
         vars: &VarContext,
@@ -907,7 +913,11 @@ impl FlexStore {
             return Ok(());
         }
         let name = op.collection();
-        let meta = self.registry(name).await?;
+        let meta = match (self.inner.cache.get(name, false), conn) {
+            (Some(m), _) => m,
+            (None, Some(conn)) => self.load_meta(conn, name).await?,
+            (None, None) => self.registry(name).await?,
+        };
         if !meta.infer_attributes {
             return Ok(());
         }
@@ -986,7 +996,8 @@ impl FlexStore {
         vars: VarContext,
     ) -> Result<Output> {
         let op = Operation::Create(op);
-        self.ensure_inferred(&op, &scope, &vars).await?;
+        self.ensure_inferred(Some(&mut *conn), &op, &scope, &vars)
+            .await?;
         self.write_ids(conn, op, Some(ids), &scope, &vars).await
     }
 

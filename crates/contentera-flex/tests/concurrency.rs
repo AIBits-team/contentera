@@ -415,3 +415,36 @@ async fn inference_inside_a_caller_transaction_fails_fast_instead_of_hanging() {
     assert_eq!(db.count("flex_entities").await, 2);
     db.cleanup().await;
 }
+
+/// A write on the caller's connection takes no second one, also when the
+/// cached registry is out of date: writers that each hold a connection and
+/// wait for another would block each other.
+#[tokio::test]
+async fn a_write_on_a_connection_needs_no_other() {
+    let db = TestDb::create_with_ttl(Duration::ZERO).await;
+    db.collection("p", CollectionOptions::default()).await;
+    db.attrs("p", &[("n", FieldType::Integer)]).await;
+
+    let mut held = Vec::new();
+    for _ in 1..db.pool.options().get_max_connections() {
+        held.push(db.pool.acquire().await.unwrap());
+    }
+    let mut tx = db.pool.begin().await.unwrap();
+    let create = json!({"op": "create", "collection": "p", "items": [{"n": 1}]});
+    let out = tokio::time::timeout(
+        Duration::from_secs(5),
+        db.store.execute_in(
+            &mut tx,
+            op(create),
+            Scope::default(),
+            VarContext::anonymous(),
+        ),
+    )
+    .await
+    .expect("waits for a second connection")
+    .unwrap();
+    assert_eq!(out.rows.len(), 1);
+    tx.commit().await.unwrap();
+    drop(held);
+    db.cleanup().await;
+}
