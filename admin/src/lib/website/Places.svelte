@@ -1,7 +1,7 @@
 <!-- Where a website is published: a place that is ready to use, or the setup of a new one. -->
 <script lang="ts" module>
   /** What to open: the list, with a new place picked, or a part of the place in use. */
-  export type Choice = 'place' | 'pages' | 'server' | 'settings' | 'address';
+  export type Choice = 'place' | 'pages' | 'netlify' | 'server' | 'settings' | 'address';
 </script>
 
 <script lang="ts">
@@ -43,7 +43,7 @@
     close: () => void;
   } = $props();
 
-  let picked = $state(untrack(() => (start === 'pages' || start === 'server' ? start : place))),
+  let picked = $state(untrack(() => (['pages', 'netlify', 'server'].includes(start) ? start : place))),
     form = $state(untrack(() => start === 'settings' || start === 'address')),
     setup = $state(untrack(() => (start === 'settings' || start === 'address' ? place : '')));
   const options = $derived([
@@ -64,21 +64,30 @@
       text: 'Public, with a free address ending in pages.dev. Needs a Cloudflare account.',
       tag: 'Recommended'
     },
+    {
+      id: 'netlify',
+      title: 'Netlify',
+      text: 'Public, with a free address ending in netlify.app. Needs a Netlify account.'
+    },
     { id: 'server', title: 'Your own server', text: 'Public, on a server you rent or own.' },
     { id: 'files', title: 'Download the files', text: 'One ZIP file to upload anywhere.' }
   ]);
   const target = $derived(targets.find((t) => t.name === (setup || picked)));
+  const cloud = $derived(
+    (['pages', 'netlify'] as const).find((p) => p === picked || (target?.owner !== undefined && p === target.provider))
+  );
   const unfinished = $derived(target?.connected === false);
   const actions: Record<string, string> = {
     here: 'Use this computer',
     pages: 'Connect Cloudflare',
+    netlify: 'Connect Netlify',
     server: 'Connect server',
     files: 'Download ZIP'
   };
   const action = $derived(unfinished ? 'Continue setup' : (actions[picked] ?? 'Use this address'));
   function next() {
     if (picked === 'files') download();
-    else if (picked === 'pages' || picked === 'server') form = true;
+    else if (['pages', 'netlify', 'server'].includes(picked)) form = true;
     else if (unfinished) {
       setup = picked;
       form = true;
@@ -90,12 +99,12 @@
   }
   async function remove() {
     if (!(await manage('server-remove', { name: setup }))) return;
-    if (picked === setup) picked = 'here';
     back();
   }
   function back() {
     form = false;
-    if (setup && targets.some((t) => t.name === setup)) picked = setup;
+    // The place can be gone when its connection was just removed.
+    if (setup) picked = targets.some((t) => t.name === setup) ? setup : 'here';
     setup = '';
   }
 </script>
@@ -127,8 +136,9 @@
       <Button variant="primary" {busy} onclick={next}>{action}</Button>
     {/snippet}
   </Dialog>
-{:else if picked === 'pages' || target?.owner !== undefined}
+{:else if cloud}
   <Cloud
+    provider={cloud}
     {name}
     target={target ?? null}
     address={start === 'address'}
