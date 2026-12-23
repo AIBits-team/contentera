@@ -4,14 +4,16 @@
 //! step may follow which, is decided by `contentera-changeset`.
 
 use chrono::{DateTime, Utc};
+use contentera_connect_macros::served;
 use contentera_query::QueryError;
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow, PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    PostgresConnector, Session, Signals,
+    PostgresConnector,
     migrations::{Migrations, Step},
+    session::OpenSession,
 };
 
 type Result<T> = std::result::Result<T, QueryError>;
@@ -55,7 +57,7 @@ pub async fn migrate(pool: &PgPool) -> contentera_core::Result<Vec<&'static str>
 }
 
 /// A stored change set.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct ChangeSetRow {
     pub id: Uuid,
     pub title: String,
@@ -81,7 +83,7 @@ pub struct ChangeSetRow {
     pub ops: Vec<ChangeOpRow>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct ChangeOpRow {
     pub seq: i32,
     pub kind: String,
@@ -91,12 +93,15 @@ pub struct ChangeOpRow {
     pub class: String,
 }
 
+/// Announces every new or changed change set.
+pub(crate) const REVIEW: &str = "ochna_review";
+
 const COLUMNS: &str = "id, title, reason, status, risk, author_kind, author_id, on_behalf_of, \
      autonomy, base_schema_version, plan, decision, created_at, decided_by, decided_at, \
      applied_at, undo_of, error";
 
 /// A change set to store, with its first plan.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct NewChangeSet<'a> {
     pub id: Uuid,
     pub title: &'a str,
@@ -106,27 +111,32 @@ pub struct NewChangeSet<'a> {
     pub author_kind: &'a str,
     pub author_id: Uuid,
     pub on_behalf_of: Option<Uuid>,
+    #[serde(borrow)]
     pub autonomy: Option<&'a str>,
     pub undo_of: Option<Uuid>,
+    #[serde(borrow)]
     pub plan: PlanRow<'a>,
     /// Kind and payload of every operation; as many as `plan.classes`.
+    #[serde(borrow)]
     pub ops: Vec<(&'a str, Value)>,
 }
 
 /// A plan and what was decided about it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PlanRow<'a> {
     pub base_schema_version: i64,
     pub risk: &'a str,
     pub plan: Value,
     pub decision: Value,
+    #[serde(borrow)]
     pub error: Option<&'a str>,
     /// The class of every operation, in order.
+    #[serde(borrow)]
     pub classes: Vec<&'a str>,
 }
 
 /// What happened to an operation that was applied.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AppliedOp<'a> {
     pub seq: usize,
     pub class: &'a str,
@@ -134,9 +144,11 @@ pub struct AppliedOp<'a> {
 }
 
 /// Which change sets to list. `None` is any.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ChangeSetQuery<'a> {
+    #[serde(borrow)]
     pub status: Option<&'a str>,
+    #[serde(borrow)]
     pub risk: Option<&'a str>,
     pub author: Option<Uuid>,
     /// Sets of these people and of the agents that act for them.
@@ -177,17 +189,15 @@ fn stored_seq(seq: usize) -> Result<i32> {
     i32::try_from(seq).map_err(|_| QueryError::Internal("too many operations".into()))
 }
 
+#[served(Database)]
 impl PostgresConnector {
-    /// Hears every new or changed change set; the text is its id.
-    pub async fn review_signals(&self) -> Result<Signals> {
-        self.signals("ochna_review").await
-    }
-
+    #[reads]
     pub async fn change_set(&self, id: Uuid) -> Result<Option<ChangeSetRow>> {
         load(&mut *self.pool.acquire().await?, id, false).await
     }
 
     /// Newest first.
+    #[reads]
     pub async fn change_sets(&self, q: ChangeSetQuery<'_>) -> Result<Vec<ChangeSetRow>> {
         let sql = format!(
             "SELECT {COLUMNS} FROM ochna_change_sets \
@@ -239,6 +249,7 @@ impl PostgresConnector {
     }
 
     /// The package of an installed plugin.
+    #[reads]
     pub async fn plugin(&self, name: &str) -> Result<Option<Value>> {
         Ok(
             sqlx::query_scalar("SELECT package FROM ochna_plugins WHERE name = $1")
@@ -249,7 +260,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Store a new set. `false` when its id is taken: nothing is stored.
     pub async fn add_change_set(&mut self, set: NewChangeSet<'_>) -> Result<bool> {
         let conn = self.conn();
@@ -401,7 +413,7 @@ impl Session {
         &mut self,
         name: &str,
         installation: Uuid,
-        package: &(impl serde::Serialize + Sync),
+        package: &Value,
     ) -> Result<bool> {
         let n = sqlx::query(
             "INSERT INTO ochna_plugins (name, installation, package) VALUES ($1, $2, $3) \

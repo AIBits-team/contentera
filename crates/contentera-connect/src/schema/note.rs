@@ -14,7 +14,7 @@ use crate::{log, versions};
 /// Who makes a schema change, for the activity log: `schema.apply` with a
 /// revision of the collection's definition under the `$schema` pseudo
 /// collection.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SchemaNote {
     pub actor: Actor,
     pub ip: Option<String>,

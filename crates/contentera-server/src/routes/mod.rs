@@ -102,7 +102,7 @@ pub fn router(state: AppState, cors: &CorsPolicy, body_limit: usize) -> Router {
             let routes = crate::mcp::routes(&state);
             layered(state, cors, body_limit, routes, false)
         }
-        ServiceRole::Worker | ServiceRole::Scheduler => {
+        ServiceRole::Worker | ServiceRole::Scheduler | ServiceRole::Connect => {
             layered(state, cors, body_limit, Router::new(), false)
         }
     }
@@ -209,7 +209,6 @@ pub(crate) fn rest_only(state: AppState) -> Router {
 impl AppState {
     pub fn enforcer(&self) -> Enforcer {
         Enforcer::new(self.schema.clone(), self.auth.clone())
-            .with_flex(self.flex.as_ref().map(|f| f.store().clone()))
     }
 }
 
@@ -355,8 +354,8 @@ async fn ready(State(st): State<AppState>) -> Response {
                     "unavailable"
                 });
             }
-            if let Some(flex) = &st.flex {
-                body["flex"] = json!(if flex.store().is_available() {
+            if let Some(available) = svc.db().flex_available() {
+                body["flex"] = json!(if available {
                     "available"
                 } else {
                     "unavailable"

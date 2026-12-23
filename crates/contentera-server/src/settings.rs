@@ -20,7 +20,7 @@ use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
-use contentera_connect::{PostgresConnector, SaveError, Session};
+use contentera_connect::{Database, SaveError, Session};
 use contentera_core::settings::{self, SettingClass, SettingDef};
 use contentera_query::QueryError;
 use contentera_schema::OpClass;
@@ -38,14 +38,14 @@ type Stored = Arc<BTreeMap<String, Value>>;
 
 /// The stored settings of this node's database.
 pub struct Settings {
-    main: PostgresConnector,
+    main: Database,
     /// When the values were read, and the values.
     cache: RwLock<Option<(Instant, Stored)>>,
     reload: tokio::sync::Mutex<()>,
 }
 
 impl Settings {
-    pub fn new(main: PostgresConnector) -> Self {
+    pub fn new(main: Database) -> Self {
         Settings {
             main,
             cache: RwLock::new(None),

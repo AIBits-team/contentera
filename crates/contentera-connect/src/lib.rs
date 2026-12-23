@@ -24,6 +24,7 @@ mod backend;
 pub mod backup;
 pub mod change_sets;
 mod config;
+mod database;
 mod drafts;
 pub mod hybrid;
 pub mod idempotency;
@@ -35,11 +36,13 @@ pub mod monitoring;
 pub mod omni;
 mod outbox;
 mod postgres;
+mod remote;
 pub mod save;
 pub mod schema;
 mod session;
 mod signals;
 mod versions;
+mod wire;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -57,18 +60,23 @@ pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
 pub use config::PersistedQuery;
 pub use contentera_db::PoolSettings;
+pub use database::{ActivityLog, Database, EventBatch, Lead, MonitoringPass, Session};
 pub use jobs::{JobEnd, JobRow, NewJobRow};
-pub use lead::{Duty, Lead};
-pub use log::{ActivityLog, LogError};
+pub use lead::Duty;
+pub use log::LogError;
 pub use migrations::Step;
-pub use outbox::{EventBatch, WaitingEvent};
+pub use outbox::WaitingEvent;
 pub use postgres::PostgresConnector;
+pub use remote::{
+    ServiceToken,
+    client::Service,
+    server::{Certificate, Host},
+};
 pub use schema::{FlexHook, HookFuture, SchemaNote, SchemaService, flex::FlexRuntime};
-pub use session::Session;
 pub use signals::Signals;
 
 /// One read with the caller's limits.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ReadRequest {
     pub op: ReadOp,
     pub scope: Scope,
@@ -77,7 +85,7 @@ pub struct ReadRequest {
 
 /// One save with everything that has to hold for it. Plain data, so that it
 /// can travel to another process.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SavePackage {
     pub collection: String,
     pub write: Write,
@@ -100,7 +108,7 @@ pub struct SavePackage {
 /// the current one fails with [`SaveError::VersionConflict`]; it is only for
 /// one item. Everything but `Items` needs a collection with a content
 /// workflow (ADR-013).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Write {
     /// Create, update or delete. In a collection with a content workflow an
     /// update of a published item becomes its pending version (ADR-017).
@@ -125,7 +133,7 @@ pub enum Write {
 }
 
 /// The author of a save, as the activity log keeps it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Author {
     pub actor: Actor,
     pub ip: Option<String>,
@@ -134,7 +142,7 @@ pub struct Author {
 }
 
 /// What a save did.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
     /// The items it changed, with the fields the caller may read. An item
     /// that got a pending version is shown with it.
@@ -160,7 +168,7 @@ impl From<Output> for Saved {
 }
 
 /// Items of `collection` that the caller refers to and must be able to see.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VisibleItems {
     pub collection: String,
     pub ids: Vec<String>,
@@ -172,7 +180,7 @@ pub struct VisibleItems {
 }
 
 /// Why a save did not happen. Nothing of it was kept.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum SaveError {
     #[error(transparent)]
     Query(#[from] QueryError),
@@ -218,7 +226,7 @@ impl From<MarkError> for SaveError {
 }
 
 /// How a database is doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Health {
     /// Time one trivial statement took, waiting for a connection included.
     pub latency: Duration,

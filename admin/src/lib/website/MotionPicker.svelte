@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EffectIcon from './EffectIcon.svelte';
   import { standard } from './animate';
   import type { Block } from './site';
   import { describe, directed, effects, limits, newMotion, starts, triggers, type Effect, type Motion } from './motion';
@@ -52,17 +53,13 @@
   }
 
   const buttonClass =
-    'grid min-h-18 justify-items-center gap-2 rounded-md border border-line bg-panel px-1 pt-3 pb-2 text-sm whitespace-nowrap text-fg aria-pressed:border-accent aria-pressed:bg-selected aria-pressed:text-link';
+    'grid min-h-19 justify-items-center gap-2 rounded-md border border-line bg-panel px-1 pt-3 pb-2 text-sm whitespace-nowrap text-fg aria-pressed:border-accent aria-pressed:bg-selected aria-pressed:text-link';
   const textClass = 'mx-0 mt-3 mb-0 text-sm leading-[1.45] text-muted';
 </script>
 
 <div class="grid grid-cols-3 gap-2" role="group" aria-label="Effect">
-  <button class={['group', buttonClass]} aria-pressed={!first} onclick={() => save({ ...block, motions: undefined })}><i class="box-border size-5 rounded-xs border-[1.5px] border-current opacity-75"></i>None</button>
-  {#each choices as effect (effect)}<button class={['group', buttonClass]} aria-pressed={first?.effect === effect} onclick={() => choose(effect)}>
-      <i
-        class="size-5 rounded-xs bg-current opacity-75 motion-safe:group-hover:animate-[700ms_var(--ease-standard)_both] motion-safe:group-focus-visible:animate-[700ms_var(--ease-standard)_both]"
-        style:animation-name="try-{effect === 'count' || effect === 'parallax' ? 'slide' : effect}"></i>{names[effect]}
-    </button>{/each}
+  <button class={buttonClass} aria-pressed={!first} onclick={() => save({ ...block, motions: undefined })}><EffectIcon effect="none" />None</button>
+  {#each choices as effect (effect)}<button class={buttonClass} aria-pressed={first?.effect === effect} onclick={() => choose(effect)}><EffectIcon {effect} />{names[effect]}</button>{/each}
 </div>
 {#if first}
   <label class="mt-4 block">

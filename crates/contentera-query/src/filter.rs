@@ -26,7 +26,7 @@ pub const VAR_CURRENT_ROLE: &str = "$CURRENT_ROLE";
 pub const VAR_NOW: &str = "$NOW";
 
 /// Values for the dynamic variables.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct VarContext {
     pub user_id: Option<Uuid>,
     pub role_id: Option<Uuid>,
@@ -201,12 +201,13 @@ impl Op {
 
 struct Parser {
     nodes: usize,
+    limited: bool,
 }
 
 impl Parser {
     fn bump(&mut self) -> Result<()> {
         self.nodes += 1;
-        if self.nodes > MAX_FILTER_CONDITIONS {
+        if self.limited && self.nodes > MAX_FILTER_CONDITIONS {
             return Err(QueryError::TooManyConditions {
                 max: MAX_FILTER_CONDITIONS,
             });
@@ -215,7 +216,7 @@ impl Parser {
     }
 
     fn object(&mut self, v: &Json, depth: usize) -> Result<Filter> {
-        if depth > MAX_FILTER_DEPTH {
+        if self.limited && depth > MAX_FILTER_DEPTH {
             return Err(QueryError::FilterTooDeep {
                 max: MAX_FILTER_DEPTH,
             });
@@ -297,7 +298,7 @@ impl Parser {
                         let group = self.object(&single(name, operand.clone()), depth + 1)?;
                         out.push(prefix_fields(group, field));
                     } else if name.starts_with('_') {
-                        let op = parse_op(field, name, operand)?;
+                        let op = parse_op(field, name, operand, self.limited)?;
                         push(self, op, out)?;
                     } else {
                         // `{"author": {"name": {...}}}` is `{"author.name": {...}}`:
@@ -338,13 +339,13 @@ fn parse_bool(field: &str, name: &str, v: &Json) -> Result<bool> {
     }
 }
 
-fn parse_list(field: &str, name: &str, v: &Json) -> Result<Vec<Json>> {
+fn parse_list(field: &str, name: &str, v: &Json, limited: bool) -> Result<Vec<Json>> {
     let Json::Array(items) = v else {
         return Err(QueryError::InvalidFilter(format!(
             "field '{field}': {name} expects an array"
         )));
     };
-    if items.len() > MAX_IN_VALUES {
+    if limited && items.len() > MAX_IN_VALUES {
         return Err(QueryError::LimitExceeded(format!(
             "field '{field}': {name} accepts at most {MAX_IN_VALUES} values"
         )));
@@ -352,7 +353,7 @@ fn parse_list(field: &str, name: &str, v: &Json) -> Result<Vec<Json>> {
     Ok(items.clone())
 }
 
-fn parse_op(field: &str, name: &str, v: &Json) -> Result<Op> {
+fn parse_op(field: &str, name: &str, v: &Json, limited: bool) -> Result<Op> {
     let scalar = || v.clone();
     Ok(match name {
         "_eq" if v.is_null() => Op::IsNull,
@@ -363,8 +364,8 @@ fn parse_op(field: &str, name: &str, v: &Json) -> Result<Op> {
         "_lte" => Op::Lte(scalar()),
         "_gt" => Op::Gt(scalar()),
         "_gte" => Op::Gte(scalar()),
-        "_in" => Op::In(parse_list(field, name, v)?),
-        "_nin" => Op::Nin(parse_list(field, name, v)?),
+        "_in" => Op::In(parse_list(field, name, v, limited)?),
+        "_nin" => Op::Nin(parse_list(field, name, v, limited)?),
         "_null" => {
             if parse_bool(field, name, v)? {
                 Op::IsNull
@@ -405,7 +406,11 @@ fn parse_op(field: &str, name: &str, v: &Json) -> Result<Op> {
 impl Filter {
     /// Parse the JSON form. Enforces the depth and size limits.
     pub fn from_json(v: &Json) -> Result<Filter> {
-        Parser { nodes: 0 }.object(v, 1)
+        Parser {
+            nodes: 0,
+            limited: true,
+        }
+        .object(v, 1)
     }
 
     /// The canonical JSON form (`from_json(to_json(f)) == f`).
@@ -512,9 +517,14 @@ impl Serialize for Filter {
 }
 
 impl<'de> Deserialize<'de> for Filter {
+    /// The limits are for what clients send, which is JSON. One process of
+    /// ours may hand another a filter that also holds the permission's.
     fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let limited = d.is_human_readable();
         let v = Json::deserialize(d)?;
-        Filter::from_json(&v).map_err(|e| serde::de::Error::custom(format!("{}: {e}", e.code())))
+        Parser { nodes: 0, limited }
+            .object(&v, 1)
+            .map_err(|e| serde::de::Error::custom(format!("{}: {e}", e.code())))
     }
 }
 

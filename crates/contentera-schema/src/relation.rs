@@ -298,13 +298,16 @@ impl RelationDef {
 
 /// A partial update of a relation; `None` leaves a value alone. The kind, the
 /// target and the name cannot change (drop the relation and add it again).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RelationPatch {
     pub on_delete: Option<OnDelete>,
     pub required: Option<bool>,
     /// `Some(None)` removes the inverse.
+    #[serde(with = "contentera_core::twice")]
     pub inverse: Option<Option<String>>,
+    #[serde(with = "contentera_core::twice")]
     pub description: Option<Option<String>>,
+    #[serde(with = "contentera_core::twice")]
     pub agent_hint: Option<Option<String>>,
 }
 

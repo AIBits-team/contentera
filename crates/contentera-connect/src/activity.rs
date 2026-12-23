@@ -1,6 +1,8 @@
 //! The activity entries and revisions of written items (ADR-009), recorded
 //! inside the write's own transaction.
 
+use std::borrow::Cow;
+
 use std::collections::HashMap;
 
 use contentera_audit::{ActivityRecord, Actor, RevisionRecord, actions, delta, pick};
@@ -15,14 +17,14 @@ use crate::{SaveError, log};
 pub const SYSTEM_FIELDS: [&str; 3] = ["id", "created_at", "updated_at"];
 
 /// What a write says about itself in the activity log.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ActivityNote {
     pub actor: Actor,
     pub ip: Option<String>,
     pub collection: String,
     /// One of [`actions`]: `item.create`, `item.update`, `item.delete` or a
     /// content workflow step, which is an update of the status fields.
-    pub action: &'static str,
+    pub action: Cow<'static, str>,
     /// Fields the write set (patch keys plus presets), for the delta of an
     /// update whose item has no earlier revision.
     pub touched: Vec<String>,
@@ -90,7 +92,7 @@ pub async fn record(
                 summary[k] = v.clone();
             }
         }
-        let activity = ActivityRecord::new(note.actor, note.action)
+        let activity = ActivityRecord::new(note.actor, &*note.action)
             .item(note.collection.as_str(), key.clone())
             .ip(note.ip.clone())
             .change_set(note.change_set)

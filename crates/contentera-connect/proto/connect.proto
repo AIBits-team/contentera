@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+// Database Connect between two processes of one Contentera installation
+// (ADR-036). It is not a public API: both sides are the same version or one
+// release apart, and each call has a service token.
+package contentera.connect.v1;
+
+service Connect {
+  // Who answers, and whether it takes work. Every copy is asked regularly.
+  rpc Hello(HelloRequest) returns (HelloReply);
+  // One call that stands for itself.
+  rpc Call(Request) returns (Reply);
+  // Several calls on something that is kept open for them, such as the
+  // transaction of a change set. The first request opens it. It ends with the
+  // stream, and what was not committed is undone.
+  rpc Hold(stream Request) returns (stream Reply);
+  // What the database announces on one channel.
+  rpc Listen(ListenRequest) returns (stream Signal);
+}
+
+message HelloRequest {}
+
+message HelloReply {
+  // Raised when the two sides would no longer understand each other.
+  uint32 protocol = 1;
+  bool draining = 2;
+  // The database for flex collections: absent when there is none.
+  optional bool flex_available = 3;
+}
+
+message Request {
+  string name = 1;
+  // The arguments, as MessagePack.
+  bytes body = 2;
+}
+
+message Reply {
+  // The answer or the error, as MessagePack.
+  bytes body = 1;
+}
+
+message ListenRequest { string channel = 1; }
+
+message Signal {
+  // Absent when signals may have been missed.
+  optional string text = 1;
+}

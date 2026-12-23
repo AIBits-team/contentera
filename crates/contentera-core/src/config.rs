@@ -2,7 +2,7 @@
 //!
 //! | variable                  | default          | meaning                              |
 //! |---------------------------|------------------|--------------------------------------|
-//! | `DATABASE_URL`            | (required)       | `postgres://...` or unix socket form |
+//! | `DATABASE_URL`            | (required)       | `postgres://...` or unix socket form; not used with `CONTENTERA_CONNECT_URL` |
 //! | `CONTENTERA_BIND`              | `127.0.0.1:8080` | HTTP listen address                  |
 //! | `CONTENTERA_NODE_ID`           | random           | identifies this node in responses    |
 //! | `CONTENTERA_DB_MAX_CONNECTIONS`| `10`             | pool size                            |
@@ -61,6 +61,12 @@ impl Config {
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
         let database_url = get("DATABASE_URL")
             .filter(|s| !s.trim().is_empty())
+            // Not needed when Database Connect has the database.
+            .or_else(|| {
+                get("CONTENTERA_CONNECT_URL")
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|_| String::new())
+            })
             .ok_or_else(|| Error::Config("DATABASE_URL is required".into()))?;
         let mut cfg = Config::new(database_url);
 

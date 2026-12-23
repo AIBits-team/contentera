@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use contentera_auth::{Accountability, ApprovalLevel, AuthService, AutonomyLevel, UserStatus};
 use contentera_connect::{
-    PostgresConnector, SchemaService, Session,
+    Database, SchemaService, Session,
     change_sets::{AppliedOp, ChangeOpRow, ChangeSetQuery, ChangeSetRow, NewChangeSet, PlanRow},
 };
 use contentera_schema::OpClass;
@@ -53,7 +53,7 @@ pub struct ListFilter {
 #[derive(Clone)]
 pub struct ChangeSetService {
     /// The database that holds the change sets.
-    main: PostgresConnector,
+    main: Database,
     schema: SchemaService,
     auth: AuthService,
     gate: Arc<dyn ItemGate>,
@@ -64,7 +64,7 @@ impl ChangeSetService {
     /// `main` runs the change sets; `gate` is the enforcement point item
     /// writes go through (in the server: its `Enforcer`).
     pub fn new(
-        main: PostgresConnector,
+        main: Database,
         schema: SchemaService,
         auth: AuthService,
         gate: Arc<dyn ItemGate>,

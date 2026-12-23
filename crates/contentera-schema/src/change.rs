@@ -3,7 +3,7 @@
 //! new one and runs the plan.
 
 use contentera_core::{Error, Result, Value};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
 pub type Derived = (Option<CollectionDef>, Option<CollectionDef>);
 
 /// A requested schema change.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Change {
     CreateCollection(CollectionDef),
     DropCollection {
@@ -129,16 +129,19 @@ impl Change {
 
 /// Partial update of a field. `default: Some(None)` clears the default,
 /// `None` leaves it alone.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FieldPatch {
     pub name: Option<String>,
     pub field_type: Option<FieldType>,
     pub nullable: Option<bool>,
     pub unique: Option<bool>,
+    #[serde(with = "contentera_core::twice")]
     pub default: Option<Option<Value>>,
     /// `Some(None)` clears the description, `None` leaves it alone.
+    #[serde(with = "contentera_core::twice")]
     pub description: Option<Option<String>>,
     /// `Some(None)` clears the agent hint, `None` leaves it alone.
+    #[serde(with = "contentera_core::twice")]
     pub agent_hint: Option<Option<String>>,
     /// Hybrid collections: `typed` promotes a flex field to a column of the
     /// table (ADR-023), copying its values. A `rewrite` change that cannot be
@@ -151,13 +154,16 @@ pub struct FieldPatch {
 /// Partial update of a collection; `None` leaves a value alone. The
 /// annotations use the same `Option<Option<_>>` convention as [`FieldPatch`]
 /// (`Some(None)` clears). The flex settings only exist on flex collections.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CollectionPatch {
     /// The name people see; `Some(None)` (or an empty text) goes back to the
     /// one generated from the collection's name.
+    #[serde(with = "contentera_core::twice")]
     pub display_name: Option<Option<String>>,
     pub show_in_menu: Option<bool>,
+    #[serde(with = "contentera_core::twice")]
     pub description: Option<Option<String>>,
+    #[serde(with = "contentera_core::twice")]
     pub agent_hint: Option<Option<String>>,
     pub infer_attributes: Option<bool>,
     pub max_attributes: Option<u32>,
@@ -171,7 +177,7 @@ pub struct CollectionPatch {
     pub mode: Option<CollectionMode>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct ApplyOptions {
     /// Compute and return the plan without executing anything.
     pub dry_run: bool,
@@ -180,7 +186,7 @@ pub struct ApplyOptions {
 }
 
 /// What happened (or would happen) for a change.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChangeReport {
     /// The change was executed and committed.
     pub applied: bool,

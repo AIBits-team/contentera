@@ -14,7 +14,7 @@ use axum::{
 };
 use common::*;
 use contentera_connect::{
-    PostgresConnector,
+    Database,
     idempotency::{self as store, Begin, Effect, Keyed, MarkError, Settings},
 };
 use serde_json::{Value, json};
@@ -297,7 +297,7 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
     let env = Env::new().await;
     env.article_collection().await;
     let pool = env.node.service.pool().clone();
-    let db = PostgresConnector::new(pool.clone());
+    let db = Database::new(pool.clone());
     let principal = admin_principal(&env).await;
     let body = json!({"title": "flight"});
     let request = |key: &'static str| Keyed {
@@ -646,7 +646,7 @@ async fn records_expire_and_are_purged() {
     )
     .await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    let purged = contentera_server::idempotency::purge(&PostgresConnector::new(pool.clone()))
+    let purged = contentera_server::idempotency::purge(&Database::new(pool.clone()))
         .await
         .unwrap();
     assert_eq!(purged, 2);

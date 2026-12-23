@@ -1,6 +1,7 @@
 //! Agents, whom they act for, and what they used of their daily budgets.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use contentera_connect_macros::served;
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
@@ -11,7 +12,7 @@ use super::{
 };
 use crate::PostgresConnector;
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct AgentRow {
     pub id: Uuid,
     pub name: String,
@@ -32,6 +33,7 @@ const AGENT: &str = "id, name, description, owner_user_id, status, autonomy_leve
      max_runs_per_day, max_tokens_per_day, max_tool_calls_per_day, capability_scope, \
      created_at, updated_at";
 
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NewAgentRow<'a> {
     pub name: &'a str,
     pub description: &'a str,
@@ -44,22 +46,31 @@ pub struct NewAgentRow<'a> {
 }
 
 /// `None` keeps what is stored, `Some(None)` clears it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AgentChange<'a> {
+    #[serde(borrow)]
     pub name: Option<&'a str>,
+    #[serde(borrow)]
     pub description: Option<&'a str>,
     pub owner_user_id: Option<Uuid>,
+    #[serde(borrow)]
     pub status: Option<&'a str>,
+    #[serde(borrow)]
     pub autonomy_level: Option<&'a str>,
+    #[serde(with = "contentera_core::twice")]
     pub cap_role_id: Option<Option<Uuid>>,
+    #[serde(with = "contentera_core::twice")]
     pub max_runs_per_day: Option<Option<i32>>,
+    #[serde(with = "contentera_core::twice")]
     pub max_tokens_per_day: Option<Option<i64>>,
+    #[serde(with = "contentera_core::twice")]
     pub max_tool_calls_per_day: Option<Option<i32>>,
+    #[serde(with = "contentera_core::twice")]
     pub capability_scope: Option<Option<Value>>,
 }
 
 /// What became of an agent that should be stored.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum AgentWrite {
     Stored(Box<AgentRow>),
     /// There is no such agent.
@@ -88,7 +99,7 @@ fn written(result: sqlx::Result<Option<AgentRow>>) -> Result<AgentWrite> {
 }
 
 /// An agent with whom it acts for and the rights of both roles.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct AgentRightsRow {
     pub agent_id: Uuid,
     pub agent_status: String,
@@ -115,7 +126,7 @@ const RIGHTS_FROM: &str = "JOIN ochna_users u ON u.id = a.owner_user_id \
      LEFT JOIN ochna_roles r ON r.id = u.role_id \
      LEFT JOIN ochna_roles c ON c.id = a.cap_role_id";
 
-#[derive(Clone, FromRow)]
+#[derive(Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct AgentTokenRow {
     #[sqlx(flatten)]
     pub token: TokenState,
@@ -124,7 +135,7 @@ pub struct AgentTokenRow {
 }
 
 /// What an agent does a limited number of times a day.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Counted {
     Proposals,
     ToolCalls,
@@ -141,7 +152,7 @@ impl Counted {
 }
 
 /// A budget today.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Spent {
     /// `None` is unlimited.
     pub limit: Option<i64>,
@@ -149,7 +160,7 @@ pub struct Spent {
     pub denied: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Counting {
     Granted(Spent),
     /// The limit is reached.
@@ -159,7 +170,7 @@ pub enum Counting {
 }
 
 /// An agent's counters of one UTC day.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct AgentUsageRow {
     pub agent_id: Uuid,
     pub day: NaiveDate,
@@ -189,7 +200,9 @@ struct RefusedRow {
     by_tokens: bool,
 }
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn agent(&self, id: Uuid) -> Result<Option<AgentRow>> {
         let sql = format!("SELECT {AGENT} FROM ochna_agents WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -199,6 +212,7 @@ impl PostgresConnector {
     }
 
     /// All agents, or those of one owner, by name.
+    #[reads]
     pub async fn agents(&self, owner: Option<Uuid>) -> Result<Vec<AgentRow>> {
         let sql = format!(
             "SELECT {AGENT} FROM ochna_agents \
@@ -276,6 +290,7 @@ impl PostgresConnector {
         Ok(done.rows_affected() > 0)
     }
 
+    #[reads]
     pub async fn agent_rights(&self, id: Uuid) -> Result<Option<AgentRightsRow>> {
         let sql = format!("SELECT {RIGHTS} FROM ochna_agents a {RIGHTS_FROM} WHERE a.id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -285,6 +300,7 @@ impl PostgresConnector {
     }
 
     /// An agent's token with the agent.
+    #[reads]
     pub async fn agent_token(&self, hash: &[u8]) -> Result<Option<AgentTokenRow>> {
         let sql = format!(
             "SELECT {TOKEN_STATE}, {RIGHTS} FROM ochna_agent_tokens t \
@@ -393,6 +409,7 @@ impl PostgresConnector {
     }
 
     /// Today's counters of these agents; one that did nothing yet is absent.
+    #[reads]
     pub async fn agent_usage(&self, agents: &[Uuid]) -> Result<Vec<AgentUsageRow>> {
         Ok(sqlx::query_as(
             "SELECT agent_id, day, proposals, tool_calls, proposals_denied, tool_calls_denied, \

@@ -4,7 +4,7 @@
  *   theme.css    the design system: colours, type, spacing, shape. Start here.
  *   base.css     plain elements, form controls and the few shared pieces, such as cards and tables
  *   prose.css    text from the rich text editor
- *   effects.css  keyframes of the animation picker
+ *   effects.css  the moving pictures of the animation picker
  *
  * Tailwind's reset is left out: base.css sets the elements, and a website shown inside Studio keeps
  * the browser defaults that it has once it is published. Websites have their own classes, see

@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use arc_swap::ArcSwap;
 use contentera_core::{Error, Result};
-use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeStruct};
 use uuid::Uuid;
 
 use crate::{
@@ -105,7 +105,7 @@ impl std::fmt::Display for WorkflowMode {
 }
 
 /// Settings that only exist on flex collections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlexSettings {
     /// A write that names an unknown attribute defines it from the value
     /// (otherwise unknown fields are rejected like in a typed collection).
@@ -162,8 +162,36 @@ pub struct CollectionDef {
     pub indexes: Vec<IndexDef>,
 }
 
+/// A collection as one process sends it to another: everything, in a compact
+/// form. The JSON one is made for people and leaves out what they do not need.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "CollectionDef")]
+struct Whole {
+    id: Uuid,
+    name: String,
+    custom_display_name: Option<String>,
+    show_in_menu: bool,
+    description: Option<String>,
+    agent_hint: Option<String>,
+    mode: CollectionMode,
+    flex: FlexSettings,
+    workflow: WorkflowMode,
+    fields: Vec<FieldDef>,
+    relations: Vec<RelationDef>,
+    indexes: Vec<IndexDef>,
+}
+
+impl<'de> Deserialize<'de> for CollectionDef {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        Whole::deserialize(d)
+    }
+}
+
 impl Serialize for CollectionDef {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        if !s.is_human_readable() {
+            return Whole::serialize(self, s);
+        }
         let flex = self.has_flex_part();
         let workflow = self.workflow != WorkflowMode::None;
         let len = if flex { 8 } else { 6 }
@@ -548,6 +576,18 @@ impl Serialize for SchemaSnapshot {
         let list: Vec<&CollectionDef> = self.collections.values().collect();
         st.serialize_field("collections", &list)?;
         st.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for SchemaSnapshot {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Listed {
+            version: i64,
+            collections: Vec<CollectionDef>,
+        }
+        let l = Listed::deserialize(d)?;
+        Ok(SchemaSnapshot::new(l.version, l.collections))
     }
 }
 

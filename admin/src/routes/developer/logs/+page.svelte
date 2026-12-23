@@ -17,7 +17,7 @@
   type Kind = 'service' | 'activity';
   const SECS: Record<RangeName, number> = { '1h': 3600, '24h': 86_400, '7d': 604_800 };
   const TONES = { error: 'danger', warn: 'warn', info: 'neutral' } as const;
-  const SERVICES = ['all', 'api', 'worker', 'scheduler', 'agent', 'omni', 'mcp'];
+  const SERVICES = ['all', 'api', 'worker', 'scheduler', 'agent', 'omni', 'mcp', 'connect'];
   const FULL = 50;
 
   const asked = untrack(() => page.url.searchParams);

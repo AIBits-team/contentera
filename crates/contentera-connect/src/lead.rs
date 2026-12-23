@@ -11,7 +11,7 @@ use crate::PostgresConnector;
 const CHECK_BOUND: Duration = Duration::from_secs(5);
 
 /// What there is one leader for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Duty {
     /// Scheduled publishing.
     Scheduler,
@@ -35,22 +35,22 @@ impl Duty {
 
 /// The lead of one duty, held by a database connection of its own: it ends
 /// when this is dropped or the connection breaks.
-pub struct Lead(PgConnection);
+pub struct OpenLead(PgConnection);
 
 impl PostgresConnector {
     /// Take the lead. `None` when another copy has it.
-    pub async fn try_lead(&self, duty: Duty) -> Result<Option<Lead>, QueryError> {
+    pub(crate) async fn open_lead(&self, duty: Duty) -> Result<Option<OpenLead>, QueryError> {
         let mut conn = self.pool.acquire().await?;
         let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(duty.key())
             .fetch_one(&mut *conn)
             .await?;
         // A connection that holds the lock never goes back to the pool.
-        Ok(got.then(|| Lead(conn.detach())))
+        Ok(got.then(|| OpenLead(conn.detach())))
     }
 }
 
-impl Lead {
+impl OpenLead {
     /// Whether the connection still answers, and with it the lead is ours.
     pub async fn still_held(&mut self) -> bool {
         let check = sqlx::query("SELECT 1").execute(&mut self.0);

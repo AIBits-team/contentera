@@ -14,6 +14,7 @@
 //! ([`with_claim`]): the request is executed by one task, and nothing between
 //! the two layers has to know about it.
 
+use contentera_connect_macros::served;
 use contentera_core::DatabaseError;
 use std::{future::Future, time::Duration};
 
@@ -38,7 +39,7 @@ pub const DEFAULT_LEASE: Duration = Duration::from_secs(35);
 const LOCK_TIMEOUT: &str = "2s";
 
 /// Whether a write of the request may have taken effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Effect {
     /// Nothing has committed.
     None,
@@ -89,7 +90,7 @@ pub fn fingerprint(query: &str, content_type: &str, body: &[u8]) -> Vec<u8> {
 }
 
 /// One keyed request.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Keyed<'a> {
     /// The caller (`user:<id>`, `agent:<id>` or `anonymous`).
     pub principal: &'a str,
@@ -111,7 +112,7 @@ impl Keyed<'_> {
 }
 
 /// Retention and lease.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     pub ttl: Duration,
     pub lease: Duration,
@@ -127,14 +128,14 @@ impl Default for Settings {
 }
 
 /// The right to execute a keyed request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Claim {
     scope: Vec<u8>,
     token: Uuid,
 }
 
 /// A stored response.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stored {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -142,7 +143,7 @@ pub struct Stored {
 }
 
 /// What to do with a keyed request.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum Begin {
     /// Execute it (first time, after the previous record expired, or taking
     /// over a claim whose holder vanished before anything committed), then
@@ -159,7 +160,7 @@ pub enum Begin {
 }
 
 /// How a claimed request ended.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
     /// Record this response for replay.
     Store(Stored),
@@ -197,6 +198,7 @@ fn is_lock_timeout(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some("55P03"))
 }
 
+#[served(Database)]
 impl PostgresConnector {
     /// Decide what to do with a keyed request, claiming it when it is to be
     /// executed. `initial` is the effect recorded with the claim:
@@ -375,7 +377,7 @@ async fn try_begin(
 }
 
 /// What [`PostgresConnector::finish_keyed`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Finished {
     /// The response is stored for replay.
     Stored,
@@ -457,7 +459,7 @@ pub fn current() -> Option<Claim> {
 }
 
 /// Why a marker failed.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum MarkError {
     /// The claim was taken over by a retry (its lease ran out): this request
     /// must not write any more. Roll back.

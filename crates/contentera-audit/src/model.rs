@@ -133,7 +133,7 @@ impl Actor {
 }
 
 /// One activity to append.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ActivityRecord {
     pub actor: Actor,
     /// `<area>.<verb>`, see [`actions`].
@@ -210,7 +210,7 @@ pub fn valid_action(s: &str) -> bool {
 
 /// A revision to append with an activity. The version is assigned by
 /// [`crate::AuditService::record`] (previous version of the item + 1).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RevisionRecord {
     pub collection: String,
     pub item_key: String,
@@ -221,7 +221,7 @@ pub struct RevisionRecord {
 }
 
 /// Ids assigned to what [`crate::AuditService::record`] wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Recorded {
     pub activity_id: i64,
     pub revision_id: Option<i64>,
@@ -229,7 +229,7 @@ pub struct Recorded {
 }
 
 /// A stored activity.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Activity {
     pub id: i64,
     pub at: DateTime<Utc>,
@@ -245,7 +245,7 @@ pub struct Activity {
 }
 
 /// A stored revision, with the activity that produced it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Revision {
     pub id: i64,
     pub activity_id: i64,
@@ -260,7 +260,7 @@ pub struct Revision {
 }
 
 /// Filters of [`crate::AuditService::list_activity`]; every set field must match.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ActivityFilter {
     pub collection: Option<String>,
     pub item_key: Option<String>,
@@ -280,7 +280,7 @@ pub const MAX_PAGE: i64 = 1000;
 pub const DEFAULT_PAGE: i64 = 100;
 
 /// Offset paging; newest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
     pub limit: i64,
     pub offset: i64,

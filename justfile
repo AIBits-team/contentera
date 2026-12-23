@@ -51,14 +51,19 @@ run *args:
 
 # Run the Rust test suite (needs PostgreSQL: `just dev-up` or `just dev-pg-start`).
 test *args:
-    cargo nextest run --workspace --all-features {{args}}
+    cargo nextest run --workspace {{args}}
     cargo test --workspace --all-features --doc
+
+# The same tests with every database behind a Database Connect service (ADR-036).
+test-service *args:
+    cargo nextest run -p contentera-server -p contentera-connect -p contentera-auth -p contentera-changeset \
+        -p contentera-omni --features contentera-server/through-service {{args}}
 
 # The Phase 2 exit gate: every conformance scenario through REST, GraphQL and SOAP 1.1/1.2 (needs PostgreSQL).
 # Regenerates conformance/REPORT.md; CONFORMANCE_FILTER=<id substring> runs a subset, CONFORMANCE_TRACE=<id> prints
 # what each protocol answered. See conformance/README.md.
 conformance *args:
-    cargo test -p contentera-conformance --all-features {{args}}
+    cargo test -p contentera-conformance {{args}}
 
 # Dependency checks (advisories, bans, sources, licences); needs cargo-deny.
 deny:

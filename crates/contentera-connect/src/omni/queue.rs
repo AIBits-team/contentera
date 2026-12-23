@@ -4,6 +4,7 @@
 //! A worker holds a delivery for a limited time ([`Lease`]). One whose time is
 //! over cannot change it any more.
 
+use contentera_connect_macros::served;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -12,10 +13,10 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::Result;
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 /// A delivery whose worker did not report a result.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct LostDelivery {
     pub id: Uuid,
     pub post_id: Uuid,
@@ -25,7 +26,7 @@ pub struct LostDelivery {
     pub state: String,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct DueDelivery {
     pub id: Uuid,
     pub post_id: Uuid,
@@ -35,13 +36,13 @@ pub struct DueDelivery {
 }
 
 /// How much a channel may send right now.
-#[derive(Debug, Clone, Copy, FromRow)]
+#[derive(Debug, Clone, Copy, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Bucket {
     pub tokens: f64,
     pub rate_per_minute: i32,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct StartedDelivery {
     pub attempt: i32,
     pub idempotency_key: String,
@@ -52,7 +53,7 @@ pub struct StartedDelivery {
 }
 
 /// One attempt of one worker.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Lease<'a> {
     pub delivery: Uuid,
     pub attempt: i32,
@@ -60,16 +61,18 @@ pub struct Lease<'a> {
 }
 
 /// How an attempt ended.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct AttemptEnd<'a> {
     pub outcome: &'a str,
     pub http_status: Option<u16>,
+    #[serde(borrow)]
     pub error_class: Option<&'a str>,
+    #[serde(borrow)]
     pub message: Option<&'a str>,
 }
 
 /// A failed attempt that counts.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct CountedFailure<'a> {
     /// No attempt is left.
     pub last: bool,
@@ -82,7 +85,7 @@ pub struct CountedFailure<'a> {
 }
 
 /// What a delivery sends.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct DeliveryContent {
     pub title: Option<String>,
     pub body: String,
@@ -91,7 +94,9 @@ pub struct DeliveryContent {
     pub media: Value,
 }
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn delivery_content(
         &self,
         post: Uuid,
@@ -109,7 +114,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Take back the deliveries whose lease ran out.
     pub async fn recover_deliveries(&mut self) -> Result<Vec<LostDelivery>> {
         let lost: Vec<LostDelivery> = sqlx::query_as(

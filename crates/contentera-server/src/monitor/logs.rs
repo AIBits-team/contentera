@@ -13,7 +13,7 @@ use std::{
 };
 
 use chrono::Utc;
-use contentera_connect::{PostgresConnector, monitoring::LogLine as Line};
+use contentera_connect::{Database, monitoring::LogLine as Line};
 use contentera_query::QueryError;
 use serde_json::{Map, Value};
 use tracing::{
@@ -87,7 +87,7 @@ impl LogBuffer {
     /// Store what is waiting, for this node.
     pub(super) async fn flush(
         &self,
-        db: &PostgresConnector,
+        db: &Database,
         node_id: &str,
         role: &str,
     ) -> Result<(), QueryError> {
@@ -96,7 +96,7 @@ impl LogBuffer {
             if dropped > 0 {
                 lines.push(Line {
                     at: Utc::now(),
-                    level: "warn",
+                    level: "warn".into(),
                     target: OWN_TARGET.into(),
                     message: "log lines were dropped: they came faster than they could be stored"
                         .into(),
@@ -161,7 +161,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for LogLayer {
         });
         self.0.push(Line {
             at: Utc::now(),
-            level,
+            level: level.into(),
             target: meta.target().to_string(),
             message: v.message,
             trace_id,
@@ -298,7 +298,7 @@ mod tests {
         let (lines, dropped) = buffer.take();
         assert_eq!((lines.len(), dropped), (1, 0));
         let l = &lines[0];
-        assert_eq!((l.level, l.message.as_str()), ("warn", "slow 1"));
+        assert_eq!((&*l.level, l.message.as_str()), ("warn", "slow 1"));
         assert_eq!(l.trace_id.as_deref(), Some("abc"));
         assert_eq!(
             l.fields,
@@ -322,7 +322,7 @@ mod tests {
         let b = LogBuffer::default();
         let line = |n: usize| Line {
             at: Utc::now(),
-            level: "info",
+            level: "info".into(),
             target: String::new(),
             message: n.to_string(),
             trace_id: None,

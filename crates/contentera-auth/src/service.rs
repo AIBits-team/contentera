@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use contentera_connect::{
-    PostgresConnector,
+    Database,
     accounts::{NewUserRow, UserChange, UserWrite},
 };
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use crate::{
 /// Handle to all auth operations. Cheap to clone; share one per process.
 #[derive(Clone)]
 pub struct AuthService {
-    pub(crate) db: PostgresConnector,
+    pub(crate) db: Database,
     pub(crate) cfg: Arc<AuthConfig>,
     /// Shared: the service is cloned for every request and the keys are
     /// heap buffers.
@@ -53,7 +53,7 @@ impl AuthService {
     /// but does not touch the database; call
     /// [`migrate`](contentera_connect::accounts::migrate) first,
     /// or use [`AuthService::init`].
-    pub fn new(db: PostgresConnector, cfg: AuthConfig) -> Result<Self> {
+    pub fn new(db: Database, cfg: AuthConfig) -> Result<Self> {
         cfg.validate()?;
         let jwt = JwtCodec::new(
             &cfg.jwt_secret,
@@ -80,9 +80,9 @@ impl AuthService {
     }
 
     /// Run the migrations, build the service and load the policy.
-    pub async fn init(db: impl Into<PostgresConnector>, cfg: AuthConfig) -> Result<Self> {
+    pub async fn init(db: impl Into<Database>, cfg: AuthConfig) -> Result<Self> {
         let db = db.into();
-        contentera_connect::accounts::migrate(db.pool()).await?;
+        db.migrate().await?;
         let svc = Self::new(db, cfg)?;
         svc.policy.reload(&svc.db).await?;
         Ok(svc)
@@ -153,7 +153,7 @@ impl AuthService {
         self.cfg.agent_token_ttl
     }
 
-    pub fn db(&self) -> &PostgresConnector {
+    pub fn db(&self) -> &Database {
         &self.db
     }
 

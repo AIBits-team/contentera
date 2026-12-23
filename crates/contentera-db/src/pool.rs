@@ -77,21 +77,11 @@ pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool>
 /// started a moment before its database (or during a restart of it) comes up
 /// instead of exiting.
 pub async fn connect_with(database_url: &str, settings: PoolSettings) -> Result<PgPool> {
-    let normalized = normalize_database_url(database_url);
-    let mut options = PgConnectOptions::from_str(&normalized)
-        .map_err(|e| Error::Config(format!("invalid DATABASE_URL: {e}")))?;
-    if !settings.statement_timeout.is_zero() {
-        let ms = settings.statement_timeout.as_millis().to_string();
-        options = options.options([("statement_timeout", ms.as_str())]);
-    }
+    let options = connect_options(database_url, settings)?;
     let deadline = tokio::time::Instant::now() + settings.connect_wait;
     let mut delay = Duration::from_millis(250);
     loop {
-        let attempt = PgPoolOptions::new()
-            .max_connections(settings.max_connections)
-            .acquire_timeout(settings.acquire_timeout)
-            .connect_with(options.clone())
-            .await;
+        let attempt = pool_options(settings).connect_with(options.clone()).await;
         match attempt {
             Ok(pool) => return Ok(pool),
             Err(e) if is_unavailable(&e) && tokio::time::Instant::now() < deadline => {
@@ -102,6 +92,29 @@ pub async fn connect_with(database_url: &str, settings: PoolSettings) -> Result<
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+/// [`connect_with`] for a pool that may never be needed: it opens its first
+/// connection when somebody asks for one.
+pub fn connect_lazy(database_url: &str, settings: PoolSettings) -> Result<PgPool> {
+    let options = connect_options(database_url, settings)?;
+    Ok(pool_options(settings).connect_lazy_with(options))
+}
+
+fn pool_options(settings: PoolSettings) -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_connections(settings.max_connections)
+        .acquire_timeout(settings.acquire_timeout)
+}
+
+fn connect_options(database_url: &str, settings: PoolSettings) -> Result<PgConnectOptions> {
+    let options = PgConnectOptions::from_str(&normalize_database_url(database_url))
+        .map_err(|e| Error::Config(format!("invalid DATABASE_URL: {e}")))?;
+    if settings.statement_timeout.is_zero() {
+        return Ok(options);
+    }
+    let ms = settings.statement_timeout.as_millis().to_string();
+    Ok(options.options([("statement_timeout", ms.as_str())]))
 }
 
 /// Apply the embedded registry migrations (idempotent; sqlx serialises

@@ -12,7 +12,7 @@ use std::{
 
 use chrono::{TimeDelta, Utc};
 use contentera_connect::{
-    Duty, PostgresConnector,
+    Database, Duty,
     backup::{
         Address, BackupError, BackupKey, Backups, Databases,
         place::{self, S3},
@@ -43,7 +43,8 @@ enum Place {
 /// of the plan: who may change the plan cannot send the data somewhere else.
 #[derive(Debug, Clone)]
 pub struct BackupOptions {
-    databases: Databases,
+    /// `None` when another node makes the backups.
+    databases: Option<Databases>,
     place: Place,
     key: BackupKey,
     pub poll: Duration,
@@ -91,14 +92,18 @@ impl BackupOptions {
                 .transpose()
                 .map_err(|e| Error::Config(format!("backups: {name}: {e}")))
         };
-        Ok(Some(BackupOptions {
-            databases: Databases {
-                main: address("DATABASE_URL")?
-                    .ok_or_else(|| Error::Config("backups need DATABASE_URL".into()))?,
+        let databases = match address("DATABASE_URL")? {
+            Some(main) => Some(Databases {
+                main,
                 flex: address("CONTENTERA_FLEX_DATABASE_URL")?,
                 // Of the owner: the server's own user may not read all of it.
                 vault: address("CONTENTERA_BACKUP_VAULT_DATABASE_URL")?,
-            },
+            }),
+            None if get("CONTENTERA_CONNECT_URL").is_some() => None,
+            None => return Err(Error::Config("backups need DATABASE_URL".into())),
+        };
+        Ok(Some(BackupOptions {
+            databases,
             place,
             key,
             poll: POLL,
@@ -106,19 +111,19 @@ impl BackupOptions {
     }
 
     fn open(&self) -> Result<Backups, BackupError> {
+        let databases = self.databases.clone().ok_or_else(|| {
+            BackupError::Setup("this server does not know the address of the database".into())
+        })?;
         let place = match &self.place {
             Place::Folder(path) => place::folder(path)?,
             Place::S3(s3) => place::s3(s3)?,
         };
-        Ok(Backups::new(
-            self.databases.clone(),
-            place,
-            self.key.clone(),
-        ))
+        Ok(Backups::new(databases, place, self.key.clone()))
     }
 
     /// For the Backups screen. Nothing in it is secret.
-    pub fn describe(&self, secret_manager: bool) -> Value {
+    pub fn describe(&self, flex: bool, secret_manager: bool) -> Value {
+        let vault = self.databases.as_ref().is_some_and(|d| d.vault.is_some());
         let (kind, place) = match &self.place {
             Place::Folder(path) => ("folder", path.clone()),
             Place::S3(s3) => ("s3", format!("{}/{}", s3.bucket, s3.prefix)),
@@ -127,17 +132,16 @@ impl BackupOptions {
             "kind": kind,
             "place": place.trim_end_matches('/'),
             "key_id": self.key.id(),
-            "flex": self.databases.flex.is_some(),
+            "flex": flex,
             // `false`: there are secrets, and no backup has them.
-            "secrets": (secret_manager || self.databases.vault.is_some())
-                .then_some(self.databases.vault.is_some()),
+            "secrets": (secret_manager || vault).then_some(vault),
         })
     }
 }
 
 /// Keep to the plan, on one node at a time.
 pub fn spawn(
-    db: PostgresConnector,
+    db: Database,
     options: BackupOptions,
     retry: Duration,
     flag: LeaderFlag,
@@ -156,13 +160,13 @@ pub fn spawn(
 
 /// The node that makes the backups.
 pub struct Worker {
-    db: PostgresConnector,
+    db: Database,
     options: BackupOptions,
     synced: Option<Instant>,
 }
 
 impl Worker {
-    pub fn new(db: PostgresConnector, options: BackupOptions) -> Self {
+    pub fn new(db: Database, options: BackupOptions) -> Self {
         Worker {
             db,
             options,
@@ -297,7 +301,7 @@ impl Worker {
 
 /// Bring the list up to date with the storage. A new server that is given the
 /// storage and the key of an old one finds the backups that way.
-async fn sync(db: &PostgresConnector, backups: &Backups) -> Result<(), BackupError> {
+async fn sync(db: &Database, backups: &Backups) -> Result<(), BackupError> {
     let failed = |e: QueryError| BackupError::Database(e.to_string());
     let stored = backups.names().await?;
     let known = db.backups().await.map_err(failed)?;
@@ -348,7 +352,7 @@ mod tests {
             ("CONTENTERA_BACKUP_TO", "/b"),
             ("CONTENTERA_BACKUP_KEY", "KEY"),
         ];
-        let shown = options(&folder).unwrap().unwrap().describe(true);
+        let shown = options(&folder).unwrap().unwrap().describe(false, true);
         assert_eq!(
             (&shown["kind"], &shown["place"]),
             (&json!("folder"), &json!("/b"))
@@ -367,7 +371,7 @@ mod tests {
         );
         bucket.push(("CONTENTERA_BACKUP_S3_SECRET_ACCESS_KEY", "s3cret"));
         let made = options(&bucket).unwrap().unwrap();
-        let shown = made.describe(false);
+        let shown = made.describe(false, false);
         assert_eq!(shown["place"], "mine/some/folder");
         assert_eq!(shown["secrets"], Value::Null);
         let printed = format!("{made:?}{shown}");

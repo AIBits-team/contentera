@@ -254,7 +254,8 @@ const ROLES: Record<string, [string, string]> = {
   scheduler: ['Scheduler', 'Scheduled publishing'],
   agent: ['Agent runtime', 'MCP and agent accounts'],
   omni: ['Publishing', 'Channels and posts'],
-  mcp: ['MCP', 'Agent tools']
+  mcp: ['MCP', 'Agent tools'],
+  connect: ['Database Connect', 'The databases, for the other services']
 };
 export const roleName = (role: string) => ROLES[role]?.[0] ?? role;
 export const roleHelp = (role: string) => ROLES[role]?.[1] ?? '';

@@ -2,6 +2,7 @@
 //! backup is due and which ones may go is decided by the server.
 
 use chrono::{DateTime, Utc};
+use contentera_connect_macros::served;
 use contentera_query::QueryError;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -9,11 +10,11 @@ use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
 
 use super::Manifest;
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 type Result<T> = std::result::Result<T, QueryError>;
 
-#[derive(Debug, Clone, PartialEq, Serialize, FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, FromRow, serde::Deserialize)]
 pub struct PlanRow {
     /// `hour`, `day`, `week` or `never`.
     pub every: String,
@@ -26,7 +27,7 @@ pub struct PlanRow {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, FromRow, serde::Deserialize)]
 pub struct BackupRow {
     pub name: String,
     pub taken_at: DateTime<Utc>,
@@ -41,7 +42,7 @@ pub struct BackupRow {
     pub check_error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, FromRow, serde::Deserialize)]
 pub struct RunRow {
     pub id: Uuid,
     /// `backup`, `check`, `restore` or `delete`.
@@ -63,7 +64,9 @@ const BACKUP: &str = "name, taken_at, finished_at, version, bytes, parts, checke
 const RUN: &str =
     "id, kind, state, backup, asked_by, asked_at, started_at, finished_at, error, result";
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn backup_plan(&self) -> Result<PlanRow> {
         let sql = format!("SELECT {PLAN} FROM ochna_backup_plan");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -72,6 +75,7 @@ impl PostgresConnector {
     }
 
     /// The known backups, newest first.
+    #[reads]
     pub async fn backups(&self) -> Result<Vec<BackupRow>> {
         let sql = format!("SELECT {BACKUP} FROM ochna_backups ORDER BY taken_at DESC, name DESC");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -125,6 +129,7 @@ impl PostgresConnector {
     }
 
     /// The last runs, newest first.
+    #[reads]
     pub async fn backup_runs(&self, limit: i64) -> Result<Vec<RunRow>> {
         let sql =
             format!("SELECT {RUN} FROM ochna_backup_runs ORDER BY asked_at DESC, id LIMIT $1");
@@ -203,7 +208,8 @@ impl PostgresConnector {
 }
 
 /// What a person asked for commits together with its activity entry.
-impl Session {
+#[served(Session)]
+impl OpenSession {
     pub async fn set_backup_plan(&mut self, plan: &PlanRow, by: Uuid) -> Result<PlanRow> {
         let sql = format!(
             "UPDATE ochna_backup_plan SET every = $1, hour = $2, weekday = $3, keep_days = $4, \

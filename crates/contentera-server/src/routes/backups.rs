@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use contentera_audit::{ActivityRecord, Actor};
 use contentera_auth::{Accountability, bearer_from_header};
 use contentera_connect::{
-    PostgresConnector, Session,
+    Database, Session,
     backup::records::{PlanRow, RunRow},
 };
 use contentera_query::QueryError;
@@ -42,7 +42,7 @@ pub(super) struct BackupState {
     pub last: Option<DateTime<Utc>>,
 }
 
-pub(super) async fn state(db: &PostgresConnector) -> Result<BackupState, QueryError> {
+pub(super) async fn state(db: &Database) -> Result<BackupState, QueryError> {
     let (plan, known) = (db.backup_plan().await?, db.backups().await?);
     let runs = db.backup_runs(RUNS_READ).await?;
     Ok(BackupState {
@@ -62,7 +62,7 @@ async fn overview(_a: HumanAdmin, State(st): State<AppState>) -> Result<Json<Val
     };
     Ok(data(json!({
         "set_up": true,
-        "storage": options.describe(st.monitoring.secret_manager),
+        "storage": options.describe(db.flex_available().is_some(), st.monitoring.secret_manager),
         "plan": plan,
         "trouble": plan::trouble(&plan, &known, &runs, now),
         "backups": known,

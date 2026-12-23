@@ -25,7 +25,7 @@
 use std::{collections::HashMap, fmt, str::FromStr, sync::Arc, time::Duration};
 
 use arc_swap::ArcSwap;
-use contentera_connect::{PostgresConnector, accounts::PermissionRow};
+use contentera_connect::{Database, accounts::PermissionRow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -357,7 +357,7 @@ impl PolicyEngine {
     }
 
     /// Replace the snapshot with the database's current permissions.
-    pub async fn reload(&self, db: &PostgresConnector) -> Result<()> {
+    pub async fn reload(&self, db: &Database) -> Result<()> {
         let _guard = self.inner.reload_lock.lock().await;
         let records: Vec<_> = db
             .all_permissions()
@@ -384,7 +384,7 @@ impl PolicyEngine {
     /// Dropping the returned handle stops the listener.
     pub async fn start_listener(
         &self,
-        db: &PostgresConnector,
+        db: &Database,
         fallback_poll: Duration,
     ) -> Result<ListenerHandle> {
         let mut signals = db.permission_signals().await?;

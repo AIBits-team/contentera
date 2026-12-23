@@ -2,6 +2,7 @@
 //! only [`ChannelSecretRow`] carries them.
 
 use chrono::{DateTime, Utc};
+use contentera_connect_macros::served;
 use contentera_query::QueryError;
 use serde::Serialize;
 use serde_json::Value;
@@ -9,9 +10,9 @@ use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
 
 use super::Result;
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct ChannelRecord {
     pub id: Uuid,
     pub kind: String,
@@ -41,7 +42,7 @@ const COLUMNS: &str = "id, kind, name, status, config, account_label, \
     last_error_at, metrics_status, metrics_error, metrics_monthly_reads, created_by, created_at, updated_at";
 
 /// What it takes to call the platform. `credentials` are sealed.
-#[derive(Clone, FromRow)]
+#[derive(Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct ChannelSecretRow {
     pub kind: String,
     pub config: Value,
@@ -49,7 +50,7 @@ pub struct ChannelSecretRow {
 }
 
 /// What a post is checked against.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct ChannelTarget {
     pub id: Uuid,
     pub name: String,
@@ -57,7 +58,7 @@ pub struct ChannelTarget {
     pub config: Value,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct NewChannelRow {
     pub id: Uuid,
     pub kind: String,
@@ -71,7 +72,7 @@ pub struct NewChannelRow {
 }
 
 /// All that can be edited of a channel.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ChannelWrite {
     pub name: String,
     pub status: String,
@@ -95,8 +96,10 @@ fn unless_taken(
     }
 }
 
+#[served(Database)]
 impl PostgresConnector {
     /// By name.
+    #[reads]
     pub async fn channels(&self, limit: i64, offset: i64) -> Result<Vec<ChannelRecord>> {
         let sql = format!(
             "SELECT {COLUMNS} FROM ochna_omni_channels ORDER BY lower(name) LIMIT $1 OFFSET $2"
@@ -108,6 +111,7 @@ impl PostgresConnector {
             .await?)
     }
 
+    #[reads]
     pub async fn channel(&self, id: Uuid) -> Result<Option<ChannelRecord>> {
         let sql = format!("SELECT {COLUMNS} FROM ochna_omni_channels WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -116,6 +120,7 @@ impl PostgresConnector {
             .await?)
     }
 
+    #[reads]
     pub async fn channel_secret(&self, id: Uuid) -> Result<Option<ChannelSecretRow>> {
         Ok(sqlx::query_as(
             "SELECT kind, config, credentials FROM ochna_omni_channels WHERE id = $1",
@@ -126,6 +131,7 @@ impl PostgresConnector {
     }
 
     /// The sealed credentials of every channel.
+    #[reads]
     pub async fn sealed_credentials(&self) -> Result<Vec<(Uuid, String)>> {
         Ok(
             sqlx::query_as("SELECT id, credentials FROM ochna_omni_channels")
@@ -180,6 +186,7 @@ impl PostgresConnector {
     }
 
     /// How many channels wait for new credentials.
+    #[reads]
     pub async fn count_refused_channels(&self) -> Result<i64> {
         Ok(sqlx::query_scalar(
             "SELECT count(*) FROM ochna_omni_channels WHERE status = 'credentials_invalid'",
@@ -189,7 +196,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// `None` when the name is taken; the session can then only be rolled
     /// back.
     pub async fn add_channel(&mut self, new: &NewChannelRow) -> Result<Option<ChannelRecord>> {

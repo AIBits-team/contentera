@@ -39,11 +39,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(logs.layer())
         .init();
 
-    let cfg = Config::from_env()?;
-    let mut opts = ServerOptions::from_env()?;
-    if let Some(role) = role_argument()? {
-        opts.role = role;
-    }
+    // `--role` wins over `CONTENTERA_ROLE`.
+    let role = role_argument()?;
+    let get = |k: &str| match role {
+        Some(role) if k == "CONTENTERA_ROLE" => Some(role.as_str().to_string()),
+        _ => std::env::var(k).ok(),
+    };
+    let cfg = Config::from_lookup(get)?;
+    let mut opts = ServerOptions::from_lookup(get)?;
     let managed_omni = std::env::var_os("CONTENTERA_VAULT_OMNI").is_some();
     let manager = if std::env::var_os("CONTENTERA_VAULT_KEY_FILE").is_some()
         || std::env::var_os("CONTENTERA_VAULT_DATABASE_URL_FILE").is_some()
@@ -70,7 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     opts.monitoring.logs = Some(logs);
     opts.monitoring.secret_manager = manager.is_some();
-    let node = Node::start(&cfg, opts).await?;
+    let mut node = Node::start(&cfg, opts).await?;
+    let connect = node.connect.take();
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     info!(
@@ -123,11 +127,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let servers = async {
         let api = serve(listener, node.router.clone());
-        if let Some((listener, router)) = admin {
-            tokio::try_join!(api, serve(listener, router))?;
-        } else {
-            api.await?;
-        }
+        let admin = async {
+            match admin {
+                Some((listener, router)) => serve(listener, router).await,
+                None => Ok(()),
+            }
+        };
+        let connect = async {
+            match connect {
+                Some(c) => c
+                    .serve(stop_for_server.clone())
+                    .await
+                    .map_err(std::io::Error::other),
+                None => Ok(()),
+            }
+        };
+        tokio::try_join!(api, admin, connect)?;
         Ok::<(), std::io::Error>(())
     };
     let finished = contentera_server::with_shutdown_deadline(

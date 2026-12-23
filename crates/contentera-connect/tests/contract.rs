@@ -9,8 +9,8 @@ use chrono::{Duration, Utc};
 use contentera_audit::{Actor, Page, actions, versions::DraftVersion};
 use contentera_connect::idempotency::{Begin, Claim, Effect, Keyed, Settings};
 use contentera_connect::{
-    Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
-    SavePackage, Saved, SchemaService, VisibleItems, Write,
+    Abilities, Author, Connect, Connector, Database, Health, PostgresConnector, ReadRequest,
+    SaveError, SavePackage, Saved, SchemaService, VisibleItems, Write,
     change_sets::{AppliedOp, ChangeSetQuery, NewChangeSet, PlanRow},
 };
 use contentera_flex::{AttributeSpec, CollectionOptions, FlexStore};
@@ -92,7 +92,7 @@ impl Db {
                 .unwrap();
         }
         Db {
-            connect: Connect::new(Arc::new(PostgresConnector::new(pool.clone()))),
+            connect: Connect::new(Arc::new(Database::new(pool.clone()))),
             admin,
             pool,
             schema: schema.snapshot(),
@@ -127,7 +127,7 @@ impl Db {
             store.define_attribute("page", spec).await.unwrap();
         }
         db.schema = Arc::new(schema);
-        let main = PostgresConnector::new(db.pool.clone()).with_flex(Some(store.clone()));
+        let main = Database::new(db.pool.clone()).with_flex(Some(store.clone()));
         db.connect = Connect::new(Arc::new(main));
         db.flex = Some(store);
         db
@@ -205,7 +205,7 @@ impl Db {
             key,
             fingerprint: vec![1],
         };
-        let begun = PostgresConnector::new(self.pool.clone())
+        let begun = Database::new(self.pool.clone())
             .begin_keyed(&req, Settings::default(), Effect::None)
             .await;
         let Begin::Claimed(claim) = begun.unwrap() else {
@@ -641,6 +641,8 @@ async fn a_collection_with_a_flex_part_needs_the_flex_database() {
         refused(&db).await;
         flex.set_available(true);
         assert_eq!(db.live(id).await["title"], "one");
+        // Not a `Database`: a service has the schema that is stored, where the
+        // page is still a typed one.
         db.connect = Connect::new(Arc::new(PostgresConnector::new(db.pool.clone())));
         refused(&db).await;
         db.drop().await;
@@ -760,7 +762,7 @@ async fn a_refused_save_gives_its_key_back() {
 async fn a_session_commits_all_of_its_writes_or_none() {
     for mode in MODES {
         let db = Db::with_pages(mode).await;
-        let main = PostgresConnector::new(db.pool.clone()).with_flex(db.flex.clone());
+        let main = Database::new(db.pool.clone()).with_flex(db.flex.clone());
         let id = db.page("one").await;
         let logged = db.log_size().await;
         let delete =
@@ -876,7 +878,7 @@ async fn a_stored_change_set_is_decided_once() {
     contentera_connect::change_sets::migrate(&db.pool)
         .await
         .unwrap();
-    let main = PostgresConnector::new(db.pool.clone());
+    let main = Database::new(db.pool.clone());
     let (id, by) = (Uuid::new_v4(), Uuid::new_v4());
     let set = || NewChangeSet {
         id,

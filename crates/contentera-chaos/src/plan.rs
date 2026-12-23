@@ -18,9 +18,25 @@ pub enum FaultKind {
     FlexDown,
     /// Beyond the gate: SIGTERM (graceful shutdown), restarted after a pause.
     Term,
+    /// With `--connect`: `kill -9` of one of the two database services.
+    ConnectKill,
+    /// With `--connect`: SIGTERM of one of them.
+    ConnectTerm,
+    /// With `--connect`: one of them frozen.
+    ConnectFreeze,
 }
 
 impl FaultKind {
+    pub const CONNECT: [FaultKind; 3] = [
+        FaultKind::ConnectKill,
+        FaultKind::ConnectTerm,
+        FaultKind::ConnectFreeze,
+    ];
+
+    pub fn is_connect(self) -> bool {
+        Self::CONNECT.contains(&self)
+    }
+
     pub const GATE: [FaultKind; 5] = [
         FaultKind::Kill,
         FaultKind::PgRestart,
@@ -37,6 +53,9 @@ impl FaultKind {
             FaultKind::SchemaWhileDown => "d",
             FaultKind::FlexDown => "e",
             FaultKind::Term => "f",
+            FaultKind::ConnectKill => "g",
+            FaultKind::ConnectTerm => "h",
+            FaultKind::ConnectFreeze => "i",
         }
     }
 
@@ -48,6 +67,9 @@ impl FaultKind {
             FaultKind::SchemaWhileDown => "schema change while a node is down",
             FaultKind::FlexDown => "Flex database down",
             FaultKind::Term => "SIGTERM (graceful shutdown)",
+            FaultKind::ConnectKill => "kill -9 a database service",
+            FaultKind::ConnectTerm => "SIGTERM a database service",
+            FaultKind::ConnectFreeze => "database service frozen (SIGSTOP/SIGCONT)",
         }
     }
 
@@ -59,6 +81,9 @@ impl FaultKind {
             "d" | "schema" | "schema-while-down" => Some(FaultKind::SchemaWhileDown),
             "e" | "flex" | "flex-down" => Some(FaultKind::FlexDown),
             "f" | "term" | "sigterm" => Some(FaultKind::Term),
+            "g" | "connect-kill" => Some(FaultKind::ConnectKill),
+            "h" | "connect-term" => Some(FaultKind::ConnectTerm),
+            "i" | "connect-freeze" => Some(FaultKind::ConnectFreeze),
             _ => None,
         }
     }
@@ -109,9 +134,11 @@ fn one(
     quiet: (u64, u64),
     long_outages: bool,
 ) -> Planned {
-    let node = rng.below(nodes);
+    let node = rng.below(if kind.is_connect() { 2 } else { nodes });
     let (hold, variant) = match kind {
-        FaultKind::Kill | FaultKind::Term => (Duration::from_millis(rng.range(1000, 3000)), 0),
+        FaultKind::Kill | FaultKind::Term | FaultKind::ConnectKill | FaultKind::ConnectTerm => {
+            (Duration::from_millis(rng.range(1000, 3000)), 0)
+        }
         FaultKind::PgRestart => {
             // 0 fast, 1 immediate, 2 terminate backends; in the long profile also
             // 3: stopped for several seconds (longer than a pool's acquire timeout),
@@ -120,7 +147,7 @@ fn one(
             let hold = if v >= 3 { rng.range(3000, 14000) } else { 0 };
             (Duration::from_millis(hold), v)
         }
-        FaultKind::Freeze => (freeze, 0),
+        FaultKind::Freeze | FaultKind::ConnectFreeze => (freeze, 0),
         FaultKind::SchemaWhileDown => (
             Duration::from_millis(rng.range(3000, 5000)),
             rng.below(2) as u8,
