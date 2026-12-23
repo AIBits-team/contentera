@@ -31,6 +31,10 @@ const SHUTDOWN_BOUND: Duration = Duration::from_secs(10);
 /// At most this share of requests may fail where the gate says they must keep
 /// succeeding.
 const ERROR_BUDGET_PERCENT: u64 = 1;
+/// By when the nodes have to see that a copy of the database service is frozen.
+/// It may have done a write that was sent to it before, so nobody can repeat
+/// it, except a client with an `Idempotency-Key`. Reads have no such excuse.
+const NOTICED_MS: u64 = 2000;
 const NODES: usize = 3;
 
 #[derive(Debug, Clone)]
@@ -62,6 +66,9 @@ pub struct Config {
     /// nodes instead of to random nodes (ADR-029).
     pub gateway: bool,
     pub gateway_bin: Option<PathBuf>,
+    /// The databases are behind two `connect` nodes, which the faults hit
+    /// too (ADR-036).
+    pub connect: bool,
 }
 
 impl Config {
@@ -83,6 +90,7 @@ impl Config {
             split: false,
             gateway: false,
             gateway_bin: None,
+            connect: false,
         }
     }
 
@@ -108,6 +116,7 @@ impl Config {
             split: false,
             gateway: false,
             gateway_bin: None,
+            connect: false,
         }
     }
 }
@@ -281,6 +290,9 @@ pub async fn run(cfg: Config) -> Result<Report, String> {
             cluster.add_node(&workdir.join("logs"), role, pg::free_port());
         }
     }
+    if cfg.connect {
+        cluster.put_behind_services(&workdir.join("logs"), pg::free_port);
+    }
     let result = run_inner(
         &cfg,
         &workdir,
@@ -313,6 +325,10 @@ async fn run_inner(
     gateway_bin: Option<&Path>,
 ) -> Result<Report, String> {
     // --- bring the cluster up -------------------------------------------
+    for i in cluster.services() {
+        cluster.spawn(i).await?;
+        cluster.wait_ready(i, Duration::from_secs(60)).await?;
+    }
     cluster.spawn(0).await?;
     cluster.wait_ready(0, Duration::from_secs(60)).await?;
     for i in 1..NODES {
@@ -321,10 +337,15 @@ async fn run_inner(
     for i in 1..NODES {
         cluster.wait_ready(i, Duration::from_secs(60)).await?;
     }
-    for i in NODES..cluster.nodes.len() {
+    let extra = |c: &Cluster| {
+        (NODES..c.nodes.len())
+            .filter(|i| !c.services().contains(i))
+            .collect::<Vec<_>>()
+    };
+    for i in extra(cluster) {
         cluster.spawn(i).await?;
     }
-    for i in NODES..cluster.nodes.len() {
+    for i in extra(cluster) {
         cluster.wait_ready(i, Duration::from_secs(60)).await?;
     }
     let api = cluster::login(&cluster.addrs(), 0).await?;
@@ -371,7 +392,9 @@ async fn run_inner(
     );
     if let Some(h) = cfg.hold {
         for p in &mut plan {
-            if p.kind != FaultKind::Freeze && !(p.kind == FaultKind::PgRestart && p.variant < 3) {
+            if !matches!(p.kind, FaultKind::Freeze | FaultKind::ConnectFreeze)
+                && !(p.kind == FaultKind::PgRestart && p.variant < 3)
+            {
                 p.hold = h;
             }
         }
@@ -670,11 +693,13 @@ async fn consistency_checker(shared: Arc<Shared>, url: String) {
 async fn exec_fault(env: &mut Env, p: &Planned) {
     let start_ms = env.shared.now_ms();
     let t_recover = match p.kind {
+        kind if kind.is_connect() => fault_service(env, p).await,
         FaultKind::Kill | FaultKind::Term => fault_node_down(env, p).await,
         FaultKind::PgRestart => fault_pg_restart(env, p).await,
         FaultKind::Freeze => fault_freeze(env, p).await,
         FaultKind::SchemaWhileDown => fault_schema_while_down(env, p).await,
         FaultKind::FlexDown => fault_flex_down(env, p).await,
+        _ => unreachable!("a fault of a service"),
     };
     let end_ms = env.shared.now_ms();
     if p.kind != FaultKind::FlexDown {
@@ -757,6 +782,46 @@ async fn fault_node_down(env: &mut Env, p: &Planned) -> (u64, Instant) {
     }
     tokio::time::sleep(p.hold).await;
     rejoin(env, node, "restart").await
+}
+
+/// (g), (h) and (i): one of the two database services goes away and comes
+/// back. The nodes go on with the other one.
+async fn fault_service(env: &mut Env, p: &Planned) -> (u64, Instant) {
+    let sh = env.shared.clone();
+    let idx = env.cluster.services()[p.node];
+    let id = env.cluster.nodes[idx].id.clone();
+    match p.kind {
+        FaultKind::ConnectKill => env.cluster.kill9(idx).await,
+        FaultKind::ConnectTerm => match env.cluster.term_and_wait(idx, SHUTDOWN_BOUND).await {
+            Some(d) => sh.log(format!("{id} exited {} ms after SIGTERM", d.as_millis())),
+            None => sh.violation(
+                "shutdown_hang",
+                format!("{id} did not exit in time after SIGTERM (killed)"),
+            ),
+        },
+        _ => {
+            if let Err(e) = env.cluster.signal(idx, "STOP").await {
+                sh.violation("harness", e);
+            }
+        }
+    }
+    sh.log(format!("{id} is gone"));
+    tokio::time::sleep(p.hold).await;
+    let back = if p.kind == FaultKind::ConnectFreeze {
+        env.cluster.signal(idx, "CONT").await
+    } else {
+        env.cluster.spawn(idx).await
+    };
+    let (end_ms, recovered) = (sh.now_ms(), Instant::now());
+    let ready = match back {
+        Ok(()) => env.cluster.wait_ready(idx, Duration::from_secs(30)).await,
+        Err(e) => Err(e),
+    };
+    match ready {
+        Ok(d) => sh.log(format!("{id} is back after {} ms", d.as_millis())),
+        Err(e) => sh.violation("restart_failed", e),
+    }
+    (end_ms, recovered)
 }
 
 /// Start a node process again and check what it serves from the first answer on.
@@ -1285,6 +1350,30 @@ fn analyse_windows(env: &Env, cfg: &Config) {
                     );
                 }
             }
+            kind if kind.is_connect() => {
+                let too_early = |s: &crate::state::Sample| {
+                    kind == FaultKind::ConnectFreeze && s.write && s.t_ms < w.start_ms + NOTICED_MS
+                };
+                let pool: Vec<_> = samples
+                    .iter()
+                    .filter(in_window)
+                    .filter(|s| !too_early(s))
+                    .collect();
+                let early = samples.iter().filter(in_window).filter(|s| too_early(s));
+                let undecided = early.filter(|s| s.error).count();
+                if undecided > 0 {
+                    sh.log(format!(
+                        "({}) {undecided} writes sent before the copy was missed got no answer (informational)",
+                        kind.letter()
+                    ));
+                }
+                budget(
+                    env,
+                    &format!("({}) {}", kind.letter(), kind.name()),
+                    &pool,
+                    cfg,
+                );
+            }
             _ => {
                 let pool: Vec<_> = samples.iter().filter(in_window).collect();
                 let errors = pool.iter().filter(|s| s.error).count();
@@ -1323,7 +1412,8 @@ const SPLIT_ROLES: [&str; 3] = ["worker", "scheduler", "scheduler"];
 /// The `/ready` body of every extra node (`None`: not ready).
 async fn split_ready(env: &Env) -> Vec<(usize, Option<serde_json::Value>)> {
     let mut out = Vec::new();
-    for n in env.cluster.nodes.iter().skip(NODES) {
+    let extra = env.cluster.nodes.iter().skip(NODES);
+    for n in extra.filter(|n| n.role != "connect") {
         let r = cluster::ready(n.addr, Duration::from_secs(2)).await;
         out.push((n.idx, r.filter(|(s, _)| *s == 200).map(|(_, b)| b)));
     }

@@ -28,6 +28,8 @@ contentera-chaos: chaos test of three contentera-server processes (docs/resilien
                     (ADR-029) instead of to random nodes; its availability counts in every window
   --gateway-bin P   contentera-gateway binary (default: cargo build -p contentera-gateway; or
                     CONTENTERA_GATEWAY_BIN)
+  --connect         the databases are behind two `connect` nodes (ADR-036); adds the faults g,h,i
+                    (one of the two killed, stopped with SIGTERM, frozen)
   --unkeyed-retries negative control: the retrying client repeats writes without an Idempotency-Key
                     (the run must then fail with duplicate_row / applied_twice)
 ";
@@ -92,6 +94,7 @@ fn main() -> ExitCode {
                 cfg.gateway_bin = Some(PathBuf::from(val()));
             }
             "--workdir" => cfg.workdir = Some(PathBuf::from(val())),
+            "--connect" => cfg.connect = true,
             "--keep" => cfg.keep = true,
             "--unkeyed-retries" => cfg.retries = contentera_chaos::load::Retries::Unkeyed,
             "--server-bin" => cfg.server_bin = Some(PathBuf::from(val())),
@@ -122,18 +125,22 @@ fn main() -> ExitCode {
             cfg.kinds = FaultKind::GATE.to_vec();
         }
     }
+    if cfg.connect && !kinds_set {
+        cfg.kinds.extend(FaultKind::CONNECT);
+    }
     let profile_name = if profile == Profile::Smoke {
         "smoke"
     } else {
         "full"
     };
     let cmd = format!(
-        "cargo run -p contentera-chaos -- --seed {} --duration {} --profile {profile_name} --freeze {}{}{}",
+        "cargo run -p contentera-chaos -- --seed {} --duration {} --profile {profile_name} --freeze {}{}{}{}",
         cfg.seed,
         cfg.duration.as_secs(),
         cfg.freeze.as_secs(),
         if cfg.split { " --split" } else { "" },
-        if cfg.gateway { " --gateway" } else { "" }
+        if cfg.gateway { " --gateway" } else { "" },
+        if cfg.connect { " --connect" } else { "" }
     );
 
     let rt = tokio::runtime::Builder::new_multi_thread()
