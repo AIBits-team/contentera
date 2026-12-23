@@ -54,7 +54,28 @@
     });
   }
   import Board from './Board.svelte';
-  import { regions, rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
+  import {
+    regions,
+    rows,
+    nest,
+    cells,
+    locate,
+    place,
+    move as reposition,
+    rearrange,
+    freeRow,
+    remove,
+    row,
+    resize,
+    shiftRow,
+    valid,
+    type Cell
+  } from './grid';
+  import { reading, shape, store as places, unit, type Rect } from './free';
+  import { measure, pixels, type Session } from './arrange';
+  import FreeTools, { type Arrangement } from './FreeTools.svelte';
+  import FreeHandles from './FreeHandles.svelte';
+  import FreeControls from './FreeControls.svelte';
   import Library from './Library.svelte';
   import Handles from './Handles.svelte';
   import DesignControls from './DesignControls.svelte';
@@ -170,15 +191,136 @@
   }
   /** New rows go above the footer. */
   const ending = () => regions(page.grids, page.blocks).tail;
-  function appendRow(widths: number[]) {
+  function appendRow(widths?: number[]) {
     const at = ending();
-    change((s) => s.pages[index].grids.splice(at, 0, row(widths)));
+    change((s) => s.pages[index].grids.splice(at, 0, widths ? row(widths) : freeRow()));
     if (error) return;
     pick(layoutRows.filter((n) => n.siblings === page.grids)[at].group[0]);
     inspector = true;
     tab = 'Widgets';
     panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
     void tick().then(() => document.querySelector('.canvas .chosen')?.scrollIntoView({ block: 'center' }));
+  }
+
+  /* Freeform rows. FreeTools reports what people drag, the functions below save it. */
+  let snap = $state(true),
+    columns = $state(false);
+  let lastTag = '',
+    lastTime = 0;
+  /** Two changes with the same tag shortly after each other are one step to undo. */
+  function together(tag?: string) {
+    const merge = !!tag && tag === lastTag && Date.now() - lastTime < 900;
+    lastTag = tag ?? '';
+    lastTime = Date.now();
+    return merge;
+  }
+  function arrangeRow(r: number, a: Arrangement, settling = false) {
+    const next = parseSite(site);
+    const p = next.pages[index];
+    const target = rows(p.grids)[r].grid;
+    const free = target.free!;
+    let id = a.id;
+    try {
+      if (a.added !== undefined) {
+        const part = typeof a.added === 'string' ? section(a.added) : a.added;
+        const from = typeof part === 'number' ? remove(p, part) : part;
+        const at = rows(p.grids).findIndex((x) => x.grid === target);
+        place(p, from, cells(p.grids)[at][0]);
+        id = a.list.length - 1;
+      }
+      const list = places(a.list, a.width);
+      list.forEach((r, i) => {
+        if (r.over) free.Desktop[i].over = true;
+        else delete free.Desktop[i].over;
+      });
+      if (a.list.length)
+        free[device] = device === 'Desktop' ? list : list.map(({ x, y, w, h }) => ({ x, y, w, h }));
+      if (a.min !== undefined) free.min = { ...free.min, [device]: Math.round((a.min / a.width) * unit) };
+      const pos = rows(p.grids).findIndex((x) => x.grid === target);
+      const order = reading(free.Desktop);
+      if (device === 'Desktop' && !free.own && !settling && order.some((k, i) => k !== i)) {
+        rearrange(p, pos, order);
+        id = order.indexOf(id);
+      }
+      const typing = settling ? null : document.activeElement?.closest('.canvas .selector');
+      apply(next, settling || together(a.tag));
+      if (error || settling) return;
+      if (id < 0) pick(layoutRows[pos].group[0]);
+      else choose(layoutRows[pos].start + id);
+      if (tab === 'Widgets' && a.added !== undefined) tab = 'Layout';
+      if (typing) void tick().then(() => freeElement(pos, id)?.querySelector<HTMLElement>('.selector')?.focus());
+      if (a.added !== undefined) void settle(pos);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  const freeRoot = (r: number) => document.querySelector<HTMLElement>('.canvas [data-row="' + r + '"]')?.parentElement;
+  const freeElement = (r: number, k: number) => freeRoot(r)?.querySelector<HTMLElement>('[data-el="' + k + '"]');
+  /** Changes the arrangement of the row from the panel or the toolbar. */
+  function rework(edit: (s: Session, k: number) => Rect[], more: Partial<Arrangement> = {}) {
+    const { r } = cell;
+    const root = freeRoot(r),
+      node = layoutRows[r],
+      { free } = node.grid;
+    if (!root || !free) return;
+    const k = selected ? part - node.start : -1;
+    const session = measure(root, {
+      saved: free.Desktop,
+      blocks: page.blocks.slice(node.start, node.start + node.size),
+      gap: node.grid.gap,
+      snap: false
+    });
+    let list: Rect[];
+    try {
+      list = edit(session, k);
+    } finally {
+      session.end();
+    }
+    arrangeRow(r, { list, width: session.width, id: k, ...more });
+  }
+  /** After words or sizes changed: the elements below keep their distance. Not a step of its own. */
+  async function settle(r: number) {
+    await tick();
+    const root = freeRoot(r),
+      node = layoutRows[r],
+      free = node?.grid.free,
+      list = free?.[device];
+    if (!root || !list?.length || root.dataset.live !== undefined) return;
+    const session = measure(root, {
+      saved: free!.Desktop,
+      blocks: page.blocks.slice(node.start, node.start + node.size),
+      gap: node.grid.gap,
+      snap: false
+    });
+    const { width } = session;
+    const from = pixels(list, width).map((r, i) => ({ ...r, ...(free!.Desktop[i].over ? { over: true as const } : {}) }));
+    const next = session.attach(from, session.push(session.reflow(from, from)));
+    session.end();
+    if (next.some((r, i) => Math.abs(r.h - from[i].h) > 1 || Math.abs(r.y - from[i].y) > 1))
+      arrangeRow(r, { list: next, width, id: -1 }, true);
+  }
+  function copy() {
+    const settings = current.settings && { ...current.settings, shared: undefined, revision: undefined };
+    const twin = { ...current, settings };
+    if (!freeRect) return insert(twin, locate(page, part), part + 1);
+    // Just below the original, or a step beside it when it may overlap.
+    rework(
+      (s, k) => {
+        const b = s.list[k];
+        const step = b.over ? { x: Math.min(b.x + 24, s.width - b.w), y: b.y + 24 } : { x: b.x, y: b.y + b.h + grid.gap };
+        return s.push([...s.list, { ...b, ...step }], s.list.length);
+      },
+      { added: twin }
+    );
+  }
+  function overlap() {
+    rework((s, k) => {
+      const list = s.list.with(k, { ...s.list[k], over: s.list[k].over ? undefined : true });
+      return list[k].over ? list : s.land(list, k, list[k]);
+    });
+  }
+  function changeFree(edit: (g: typeof grid) => void) {
+    change((s) => edit(rows(s.pages[index].grids)[cell.r].grid));
   }
   function showDesign(to: 'Design' | 'Animation' = 'Design') {
     inspector = true;
@@ -282,6 +424,10 @@
       .filter((n) => n.siblings === page.grids)
       .at(-1)!
   );
+  /** The place of the selected element, if it stands in a freeform row. */
+  const freeRect = $derived(
+    selected && entry.grid.free ? entry.grid.free.Desktop[part - entry.start] : undefined
+  );
   function styleSection(value?: Band) {
     change((s) => {
       const target = s.pages[index].grids[strip.index];
@@ -329,6 +475,8 @@
       void tick().then(() =>
         document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
       );
+      const { r } = locate(page, i);
+      if (layoutRows[r].grid.free) void settle(r);
     }
   }
   function drop(x: Cell, at?: number) {
@@ -353,16 +501,17 @@
     });
     if (!error) pick(layoutRows[pos].group[0]);
   }
-  function layout(widths: number[], replace = false) {
-    if (replace) {
+  /** Without widths the new row is a freeform row. It always stands on its own, never inside a column. */
+  function layout(widths?: number[], replace = false) {
+    if (replace && widths) {
       adjust(cell.r, widths);
       return;
     }
     let pos = 0;
     change((s) => {
       const grids = s.pages[index].grids;
-      const { siblings, index: i } = rows(grids)[cell.r];
-      const next = row(widths);
+      const { siblings, index: i } = widths ? rows(grids)[cell.r] : { siblings: grids, index: strip.index };
+      const next = widths ? row(widths) : freeRow();
       siblings.splice(i + 1, 0, next);
       pos = rows(grids).findIndex((x) => x.grid === next);
     });
@@ -400,7 +549,9 @@
       const card = node.querySelector<HTMLElement>('.sheet');
       const roof = bounds.top + (anchor.closest('.canvas')?.querySelector('.tools')?.clientHeight ?? 52) + 6;
       const tall = quick.offsetHeight;
-      const wanted = box.top - tall - 8 >= roof ? box.top - tall - 8 : box.top + 34;
+      // Elements of a freeform row can be small. The tools go below them instead of covering them.
+      const second = anchor.closest('.free') ? box.bottom + 14 : box.top + 34;
+      const wanted = box.top - tall - 8 >= roof ? box.top - tall - 8 : second;
       const top = Math.max(roof, Math.min(wanted, bounds.bottom - tall - 8));
       const left = Math.max(bounds.left + 8, Math.min(box.left, bounds.right - quick.offsetWidth - 8));
       node.style.top = top + 'px';
@@ -721,16 +872,16 @@
   }
   function move(i: number, j: number) {
     if (i < 0 || j < 0 || j >= page.blocks.length || i === j) return;
-    change((s) => {
-      const blocks = s.pages[index].blocks;
-      blocks.splice(j, 0, blocks.splice(i, 1)[0]);
-    });
-    choose(j);
+    let to = j;
+    change((s) => (to = reposition(s.pages[index], i, j)));
+    if (!error) choose(to);
   }
   function update(i: number, b: Block, merge = false) {
     const next = parseSite(site);
     next.pages[index].blocks[i] = b;
     apply(next, merge);
+    const { r } = locate(page, i);
+    if (layoutRows[r].grid.free) void settle(r);
   }
   function add(kind: Kind) {
     insert(kind);
@@ -998,8 +1149,9 @@
     }}
   />{/snippet}
 {#snippet toolbar()}
-  <Handles value={appearance} save={styleWidget} />
-  <div class="floating fixed inset-auto max-w-[calc(100vw_-_32px)] [zoom:var(--inverse,1)] overflow-visible border-0 bg-transparent text-left font-sans text-control leading-[1.4] font-normal text-fg [--accent:var(--color-accent)] [--brand:var(--color-accent)] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:mt-1.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:box-border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:block [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:min-h-11 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:w-full [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:rounded-md [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border-line [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:bg-panel [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:px-3 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:py-2.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-sans [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-field [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:leading-[1.35] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-normal [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-fg [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:border-accent [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-3! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-offset-0! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-accent/25! [&.dragging]:pointer-events-none [&.dragging]:invisible!" class:dragging={drag !== null} popover="manual" use:float>
+  {#if freeRect}<FreeHandles shape={shape(current.kind)} button={current.kind === 'Button'} />
+  {:else}<Handles value={appearance} save={styleWidget} />{/if}
+  <div class="floating fixed inset-auto max-w-[calc(100vw_-_32px)] [zoom:var(--inverse,1)] overflow-visible border-0 bg-transparent text-left font-sans text-control leading-[1.4] font-normal text-fg [--accent:var(--color-accent)] [--brand:var(--color-accent)] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:mt-1.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:box-border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:block [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:min-h-11 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:w-full [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:rounded-md [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border-line [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:bg-panel [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:px-3 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:py-2.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-sans [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-field [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:leading-[1.35] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-normal [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-fg [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:border-accent [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-3! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-offset-0! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-accent/25! [.free:where([data-live])_&]:invisible! [&.dragging]:pointer-events-none [&.dragging]:invisible!" class:dragging={drag !== null} popover="manual" use:float>
     <div class="quick box-border flex w-max max-w-full flex-wrap items-center gap-0.5 rounded-[24px] border border-line-soft bg-panel p-1 shadow-raised" role="toolbar" aria-label={current.kind + ' tools'}>
       <button
         class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link"
@@ -1032,6 +1184,14 @@
         Design
       </button>
       <button class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta disabled:opacity-50" onclick={ask}><Icon name="spark" size={18} />AI</button>
+      {#if freeRect}<button
+          class={[buttonClass, 'px-3.25! aria-pressed:bg-selected aria-pressed:text-link']}
+          aria-pressed={!!freeRect.over}
+          data-tip={freeRect.over ? 'Stays attached to what is under it' : 'Let it sit on top of others'}
+          onclick={overlap}
+        >
+          Overlap
+        </button>{/if}
       <span class="mx-1 h-5.5 w-px bg-line"></span>
       {#if mode !== 'C'}
         <button class={buttonClass} aria-label="Move up" data-tip="Move up" disabled={!part} onclick={() => move(part, part - 1)}>
@@ -1048,17 +1208,7 @@
         <button class={buttonClass}
           aria-label="Copy"
           data-tip="Make a copy below"
-          onclick={() =>
-            insert(
-              {
-                ...current,
-                settings: current.settings
-                  ? { ...current.settings, shared: undefined, revision: undefined }
-                  : undefined
-              },
-              locate(page, part),
-              part + 1
-            )}
+          onclick={copy}
         >
           <Icon name="duplicate" size={18} />
         </button>
@@ -1088,6 +1238,36 @@
       )}
     {:else if popup === 'motion'}{@render card('Animate', 'moves', moving, () => (popup = ''))}{/if}
   </div>
+{/snippet}
+{#snippet freeform(r: number)}
+  {@const node = layoutRows[r]}
+  {#if node?.grid.free}<FreeTools
+      row={r}
+      free={node.grid.free}
+      blocks={page.blocks.slice(node.start, node.start + node.size)}
+      first={node.start}
+      gap={node.grid.gap}
+      chosen={cell.r === r}
+      {snap}
+      {columns}
+      dragged={drag}
+      items={page.blocks}
+      save={(a) => {
+        arrangeRow(r, a);
+        drag = null;
+      }}
+      pick={() => {
+        pick(node.group[0]);
+        inspector = true;
+        tab = 'Layout';
+      }}
+      widgets={() => {
+        pick(node.group[0]);
+        tab = 'Widgets';
+        inspector = true;
+        panel = 'style';
+      }}
+    />{/if}
 {/snippet}
 {#snippet append()}
   <AddContent
@@ -1343,7 +1523,9 @@
                     ? 'Grid ' + (pos + 1) + ' · ' + node.grid.spans.join(' / ')
                     : node.group.length > 1
                       ? node.group.length + ' columns'
-                      : (page.blocks[node.start]?.kind ?? 'Empty section')}
+                      : node.grid.free
+                        ? 'Freeform row'
+                        : (page.blocks[node.start]?.kind ?? 'Empty section')}
                 </summary>
                 {#each node.group as slot (slot.c)}
                   {#if node.group.length > 1 || !slot.count}<button
@@ -1469,6 +1651,7 @@
                 select={choose}
                 {toolbar}
                 {append}
+                {freeform}
                 {adjust}
                 pick={(x) => {
                   pick(x);
@@ -1647,6 +1830,53 @@
               />
               <hr class={hrClass2} />
               <button class={buttonClass4} onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}
+              {#if grid.free}<FreeControls
+                  free={grid.free}
+                  gap={grid.gap}
+                  {device}
+                  bind:snap
+                  bind:columns
+                  element={freeRect && {
+                    index: part - entry.start,
+                    name: current.kind,
+                    words: ['Heading', 'Text', 'Hero', 'Newsletter'].includes(current.kind),
+                    hugs: ['Badge', 'Icon'].includes(current.kind),
+                    size: appearance.size
+                  }}
+                  width={(n) =>
+                    rework((s, k) => {
+                      const b = s.list[k];
+                      const w = Math.max(s.least(k), (s.width * n) / 100);
+                      const x = Math.min(b.x, s.width - w);
+                      const h = shape(current.kind) === 'fill' ? (b.h * w) / b.w : b.h;
+                      return s.attach(s.list, s.grow(s.list, k, { ...b, x, w, h }), k);
+                    }, { tag: 'width' + part })}
+                  size={(n) => styleWidget({ size: n })}
+                  place={(at) =>
+                    rework((s, k) => {
+                      const b = s.list[k];
+                      return s.attach(s.list, s.land(s.list, k, { ...b, x: (s.width - b.w) * at }), k);
+                    })}
+                  {overlap}
+                  space={(n) => {
+                    const was = grid.gap;
+                    changeFree((g) => (g.gap = n));
+                    if (grid.free?.[device])
+                      void tick().then(() => {
+                        lastTag = 'gap';
+                        lastTime = Date.now();
+                        rework((s) => s.pack(s.list, was), { tag: 'gap' });
+                      });
+                  }}
+                  tidy={() => rework((s) => s.pack(s.list), { min: 0 })}
+                  automatic={() =>
+                    changeFree((g) => {
+                      if (device === 'Desktop') return;
+                      delete g.free![device];
+                      delete g.free!.min?.[device];
+                    })}
+                />
+                <hr class={hrClass2} />{/if}
               {#if redesigned}<SectionControls
                   grid={strip.grid}
                   blocks={page.blocks.slice(strip.start, strip.start + strip.size)}
@@ -1654,9 +1884,11 @@
                   save={styleSection}
                   image={() => media(targets.section)}
                 />
-                <hr class={hrClass2} />
-                <strong>Columns</strong>{/if}
-              <small class="block text-xs text-muted">Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
+                <hr class={hrClass2} />{/if}
+              {#if redesigned || grid.free}<strong>{grid.free ? 'Add a row below' : 'Columns'}</strong>{/if}
+              {#if !grid.free}<small class="block text-xs text-muted">
+                  Click to add below or drag into a cell. Drag a divider to resize both columns.
+                </small>{/if}
               <div class="tiles my-3 grid grid-cols-2 gap-1.5">
                 {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
                   <button class="cursor-grab px-0.75 py-2.25 text-sm"
@@ -1668,7 +1900,14 @@
                       {#each widths as width, i (i)}<i class="h-5.5 rounded-[3px] bg-accent opacity-50" style:flex={width}></i>{/each}
                     </span>{widths.join(' / ')}
                   </button>{/each}
+                <button class="px-0.75 py-2.25 text-sm" onclick={() => layout()}>
+                  <span class="m-1 flex gap-0.75">
+                    <i class="h-3 flex-2 rounded-[3px] bg-accent opacity-50"></i>
+                    <i class="h-5.5 flex-3 rounded-[3px] bg-accent opacity-50"></i>
+                  </span>Freeform
+                </button>
               </div>
+              {#if !grid.free}
               {#if device !== 'Desktop'}
                 <strong>{device} layout</strong>
                 <small class="block text-xs text-muted">
@@ -1727,6 +1966,7 @@
                     )}
                 />
               </label>
+              {/if}
               <button class={buttonClass4} disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
               <button class={buttonClass4}
                 disabled={entry.index === entry.siblings.length - 1}

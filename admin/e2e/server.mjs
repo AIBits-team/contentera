@@ -31,6 +31,7 @@ export async function serverFlow(page, shot) {
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
   const dialog = page.getByRole('dialog');
   await click('Connect');
+  await dialog.getByRole('radio', { name: /^Your own server/ }).check();
   await click('Connect server');
   await dialog.getByLabel('Web address').fill('https://www.example.com/');
   assert.equal(await dialog.getByLabel('Server address').inputValue(), 'deploy.example.com');

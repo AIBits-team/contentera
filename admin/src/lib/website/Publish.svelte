@@ -14,6 +14,7 @@
   import { editableSite, type Site } from './site';
   import type { Loaded } from './storage';
   import {
+    addressOf,
     changes,
     delivery,
     dropWidgets,
@@ -28,6 +29,7 @@
     takeBack,
     versions,
     type Build,
+    type Managed,
     type Problem,
     type Release,
     type Review,
@@ -90,7 +92,7 @@
   const target = $derived(status?.targets.find((t) => t.name === place) ?? null);
   const spot = $derived(
     target
-      ? { label: providerName(target.provider), address: target.domain, url: 'https://' + target.domain }
+      ? { label: providerName(target.provider), address: addressOf(target), url: 'https://' + addressOf(target) }
       : { label: 'This computer', address: liveHost, url: 'http://' + liveHost }
   );
   const live = $derived((target ? target.live : status?.live) ?? null);
@@ -140,7 +142,8 @@
   });
 
   function providerName(provider: string) {
-    if (provider === 'workers' || provider === 'pages') return 'Cloudflare';
+    if (provider === 'pages') return 'Cloudflare Pages';
+    if (provider === 'workers') return 'Cloudflare';
     return ['vps', 'remote'].includes(provider) ? 'Your own server' : 'Your web address';
   }
   function call<T>(action: string, body: object = {}) {
@@ -322,6 +325,38 @@
       notice = 'Version ' + release.number + ' is live again.';
     });
   }
+  /** Open the dialog about places, without the error of an earlier action. */
+  function open(choice: Choice) {
+    error = '';
+    choosing = choice;
+  }
+  /** Send a version again that did not arrive. */
+  function resend() {
+    choosing = null;
+    void run(async () => {
+      if (!lastEvent) return;
+      await send(lastEvent.release);
+      notice = 'Version ' + (target?.live?.number ?? '') + ' is published.';
+    });
+  }
+  const awaited = $derived(target?.address && !target.address.live ? target.name : '');
+  // A new address can take a day. It is checked when this view opens, and each minute while it stays open.
+  $effect(() => {
+    const name = awaited;
+    if (!name) return;
+    const look = async () => {
+      if (busy || step >= 0) return;
+      try {
+        const next = await call<Status>('cloud-check', { options: { name } });
+        if (!busy) status = next;
+      } catch {
+        await refresh();
+      }
+    };
+    untrack(() => void look());
+    const timer = setInterval(() => void look(), 60000);
+    return () => clearInterval(timer);
+  });
   function recheck() {
     void run(async () => {
       if (!target || !lastEvent) return;
@@ -347,12 +382,15 @@
       notice = 'Version ' + release.number + ' is downloaded.';
     });
   }
-  /** Set up a website server. Its package is a file, everything else answers with the new status. */
+  /** Change a connected place. The server package is a file, everything else answers with JSON. */
   async function manage(action: string, options: object) {
-    let result: (Status & { added?: string; astray?: string[] }) | null = null;
+    let result: Managed | null = null;
     await run(async () => {
       if (action === 'server-package') return save(await call<Blob>(action, { options }), 'contentera-server.zip');
-      status = result = await call<Status>(action, { options });
+      result = await call<Managed>(action, { options });
+      // The accounts of a new key change nothing yet.
+      if (action === 'cloud-accounts') return;
+      status = result;
       if (!status.targets.some((t) => t.name === place)) place = 'here';
     });
     return result;
@@ -482,11 +520,20 @@
   {/each}
 {/snippet}
 
+{#snippet refusedKey()}
+  {#if target?.refused}
+    <Alert tone="danger" flush>
+      {spot.label} no longer accepts your key. It may have ended or been deleted.
+    </Alert>
+    <button disabled={busy} onclick={() => open('settings')}>Connect again</button>
+  {/if}
+{/snippet}
+
 {#snippet whereCard()}
   <section class={panelClass} aria-label="Where it goes">
     <div class={titleClass2}>
       <h2 class="m-0 text-lg">Where it goes</h2>
-      {#if canGoLive}<Button variant="link" disabled={busy} onclick={() => (choosing = 'place')}>Change</Button>{/if}
+      {#if canGoLive}<Button variant="link" disabled={busy} onclick={() => open('place')}>Change</Button>{/if}
     </div>
     {#if canGoLive}
       <div class="flex items-center gap-3.5 text-link">
@@ -499,6 +546,7 @@
           from its own Publish page.
         </Alert>
       {/if}
+      {#if target}{@render refusedKey()}{/if}
       {#if lists && !target}
         <label class="flex gap-3 text-control text-fg">
           <input class="size-5 flex-none" type="checkbox" bind:checked={keepLists} />
@@ -621,8 +669,8 @@
           <section class="flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:order-3 @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start" aria-label="Other places">
             <h2 class="m-0 text-lg">Other places</h2>
             <div class={rowClass}>
-              <div class={growClass}><b class="font-label">Your own web address</b><p class="m-0 text-sm text-muted">Your own server or Cloudflare.</p></div>
-              <button class="self-center" disabled={busy} onclick={() => (choosing = 'server')}>Connect</button>
+              <div class={growClass}><b class="font-label">A public website</b><p class="m-0 text-sm text-muted">Cloudflare Pages or your own server.</p></div>
+              <button class="self-center" disabled={busy} onclick={() => open('pages')}>Connect</button>
             </div>
             <div class={rowClass}>
               <div class={growClass}>
@@ -737,6 +785,7 @@
               >
                 <Icon name="external" size={18} />Open website
               </a>
+              {@render refusedKey()}
               {#if lastEvent && lastEvent.state !== 'Verified'}
                 <Alert tone="warn" flush>
                   {lastEvent.state === 'Upload failed'
@@ -745,7 +794,8 @@
                 </Alert>
                 {#if lastEvent.state !== 'Upload failed'}<button disabled={busy} onclick={recheck}>
                     Check the address again
-                  </button>{/if}
+                  </button>
+                {:else if !target?.refused}<button disabled={busy} onclick={resend}>Send it again</button>{/if}
               {/if}
               {#if live}
                 {@render checked(
@@ -781,7 +831,34 @@
                   </div>
                 </div>
               {/if}
-              <Button variant="link" disabled={busy} onclick={() => (choosing = 'place')}>
+              {#if target?.owner !== undefined}
+                <div class={rowClass}>
+                  <span class={target.address?.live ? 'text-ok-fg' : 'text-muted'}><Icon name="globe" size={22} /></span>
+                  <div class={growClass}>
+                    <b class="font-label">{target.address?.live ? 'Your own address works' : 'Your own web address'}</b>
+                    <p class="m-0 text-sm text-muted">
+                      {#if target.address?.live}{target.domain} still works too.
+                      {:else if target.address}Waiting for {target.address.domain}. {target.domain} works meanwhile.
+                      {:else}Use an address you bought, such as www.example.com.{/if}
+                    </p>
+                    {#if !target.address?.live}<Button
+                        variant="link"
+                        disabled={busy}
+                        onclick={() => open('address')}
+                      >
+                        {target.address ? 'Show the setup' : 'Add address'}
+                      </Button>{/if}
+                  </div>
+                </div>
+                <div class={rowClass}>
+                  <div class={growClass}>
+                    <b class="font-label">{spot.label}</b>
+                    <p class="m-0 text-sm text-muted">Connected to {target.owner || 'your account'}.</p>
+                  </div>
+                  <button disabled={busy} onclick={() => open('settings')}>Settings</button>
+                </div>
+              {/if}
+              <Button variant="link" disabled={busy} onclick={() => open('place')}>
                 Change where it goes
               </Button>
             </section>
@@ -803,6 +880,7 @@
     {error}
     {choose}
     {download}
+    {resend}
     close={() => {
       choosing = null;
       error = '';

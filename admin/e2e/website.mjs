@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { checkAccessibility } from './browser-checks.mjs';
+import { cloudFlow, cloudStandIn } from './cloud.mjs';
 import { serverFlow, serverStandIn } from './server.mjs';
 
 // The website service runs beside a real server. Here a small stand-in keeps one version live.
@@ -19,14 +20,74 @@ async function websiteService(page) {
       status.history = [release];
       status.active = 'one';
     }
-    if (action.startsWith('server-')) {
-      const json = serverStandIn(status, action, route.request().postDataJSON().options);
+    if (/^(server|cloud)-/.test(action)) {
+      const json = (action.startsWith('cloud') ? cloudStandIn : serverStandIn)(status, action, route.request().postDataJSON().options);
       return route.fulfill({ headers, json });
     }
     const json = action === 'check' ? build : action === 'review' ? { ...build, digest: 'one', active: status.active } : status;
     await route.fulfill({ headers, json });
   });
   return () => page.unroute(url);
+}
+
+/** A row where elements stand anywhere: drop, drag, resize, and an arrangement for one screen. */
+async function freeformFlow(page, shot) {
+  const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
+  const row = page.locator('.canvas .free');
+  const element = (kind) => row.locator('.el', { has: page.locator(`> section .selector:text("${kind} ·")`) }).first();
+  const box = async (kind) => {
+    const [r, b] = [await row.boundingBox(), await element(kind).boundingBox()];
+    return { x: b.x - r.x, y: b.y - r.y, w: b.width, h: b.height, row: r.width };
+  };
+  const pull = async (from, dx, dy) => {
+    await row.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const b = await from.boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2);
+    await page.mouse.move(x + dx, y + dy);
+    await page.mouse.up();
+  };
+  await click('Add content');
+  await page.getByRole('button', { name: /^Freeform/ }).first().click();
+  await row.getByText('Drag a widget here').waitFor();
+  // From the library to a place in the row.
+  for (const [kind, x, y] of [['Heading', 0.25, 60], ['Image', 0.75, 75]]) {
+    await click('Widgets');
+    const size = await row.boundingBox();
+    await page.locator('button.add[draggable]').filter({ hasText: new RegExp(kind + '$') }).first()
+      .dragTo(row, { targetPosition: { x: size.width * x, y } });
+    await element(kind).waitFor();
+  }
+  const [heading, picture] = [await box('Heading'), await box('Image')];
+  assert.ok(picture.x > heading.x + heading.w, 'both stand where they were dropped');
+  await element('Image').click();
+  await shot('website-freeform');
+  await pull(row.getByRole('button', { name: 'Resize from the left side' }), -picture.row * 0.22, 0);
+  await page.waitForFunction((w) => document.querySelector('.canvas .el.fill').offsetWidth > w + 20, picture.w);
+  const [beside, wider] = [await box('Heading'), await box('Image')];
+  assert.ok(beside.w < heading.w, 'the heading made room');
+  assert.ok(beside.x + beside.w <= wider.x + 1, 'nothing overlaps');
+  await click('Undo');
+  await element('Image').locator('.selector').press('ArrowLeft');
+  assert.ok((await box('Image')).x < picture.x - 4, 'arrow keys move');
+  // The phone stacks the elements until someone moves one there.
+  await click('Phone');
+  assert.ok((await box('Image')).y > (await box('Heading')).h, 'stacked');
+  await element('Heading').click({ position: { x: 5, y: 5 } });
+  await click('Layout');
+  await page.getByText('Automatic on phone').waitFor();
+  await page.getByRole('button', { name: 'Right', exact: true }).click();
+  await page.getByText('Your own arrangement for phone').waitFor();
+  await shot('website-freeform-phone');
+  await click('Back to automatic');
+  await click('Desktop');
+  assert.ok(Math.abs((await box('Heading')).x - heading.x) < 2, 'the desktop arrangement stayed');
+  // Automatic, right, arrow key, two drops and the row.
+  for (let i = 0; i < 6; i++) await click('Undo');
+  await row.waitFor({ state: 'detached' });
+  await click('Widgets');
 }
 
 /** `live`: the build can reach the website service. Elsewhere the Publish view only approves changes. */
@@ -286,6 +347,7 @@ export async function websiteFlow(page, shot, live = false) {
   assert.equal(await page.locator('.canvas .band').count(), roots + 1);
   assert.equal(await page.locator('.canvas .band').last().getByText('Add widget').count(), 0, 'the footer stays last');
   await click('Undo');
+  await freeformFlow(page, shot);
   await click('Stats');
   await btn(/^Stats · /).first().click();
   await btn('Animation').click();
@@ -441,6 +503,7 @@ export async function websiteFlow(page, shot, live = false) {
   await checkAccessibility(page);
   await shot('pbPublish');
   if (live) await serverFlow(page, shot);
+  if (live) await cloudFlow(page, shot);
   // Lists that visitors cannot read stop publishing until they are allowed or removed.
   const drop = page.getByRole('button', { name: /^Remove the widget/ });
   if (await drop.count()) {

@@ -10,6 +10,20 @@ The tab works from the admin at localhost:8081. From another address publishers 
 
 The Docker package includes Caddy and a Compose file. Extract into a fresh directory on the VPS. With a hostname configured, point DNS to the VPS and allow inbound ports 80 and 443 for certificate management. Run `docker compose up -d`. Without a hostname it binds to loopback port 8090 for testing. Workers packages include Wrangler configuration. Pages packages target an existing project. Both include upload instructions. Never upload the whole provider bundle as a public directory. Only serve the public subdirectory.
 
+## Cloudflare Pages
+
+An administrator connects a Cloudflare account in the **Publish** tab: **Connect → Cloudflare Pages**. No settings file is needed.
+
+1. **Open Cloudflare** opens the token page with the right permissions selected: Cloudflare Pages edit and Account Settings read. Create the token and paste it.
+2. Choose a name, or a Pages project that exists. Projects connected to a Git repository are not offered, because the next push would replace the website. The free `pages.dev` address is shown before anything is public.
+3. Publish. Wrangler uploads the files, then the service opens the free address and compares it with the version it sent.
+
+An address of your own can be added later. Create the CNAME record that the tab shows. The tab checks it when it opens and each minute while it is open. An address without `www`, such as `example.org`, only works when Cloudflare manages the domain.
+
+- Connected accounts and their keys are in `clouds.json` in the release volume, readable by the delivery process only. They are not encrypted, so protect that volume and its backups. A key is never sent back to the browser.
+- When Cloudflare refuses a key, the tab asks for a new one and then sends the version again. The website stays online meanwhile.
+- **Remove this connection** deletes the key here. The project stays in Cloudflare.
+
 ## Optional direct deployment
 
 On the trusted Docker host, set CONTENTERA_HOSTING_DIR to an absolute path outside the checkout. Create a writable sites directory and private tokens directory inside it. The delivery process uses UID 1000. Restrict access to the operator and delivery process. Create targets.json with only the destinations needed, using real CMS site IDs and dedicated domains.
