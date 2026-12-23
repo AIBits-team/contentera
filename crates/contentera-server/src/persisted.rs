@@ -9,6 +9,7 @@ use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
+use contentera_connect::Session;
 use contentera_schema::OpClass;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -254,7 +255,7 @@ impl OpHandler for GraphqlOps {
 
     async fn apply(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         cx: &ExtCx<'_>,
         op: &str,
         payload: &Value,
@@ -266,7 +267,7 @@ impl OpHandler for GraphqlOps {
         };
         match parse(op, payload)? {
             Op::Add(q) => {
-                let stored = match add_in(conn, &q, changed_by(cx.who)).await {
+                let stored = match add_in(session.conn(), &q, changed_by(cx.who)).await {
                     Ok(s) => s,
                     Err(AddError::Exists(m)) => {
                         return Err(GateError {
@@ -278,9 +279,16 @@ impl OpHandler for GraphqlOps {
                     Err(AddError::Db(e)) => return Err(db_error(e)),
                 };
                 if cx.change_set.is_some() {
-                    record(&self.audit, conn, cx.who, "add", &stored, cx.change_set)
-                        .await
-                        .map_err(log)?;
+                    record(
+                        &self.audit,
+                        session.conn(),
+                        cx.who,
+                        "add",
+                        &stored,
+                        cx.change_set,
+                    )
+                    .await
+                    .map_err(log)?;
                 }
                 Ok(ExtApplied {
                     affected_rows: 1,
@@ -293,7 +301,7 @@ impl OpHandler for GraphqlOps {
                 })
             }
             Op::Drop(name) => {
-                let gone = drop_in(conn, &name)
+                let gone = drop_in(session.conn(), &name)
                     .await
                     .map_err(db_error)?
                     .ok_or_else(|| GateError {
@@ -302,9 +310,16 @@ impl OpHandler for GraphqlOps {
                         message: format!("no persisted query '{name}'"),
                     })?;
                 if cx.change_set.is_some() {
-                    record(&self.audit, conn, cx.who, "drop", &gone, cx.change_set)
-                        .await
-                        .map_err(log)?;
+                    record(
+                        &self.audit,
+                        session.conn(),
+                        cx.who,
+                        "drop",
+                        &gone,
+                        cx.change_set,
+                    )
+                    .await
+                    .map_err(log)?;
                 }
                 Ok(ExtApplied {
                     affected_rows: 1,

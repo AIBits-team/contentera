@@ -230,8 +230,7 @@ impl Enforcer {
     #[allow(clippy::too_many_arguments)]
     pub async fn discard_draft_in(
         &self,
-        conn: &mut PgConnection,
-        stores: &dyn Stores,
+        session: &mut Session,
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
@@ -244,7 +243,7 @@ impl Enforcer {
             expected: None,
         };
         let package = package(&cx, who, collection, write, change_set);
-        let saved = self.save_in(conn, stores, &cx, who, package).await?;
+        let saved = self.save_in(session, &cx, who, package).await?;
         Ok(saved.draft_version.is_some())
     }
 }

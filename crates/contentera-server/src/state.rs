@@ -36,7 +36,9 @@ fn changesets(
         .with(Arc::new(crate::ext_ops::ItemsOps {
             enforcer: gate.clone(),
         }));
-    ChangeSetService::new(schema.clone(), auth.clone(), Arc::new(gate)).with_handlers(handlers)
+    let main = gate.main().clone();
+    ChangeSetService::new(main, schema.clone(), auth.clone(), Arc::new(gate))
+        .with_handlers(handlers)
 }
 
 #[derive(Clone)]

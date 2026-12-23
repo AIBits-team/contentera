@@ -6,25 +6,19 @@
 use std::sync::Arc;
 
 use contentera_auth::{Accountability, Action};
-use contentera_query::{
-    Bind, Filter, Operation, ReadOp, Record, Scope, VarContext, bind_all,
-    coerce::{Mode as CoerceMode, coerce},
-    execute_in,
-};
+use contentera_connect::Session;
+use contentera_query::{Filter, ReadOp, Record};
 use contentera_schema::{
-    ApplyOptions, CollectionDef, FieldDef, FieldType, IndexDef, OpClass, RelationDef,
-    SchemaService, SchemaSnapshot,
-    ident::{quote_ident, table_name},
-    store,
+    ApplyOptions, CollectionDef, FieldDef, IndexDef, OpClass, RelationDef, SchemaService,
+    SchemaSnapshot, store,
 };
 use serde_json::{Value as Json, json};
-use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 use crate::{
     error::{ChangeSetError, GateError},
     ext::{ExtCx, OpHandlers},
-    gate::{ItemGate, ItemWrite, Stores},
+    gate::{ItemGate, ItemWrite},
     op::{ChangeOp, CollectionPatchJson, FieldPatchJson, RelationPatchJson, SchemaOp},
     plan::{OpPlan, PermissionVerdict, StepPreview},
 };
@@ -104,9 +98,6 @@ pub(crate) struct Executor<'a> {
     pub gate: &'a dyn ItemGate,
     /// The handlers of extension operations (`ChangeOp::Ext`).
     pub handlers: &'a OpHandlers,
-    /// The stores of this run besides the main transaction (the flex
-    /// database): savepoints are mirrored on them.
-    pub stores: &'a dyn Stores,
     /// The author: every operation runs with this scope, except operations
     /// whose verdict says an approver is needed (see [`Self::approver`]).
     pub who: &'a Accountability,
@@ -132,16 +123,16 @@ pub(crate) fn is_human_admin(who: &Accountability) -> bool {
 const SAVEPOINT: &str = "contentera_change_op";
 
 impl Executor<'_> {
-    /// Run `ops` on `conn`. In `Trial` mode failures are recorded in the
+    /// Run `ops` in `session`. In `Trial` mode failures are recorded in the
     /// returned plans; in `Apply` mode the first failure is returned as
     /// [`ChangeSetError::ApplyFailed`] (the caller rolls back).
     pub async fn run(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         ops: &[ChangeOp],
         mode: Mode,
     ) -> Result<Vec<Outcome>, ChangeSetError> {
-        let mut snapshot = Arc::new(store::load_snapshot_in(conn).await?);
+        let mut snapshot = Arc::new(store::load_snapshot_in(session.conn()).await?);
         let mut out = Vec::with_capacity(ops.len());
         for (seq, op) in ops.iter().enumerate() {
             let mut plan = OpPlan {
@@ -218,13 +209,13 @@ impl Executor<'_> {
                 continue;
             }
             if mode == Mode::Trial {
-                self.savepoint(conn, "SAVEPOINT").await?;
+                savepoint(session, "SAVEPOINT").await?;
             }
-            let result = self.exec_one(conn, &snapshot, op, &mut plan).await;
+            let result = self.exec_one(session, &snapshot, op, &mut plan).await;
             match result {
                 Ok((inverse, schema_changed)) => {
                     if mode == Mode::Trial {
-                        self.savepoint(conn, "RELEASE SAVEPOINT").await?;
+                        savepoint(session, "RELEASE SAVEPOINT").await?;
                     }
                     plan.reversible = inverse.is_some();
                     if inverse.is_none() && plan.warnings.is_empty() {
@@ -233,7 +224,7 @@ impl Executor<'_> {
                         ));
                     }
                     if schema_changed {
-                        snapshot = Arc::new(store::load_snapshot_in(conn).await?);
+                        snapshot = Arc::new(store::load_snapshot_in(session.conn()).await?);
                     }
                     out.push(Outcome { plan, inverse });
                 }
@@ -245,8 +236,8 @@ impl Executor<'_> {
                             message: f.message,
                         });
                     }
-                    self.savepoint(conn, "ROLLBACK TO SAVEPOINT").await?;
-                    self.savepoint(conn, "RELEASE SAVEPOINT").await?;
+                    savepoint(session, "ROLLBACK TO SAVEPOINT").await?;
+                    savepoint(session, "RELEASE SAVEPOINT").await?;
                     plan.error = Some(f.to_string());
                     out.push(Outcome {
                         plan,
@@ -313,7 +304,7 @@ impl Executor<'_> {
     /// whether the schema changed.
     async fn exec_one(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         snapshot: &Arc<SchemaSnapshot>,
         op: &ChangeOp,
         plan: &mut OpPlan,
@@ -354,9 +345,8 @@ impl Executor<'_> {
                     who: self.who,
                     change_set: self.change_set,
                     snapshot: snapshot.clone(),
-                    stores: self.stores,
                 };
-                let done = handler.apply(conn, &cx, name, payload).await?;
+                let done = handler.apply(session, &cx, name, payload).await?;
                 plan.affected_rows = done.affected_rows;
                 plan.warnings.extend(done.warnings);
                 if done.inverse.is_none() && plan.warnings.is_empty() {
@@ -372,7 +362,7 @@ impl Executor<'_> {
                     .map_err(|e| OpFailure::new("invalid_plugin", e.to_string()))?;
                 let result = sqlx::query("INSERT INTO ochna_plugins(name,installation,package) VALUES ($1,$2,$3) ON CONFLICT (name) DO NOTHING")
                     .bind(&package.name).bind(self.change_set.unwrap_or_else(Uuid::new_v4))
-                    .bind(sqlx::types::Json(package)).execute(&mut *conn).await?;
+                    .bind(sqlx::types::Json(package)).execute(session.conn()).await?;
                 if result.rows_affected() != 1 {
                     return Err(OpFailure::new("plugin_exists", "plugin already installed"));
                 }
@@ -385,7 +375,7 @@ impl Executor<'_> {
                     sqlx::query("DELETE FROM ochna_plugins WHERE name=$1 AND installation=$2")
                         .bind(name)
                         .bind(installation)
-                        .execute(&mut *conn)
+                        .execute(session.conn())
                         .await?;
                 if result.rows_affected() != 1 {
                     return Err(OpFailure::new(
@@ -399,7 +389,7 @@ impl Executor<'_> {
                 Ok((None, false))
             }
             ChangeOp::Schema(s) => {
-                let inverse = self.exec_schema(conn, snapshot, s, plan).await?;
+                let inverse = self.exec_schema(session, snapshot, s, plan).await?;
                 Ok((inverse, true))
             }
             ChangeOp::ItemCreate {
@@ -408,8 +398,7 @@ impl Executor<'_> {
                 let rows = self
                     .gate
                     .write(
-                        conn,
-                        self.stores,
+                        session,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Create {
@@ -436,15 +425,14 @@ impl Executor<'_> {
                 ..
             } => {
                 let fields: Vec<String> = data.keys().cloned().collect();
-                let before = self
-                    .read_item(conn, snapshot, collection, *key, Some(&fields))
+                let before = session
+                    .read_item(snapshot, collection, *key, Some(&fields))
                     .await?
                     .ok_or_else(|| item_not_found(collection, *key))?;
                 let rows = self
                     .gate
                     .write(
-                        conn,
-                        self.stores,
+                        session,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Update {
@@ -474,15 +462,14 @@ impl Executor<'_> {
                 ))
             }
             ChangeOp::ItemDelete { collection, key } => {
-                let before = self
-                    .read_item(conn, snapshot, collection, *key, None)
+                let before = session
+                    .read_item(snapshot, collection, *key, None)
                     .await?
                     .ok_or_else(|| item_not_found(collection, *key))?;
                 let rows = self
                     .gate
                     .write(
-                        conn,
-                        self.stores,
+                        session,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Delete {
@@ -505,26 +492,16 @@ impl Executor<'_> {
                 ))
             }
             ChangeOp::ItemRestore { collection, data } => {
-                // Typed rows are inserted here; the gate writes flex and
-                // hybrid items (their flex part is in the other database).
-                // Either way the gate records the restore in the log.
-                let typed = !has_flex_part(snapshot, collection);
-                let id = if typed {
-                    restore_row(conn, snapshot, collection, data).await?
-                } else {
-                    row_id(Some(data)).map_err(|_| {
-                        OpFailure::new("invalid_value", "a restored row needs its 'id'")
-                    })?
-                };
+                let id = row_id(Some(data)).map_err(|_| {
+                    OpFailure::new("invalid_value", "a restored row needs its 'id'")
+                })?;
                 self.gate
                     .restore(
-                        conn,
-                        self.stores,
+                        session,
                         snapshot.clone(),
                         self.who,
                         collection,
                         data,
-                        typed,
                         self.change_set,
                     )
                     .await?;
@@ -544,22 +521,15 @@ impl Executor<'_> {
             } => {
                 // Publishing an item that is already published applies its
                 // pending draft version (ADR-017), which has no inverse here.
-                let status = self
-                    .read_item(
-                        conn,
-                        snapshot,
-                        collection,
-                        *key,
-                        Some(&["status".to_string()]),
-                    )
+                let status = session
+                    .read_item(snapshot, collection, *key, Some(&["status".to_string()]))
                     .await?
                     .and_then(|r| r.get("status").and_then(Json::as_str).map(str::to_string));
                 let publishes_a_draft = !*unpublish && status.as_deref() == Some("published");
                 let rows = self
                     .gate
                     .write(
-                        conn,
-                        self.stores,
+                        session,
                         snapshot.clone(),
                         self.who,
                         ItemWrite::Publish {
@@ -607,13 +577,16 @@ impl Executor<'_> {
             // service reloads the policy after the commit.
             ChangeOp::Permission { role, permissions } => {
                 let auth = |e: contentera_auth::AuthError| OpFailure::new(e.code(), e.to_string());
-                let before = contentera_auth::permission_inputs_in(conn, *role)
+                let before = contentera_auth::permission_inputs_in(session.conn(), *role)
                     .await
                     .map_err(auth)?;
-                let after =
-                    contentera_auth::replace_permissions_in(conn, *role, permissions.clone())
-                        .await
-                        .map_err(auth)?;
+                let after = contentera_auth::replace_permissions_in(
+                    session.conn(),
+                    *role,
+                    permissions.clone(),
+                )
+                .await
+                .map_err(auth)?;
                 plan.affected_rows = (before.len() + after.len()) as u64;
                 Ok((
                     Some(vec![ChangeOp::Permission {
@@ -626,44 +599,16 @@ impl Executor<'_> {
         }
     }
 
-    /// A savepoint statement on the main transaction and the other stores.
-    async fn savepoint(&self, conn: &mut PgConnection, verb: &str) -> Result<(), ChangeSetError> {
-        savepoint(conn, verb).await?;
-        self.stores
-            .savepoint(verb, SAVEPOINT)
-            .await
-            .map_err(|e| ChangeSetError::Internal(format!("savepoint on the flex database: {e}")))
-    }
-
-    /// The before-state of one item (system read, item locked): typed rows
-    /// here, items with a flex part through the gate.
-    async fn read_item(
-        &self,
-        conn: &mut PgConnection,
-        snapshot: &Arc<SchemaSnapshot>,
-        collection: &str,
-        key: Uuid,
-        fields: Option<&[String]>,
-    ) -> Result<Option<Record>, OpFailure> {
-        if !has_flex_part(snapshot, collection) {
-            return read_row(conn, snapshot, collection, key, fields).await;
-        }
-        Ok(self
-            .gate
-            .read_item(conn, self.stores, snapshot.clone(), collection, key, fields)
-            .await?)
-    }
-
     async fn exec_schema(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         snapshot: &Arc<SchemaSnapshot>,
         s: &SchemaOp,
         plan: &mut OpPlan,
     ) -> Result<Option<Vec<ChangeOp>>, OpFailure> {
         let before = snapshot.collection(s.collection()).cloned();
         let rows = match &before {
-            Some(c) => count_rows(conn, &c.name).await?,
+            Some(c) => session.count(&c.name).await?,
             None => 0,
         };
         // Capture what an inverse needs BEFORE the change runs.
@@ -695,10 +640,10 @@ impl Executor<'_> {
                 })])
             }
             (SchemaOp::DropCollection { .. }, Some(c)) => {
-                inverse_of_drop_collection(conn, snapshot, c).await?
+                inverse_of_drop_collection(session, snapshot, c).await?
             }
             (SchemaOp::DropField { field, .. }, Some(c)) => match c.field(field) {
-                Some(f) => inverse_of_drop_field(conn, snapshot, c, f).await?,
+                Some(f) => inverse_of_drop_field(session, snapshot, c, f).await?,
                 None => None, // the schema service reports the error below
             },
             (
@@ -793,7 +738,7 @@ impl Executor<'_> {
         let report = self
             .schema
             .apply_in(
-                conn,
+                session.conn(),
                 &change,
                 ApplyOptions {
                     dry_run: false,
@@ -808,7 +753,7 @@ impl Executor<'_> {
             && let Some(id) = self.change_set
         {
             self.gate
-                .schema_applied(conn, self.who, id, &change, &report)
+                .schema_applied(session.conn(), self.who, id, &change, &report)
                 .await?;
         }
         plan.class = report.class;
@@ -858,19 +803,11 @@ pub(crate) fn static_class(op: &ChangeOp) -> OpClass {
     }
 }
 
-/// The collection keeps (some of) its items in the flex database.
-fn has_flex_part(snapshot: &SchemaSnapshot, collection: &str) -> bool {
-    snapshot
-        .collection(collection)
-        .is_some_and(CollectionDef::has_flex_part)
-}
-
-async fn savepoint(conn: &mut PgConnection, verb: &str) -> Result<(), ChangeSetError> {
-    // Fixed strings only.
-    sqlx::query(AssertSqlSafe(format!("{verb} {SAVEPOINT}")))
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
+async fn savepoint(session: &mut Session, verb: &str) -> Result<(), ChangeSetError> {
+    session
+        .savepoint(verb, SAVEPOINT)
+        .await
+        .map_err(|e| ChangeSetError::Internal(format!("savepoint: {e}")))
 }
 
 fn item_not_found(collection: &str, key: Uuid) -> OpFailure {
@@ -894,90 +831,9 @@ fn row_id(row: Option<&Record>) -> Result<Uuid, OpFailure> {
         .ok_or_else(|| OpFailure::new("internal_error", "written row without id"))
 }
 
-/// Rows of a collection's table. The name was validated by the registry.
-async fn count_rows(conn: &mut PgConnection, collection: &str) -> Result<u64, OpFailure> {
-    let sql = format!(
-        "SELECT count(*) FROM {}",
-        quote_ident(&table_name(collection))
-    );
-    let n: i64 = sqlx::query_scalar(AssertSqlSafe(sql))
-        .fetch_one(&mut *conn)
-        .await?;
-    Ok(u64::try_from(n).unwrap_or(0))
-}
-
-/// Read one row with no permission scope (system read for the before-state),
-/// after locking it so it cannot change before the write.
-/// The row `key` of a typed collection (system read, row locked), for the
-/// before-state of an extension operation.
-pub async fn read_typed_row(
-    conn: &mut PgConnection,
-    snapshot: &SchemaSnapshot,
-    collection: &str,
-    key: Uuid,
-    fields: Option<&[String]>,
-) -> Result<Option<Record>, GateError> {
-    read_row(conn, snapshot, collection, key, fields)
-        .await
-        .map_err(|f| GateError {
-            status: 400,
-            code: f.code,
-            message: f.message,
-        })
-}
-
-async fn read_row(
-    conn: &mut PgConnection,
-    snapshot: &SchemaSnapshot,
-    collection: &str,
-    key: Uuid,
-    fields: Option<&[String]>,
-) -> Result<Option<Record>, OpFailure> {
-    if snapshot.collection(collection).is_none() {
-        return Err(OpFailure::new(
-            "unknown_collection",
-            format!("collection '{collection}' does not exist"),
-        ));
-    }
-    let lock = format!(
-        "SELECT 1 FROM {} WHERE id = $1 FOR UPDATE",
-        quote_ident(&table_name(collection))
-    );
-    sqlx::query(AssertSqlSafe(lock))
-        .bind(key)
-        .execute(&mut *conn)
-        .await?;
-    let mut op = ReadOp::new(collection);
-    op.filter = Some(Filter::from_json(&json!({ "id": key.to_string() }))?);
-    op.limit = 1;
-    if let Some(f) = fields {
-        let mut sel: Vec<_> = f
-            .iter()
-            .filter(|n| {
-                snapshot
-                    .collection(collection)
-                    .and_then(|c| c.field(n))
-                    .is_some()
-            })
-            .map(|n| contentera_query::FieldSelector::Field(n.clone()))
-            .collect();
-        sel.push(contentera_query::FieldSelector::field("id"));
-        op.fields = Some(sel);
-    }
-    let out = execute_in(
-        conn,
-        snapshot,
-        Operation::Read(op),
-        Scope::unrestricted(),
-        VarContext::anonymous(),
-    )
-    .await?;
-    Ok(out.rows.into_iter().next())
-}
-
 /// Up to `MAX_INVERSE_ROWS` rows (system read); `None` if there are more.
 async fn read_all(
-    conn: &mut PgConnection,
+    session: &mut Session,
     snapshot: &SchemaSnapshot,
     collection: &str,
     filter: Option<Filter>,
@@ -993,14 +849,7 @@ async fn read_all(
             .map(contentera_query::FieldSelector::Field)
             .collect()
     });
-    let out = execute_in(
-        conn,
-        snapshot,
-        Operation::Read(op),
-        Scope::unrestricted(),
-        VarContext::anonymous(),
-    )
-    .await?;
+    let out = session.read(snapshot, op).await?;
     if out.total_count.unwrap_or(0) as usize > MAX_INVERSE_ROWS {
         return Ok(None);
     }
@@ -1024,11 +873,11 @@ fn without_id(f: &FieldDef) -> FieldDef {
 }
 
 async fn inverse_of_drop_collection(
-    conn: &mut PgConnection,
+    session: &mut Session,
     snapshot: &SchemaSnapshot,
     c: &CollectionDef,
 ) -> Result<Option<Vec<ChangeOp>>, OpFailure> {
-    let Some(rows) = read_all(conn, snapshot, &c.name, None, None).await? else {
+    let Some(rows) = read_all(session, snapshot, &c.name, None, None).await? else {
         return Ok(None);
     };
     // The table comes back without its relations, the rows with their key
@@ -1101,14 +950,14 @@ async fn inverse_of_drop_collection(
 /// back, then restore NOT NULL / default (adding a NOT NULL column to a
 /// populated table would fail, and a default would fill rows that were NULL).
 async fn inverse_of_drop_field(
-    conn: &mut PgConnection,
+    session: &mut Session,
     snapshot: &SchemaSnapshot,
     c: &CollectionDef,
     f: &FieldDef,
 ) -> Result<Option<Vec<ChangeOp>>, OpFailure> {
     let filter = Filter::from_json(&json!({ f.name.clone(): { "_nnull": true } }))?;
     let Some(rows) = read_all(
-        conn,
+        session,
         snapshot,
         &c.name,
         Some(filter),
@@ -1188,82 +1037,4 @@ fn inverse_of_update_field(collection: &str, old: &FieldDef, patch: &FieldPatchJ
         field: new_name,
         patch: inv,
     })
-}
-
-/// Insert a whole row, system columns included. Identifiers come from the
-/// snapshot (validated names, quoted), values go through `contentera-query`'s
-/// coercion and are bound, never interpolated.
-async fn restore_row(
-    conn: &mut PgConnection,
-    snapshot: &SchemaSnapshot,
-    collection: &str,
-    data: &Record,
-) -> Result<Uuid, OpFailure> {
-    let coll = snapshot.collection(collection).ok_or_else(|| {
-        OpFailure::new(
-            "unknown_collection",
-            format!("collection '{collection}' does not exist"),
-        )
-    })?;
-    let id = row_id(Some(data))
-        .map_err(|_| OpFailure::new("invalid_value", "a restored row needs its 'id'"))?;
-    let mut cols = Vec::with_capacity(data.len());
-    let mut binds: Vec<Bind> = Vec::with_capacity(data.len());
-    for (k, v) in data {
-        let ty = match k.as_str() {
-            "id" => FieldType::Uuid,
-            "created_at" | "updated_at" => FieldType::Timestamp,
-            f => match coll.field(f) {
-                Some(def) => def.field_type,
-                None => {
-                    return Err(OpFailure::new(
-                        "unknown_field",
-                        format!("'{collection}' has no field '{f}'"),
-                    ));
-                }
-            },
-        };
-        let bind = if v.is_null() {
-            Bind::Null(ty)
-        } else {
-            coerce(ty, k, v, CoerceMode::Write)?
-        };
-        cols.push(quote_ident(k));
-        binds.push(bind);
-    }
-    let placeholders: Vec<String> = binds
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b.placeholder(i + 1))
-        .collect();
-    let sql = format!(
-        "INSERT INTO {} ({}) VALUES ({})",
-        quote_ident(&table_name(collection)),
-        cols.join(", "),
-        placeholders.join(", ")
-    );
-    bind_all(&sql, &binds).execute(&mut *conn).await?;
-    Ok(id)
-}
-
-/// [`restore_row`] for the gate: the table part of a hybrid item (given only
-/// its typed fields and system columns), put back by the inverse of a delete.
-pub async fn insert_row(
-    conn: &mut PgConnection,
-    snapshot: &SchemaSnapshot,
-    collection: &str,
-    data: &Record,
-) -> Result<Uuid, GateError> {
-    restore_row(conn, snapshot, collection, data)
-        .await
-        .map_err(|f| GateError {
-            status: match f.code.as_str() {
-                "conflict" => 409,
-                "unknown_collection" => 404,
-                c if c.starts_with("invalid") || c.starts_with("unknown") => 400,
-                _ => 500,
-            },
-            code: f.code,
-            message: f.message,
-        })
 }

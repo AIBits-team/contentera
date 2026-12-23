@@ -16,12 +16,12 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use contentera_auth::{Accountability, AutonomyLevel};
+use contentera_connect::Session;
 use contentera_schema::{OpClass, SchemaSnapshot};
 use serde_json::Value;
-use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{error::GateError, gate::Stores, op::ChangeOp, plan::PermissionVerdict};
+use crate::{error::GateError, op::ChangeOp, plan::PermissionVerdict};
 
 /// What an extension operation is, known before it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,8 +69,6 @@ pub struct ExtCx<'a> {
     pub change_set: Option<Uuid>,
     /// The schema as the run sees it (with the set's earlier schema steps).
     pub snapshot: Arc<SchemaSnapshot>,
-    /// The run's other stores (the flex database), for item operations.
-    pub stores: &'a dyn Stores,
 }
 
 impl ExtCx<'_> {
@@ -116,11 +114,11 @@ pub trait OpHandler: Send + Sync + 'static {
         }
     }
 
-    /// Run the operation on `conn`, the change set's open transaction (never
-    /// commit it here), and return what undoes it.
+    /// Run the operation in `session`, the change set's open transaction, and
+    /// return what undoes it.
     async fn apply(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         cx: &ExtCx<'_>,
         op: &str,
         payload: &Value,

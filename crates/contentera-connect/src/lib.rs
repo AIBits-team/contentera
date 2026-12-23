@@ -9,6 +9,8 @@
 //! * [`SavePackage`]: a whole save as data. The checks, the write and its
 //!   activity entry succeed or fail together, and no transaction is open
 //!   between two calls.
+//! * [`Session`]: the open transaction of a change set, whose writes commit
+//!   together with its schema and permission changes.
 //!
 //! Permissions are decided by the enforcement point (ADR-003). It puts the
 //! decision into the request; a connector only applies it.
@@ -16,11 +18,11 @@
 mod abilities;
 pub mod activity;
 mod backend;
-mod change_set;
 mod drafts;
 pub mod hybrid;
 mod postgres;
 pub mod save;
+mod session;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -35,8 +37,8 @@ use uuid::Uuid;
 
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
-pub use hybrid::ChangeSetSide;
 pub use postgres::PostgresConnector;
+pub use session::Session;
 
 /// One read with the caller's limits.
 #[derive(Debug, Clone)]

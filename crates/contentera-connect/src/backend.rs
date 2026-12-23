@@ -3,7 +3,6 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
-use contentera_db::idempotency::Claim;
 use contentera_flex::FlexStore;
 use contentera_query::{
     FieldSelector, Filter, Operation, Output, QueryError, ReadOp, Scope, SortSpec, VarContext,
@@ -24,11 +23,9 @@ use crate::{
 
 pub(crate) enum Backend {
     Typed,
-    /// A flex collection without drafts: its items need no main transaction.
-    Flex(FlexStore),
-    /// A main transaction plus a flex side transaction: hybrid collections,
-    /// flex collections with content versions, and every collection with a
-    /// flex part that a change set writes ([`hybrid`]).
+    /// A main transaction plus a flex side transaction: flex and hybrid
+    /// collections ([`hybrid`]). A flex collection keeps its log and drafts
+    /// in the main database.
     Split(Split),
 }
 
@@ -91,19 +88,14 @@ impl Backend {
                 "'{collection}' is a flex collection and the flex database is unreachable right now, retry shortly"
             )));
         }
-        // Drafts are kept in the main database.
-        Ok(if def.is_hybrid() || def.has_workflow() {
-            let (main, flex) = (main.clone(), flex.clone());
-            Backend::Split(Split::new(main, flex, def.is_hybrid(), collection))
-        } else {
-            Backend::Flex(flex.clone())
-        })
+        let (main, flex) = (main.clone(), flex.clone());
+        let split = Split::new(main, flex, def.is_hybrid(), collection);
+        Ok(Backend::Split(split))
     }
 
     fn flex(&self) -> Option<&FlexStore> {
         match self {
             Backend::Typed => None,
-            Backend::Flex(f) => Some(f),
             Backend::Split(s) => Some(&s.flex),
         }
     }
@@ -127,14 +119,12 @@ impl Backend {
         let op = Operation::Read(op);
         self.noted(match self {
             Backend::Typed => contentera_query::execute(main, schema, op, scope, vars).await,
-            Backend::Flex(flex) => flex.execute(op, scope, vars).await,
             Backend::Split(s) => s.run(schema, op, scope, vars).await,
         })
     }
 
-    /// Begin a save of `collection`: on the flex database when all of it is
-    /// there, on the main one otherwise. What earlier writes of the
-    /// collection left pending is replayed first.
+    /// Begin a save of `collection` on the main database. What earlier writes
+    /// of the collection left pending is replayed first.
     pub async fn begin(
         &self,
         main: &PgPool,
@@ -144,19 +134,18 @@ impl Backend {
         if let Some(flex) = self.flex() {
             repair(main, flex, schema, collection).await?;
         }
-        match self {
-            Backend::Flex(flex) => self.noted(flex.pool().begin().await.map_err(Into::into)),
-            _ => Ok(main.begin().await?),
-        }
+        Ok(main.begin().await?)
     }
 
-    pub async fn commit(
-        &self,
-        tx: Transaction<'static, Postgres>,
-        claim: Option<&Claim>,
-    ) -> Result<(), SaveError> {
+    /// Whether a save commits its flex part before the main one, which holds
+    /// the mark of its idempotency key.
+    pub fn commits_flex_first(&self) -> bool {
+        matches!(self, Backend::Split(s) if !s.hybrid)
+    }
+
+    pub async fn commit(&self, tx: Transaction<'static, Postgres>) -> Result<(), SaveError> {
         match self {
-            Backend::Split(s) => s.commit(tx, claim).await,
+            Backend::Split(s) => s.commit(tx).await,
             _ => Ok(tx.commit().await?),
         }
     }
@@ -174,7 +163,6 @@ impl ItemStore for Backend {
     ) -> Result<Output, QueryError> {
         self.noted(match self {
             Backend::Typed => Tables.run_in(conn, schema, op, scope, vars).await,
-            Backend::Flex(flex) => flex.execute_in(conn, op, scope, vars).await,
             Backend::Split(s) => s.run_in(conn, schema, op, scope, vars).await,
         })
     }

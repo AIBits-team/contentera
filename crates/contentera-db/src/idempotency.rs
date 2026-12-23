@@ -5,7 +5,7 @@
 //! The HTTP layer calls [`begin`] before it runs a keyed request and
 //! [`finish`] after; the write paths call [`mark_committed`] inside the
 //! transaction that changes data (so the marker commits or rolls back with the
-//! write), or [`mark_possible`] before a write that cannot share that
+//! write), or [`announce`] before a write that cannot share that
 //! transaction (the flex database). Both markers check the claim's token: a
 //! request whose claim was taken over by a retry (its lease ran out) cannot
 //! commit any more, so a key never executes twice.
@@ -436,7 +436,7 @@ tokio::task_local! {
 }
 
 /// Run `f` (the request's handler) with `claim` visible to [`mark_committed`]
-/// and [`mark_possible`].
+/// and [`announce`].
 pub async fn with_claim<F: Future>(claim: Claim, f: F) -> F::Output {
     CLAIM.scope(claim, f).await
 }
@@ -511,18 +511,34 @@ pub async fn mark_committed_for(conn: &mut PgConnection, claim: &Claim) -> Resul
 /// Before a write that cannot share a transaction with this database (the
 /// flex database): record, committed at once, that the request's write may
 /// take effect. A crash after this makes a retry answer "outcome unknown"
-/// instead of running the write again.
-pub async fn mark_possible(pool: &PgPool) -> Result<(), MarkError> {
-    match current() {
-        Some(claim) => mark_possible_for(pool, &claim).await,
-        None => Ok(()),
-    }
+/// instead of running the write again. Returns whether this call set the
+/// mark; only then may [`withdraw`] take it back.
+pub async fn announce(pool: &PgPool, claim: &Claim) -> Result<bool, MarkError> {
+    let first: Option<bool> = sqlx::query_scalar(
+        "UPDATE ochna_idempotency i \
+         SET effect = CASE WHEN i.effect = 'committed' THEN i.effect ELSE 'possible' END \
+         FROM (SELECT scope, effect FROM ochna_idempotency \
+               WHERE scope = $1 AND token = $2 AND state = 'in_flight' FOR UPDATE) old \
+         WHERE i.scope = old.scope RETURNING old.effect = 'none'",
+    )
+    .bind(&claim.scope)
+    .bind(claim.token)
+    .fetch_optional(pool)
+    .await?;
+    first.ok_or(MarkError::Superseded)
 }
 
-/// [`mark_possible`] for a claim that came with the write.
-pub async fn mark_possible_for(pool: &PgPool, claim: &Claim) -> Result<(), MarkError> {
-    let mut conn = pool.acquire().await?;
-    mark(&mut conn, claim, Effect::Possible).await
+/// The write that was [announced](announce) did not happen.
+pub async fn withdraw(pool: &PgPool, claim: &Claim) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE ochna_idempotency SET effect = 'none' \
+         WHERE scope = $1 AND token = $2 AND state = 'in_flight' AND effect = 'possible'",
+    )
+    .bind(&claim.scope)
+    .bind(claim.token)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
