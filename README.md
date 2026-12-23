@@ -120,7 +120,7 @@ for the admin and the SDK.
 
 | Path | Contents |
 | ---- | -------- |
-| `crates/` | Rust workspace: `contentera-server` (binary, REST, enforcement), the libraries `contentera-core`, `contentera-db`, `contentera-schema`, `contentera-query`, `contentera-connect` (Database Connect), `contentera-auth`, `contentera-graphql`, `contentera-soap`, `contentera-flex`, `contentera-flex-grpc`, `contentera-changeset`, `contentera-capability`, `contentera-mcp`, `contentera-audit`, `contentera-chaos`, `contentera-omni`, `contentera-plugin`, and `contentera-cli` (the plugin tool, [documentation](https://github.com/AIBits-team/contentera/wiki/Plugin-SDK)); `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
+| `crates/` | Rust workspace: `contentera-server` (binary, REST, enforcement), the libraries `contentera-core`, `contentera-db`, `contentera-schema`, `contentera-query`, `contentera-connect` (Database Connect), `contentera-auth`, `contentera-graphql`, `contentera-soap`, `contentera-flex`, `contentera-changeset`, `contentera-capability`, `contentera-mcp`, `contentera-audit`, `contentera-chaos`, `contentera-omni`, `contentera-plugin`, and `contentera-cli` (the plugin tool, [documentation](https://github.com/AIBits-team/contentera/wiki/Plugin-SDK)); `crates/scripts/test-pg.sh` starts a PostgreSQL for the tests |
 | `admin/` | Svelte 5 + SvelteKit admin SPA (pnpm), built as a static site ([documentation](https://github.com/AIBits-team/contentera/wiki/Admin-UI)) |
 | `sdks/js/` | `@contentera/client`: TypeScript client and `contentera codegen` type generator |
 | `docs/` | Quickstart, configuration, architecture overview, roadmap, API contracts and ADRs |
