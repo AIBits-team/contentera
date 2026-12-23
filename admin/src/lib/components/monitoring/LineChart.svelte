@@ -74,7 +74,7 @@
     onkeydown={key}
   >
     {#each ticks as k (k.y)}
-      <div class="grid" style:top="{k.y}%"><span>{k.text}</span></div>
+      <div class="gridline" style:top="{k.y}%"><span>{k.text}</span></div>
     {/each}
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       {#each drawn as l (l.label)}
@@ -112,8 +112,8 @@
 <style>
   .chart { padding:14px 4px 0 58px; }
   .plot { position:relative; border-radius:4px; touch-action:pan-y; }
-  .grid { position:absolute; left:0; right:0; border-top:1px solid var(--border-soft); }
-  .grid span { position:absolute; right:100%; top:-9px; margin-right:10px; font-size:.75rem; line-height:18px; color:var(--text-muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .gridline { position:absolute; left:0; right:0; border-top:1px solid var(--border-soft); }
+  .gridline span { position:absolute; right:100%; top:-9px; margin-right:10px; font-size:.75rem; line-height:18px; color:var(--text-muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
   svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
   svg path[stroke] { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
   svg path.dashed { stroke-dasharray:6 5; }

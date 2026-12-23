@@ -1,6 +1,6 @@
 /**
  * Colour theme: follow the system, or pin light or dark. The choice is stored in localStorage
- * (it is not sensitive) and applied as `data-theme` on <html>, which tokens.css reads.
+ * (it is not sensitive) and applied as `data-theme` on <html>, which app.css reads.
  */
 
 export type ThemeChoice = 'system' | 'light' | 'dark';

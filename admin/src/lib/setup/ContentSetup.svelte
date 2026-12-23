@@ -523,7 +523,7 @@
               <div class="wide">
                 <dt>Questions</dt>
                 <dd class="edit"><button type="button" class="lnk" aria-label="Edit questions" onclick={() => go(1, 'form')}>Edit</button></dd>
-                <dd class="table">
+                <dd class="table-name">
                   <table class="qt">
                     <thead><tr><th scope="col">Question</th><th scope="col">Alias</th><th scope="col">Type</th><th scope="col">Required</th></tr></thead>
                     <tbody>

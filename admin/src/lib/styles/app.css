@@ -1,0 +1,32 @@
+/*
+ * The admin's stylesheet. Tailwind reads the class names in `src` and writes only those.
+ *
+ *   theme.css    the design system: colours, type, spacing, shape. Start here.
+ *   base.css     plain elements and form controls
+ *   aliases.css  old variable names, for styles that have not moved to classes yet
+ *
+ * Tailwind's reset is left out: base.css sets the elements, and a website shown inside Studio keeps
+ * the browser defaults that it has once it is published. Websites have their own classes, see
+ * website.css.
+ */
+@layer theme, base, components, utilities;
+
+@import './theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source('../..');
+/* A website button can carry the name `outline` as its own style. Use `outline-1` in the admin. */
+@source not inline('outline');
+@import './aliases.css';
+@import './base.css';
+
+/* A hover style applies to every pointer, as it did before Tailwind. */
+@custom-variant hover (&:hover);
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

@@ -21,32 +21,46 @@
   import { ICONS, type IconName } from '#lib/components/icons.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
-  const colours = [
-    'bg',
-    'surface',
-    'surface-2',
-    'surface-warm',
-    'border',
-    'border-soft',
-    'text',
-    'text-2',
-    'text-muted',
-    'accent',
-    'link',
-    'selected',
-    'ink',
-    'navy',
-    'ok-bg',
-    'ok-fg',
-    'warn-bg',
-    'warn-fg',
-    'danger-bg',
-    'danger-fg',
-    'info-bg',
-    'info-fg'
+  /** The names in theme.css, by what they are for. `panel` gives `bg-panel`, `text-panel`, `border-panel`. */
+  const colours = {
+    Surfaces: ['page', 'panel', 'row', 'line', 'line-soft', 'selected'],
+    Text: ['fg', 'fg-2', 'muted', 'link'],
+    Accent: ['accent', 'accent-active', 'on-accent', 'icon-accent'],
+    'Black hero and navy': ['ink', 'ink-text', 'ink-muted', 'ink-chip', 'ink-line', 'navy', 'navy-text'],
+    Status: ['ok-bg', 'ok-fg', 'warn-bg', 'warn-fg', 'danger', 'danger-bg', 'danger-fg'],
+    Charts: ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-low', 'chart-quiet']
+  };
+  // Whole class names, because Tailwind finds them by reading the source.
+  const type = [
+    ['text-hero font-semibold tracking-hero', 'The black hero'],
+    ['text-xl font-semibold tracking-heading', 'Page title, h1'],
+    ['text-lg font-semibold tracking-heading', 'Panel title, h2'],
+    ['text-card font-semibold tracking-heading', 'Card title, h3'],
+    ['text-body', 'Running text'],
+    ['text-field', 'Inside a field'],
+    ['text-md', 'Rows and tables'],
+    ['text-control font-medium', 'Buttons and labels'],
+    ['text-sm text-muted', 'Captions'],
+    ['text-xs font-label', 'Badges']
+  ];
+  const shapes = [
+    ['rounded-xs', 'Key hints'],
+    ['rounded-sm', 'Small parts'],
+    ['rounded-md', 'Fields'],
+    ['rounded-lg shadow-card', 'Panels'],
+    ['rounded-xl shadow-raised', 'Dialogs'],
+    ['rounded-2xl', 'The black hero'],
+    ['rounded-pill', 'Buttons, search']
+  ];
+  const widths = [
+    ['xs', '540px', 'The header drops extras'],
+    ['sm', '640px', 'Phone spacing below this'],
+    ['md', '800px', 'The storyboard stacks below this'],
+    ['lg', '1000px', 'The sidebar and Studio rails close below this'],
+    ['xl', '1080px', 'The dashboard has two columns from here']
   ];
   const icons = Object.keys(ICONS) as IconName[];
-  const spaces = [1, 2, 3, 4, 5, 6];
+  const spaces = [1, 2, 3, 4, 5, 6, 8, 12];
 
   let name = $state('');
   let slug = $state('my-article');
@@ -105,17 +119,53 @@
 <section id="kit-tokens" aria-labelledby="kit-tokens-h">
   <h2 id="kit-tokens-h">Tokens</h2>
   <p>
-    Colours, spacing, type and radii live in <code>lib/styles/tokens.css</code>. Every colour is a
-    <code>light-dark()</code> pair, so components never pick colours per theme. Use the variables, never raw values.
+    The admin is styled with Tailwind classes, and <code>lib/styles/theme.css</code> decides which exist: only the
+    colours, sizes and shapes on this page. Every colour is a <code>light-dark()</code> pair, so a class is right in
+    both themes. Spacing is a 4 px grid: <code>p-6</code> is 24 px.
   </p>
-  <ul class="swatches" data-testid="kit-swatches">
-    {#each colours as c (c)}
-      <li><span class="swatch" style="background: var(--{c})"></span><code>--{c}</code></li>
+  <div class="mt-6 grid gap-6" data-testid="kit-swatches">
+    {#each Object.entries(colours) as [group, names] (group)}
+      <div>
+        <h3 class="text-control!">{group}</h3>
+        <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 p-0">
+          {#each names as c (c)}
+            <li class="flex items-center gap-2">
+              <span class="size-8 flex-none rounded-sm border border-line" style="background: var(--color-{c})"></span>
+              <code>{c}</code>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/each}
+  </div>
+  <h3 class="mt-8!">Type</h3>
+  <ul class="m-0 grid list-none gap-3 rounded-lg bg-panel p-6 shadow-card">
+    {#each type as [classes, use] (use)}
+      <li class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line-soft pb-3 last:border-b-0 last:pb-0">
+        <span class={classes}>{use}</span><code class="text-muted">{classes}</code>
+      </li>
     {/each}
   </ul>
-  <ul class="spaces">
+  <h3 class="mt-8!">Shape and depth</h3>
+  <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-5 p-0">
+    {#each shapes as [classes, use] (use)}
+      <li><div class={['grid h-20 place-items-center border border-line-soft bg-panel text-sm', classes]}>{use}</div>
+        <code class="text-muted">{classes}</code></li>
+    {/each}
+  </ul>
+  <h3 class="mt-8!">Spacing</h3>
+  <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 p-0">
     {#each spaces as n (n)}
-      <li><span class="bar" style="width: var(--space-{n})"></span><code>--space-{n}</code></li>
+      <li class="flex items-center gap-2">
+        <span class="h-3 rounded-xs bg-accent" style="width: calc(var(--spacing) * {n})"></span><code>{n} = {n * 4} px</code>
+      </li>
+    {/each}
+  </ul>
+  <h3 class="mt-8!">Screen widths</h3>
+  <p>Styles without a prefix are for phones. A prefix adds to them from that width up: <code>lg:grid-cols-2</code>.</p>
+  <ul class="m-0 grid list-none gap-2 p-0 text-md">
+    {#each widths as [name, from, use] (name)}
+      <li><code class="inline-block w-24">{name} {from}</code>{use}</li>
     {/each}
   </ul>
 </section>
@@ -340,32 +390,16 @@
   .stack :global(.banner) {
     margin: 0;
   }
-  .swatches,
-  .icons,
-  .spaces {
+  .icons {
     list-style: none;
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
     gap: var(--space-2);
   }
-  .swatches li,
-  .icons li,
-  .spaces li {
+  .icons li {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-  }
-  .swatch {
-    width: 1.5rem;
-    height: 1.5rem;
-    border-radius: var(--radius-1);
-    border: 1px solid var(--border);
-    flex: none;
-  }
-  .bar {
-    height: 0.75rem;
-    background: var(--accent);
-    border-radius: 2px;
   }
 </style>

@@ -9,8 +9,11 @@ import { row } from '../src/lib/website/grid';
 import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
+import classes from '../src/lib/styles/website.css?inline';
 export { starter, parseSite, upgrade, webfonts, art };
 export { zipSync } from 'fflate';
+// Without a class in use the sheet is only a list of layers.
+const sheet = classes.includes('{') ? classes.trim() : '';
 const registry = new Map(
   Object.entries(groups).flatMap(([group, kinds]) =>
     kinds.map((kind) => [
@@ -261,6 +264,7 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
           ? 'html[data-starting] [data-enter]{opacity:0}'
           : '') +
         typefaces(props, faces) +
+        sheet +
         '</style>' +
         head +
         '</head><body>' +
