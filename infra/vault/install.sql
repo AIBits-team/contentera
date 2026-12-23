@@ -41,10 +41,5 @@ CREATE TABLE vault.events (
 );
 \ir key-versions.sql
 \ir bindings.sql
-GRANT USAGE ON SCHEMA vault TO :"runtime";
-GRANT SELECT, UPDATE(marker) ON vault.settings TO :"runtime";
-GRANT SELECT ON vault.grants TO :"runtime";
-GRANT SELECT, INSERT, UPDATE(revision,enabled) ON vault.secrets TO :"runtime";
-GRANT SELECT, INSERT ON vault.versions TO :"runtime";
-GRANT INSERT ON vault.events TO :"runtime";
+\ir grants.sql
 COMMIT;

@@ -99,6 +99,16 @@ A stale revision returns 409. Refresh the list before deciding whether to retry.
 - Verify all channels, then restart with the vault flag and without the legacy Omni key variables. Confirm successful startup and channel validation before enabling publishing. Keep retired keys offline for prior backups. An unexpected key conflict stops startup.
 - Back up both databases together with writers paused. To roll back, restore the matching pre-migration snapshots and keys before starting older software. Reconcile later writes and external deliveries before resuming. Restoring only one database can break references.
 
+## Backup and restore
+
+Set `CONTENTERA_BACKUP_VAULT_DATABASE_URL` to the vault owner's address to include the vault in Contentera's backups. Its values stay encrypted in them; the vault key is never in a backup, so keep your own copy.
+
+A restore makes a new database without the rights of the runtime role. Apply them as the vault owner, then change the address in the file of `CONTENTERA_VAULT_DATABASE_URL_FILE` and restart:
+
+```sh
+psql "$RESTORED_VAULT_OWNER_URL" -v ON_ERROR_STOP=1 -v runtime=contentera_vault_runtime -f infra/vault/grants.sql
+```
+
 ## Verification
 
 Run `cargo test -p contentera-server --bin contentera-server` for envelope tests. The database tests write fixtures. Use dedicated test databases and the two vault file variables above. Set `SM_TEST_DATABASE_URL` to an empty test CMS database and `SM_TEST_VAULT_OWNER_URL` to the test vault owner connection. Run the same test command with `-- --include-ignored`.
