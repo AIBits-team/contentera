@@ -1,11 +1,11 @@
 // Website servers that were connected in the Publish tab. Their keys stay in the release volume.
 import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zipSync } from '../build-render/compiler.js';
-import { check, configured } from './hosting.mjs';
+import { check } from './hosting.mjs';
 import { newKey, serverFiles } from './remote/files.mjs';
+import { Store } from './store.mjs';
 
 const hostOf = (target) => new URL(target.endpoint).hostname;
 /** www.example.org also answers example.org, and the other way round. */
@@ -21,51 +21,15 @@ const reasons = {
 };
 reasons.EAI_AGAIN = reasons.ENOTFOUND;
 
-export class Servers {
-  entries = [];
-  targets = [];
-  saving = Promise.resolve();
+export class Servers extends Store {
+  gone = 'This server is no longer connected. Refresh the page.';
   constructor(dir, { request = fetch, resolve = lookup } = {}) {
-    this.file = join(dir, 'servers.json');
+    super(join(dir, 'servers.json'));
     this.request = request;
     this.resolve = resolve;
   }
-  async init() {
-    try {
-      this.use(JSON.parse(await readFile(this.file, 'utf8')));
-    } catch (e) {
-      if (e.code !== 'ENOENT') throw e;
-    }
-  }
-  use(entries) {
-    this.targets = configured(entries.map((e) => e.target));
-    this.entries = entries;
-  }
-  /** One change at a time, and in memory only after it is on disk. */
-  change(edit) {
-    const next = this.saving.then(async () => {
-      const entries = edit(this.entries);
-      configured(entries.map((e) => e.target));
-      const file = await open(this.file + '.next', 'w', 0o600);
-      try {
-        await file.writeFile(JSON.stringify(entries));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(this.file + '.next', this.file);
-      this.use(entries);
-    });
-    this.saving = next.catch(() => {});
-    return next;
-  }
-  find(site, name) {
-    const entry = this.entries.find((e) => e.target.site === site && e.target.name === name);
-    check(entry, 'This server is no longer connected. Refresh the page.');
-    return entry;
-  }
-  entry(name) {
-    return this.entries.find((e) => e.target.name === name);
+  describe({ target, connected }) {
+    return { server: hostOf(target), aliases: target.aliases, connected };
   }
   hosts() {
     return [...new Set(this.entries.map((e) => hostOf(e.target)))];
@@ -97,10 +61,6 @@ export class Servers {
       return [...entries, { target, key: same?.key ?? newKey(), connected: same?.connected ?? false }];
     });
     return name;
-  }
-  async remove(site, name) {
-    this.find(site, name);
-    await this.change((entries) => entries.filter((e) => e.target.name !== name));
   }
   async package(site, name) {
     const { target, key } = this.find(site, name);

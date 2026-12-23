@@ -21,6 +21,9 @@ export type LiveVersion = {
   refresh: boolean;
   document: unknown;
 };
+export type DnsRecord = { type: string; name: string; value: string };
+/** An account that a key opens, with the projects it can publish to. */
+export type Account = { id: string; name: string; projects: { name: string; domain: string }[] };
 export type Target = {
   name: string;
   provider: string;
@@ -31,6 +34,12 @@ export type Target = {
   server?: string;
   aliases?: string[];
   connected?: boolean;
+  /** Set for an account at a hosting service that was connected here. */
+  owner?: string;
+  /** The service does not accept the saved key any more. */
+  refused?: boolean;
+  /** The owner's web address. `domain` is the free one, which always works. */
+  address?: { domain: string; live: boolean; records: DnsRecord[] };
   events: { id: string; state: string; at: string; release: string }[];
 };
 export type Status = {
@@ -43,6 +52,8 @@ export type Status = {
   servers?: string[];
   history: Release[];
 };
+/** The answer to a change of a connected place: the new status and what that change found. */
+export type Managed = Status & { added?: string; astray?: string[]; accounts?: Account[] };
 export type Build = {
   files: Record<string, string>;
   assets?: Record<string, string>;
@@ -95,6 +106,16 @@ export const cleanAddress = (text: string) =>
     .toLowerCase()
     .replace(/^https?:\/\//, '')
     .replace(/\/$/, '');
+/** The address to show visitors: the owner's own one as soon as it works. */
+export const addressOf = (t: Target) => (t.address?.live ? t.address.domain : t.domain);
+/** The suggested name of a project at a hosting service. */
+export const projectFor = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 50)
+    .replace(/-+$/, '');
 /** The suggested address for the server of a website. */
 export function serverFor(domain: string) {
   const name = cleanAddress(domain).replace(/^www\./, '');

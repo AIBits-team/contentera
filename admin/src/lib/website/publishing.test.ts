@@ -1,6 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubGlobal('location', { hostname: 'localhost', port: '8081' }));
-import { changes, cleanAddress, dropWidgets, framed, needs, pagesNote, readable, serverFor, versions } from './publishing';
+import {
+  addressOf,
+  changes,
+  cleanAddress,
+  dropWidgets,
+  framed,
+  needs,
+  pagesNote,
+  projectFor,
+  readable,
+  serverFor,
+  versions,
+  type Target
+} from './publishing';
 import { parseSite, starter } from './site';
 
 const site = () => parseSite(starter());
@@ -11,6 +24,14 @@ describe('publishing', () => {
     expect(serverFor('https://www.example.com')).toBe('deploy.example.com');
     expect(serverFor('shop.example.com')).toBe('deploy.shop.example.com');
     expect(serverFor('exam')).toBe('');
+  });
+  it('suggests a project name and shows the own address only once it works', () => {
+    expect(projectFor('2 Kyoto Walks & Tea!')).toBe('kyoto-walks-tea');
+    expect(projectFor('京都')).toBe('');
+    const target = (live: boolean) =>
+      ({ domain: 'a.pages.dev', address: { domain: 'www.example.com', live, records: [] } }) as unknown as Target;
+    expect(addressOf(target(false))).toBe('a.pages.dev');
+    expect(addressOf(target(true))).toBe('www.example.com');
   });
   it('lists what visitors must be able to read, with only the fields in use', () => {
     const s = site();

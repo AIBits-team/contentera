@@ -10,6 +10,7 @@ import { fontAssets } from './fonts.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
+import { Clouds } from './clouds.mjs';
 import { Servers } from './servers.mjs';
 const small = await readFile(new URL('../build-render/site.js', import.meta.url), 'utf8');
 const smallName = named('site', small, 'js');
@@ -172,10 +173,13 @@ const sampleAssets = { ...mark.files, ...(await fontAssets(Object.values(sample)
 await target.init();
 const servers = new Servers(target.dir);
 await servers.init();
+const clouds = new Clouds(target.dir);
+await clouds.init();
 const hosting = new Hosting(
   target.dir,
   process.env.HOSTING_CONFIG ? JSON.parse(await readFile(process.env.HOSTING_CONFIG, 'utf8')) : [],
-  servers
+  servers,
+  clouds
 );
 const policy =
   "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.openstreetmap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -355,7 +359,7 @@ async function manage(req) {
   };
   if (req.url === '/history') return history();
   if (req.url === '/server-add') {
-    const added = await servers.add(id, options, hosting.fixed);
+    const added = await servers.add(id, options, [...hosting.fixed, ...clouds.addresses().map((domain) => ({ domain }))]);
     return { ...(await history()), added };
   }
   if (req.url === '/server-package') return servers.package(id, options?.name);
@@ -365,6 +369,28 @@ async function manage(req) {
   }
   if (req.url === '/server-remove') {
     await servers.remove(id, options?.name);
+    return history();
+  }
+  if (req.url === '/cloud-accounts') return { accounts: await clouds.accounts(options) };
+  if (req.url === '/cloud-add') {
+    const added = await clouds.add(id, options, hosting.fixed);
+    return { ...(await history()), added };
+  }
+  if (req.url === '/cloud-key') {
+    await clouds.replaceKey(id, options?.name, options?.key);
+    return history();
+  }
+  if (req.url === '/cloud-check') {
+    await clouds.check(id, options?.name);
+    return history();
+  }
+  if (req.url === '/cloud-address') {
+    const used = [...hosting.fixed, ...servers.targets].flatMap((t) => [t.domain, ...(t.aliases ?? [])]);
+    await clouds.setAddress(id, options?.name, options?.domain, used);
+    return history();
+  }
+  if (req.url === '/cloud-remove') {
+    await clouds.remove(id, options?.name);
     return history();
   }
   if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');

@@ -1,6 +1,7 @@
-<!-- Where a website is published: a place that is ready to use, or a package for one that is not. -->
+<!-- Where a website is published: a place that is ready to use, or the setup of a new one. -->
 <script lang="ts" module>
-  export type Choice = 'place' | 'cloudflare' | 'server';
+  /** What to open: the list, with a new place picked, or a part of the place in use. */
+  export type Choice = 'place' | 'pages' | 'server' | 'settings' | 'address';
 </script>
 
 <script lang="ts">
@@ -8,8 +9,9 @@
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
+  import Cloud from './Cloud.svelte';
   import Server from './Server.svelte';
-  import { liveHost, type Status, type Target } from './publishing';
+  import { addressOf, liveHost, type Managed, type Target } from './publishing';
 
   let {
     name,
@@ -22,6 +24,7 @@
     choose,
     download,
     manage,
+    resend,
     close
   }: {
     name: string;
@@ -33,28 +36,34 @@
     error: string;
     choose: (place: string) => void;
     download: (options?: object) => void;
-    /** Change or check a connected server. Null means that it failed and `error` says why. */
-    manage: (action: string, options: object) => Promise<(Status & { added?: string; astray?: string[] }) | null>;
+    /** Change or check a connected place. Null means that it failed and `error` says why. */
+    manage: (action: string, options: object) => Promise<Managed | null>;
+    /** Send a version again that did not arrive. */
+    resend: () => void;
     close: () => void;
   } = $props();
 
-  let picked = $state(untrack(() => (start === 'place' ? place : start))),
-    form = $state(false),
-    setup = $state(''),
-    kind = $state('workers'),
-    project = $state(untrack(() => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, ''))),
-    domain = $state('');
+  let picked = $state(untrack(() => (start === 'pages' || start === 'server' ? start : place))),
+    form = $state(untrack(() => start === 'settings' || start === 'address')),
+    setup = $state(untrack(() => (start === 'settings' || start === 'address' ? place : '')));
   const options = $derived([
     { id: 'here', title: 'This computer', text: liveHost + '. Good for trying things out.' },
     ...targets.map((t) => ({
       id: t.name,
-      title: t.domain,
+      title: addressOf(t),
       text:
         t.connected === false
           ? 'Not connected yet. Finish the setup of your server.'
-          : 'Ready to use. Public, on your own web address.'
+          : t.refused
+            ? 'Needs a new key before you can publish.'
+            : 'Ready to use. Public, on your own web address.'
     })),
-    { id: 'cloudflare', title: 'Cloudflare', text: 'Public, on your own web address. Needs a Cloudflare account.' },
+    {
+      id: 'pages',
+      title: 'Cloudflare Pages',
+      text: 'Public, with a free address ending in pages.dev. Needs a Cloudflare account.',
+      tag: 'Recommended'
+    },
     { id: 'server', title: 'Your own server', text: 'Public, on a server you rent or own.' },
     { id: 'files', title: 'Download the files', text: 'One ZIP file to upload anywhere.' }
   ]);
@@ -62,22 +71,18 @@
   const unfinished = $derived(target?.connected === false);
   const actions: Record<string, string> = {
     here: 'Use this computer',
-    cloudflare: 'Connect Cloudflare',
+    pages: 'Connect Cloudflare',
     server: 'Connect server',
     files: 'Download ZIP'
   };
   const action = $derived(unfinished ? 'Continue setup' : (actions[picked] ?? 'Use this address'));
   function next() {
     if (picked === 'files') download();
-    else if (picked === 'cloudflare' || picked === 'server') form = true;
+    else if (picked === 'pages' || picked === 'server') form = true;
     else if (unfinished) {
       setup = picked;
       form = true;
     } else choose(picked);
-  }
-  function submit(e: SubmitEvent) {
-    e.preventDefault();
-    download({ provider: kind, project: project.trim(), domain: kind === 'pages' ? '' : domain.trim().toLowerCase() });
   }
   async function add(domain: string, server: string) {
     const result = await manage('server-add', { domain, server });
@@ -101,27 +106,41 @@
       {#each options as o (o.id)}
         <label class="flex cursor-pointer items-start gap-3.5 rounded-md border border-line-soft px-4 py-3.5 text-fg has-[input:checked]:border-accent">
           <input class="size-5 flex-none" type="radio" name="place" value={o.id} bind:group={picked} />
-          <span class="first-of-type:min-w-0 first-of-type:flex-1"><b>{o.title}</b><small class="block text-sm font-normal text-muted">{o.text}</small></span>
-          {#if o.id === place}<span class="tag first-of-type:min-w-0 first-of-type:flex-1">In use</span>{/if}
+          <span class="min-w-0 flex-1"><b>{o.title}</b><small class="block text-sm font-normal text-muted">{o.text}</small></span>
+          {#if o.id === place}<span class="tag">In use</span>
+          {:else if o.tag}<span class="tag ok">{o.tag}</span>{/if}
         </label>
       {/each}
     </div>
     {#if error}<Alert tone="danger" flush>{error}</Alert>{/if}
     {#snippet footer()}
-      {#if target?.server && !unfinished}<Button
+      {#if (target?.server || target?.owner !== undefined) && !unfinished}<Button
           variant="link"
           onclick={() => {
             setup = picked;
             form = true;
           }}
         >
-          Server settings
+          {target?.server ? 'Server settings' : 'Settings'}
         </Button>{/if}
       <Button variant="link" onclick={close}>Cancel</Button>
       <Button variant="primary" {busy} onclick={next}>{action}</Button>
     {/snippet}
   </Dialog>
-{:else if setup || picked === 'server'}
+{:else if picked === 'pages' || target?.owner !== undefined}
+  <Cloud
+    {name}
+    target={target ?? null}
+    address={start === 'address'}
+    {busy}
+    {error}
+    {manage}
+    {resend}
+    use={choose}
+    back={start === 'settings' || start === 'address' ? null : back}
+    {close}
+  />
+{:else}
   <Server
     target={setup ? (target ?? null) : null}
     {servers}
@@ -135,52 +154,4 @@
     check={async () => (await manage('server-check', { name: setup }))?.astray ?? null}
     use={() => choose(setup)}
   />
-{:else}
-  <Dialog open title="Connect Cloudflare" onclose={close}>
-    <form class="flex flex-col gap-4" id="connect" onsubmit={submit}>
-      <p class="m-0">
-        Download a package that is ready for Cloudflare, then start it once. Download it again after you publish a new
-        version.
-      </p>
-        <label>
-          Cloudflare service<select class="mt-1.5 block w-full" bind:value={kind}>
-            <option value="workers">Workers, for a new website</option>
-            <option value="pages">Pages, for a project you already have</option>
-          </select>
-        </label>
-        <label>
-          Project name<input class="mt-1.5 block w-full" required pattern="[a-z][a-z0-9\-]*[a-z0-9]" maxlength="56" bind:value={project} />
-          <small class="block text-sm font-normal text-muted">Small letters, numbers and dashes.</small>
-        </label>
-      {#if kind === 'workers'}
-        <label>
-          Web address<input class="mt-1.5 block w-full"
-            placeholder="www.example.com"
-            pattern={'([A-Za-z0-9]([A-Za-z0-9\\-]*[A-Za-z0-9])?\\.)+[A-Za-z]{2,}'}
-            bind:value={domain}
-          />
-          <small class="block text-sm font-normal text-muted">Without https:// in front.</small>
-        </label>
-      {/if}
-      <ol class="m-0 pl-5">
-        {#if kind === 'workers'}
-          <li class="mx-0 my-1.5 wrap-anywhere">Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
-          <li class="mx-0 my-1.5 wrap-anywhere">Run <code>wrangler deploy</code> in that folder.</li>
-        {:else}
-          <li class="mx-0 my-1.5 wrap-anywhere">Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
-          <li class="mx-0 my-1.5 wrap-anywhere">Run <code>wrangler pages deploy public --project-name {project || 'your-project'}</code>.</li>
-          <li class="mx-0 my-1.5 wrap-anywhere">Add your web address to the project in Cloudflare.</li>
-        {/if}
-      </ol>
-      <p class="m-0 block text-sm font-normal text-muted">
-        To publish there with one button, the person who runs this installation can add the address to its hosting
-        settings.
-      </p>
-    </form>
-    {#if error}<Alert tone="danger" flush>{error}</Alert>{/if}
-    {#snippet footer()}
-      <Button variant="link" onclick={() => (form = false)}>Back</Button>
-      <Button variant="primary" type="submit" form="connect" {busy}>Download package</Button>
-    {/snippet}
-  </Dialog>
 {/if}

@@ -13,7 +13,7 @@ const slug = /^[a-z][a-z0-9-]{0,54}[a-z0-9]$/;
 export function check(ok, message = 'Invalid hosting settings.') {
   if (!ok) throw Object.assign(Error(message), { status: 422 });
 }
-function validateDomain(domain) {
+export function validateDomain(domain) {
   check(
     typeof domain === 'string' &&
       domain.length <= 253 &&
@@ -147,7 +147,7 @@ export function configured(targets) {
     if (['workers', 'pages'].includes(t.provider))
       check(typeof t.project === 'string' && slug.test(t.project) && /^[a-f0-9]{32}$/.test(t.account));
     if (t.provider === 'pages' && t.branch !== undefined)
-      check(typeof t.branch === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,60}$/.test(t.branch));
+      check(typeof t.branch === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,60}$/.test(t.branch));
     if (t.provider === 'custom') {
       const url = new URL(t.endpoint);
       check(url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash);
@@ -276,8 +276,8 @@ export async function verify(t, digest, request = fetch) {
   check(r.ok && (await r.text()).trim() === digest, 'HTTPS release marker does not match.');
 }
 /** The first visit to a new address requests its certificate, which can take a few seconds. */
-async function verifyRemote(t, digest) {
-  for (let left = 5; ; left--)
+async function verifySoon(t, digest, tries) {
+  for (let left = tries; ; left--)
     try {
       return await verify(t, digest);
     } catch (e) {
@@ -287,13 +287,17 @@ async function verifyRemote(t, digest) {
 }
 export class Hosting {
   locks = new Set();
-  constructor(dir, targets, servers) {
+  /** `stores` hold the places that were connected in the Publish tab. */
+  constructor(dir, targets, ...stores) {
     this.dir = dir;
     this.fixed = configured(targets);
-    this.servers = servers;
+    this.stores = stores;
   }
   get targets() {
-    return [...this.fixed, ...(this.servers?.targets ?? [])];
+    return [...this.fixed, ...this.stores.flatMap((s) => s.targets)];
+  }
+  store(name) {
+    return this.stores.find((s) => s.entry(name));
   }
   async list(site) {
     const result = [];
@@ -308,19 +312,15 @@ export class Hosting {
       } catch (e) {
         if (e.code !== 'ENOENT') throw e;
       }
-      const entry = this.servers?.entry(t.name);
+      const store = this.store(t.name);
       result.push({
         name: t.name,
         provider: t.provider,
         domain: t.domain,
         revision: t.revision,
         events: events.slice(-20).reverse(),
-        // Only servers that were added in the Publish tab can be changed there.
-        ...(entry && {
-          server: new URL(t.endpoint).hostname,
-          aliases: t.aliases,
-          connected: entry.connected
-        })
+        // Only places that were connected in the Publish tab can be changed there.
+        ...store?.describe(store.entry(t.name))
       });
     }
     return result;
@@ -352,16 +352,21 @@ export class Hosting {
         );
       if (!request.verifyOnly) {
         await record('Deploying');
+        const store = this.store(t.name);
+        const key = store?.entry(t.name).key;
         try {
-          const key = this.servers?.entry(t.name)?.key;
           await push(t, release, key && { secret: async () => key });
         } catch (e) {
           await record('Upload failed');
+          // Says that the key was refused, when that is the reason.
+          if (!e.status && store) await store.check(site, t.name);
           check(false, e.status ? e.message : 'Deployment failed. Check provider configuration and credentials.');
         }
       }
       try {
-        await (t.provider === 'remote' ? verifyRemote : verify)(t, release.digest);
+        // A new Pages address needs up to a minute before it answers everywhere.
+        const tries = !this.store(t.name) && t.provider !== 'remote' ? 1 : t.provider === 'remote' || request.verifyOnly ? 5 : 15;
+        await verifySoon(t, release.digest, tries);
         await record('Verified');
       } catch {
         await record('HTTPS unverified');
