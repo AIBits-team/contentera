@@ -54,7 +54,28 @@
     });
   }
   import Board from './Board.svelte';
-  import { regions, rows, nest, cells, locate, place, remove, row, resize, shiftRow, valid, type Cell } from './grid';
+  import {
+    regions,
+    rows,
+    nest,
+    cells,
+    locate,
+    place,
+    move as reposition,
+    rearrange,
+    freeRow,
+    remove,
+    row,
+    resize,
+    shiftRow,
+    valid,
+    type Cell
+  } from './grid';
+  import { reading, shape, store as places, unit, type Rect } from './free';
+  import { measure, pixels, type Session } from './arrange';
+  import FreeTools, { type Arrangement } from './FreeTools.svelte';
+  import FreeHandles from './FreeHandles.svelte';
+  import FreeControls from './FreeControls.svelte';
   import Library from './Library.svelte';
   import Handles from './Handles.svelte';
   import DesignControls from './DesignControls.svelte';
@@ -166,15 +187,136 @@
   }
   /** New rows go above the footer. */
   const ending = () => regions(page.grids, page.blocks).tail;
-  function appendRow(widths: number[]) {
+  function appendRow(widths?: number[]) {
     const at = ending();
-    change((s) => s.pages[index].grids.splice(at, 0, row(widths)));
+    change((s) => s.pages[index].grids.splice(at, 0, widths ? row(widths) : freeRow()));
     if (error) return;
     pick(layoutRows.filter((n) => n.siblings === page.grids)[at].group[0]);
     inspector = true;
     tab = 'Widgets';
     panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
     void tick().then(() => document.querySelector('.canvas .chosen')?.scrollIntoView({ block: 'center' }));
+  }
+
+  /* Freeform rows. FreeTools reports what people drag, the functions below save it. */
+  let snap = $state(true),
+    columns = $state(false);
+  let lastTag = '',
+    lastTime = 0;
+  /** Two changes with the same tag shortly after each other are one step to undo. */
+  function together(tag?: string) {
+    const merge = !!tag && tag === lastTag && Date.now() - lastTime < 900;
+    lastTag = tag ?? '';
+    lastTime = Date.now();
+    return merge;
+  }
+  function arrangeRow(r: number, a: Arrangement, settling = false) {
+    const next = parseSite(site);
+    const p = next.pages[index];
+    const target = rows(p.grids)[r].grid;
+    const free = target.free!;
+    let id = a.id;
+    try {
+      if (a.added !== undefined) {
+        const part = typeof a.added === 'string' ? section(a.added) : a.added;
+        const from = typeof part === 'number' ? remove(p, part) : part;
+        const at = rows(p.grids).findIndex((x) => x.grid === target);
+        place(p, from, cells(p.grids)[at][0]);
+        id = a.list.length - 1;
+      }
+      const list = places(a.list, a.width);
+      list.forEach((r, i) => {
+        if (r.over) free.Desktop[i].over = true;
+        else delete free.Desktop[i].over;
+      });
+      if (a.list.length)
+        free[device] = device === 'Desktop' ? list : list.map(({ x, y, w, h }) => ({ x, y, w, h }));
+      if (a.min !== undefined) free.min = { ...free.min, [device]: Math.round((a.min / a.width) * unit) };
+      const pos = rows(p.grids).findIndex((x) => x.grid === target);
+      const order = reading(free.Desktop);
+      if (device === 'Desktop' && !free.own && !settling && order.some((k, i) => k !== i)) {
+        rearrange(p, pos, order);
+        id = order.indexOf(id);
+      }
+      const typing = settling ? null : document.activeElement?.closest('.canvas .selector');
+      apply(next, settling || together(a.tag));
+      if (error || settling) return;
+      if (id < 0) pick(layoutRows[pos].group[0]);
+      else choose(layoutRows[pos].start + id);
+      if (tab === 'Widgets' && a.added !== undefined) tab = 'Layout';
+      if (typing) void tick().then(() => freeElement(pos, id)?.querySelector<HTMLElement>('.selector')?.focus());
+      if (a.added !== undefined) void settle(pos);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  const freeRoot = (r: number) => document.querySelector<HTMLElement>('.canvas [data-row="' + r + '"]')?.parentElement;
+  const freeElement = (r: number, k: number) => freeRoot(r)?.querySelector<HTMLElement>('[data-el="' + k + '"]');
+  /** Changes the arrangement of the row from the panel or the toolbar. */
+  function rework(edit: (s: Session, k: number) => Rect[], more: Partial<Arrangement> = {}) {
+    const { r } = cell;
+    const root = freeRoot(r),
+      node = layoutRows[r],
+      { free } = node.grid;
+    if (!root || !free) return;
+    const k = selected ? part - node.start : -1;
+    const session = measure(root, {
+      saved: free.Desktop,
+      blocks: page.blocks.slice(node.start, node.start + node.size),
+      gap: node.grid.gap,
+      snap: false
+    });
+    let list: Rect[];
+    try {
+      list = edit(session, k);
+    } finally {
+      session.end();
+    }
+    arrangeRow(r, { list, width: session.width, id: k, ...more });
+  }
+  /** After words or sizes changed: the elements below keep their distance. Not a step of its own. */
+  async function settle(r: number) {
+    await tick();
+    const root = freeRoot(r),
+      node = layoutRows[r],
+      free = node?.grid.free,
+      list = free?.[device];
+    if (!root || !list?.length || root.dataset.live !== undefined) return;
+    const session = measure(root, {
+      saved: free!.Desktop,
+      blocks: page.blocks.slice(node.start, node.start + node.size),
+      gap: node.grid.gap,
+      snap: false
+    });
+    const { width } = session;
+    const from = pixels(list, width).map((r, i) => ({ ...r, ...(free!.Desktop[i].over ? { over: true as const } : {}) }));
+    const next = session.attach(from, session.push(session.reflow(from, from)));
+    session.end();
+    if (next.some((r, i) => Math.abs(r.h - from[i].h) > 1 || Math.abs(r.y - from[i].y) > 1))
+      arrangeRow(r, { list: next, width, id: -1 }, true);
+  }
+  function copy() {
+    const settings = current.settings && { ...current.settings, shared: undefined, revision: undefined };
+    const twin = { ...current, settings };
+    if (!freeRect) return insert(twin, locate(page, part), part + 1);
+    // Just below the original, or a step beside it when it may overlap.
+    rework(
+      (s, k) => {
+        const b = s.list[k];
+        const step = b.over ? { x: Math.min(b.x + 24, s.width - b.w), y: b.y + 24 } : { x: b.x, y: b.y + b.h + grid.gap };
+        return s.push([...s.list, { ...b, ...step }], s.list.length);
+      },
+      { added: twin }
+    );
+  }
+  function overlap() {
+    rework((s, k) => {
+      const list = s.list.with(k, { ...s.list[k], over: s.list[k].over ? undefined : true });
+      return list[k].over ? list : s.land(list, k, list[k]);
+    });
+  }
+  function changeFree(edit: (g: typeof grid) => void) {
+    change((s) => edit(rows(s.pages[index].grids)[cell.r].grid));
   }
   function showDesign(to: 'Design' | 'Animation' = 'Design') {
     inspector = true;
@@ -278,6 +420,10 @@
       .filter((n) => n.siblings === page.grids)
       .at(-1)!
   );
+  /** The place of the selected element, if it stands in a freeform row. */
+  const freeRect = $derived(
+    selected && entry.grid.free ? entry.grid.free.Desktop[part - entry.start] : undefined
+  );
   function styleSection(value?: Band) {
     change((s) => {
       const target = s.pages[index].grids[strip.index];
@@ -325,6 +471,8 @@
       void tick().then(() =>
         document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' })
       );
+      const { r } = locate(page, i);
+      if (layoutRows[r].grid.free) void settle(r);
     }
   }
   function drop(x: Cell, at?: number) {
@@ -349,16 +497,17 @@
     });
     if (!error) pick(layoutRows[pos].group[0]);
   }
-  function layout(widths: number[], replace = false) {
-    if (replace) {
+  /** Without widths the new row is a freeform row. It always stands on its own, never inside a column. */
+  function layout(widths?: number[], replace = false) {
+    if (replace && widths) {
       adjust(cell.r, widths);
       return;
     }
     let pos = 0;
     change((s) => {
       const grids = s.pages[index].grids;
-      const { siblings, index: i } = rows(grids)[cell.r];
-      const next = row(widths);
+      const { siblings, index: i } = widths ? rows(grids)[cell.r] : { siblings: grids, index: strip.index };
+      const next = widths ? row(widths) : freeRow();
       siblings.splice(i + 1, 0, next);
       pos = rows(grids).findIndex((x) => x.grid === next);
     });
@@ -396,7 +545,9 @@
       const card = node.querySelector<HTMLElement>('.sheet');
       const roof = bounds.top + (anchor.closest('.canvas')?.querySelector('.tools')?.clientHeight ?? 52) + 6;
       const tall = quick.offsetHeight;
-      const wanted = box.top - tall - 8 >= roof ? box.top - tall - 8 : box.top + 34;
+      // Elements of a freeform row can be small. The tools go below them instead of covering them.
+      const second = anchor.closest('.free') ? box.bottom + 14 : box.top + 34;
+      const wanted = box.top - tall - 8 >= roof ? box.top - tall - 8 : second;
       const top = Math.max(roof, Math.min(wanted, bounds.bottom - tall - 8));
       const left = Math.max(bounds.left + 8, Math.min(box.left, bounds.right - quick.offsetWidth - 8));
       node.style.top = top + 'px';
@@ -706,16 +857,16 @@
   }
   function move(i: number, j: number) {
     if (i < 0 || j < 0 || j >= page.blocks.length || i === j) return;
-    change((s) => {
-      const blocks = s.pages[index].blocks;
-      blocks.splice(j, 0, blocks.splice(i, 1)[0]);
-    });
-    choose(j);
+    let to = j;
+    change((s) => (to = reposition(s.pages[index], i, j)));
+    if (!error) choose(to);
   }
   function update(i: number, b: Block, merge = false) {
     const next = parseSite(site);
     next.pages[index].blocks[i] = b;
     apply(next, merge);
+    const { r } = locate(page, i);
+    if (layoutRows[r].grid.free) void settle(r);
   }
   function add(kind: Kind) {
     insert(kind);
@@ -952,7 +1103,8 @@
     }}
   />{/snippet}
 {#snippet toolbar()}
-  <Handles value={appearance} save={styleWidget} />
+  {#if freeRect}<FreeHandles shape={shape(current.kind)} button={current.kind === 'Button'} />
+  {:else}<Handles value={appearance} save={styleWidget} />{/if}
   <div class="floating" class:dragging={drag !== null} popover="manual" use:float>
     <div class="quick" role="toolbar" aria-label={current.kind + ' tools'}>
       <button
@@ -986,6 +1138,15 @@
         Design
       </button>
       <button class="word" onclick={ask}><Icon name="spark" size={18} />AI</button>
+      {#if freeRect}<button
+          class="word"
+          class:on={freeRect.over}
+          aria-pressed={!!freeRect.over}
+          data-tip={freeRect.over ? 'Stays attached to what is under it' : 'Let it sit on top of others'}
+          onclick={overlap}
+        >
+          Overlap
+        </button>{/if}
       <span class="rule"></span>
       {#if mode !== 'C'}
         <button aria-label="Move up" data-tip="Move up" disabled={!part} onclick={() => move(part, part - 1)}>
@@ -1002,17 +1163,7 @@
         <button
           aria-label="Copy"
           data-tip="Make a copy below"
-          onclick={() =>
-            insert(
-              {
-                ...current,
-                settings: current.settings
-                  ? { ...current.settings, shared: undefined, revision: undefined }
-                  : undefined
-              },
-              locate(page, part),
-              part + 1
-            )}
+          onclick={copy}
         >
           <Icon name="duplicate" size={18} />
         </button>
@@ -1042,6 +1193,36 @@
       )}
     {:else if popup === 'motion'}{@render card('Animate', 'moves', moving, () => (popup = ''))}{/if}
   </div>
+{/snippet}
+{#snippet freeform(r: number)}
+  {@const node = layoutRows[r]}
+  {#if node?.grid.free}<FreeTools
+      row={r}
+      free={node.grid.free}
+      blocks={page.blocks.slice(node.start, node.start + node.size)}
+      first={node.start}
+      gap={node.grid.gap}
+      chosen={cell.r === r}
+      {snap}
+      {columns}
+      dragged={drag}
+      items={page.blocks}
+      save={(a) => {
+        arrangeRow(r, a);
+        drag = null;
+      }}
+      pick={() => {
+        pick(node.group[0]);
+        inspector = true;
+        tab = 'Layout';
+      }}
+      widgets={() => {
+        pick(node.group[0]);
+        tab = 'Widgets';
+        inspector = true;
+        panel = 'style';
+      }}
+    />{/if}
 {/snippet}
 {#snippet append()}
   <AddContent
@@ -1297,7 +1478,9 @@
                     ? 'Grid ' + (pos + 1) + ' · ' + node.grid.spans.join(' / ')
                     : node.group.length > 1
                       ? node.group.length + ' columns'
-                      : (page.blocks[node.start]?.kind ?? 'Empty section')}
+                      : node.grid.free
+                        ? 'Freeform row'
+                        : (page.blocks[node.start]?.kind ?? 'Empty section')}
                 </summary>
                 {#each node.group as slot (slot.c)}
                   {#if node.group.length > 1 || !slot.count}<button
@@ -1425,6 +1608,7 @@
                 select={choose}
                 {toolbar}
                 {append}
+                {freeform}
                 {adjust}
                 pick={(x) => {
                   pick(x);
@@ -1602,6 +1786,53 @@
               />
               <hr />
               <button onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}
+              {#if grid.free}<FreeControls
+                  free={grid.free}
+                  gap={grid.gap}
+                  {device}
+                  bind:snap
+                  bind:columns
+                  element={freeRect && {
+                    index: part - entry.start,
+                    name: current.kind,
+                    words: ['Heading', 'Text', 'Hero', 'Newsletter'].includes(current.kind),
+                    hugs: ['Badge', 'Icon'].includes(current.kind),
+                    size: appearance.size
+                  }}
+                  width={(n) =>
+                    rework((s, k) => {
+                      const b = s.list[k];
+                      const w = Math.max(s.least(k), (s.width * n) / 100);
+                      const x = Math.min(b.x, s.width - w);
+                      const h = shape(current.kind) === 'fill' ? (b.h * w) / b.w : b.h;
+                      return s.attach(s.list, s.grow(s.list, k, { ...b, x, w, h }), k);
+                    }, { tag: 'width' + part })}
+                  size={(n) => styleWidget({ size: n })}
+                  place={(at) =>
+                    rework((s, k) => {
+                      const b = s.list[k];
+                      return s.attach(s.list, s.land(s.list, k, { ...b, x: (s.width - b.w) * at }), k);
+                    })}
+                  {overlap}
+                  space={(n) => {
+                    const was = grid.gap;
+                    changeFree((g) => (g.gap = n));
+                    if (grid.free?.[device])
+                      void tick().then(() => {
+                        lastTag = 'gap';
+                        lastTime = Date.now();
+                        rework((s) => s.pack(s.list, was), { tag: 'gap' });
+                      });
+                  }}
+                  tidy={() => rework((s) => s.pack(s.list), { min: 0 })}
+                  automatic={() =>
+                    changeFree((g) => {
+                      if (device === 'Desktop') return;
+                      delete g.free![device];
+                      delete g.free!.min?.[device];
+                    })}
+                />
+                <hr />{/if}
               {#if redesigned}<SectionControls
                   grid={strip.grid}
                   blocks={page.blocks.slice(strip.start, strip.start + strip.size)}
@@ -1609,9 +1840,11 @@
                   save={styleSection}
                   image={() => media(targets.section)}
                 />
-                <hr />
-                <strong>Columns</strong>{/if}
-              <small>Click to add below or drag into a cell. Drag a divider to resize both columns.</small>
+                <hr />{/if}
+              {#if redesigned || grid.free}<strong>{grid.free ? 'Add a row below' : 'Columns'}</strong>{/if}
+              {#if !grid.free}<small>
+                  Click to add below or drag into a cell. Drag a divider to resize both columns.
+                </small>{/if}
               <div class="tiles">
                 {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
                   <button
@@ -1623,65 +1856,70 @@
                       {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
                     </span>{widths.join(' / ')}
                   </button>{/each}
+                <button onclick={() => layout()}>
+                  <span class="diagram scattered"><i></i><i></i></span>Freeform
+                </button>
               </div>
-              {#if device !== 'Desktop'}
-                <strong>{device} layout</strong>
+              {#if !grid.free}
+                {#if device !== 'Desktop'}
+                  <strong>{device} layout</strong>
+                  <small>
+                    Choose custom columns to enable resize handles. Adding and moving widgets affects all
+                    devices.
+                  </small>
+                  <button onclick={() => adjust(cell.r, grid.spans.slice())}>Use desktop proportions</button>
+                  <button
+                    onclick={() =>
+                      adjust(
+                        cell.r,
+                        grid.spans.map(() => 12)
+                      )}
+                  >
+                    Stack vertically
+                  </button>
+                  <button
+                    onclick={() => {
+                      const d = device;
+                      if (d !== 'Desktop') {
+                        change((s) => {
+                          delete rows(s.pages[index].grids)[cell.r].grid[d];
+                        });
+                        custom = deviceWidths(grid);
+                      }
+                    }}
+                  >
+                    Reset {device} columns
+                  </button>
+                {/if}
                 <small>
-                  Choose custom columns to enable resize handles. Adding and moving widgets affects all
-                  devices.
+                  {device === 'Desktop'
+                    ? 'Changing the number of columns resets tablet and phone proportions.'
+                    : 'Resize the current grid to change only this device.'}
                 </small>
-                <button onclick={() => adjust(cell.r, grid.spans.slice())}>Use desktop proportions</button>
+                <label>Column widths<input bind:value={custom} /></label><small>
+                  Use up to six whole numbers totaling 12.
+                </small>
+                <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
+                <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
                 <button
-                  onclick={() =>
-                    adjust(
-                      cell.r,
-                      grid.spans.map(() => 12)
-                    )}
+                  disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
+                  onclick={() => layout(spans, true)}
                 >
-                  Stack vertically
+                  Resize current grid
                 </button>
-                <button
-                  onclick={() => {
-                    const d = device;
-                    if (d !== 'Desktop') {
-                      change((s) => {
-                        delete rows(s.pages[index].grids)[cell.r].grid[d];
-                      });
-                      custom = deviceWidths(grid);
-                    }
-                  }}
-                >
-                  Reset {device} columns
-                </button>
+                <label>
+                  Spacing (all devices) · {grid.gap}px<input
+                    type="range"
+                    min="0"
+                    max="64"
+                    value={grid.gap}
+                    onchange={(e) =>
+                      change(
+                        (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
+                      )}
+                  />
+                </label>
               {/if}
-              <small>
-                {device === 'Desktop'
-                  ? 'Changing the number of columns resets tablet and phone proportions.'
-                  : 'Resize the current grid to change only this device.'}
-              </small>
-              <label>Column widths<input bind:value={custom} /></label><small>
-                Use up to six whole numbers totaling 12.
-              </small>
-              <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
-              <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
-              <button
-                disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
-                onclick={() => layout(spans, true)}
-              >
-                Resize current grid
-              </button>
-              <label>
-                Spacing (all devices) · {grid.gap}px<input
-                  type="range"
-                  min="0"
-                  max="64"
-                  value={grid.gap}
-                  onchange={(e) =>
-                    change(
-                      (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
-                    )}
-                />
-              </label>
               <button disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
               <button
                 disabled={entry.index === entry.siblings.length - 1}
@@ -2047,6 +2285,13 @@
     background: var(--accent);
     opacity: 0.5;
   }
+  .scattered i:first-child {
+    flex: 2;
+    height: 12px;
+  }
+  .scattered i:last-child {
+    flex: 3;
+  }
   .tabs button[aria-pressed='true'],
   .tools button[aria-pressed='true'] {
     background: var(--accent);
@@ -2109,6 +2354,7 @@
   .quick button:hover:not(:disabled) {
     background: var(--surface-2);
   }
+  .quick .on,
   .quick button[aria-expanded='true'] {
     background: var(--selected);
     color: var(--link);

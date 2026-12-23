@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import { tick } from 'svelte';
-  let { add, templates }: { add: (widths: number[]) => void; templates: () => void } = $props();
+  let { add, templates }: { add: (widths?: number[]) => void; templates: () => void } = $props();
   let open = $state(false),
     box: HTMLElement;
   const layouts: [string, number[]][] = [
@@ -23,6 +23,23 @@
 <div class="add" bind:this={box}>
   {#if open}
     <strong>Choose a layout for the new row</strong>
+    <button
+      class="freeform"
+      onclick={() => {
+        open = false;
+        add();
+      }}
+    >
+      <svg aria-hidden="true" width="120" height="61" viewBox="0 0 150 76">
+        <g fill="currentColor" opacity=".38">
+          <rect y="8" width="62" height="16" rx="4" /><rect y="30" width="48" height="9" rx="4" />
+          <rect y="52" width="32" height="14" rx="7" /><rect x="74" width="76" height="48" rx="6" />
+          <rect x="104" y="54" width="46" height="22" rx="5" />
+        </g>
+        <rect x="62" y="36" width="34" height="18" rx="9" fill="currentColor" />
+      </svg>
+      <b>Freeform<small>Drag elements anywhere and resize them. The row adapts to every screen.</small></b>
+    </button>
     <div class="layouts">
       {#each layouts as [name, widths] (name)}<button
           onclick={() => {
@@ -92,6 +109,33 @@
     border-color: var(--editor-accent);
     background: var(--editor-accent);
     color: var(--accent-on);
+  }
+  .freeform {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    width: min(100%, 520px);
+    box-sizing: border-box;
+    padding: 16px 20px;
+    border-radius: var(--radius-2);
+    text-align: left;
+  }
+  .freeform:hover {
+    border-color: var(--editor-accent);
+    background: var(--selected);
+  }
+  .freeform svg {
+    color: var(--editor-accent);
+  }
+  .freeform b {
+    flex: 1 1 200px;
+    display: grid;
+    gap: 4px;
+    font-weight: var(--weight-strong);
+  }
+  .freeform small {
+    font-weight: 400;
+    line-height: 1.4;
   }
   .layouts {
     display: grid;
