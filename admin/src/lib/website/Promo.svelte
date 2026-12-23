@@ -49,7 +49,7 @@
         </svg>
       </button>{/if}
   </aside>
-  {#if editLink && (state !== 'on' || o.hide?.length)}<p class="site:m-0 site:px-3 site:py-1.5 site:font-[system-ui] site:text-[13px]/[1.4] site:text-center site:bg-(--selected) site:text-(--link)">
+  {#if editLink && (state !== 'on' || o.hide?.length)}<p class="site:m-0 site:px-3 site:py-1.5 site:font-[system-ui] site:text-[13px]/[1.4] site:text-center site:bg-(--color-selected) site:text-(--color-link)">
       {#if state === 'waiting'}Visitors see this from {date(o.from!)}.{/if}
       {#if state === 'over'}Ended {date(o.until!)}. Visitors no longer see this.{/if}
       {#if o.hide?.length}Hidden on {o.hide.join(' and ').toLowerCase()}.{/if}

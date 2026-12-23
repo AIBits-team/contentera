@@ -354,7 +354,7 @@
   <h2 id="kit-accessibility-h">Accessibility baseline</h2>
   <ul>
     <li>Every control has a visible label (Field) or an <code>aria-label</code> for icon buttons.</li>
-    <li>Focus is always visible (<code>--focus</code> outline) and the order follows the page.</li>
+    <li>Focus is always visible (blue outline) and the order follows the page.</li>
     <li>Text meets WCAG AA contrast in both themes; colour never carries meaning alone.</li>
     <li>Errors are tied to their field with <code>aria-describedby</code> and <code>aria-invalid</code>.</li>
     <li>Status changes are announced: Alert, Toast and Spinner use live regions.</li>
