@@ -87,7 +87,7 @@
   import UpgradeDesign from './UpgradeDesign.svelte';
   import { modern, type Band } from './look';
   import { always, pushers } from './buttons';
-  import { devices, type Device, type Appearance } from './responsive';
+  import { previews, type Device, type Appearance } from './responsive';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
   import {
@@ -139,10 +139,14 @@
     index = $state(0),
     part = $state(0),
     device = $state<Device>('Desktop'),
+    /** An extra screen size that shows the settings of `device`. */
+    extra = $state<(typeof previews)[number]>(),
     drag = $state.raw<number | Kind | Block | number[] | null>(null);
   const redesigned = $derived(modern(site.theme));
   const deviceWidth = $derived(
-    device === 'Phone'
+    extra?.width
+      ? extra.width
+      : device === 'Phone'
       ? 390
       : device === 'Tablet'
         ? 720
@@ -687,6 +691,17 @@
       wide = true;
       void document.documentElement.requestFullscreen?.().catch(() => {});
     }
+  }
+  /** The extra sizes are often larger than the panel, so they start scaled to fit. */
+  function show(option: (typeof previews)[number]) {
+    if (option.width || extra) {
+      fit = !!option.width;
+      nativeWidth = false;
+      zoom = 100;
+    }
+    extra = option.width ? option : undefined;
+    device = option.device;
+    custom = deviceWidths(grid);
   }
   function resizeView(amount: number) {
     zoom = Math.max(25, Math.min(200, Math.round(scale * 100) + amount));
@@ -1583,7 +1598,7 @@
               <Icon name="collections" size={16} />
             </button>
             <label class="flex items-center gap-1.5 p-0 text-[length:0]">
-              Editing tools<select class="max-w-39.5 p-1.5 text-xs"
+              Editing tools<select class="max-w-32.5 p-1.5 text-xs"
                 bind:value={mode}
                 onchange={(e) => {
                   settings = false;
@@ -1599,14 +1614,12 @@
             </label>
 
             <button class={buttonClass7} onclick={() => (dialog = 'section')}><Icon name="add" size={16} />Section</button>
-            {#each devices as option (option)}<button class={buttonClass8}
-                aria-pressed={device === option}
-                onclick={() => {
-                  device = option;
-                  custom = deviceWidths(grid);
-                }}
+            {#each previews as option (option.name)}<button class={buttonClass8}
+                aria-pressed={option.width ? extra === option : !extra && device === option.device}
+                title={option.hint}
+                onclick={() => show(option)}
               >
-                {option}
+                {option.name}
               </button>{/each}
             <button class={buttonClass8}
               aria-label="Toggle inspector"
@@ -1653,6 +1666,7 @@
                 target={cell.r + '-' + cell.c}
                 {update}
                 {device}
+                sideways={extra?.sideways}
                 editLink={(i) => connect(index, i)}
               />
             </div>
@@ -2140,7 +2154,7 @@
         open={(finding) => {
           dialog = '';
           edit(finding.page);
-          device = finding.device ?? 'Desktop';
+          show(previews.find((p) => p.name === (finding.device ?? 'Desktop'))!);
           focusPart(finding.part);
           if (finding.target === 'seo') dialog = 'seo';
           else if (finding.target === 'title') openPage(finding.page);
