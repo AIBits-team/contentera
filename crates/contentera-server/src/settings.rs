@@ -20,12 +20,12 @@ use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
-use contentera_connect::Session;
+use contentera_connect::{PostgresConnector, Session};
 use contentera_core::settings::{self, SettingClass, SettingDef};
+use contentera_query::QueryError;
 use contentera_schema::OpClass;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::{error::ApiError, state::AppState};
@@ -38,16 +38,16 @@ type Stored = Arc<BTreeMap<String, Value>>;
 
 /// The stored settings of this node's database.
 pub struct Settings {
-    pool: PgPool,
+    main: PostgresConnector,
     /// When the values were read, and the values.
     cache: RwLock<Option<(Instant, Stored)>>,
     reload: tokio::sync::Mutex<()>,
 }
 
 impl Settings {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(main: PostgresConnector) -> Self {
         Settings {
-            pool,
+            main,
             cache: RwLock::new(None),
             reload: tokio::sync::Mutex::new(()),
         }
@@ -70,7 +70,7 @@ impl Settings {
         {
             return map;
         }
-        let map = match load(&self.pool).await {
+        let map = match self.main.settings().await {
             Ok(m) => Arc::new(m),
             Err(e) => {
                 // Keep serving what we had (or the defaults) and try again
@@ -93,73 +93,27 @@ impl Settings {
     }
 }
 
-async fn load(pool: &PgPool) -> Result<BTreeMap<String, Value>, sqlx::Error> {
-    let rows = sqlx::query("SELECT key, value FROM ochna_settings")
-        .fetch_all(pool)
-        .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| (r.get::<String, _>("key"), r.get::<Value, _>("value")))
-        .collect())
-}
-
-/// Set (`Some`) or reset (`None`) one setting on `conn`; returns the stored
-/// value it had.
-pub async fn store_in(
-    conn: &mut PgConnection,
-    key: &str,
-    value: Option<&Value>,
-    by: Option<Uuid>,
-) -> Result<Option<Value>, sqlx::Error> {
-    let before: Option<Value> =
-        sqlx::query_scalar("SELECT value FROM ochna_settings WHERE key = $1 FOR UPDATE")
-            .bind(key)
-            .fetch_optional(&mut *conn)
-            .await?;
-    match value {
-        Some(v) => {
-            sqlx::query(
-                "INSERT INTO ochna_settings (key, value, updated_by) VALUES ($1, $2, $3) \
-                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, \
-                 updated_at = now(), updated_by = EXCLUDED.updated_by",
-            )
-            .bind(key)
-            .bind(v)
-            .bind(by)
-            .execute(&mut *conn)
-            .await?;
-        }
-        None => {
-            sqlx::query("DELETE FROM ochna_settings WHERE key = $1")
-                .bind(key)
-                .execute(&mut *conn)
-                .await?;
-        }
-    }
-    Ok(before)
-}
-
 /// Who changed something, for `updated_by`: the person, or the owner of an agent.
 pub fn changed_by(who: &Accountability) -> Option<Uuid> {
     (!who.is_anonymous()).then_some(who.user_id)
 }
 
-/// Record `settings.set` in the activity log on `conn`.
+/// Record `settings.set` in the activity log, in `session`.
 pub async fn record_set(
     audit: &AuditService,
-    conn: &mut PgConnection,
+    session: &mut Session,
     who: &Accountability,
     key: &str,
     before: Option<&Value>,
     after: Option<&Value>,
     change_set: Option<Uuid>,
 ) -> Result<(), contentera_audit::AuditError> {
-    let a = ActivityRecord::new(Actor::from_accountability(who), "settings.set")
+    let a = ActivityRecord::new(Actor::from(who), "settings.set")
         .item("$settings", key)
         .change_set(change_set)
         .ip(who.ip.clone())
         .summary(json!({ "key": key, "before": before, "after": after }));
-    audit.record(conn, a, None).await.map(|_| ())
+    audit.record(session.conn(), a, None).await.map(|_| ())
 }
 
 impl AppState {
@@ -286,13 +240,14 @@ impl OpHandler for SettingsOps {
         payload: &Value,
     ) -> Result<ExtApplied, GateError> {
         let (def, value) = Self::parse(op, payload)?;
-        let before = store_in(session.conn(), def.key, value.as_ref(), changed_by(cx.who))
+        let before = session
+            .set_setting(def.key, value.as_ref(), changed_by(cx.who))
             .await
             .map_err(db_error)?;
         if cx.change_set.is_some() {
             record_set(
                 &self.audit,
-                session.conn(),
+                session,
                 cx.who,
                 def.key,
                 before.as_ref(),
@@ -322,8 +277,7 @@ impl OpHandler for SettingsOps {
     }
 }
 
-pub(crate) fn db_error(e: sqlx::Error) -> GateError {
-    let e = contentera_core::Error::from(e);
+pub(crate) fn db_error(e: QueryError) -> GateError {
     GateError {
         status: 500,
         code: e.code().into(),

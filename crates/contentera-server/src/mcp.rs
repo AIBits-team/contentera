@@ -602,19 +602,18 @@ impl Backend for ServerBackend {
             let took = std::time::Duration::from_millis(e.duration_ms);
             st.metrics.http.record(Interface::Tool, outcome, took);
         }
-        let activity =
-            ActivityRecord::new(Actor::from_accountability(who), actions::CAPABILITY_INVOKE)
-                .ip(who.ip.clone())
-                .change_set(e.change_set)
-                .summary(json!({
-                    "capability": e.capability,
-                    "catalogue_version": e.catalogue_version,
-                    "arguments": e.arguments,
-                    "outcome": e.outcome,
-                    "read_only": e.read_only,
-                    "duration_ms": e.duration_ms,
-                    "result_bytes": e.result_bytes,
-                }));
+        let activity = ActivityRecord::new(Actor::from(who), actions::CAPABILITY_INVOKE)
+            .ip(who.ip.clone())
+            .change_set(e.change_set)
+            .summary(json!({
+                "capability": e.capability,
+                "catalogue_version": e.catalogue_version,
+                "arguments": e.arguments,
+                "outcome": e.outcome,
+                "read_only": e.read_only,
+                "duration_ms": e.duration_ms,
+                "result_bytes": e.result_bytes,
+            }));
         let logged = async {
             let mut tx = self.audit.pool().begin().await?;
             self.audit.record(&mut tx, activity, None).await?;

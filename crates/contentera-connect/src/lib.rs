@@ -21,6 +21,7 @@ mod abilities;
 pub mod activity;
 mod backend;
 pub mod change_sets;
+mod config;
 mod drafts;
 pub mod hybrid;
 mod postgres;
@@ -41,6 +42,7 @@ use uuid::Uuid;
 
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
+pub use config::PersistedQuery;
 pub use postgres::PostgresConnector;
 pub use schema::{ApplyHook, FlexHook, HookFuture, NoHook, SchemaService, flex::FlexRuntime};
 pub use session::Session;

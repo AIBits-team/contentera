@@ -19,7 +19,7 @@ use super::data;
 use crate::{
     error::ApiError,
     extract::{Admin, ApiJson, ApiQuery, HumanAdmin},
-    settings::{changed_by, def_of, record_set, store_in},
+    settings::{changed_by, def_of, record_set},
     state::AppState,
 };
 
@@ -112,19 +112,20 @@ async fn write(
     key: &str,
     value: Option<&Value>,
 ) -> Result<(), ApiError> {
-    let mut tx = st
-        .schema
-        .pool()
-        .begin()
-        .await
-        .map_err(contentera_core::Error::from)?;
-    let before = store_in(&mut tx, key, value, changed_by(who))
-        .await
-        .map_err(contentera_core::Error::from)?;
-    record_set(&st.audit, &mut tx, who, key, before.as_ref(), value, None)
-        .await
-        .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
-    tx.commit().await.map_err(contentera_core::Error::from)?;
+    let mut session = st.enforcer().main().session().await?;
+    let before = session.set_setting(key, value, changed_by(who)).await?;
+    record_set(
+        &st.audit,
+        &mut session,
+        who,
+        key,
+        before.as_ref(),
+        value,
+        None,
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("activity log: {e}")))?;
+    session.commit().await?;
     st.settings.invalidate();
     tracing::info!(key, value = %json!(value), "setting changed");
     Ok(())
