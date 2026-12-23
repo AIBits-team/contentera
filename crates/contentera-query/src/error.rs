@@ -1,7 +1,7 @@
 //! Errors of the query layer. Every variant has a stable machine-readable
 //! [`code`](QueryError::code); adapters map codes to protocol-level statuses.
 
-use contentera_core::Error as CoreError;
+use contentera_core::{DatabaseError, Error as CoreError};
 
 pub type Result<T, E = QueryError> = std::result::Result<T, E>;
 
@@ -88,7 +88,7 @@ pub enum QueryError {
     Unavailable(String),
 
     #[error("database error: {0}")]
-    Database(sqlx::Error),
+    Database(DatabaseError),
 
     #[error("internal error: {0}")]
     Internal(String),
@@ -172,7 +172,7 @@ impl From<sqlx::Error> for QueryError {
                 _ => {}
             }
         }
-        QueryError::Database(err)
+        QueryError::Database(err.into())
     }
 }
 

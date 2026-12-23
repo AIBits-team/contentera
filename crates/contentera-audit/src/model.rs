@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::error::{AuditError, Result};
+use crate::error::{InvalidRecord, Result};
 
 /// Well-known action names. Actions are `<area>.<verb>` in lower case; the
 /// database refuses anything else.
@@ -188,7 +188,7 @@ impl ActivityRecord {
 
     pub fn validate(&self) -> Result<()> {
         if !valid_action(&self.action) {
-            return Err(AuditError::Invalid(format!(
+            return Err(InvalidRecord(format!(
                 "action '{}' must look like 'area.verb' (lower case)",
                 self.action
             )));
@@ -301,12 +301,12 @@ impl Default for Page {
 impl Page {
     pub fn validate(&self) -> Result<()> {
         if !(0..=MAX_PAGE).contains(&self.limit) {
-            return Err(AuditError::Invalid(format!(
+            return Err(InvalidRecord(format!(
                 "limit must be between 0 and {MAX_PAGE}"
             )));
         }
         if self.offset < 0 {
-            return Err(AuditError::Invalid("offset must not be negative".into()));
+            return Err(InvalidRecord("offset must not be negative".into()));
         }
         Ok(())
     }

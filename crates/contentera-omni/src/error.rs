@@ -36,7 +36,7 @@ pub enum OmniError {
     #[error("database error: {0}")]
     Database(#[from] QueryError),
     #[error("activity log: {0}")]
-    Audit(#[from] contentera_audit::AuditError),
+    Audit(#[from] contentera_connect::LogError),
     #[error("{0}")]
     Internal(String),
 }

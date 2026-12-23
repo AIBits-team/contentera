@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Flex service foundation: EAV storage engine for schema-flexible collections (ADR-008)"
 
 [dependencies]
-contentera-core.workspace = true
+contentera-core = { workspace = true, features = ["postgres"] }
 contentera-db.workspace = true
 contentera-query.workspace = true
 contentera-schema.workspace = true

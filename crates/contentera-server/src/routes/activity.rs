@@ -9,9 +9,7 @@ use axum::{
     routing::get,
 };
 use chrono::{DateTime, Utc};
-use contentera_audit::{
-    ActivityFilter, ActorKind, AuditError, DEFAULT_PAGE, MAX_PAGE, Page, Revision,
-};
+use contentera_audit::{ActivityFilter, ActorKind, DEFAULT_PAGE, MAX_PAGE, Page, Revision};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -31,9 +29,9 @@ pub fn routes() -> Router<AppState> {
         .route("/items/{collection}/{id}/revisions", get(item_revisions))
 }
 
-fn read_error(e: AuditError) -> ApiError {
+fn read_error(e: contentera_connect::LogError) -> ApiError {
     match e {
-        AuditError::Invalid(m) => ApiError::BadRequest(m),
+        contentera_connect::LogError::Invalid(m) => ApiError::BadRequest(m),
         other => audit_error(other),
     }
 }

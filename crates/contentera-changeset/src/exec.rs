@@ -86,12 +86,6 @@ impl From<contentera_query::QueryError> for OpFailure {
     }
 }
 
-impl From<sqlx::Error> for OpFailure {
-    fn from(e: sqlx::Error) -> Self {
-        OpFailure::from(contentera_core::Error::from(e))
-    }
-}
-
 pub(crate) struct Executor<'a> {
     pub schema: &'a SchemaService,
     pub gate: &'a dyn ItemGate,

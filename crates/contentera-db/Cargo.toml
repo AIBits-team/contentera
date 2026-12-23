@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-contentera-core.workspace = true
+contentera-core = { workspace = true, features = ["postgres"] }
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true

@@ -4,14 +4,38 @@
 use std::collections::HashMap;
 
 use contentera_audit::{
-    Activity, ActivityFilter, ActivityRecord, Actor, ActorKind, AuditError, Page, Recorded, Result,
+    Activity, ActivityFilter, ActivityRecord, Actor, ActorKind, InvalidRecord, Page, Recorded,
     Revision, RevisionRecord,
 };
+use contentera_core::DatabaseError;
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
 use uuid::Uuid;
 
 use crate::migrations::{Migrations, Step};
+
+#[derive(Debug, thiserror::Error)]
+pub enum LogError {
+    #[error("database error: {0}")]
+    Database(#[from] DatabaseError),
+    /// A caller passed something the log cannot store (bad action name, ...).
+    #[error("invalid audit record: {0}")]
+    Invalid(String),
+}
+
+pub type Result<T, E = LogError> = std::result::Result<T, E>;
+
+impl From<sqlx::Error> for LogError {
+    fn from(e: sqlx::Error) -> Self {
+        LogError::Database(e.into())
+    }
+}
+
+impl From<InvalidRecord> for LogError {
+    fn from(e: InvalidRecord) -> Self {
+        LogError::Invalid(e.0)
+    }
+}
 
 pub(crate) const MIGRATIONS: Migrations = Migrations {
     what: "activity log",
@@ -168,7 +192,7 @@ pub async fn record(
 ) -> Result<Recorded> {
     let mut out = record_batch(conn, vec![(activity, revision)]).await?;
     out.pop()
-        .ok_or_else(|| AuditError::Invalid("nothing was recorded".into()))
+        .ok_or_else(|| LogError::Invalid("nothing was recorded".into()))
 }
 
 /// [`record`] for many entries in three statements, whatever their
@@ -185,7 +209,7 @@ pub async fn record_batch(
         a.validate()?;
     }
     let n = i32::try_from(entries.len())
-        .map_err(|_| AuditError::Invalid("too many audit entries".into()))?;
+        .map_err(|_| LogError::Invalid("too many audit entries".into()))?;
 
     // Ids first, so revisions can reference their activity without relying
     // on the order of RETURNING.
@@ -327,7 +351,7 @@ fn push_filter(q: &mut QueryBuilder<Postgres>, f: &ActivityFilter) -> Result<()>
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
                     || prefix.is_empty()
                 {
-                    return Err(AuditError::Invalid(format!(
+                    return Err(LogError::Invalid(format!(
                         "action filter '{action}' is not a valid prefix"
                     )));
                 }
@@ -356,7 +380,7 @@ fn actor(row: &PgRow) -> Result<Actor> {
     let kind: String = row.try_get("actor_kind")?;
     Ok(Actor {
         kind: ActorKind::parse(&kind)
-            .ok_or_else(|| AuditError::Invalid(format!("stored actor kind '{kind}'")))?,
+            .ok_or_else(|| LogError::Invalid(format!("stored actor kind '{kind}'")))?,
         id: row.try_get::<Uuid, _>("actor_id")?,
         on_behalf_of: row.try_get("on_behalf_of")?,
     })

@@ -2,9 +2,10 @@
 //! inside the transaction that holds the lock of the item's published row,
 //! which is what serialises everybody who touches one item's draft.
 
+use crate::log::Result;
 use std::collections::HashMap;
 
-use contentera_audit::{Actor, ActorKind, Result, versions::DraftVersion};
+use contentera_audit::{Actor, ActorKind, versions::DraftVersion};
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use uuid::Uuid;

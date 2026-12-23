@@ -1,6 +1,6 @@
 use std::{str::FromStr, time::Duration};
 
-use contentera_core::{Error, Result};
+use contentera_core::{Error, Result, Trouble};
 use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -61,30 +61,9 @@ impl PoolSettings {
 }
 
 /// Whether `e` says the database cannot be reached or refuses new work right
-/// now (as opposed to a bad statement): a lost or refused connection, a pool
-/// that could not hand out a connection in time, a server that is shutting down
-/// or starting up, too many connections. Clients should retry such errors.
+/// now ([`Trouble::Unavailable`]). Clients should retry such errors.
 pub fn is_unavailable(e: &sqlx::Error) -> bool {
-    match e {
-        sqlx::Error::Io(_)
-        | sqlx::Error::Tls(_)
-        | sqlx::Error::PoolTimedOut
-        | sqlx::Error::PoolClosed
-        | sqlx::Error::WorkerCrashed => true,
-        sqlx::Error::Database(db) => db.code().is_some_and(|c| {
-            // 08 connection exception, 53300 too many connections,
-            // 57P01 admin shutdown, 57P02 crash shutdown, 57P03 cannot connect now
-            c.starts_with("08") || matches!(c.as_ref(), "53300" | "57P01" | "57P02" | "57P03")
-        }),
-        _ => false,
-    }
-}
-
-/// Whether `e` is a statement the server cancelled because it ran longer than
-/// the `statement_timeout` (SQLSTATE 57014). Retrying may succeed when the load
-/// is lower; the statement's transaction was rolled back.
-pub fn is_statement_timeout(e: &sqlx::Error) -> bool {
-    matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("57014"))
+    Trouble::from(e) == Trouble::Unavailable
 }
 
 /// Create a connection pool. Supports TCP URLs and unix sockets
