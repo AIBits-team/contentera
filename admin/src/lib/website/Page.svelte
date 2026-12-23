@@ -776,6 +776,7 @@
           {#if layout[r].grid.free}<Freeform
               free={layout[r].grid.free}
               gap={layout[r].grid.gap}
+              {editing}
               blocks={page.blocks.slice(cell.start, cell.start + cell.count)}
             >
               {#snippet part(k)}{@render element(cell, cell.start + k)}{/snippet}
