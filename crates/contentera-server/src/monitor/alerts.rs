@@ -4,7 +4,7 @@
 
 use std::collections::hash_map::{Entry, HashMap};
 
-use contentera_connect::monitoring::MonitoringPass;
+use contentera_connect::MonitoringPass;
 use contentera_query::QueryError;
 
 use super::series::{self, Bucket};

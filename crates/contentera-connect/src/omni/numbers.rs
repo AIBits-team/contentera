@@ -1,6 +1,7 @@
 //! The numbers that were read (ADR-034): per post, per channel and summed.
 
 use chrono::{DateTime, Utc};
+use contentera_connect_macros::served;
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
@@ -49,18 +50,21 @@ impl GroupBy {
 }
 
 /// Which sent deliveries a summary covers.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct SummaryFilter<'a> {
     pub from: DateTime<Utc>,
     pub to: DateTime<Utc>,
     pub channel_id: Option<Uuid>,
+    #[serde(borrow)]
     pub kind: Option<&'a str>,
+    #[serde(borrow)]
     pub source_collection: Option<&'a str>,
+    #[serde(borrow)]
     pub source_item: Option<&'a str>,
 }
 
 /// One group. A number that no delivery of the group has is `None`.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct SummaryRow {
     pub key: String,
     pub label: String,
@@ -111,7 +115,7 @@ const SUMS: &str = "count(DISTINCT d.post_id)::int8 AS posts, count(*)::int8 AS 
     sum(d.tracked_clicks)::int8 AS tracked_clicks, max(d.as_of) AS as_of";
 
 /// A delivery of one post with what is known about reading its numbers.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct MeasuredDelivery {
     pub id: Uuid,
     pub channel_id: Uuid,
@@ -129,7 +133,7 @@ pub struct MeasuredDelivery {
     pub last_error: Option<String>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct LatestNumber {
     pub delivery_id: Uuid,
     pub metric: String,
@@ -138,7 +142,7 @@ pub struct LatestNumber {
     pub captured_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct PastNumber {
     pub delivery_id: Uuid,
     pub metric: String,
@@ -147,7 +151,7 @@ pub struct PastNumber {
 }
 
 /// What is known about reading a channel's numbers.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct MeasuredChannel {
     pub name: String,
     pub kind: String,
@@ -159,7 +163,9 @@ pub struct MeasuredChannel {
     pub used: i64,
 }
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn measured_deliveries(&self, post: Uuid) -> Result<Vec<MeasuredDelivery>> {
         Ok(sqlx::query_as(
             "SELECT d.id, d.channel_id, c.name AS channel, c.kind, c.metrics_status, d.state, d.external_url, \
@@ -175,6 +181,7 @@ impl PostgresConnector {
         .await?)
     }
 
+    #[reads]
     pub async fn latest_numbers(&self, deliveries: &[Uuid]) -> Result<Vec<LatestNumber>> {
         Ok(sqlx::query_as(
             "SELECT delivery_id, metric, value, platform_metric, captured_at \
@@ -186,6 +193,7 @@ impl PostgresConnector {
     }
 
     /// Oldest first.
+    #[reads]
     pub async fn past_numbers(&self, deliveries: &[Uuid]) -> Result<Vec<PastNumber>> {
         Ok(sqlx::query_as(
             "SELECT delivery_id, metric, value, captured_at FROM ochna_omni_metric_snapshots \
@@ -196,6 +204,7 @@ impl PostgresConnector {
         .await?)
     }
 
+    #[reads]
     pub async fn measured_channel(&self, id: Uuid) -> Result<Option<MeasuredChannel>> {
         Ok(sqlx::query_as(
             "SELECT c.name, c.kind, c.metrics_status, c.metrics_error, c.metrics_monthly_reads AS cap, \
@@ -210,6 +219,7 @@ impl PostgresConnector {
     }
 
     /// A channel's followers during the last year, oldest first.
+    #[reads]
     pub async fn followers(&self, channel: Uuid) -> Result<Vec<(i64, DateTime<Utc>)>> {
         Ok(sqlx::query_as(
             "SELECT value, captured_at FROM ochna_omni_metric_snapshots \
@@ -222,6 +232,7 @@ impl PostgresConnector {
     }
 
     /// At most 500 groups: by time, or the ones with most reactions first.
+    #[reads]
     pub async fn summarize_deliveries(
         &self,
         filter: SummaryFilter<'_>,

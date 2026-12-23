@@ -66,7 +66,7 @@ async fn managed() -> (Env, Arc<Store>) {
     let store = Arc::new(Store::default());
     let vault = Vault::new(KEY, []).unwrap().with_channels(store.clone());
     env.omni = Omni::start(
-        contentera_connect::PostgresConnector::new(env.db.pool.clone()),
+        contentera_connect::Database::new(env.db.pool.clone()),
         vault,
         test_config(&env.tg, &env.fb),
     )

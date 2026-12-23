@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use contentera_connect::{
-    PostgresConnector,
+    Database,
     monitoring::{Covered, Measured},
 };
 use contentera_query::QueryError;
@@ -344,7 +344,7 @@ fn quantile(counts: &[f64], q: f64) -> Option<f64> {
 /// The last `secs` seconds in `buckets` equal parts, oldest first. `role`:
 /// only the nodes of that role.
 pub async fn load(
-    db: &PostgresConnector,
+    db: &Database,
     secs: i64,
     buckets: usize,
     role: Option<&str>,

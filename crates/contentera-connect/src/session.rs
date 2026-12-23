@@ -5,6 +5,7 @@
 //! of the [`Connector`](crate::Connector) contract: only the database that
 //! holds the change sets themselves offers one.
 
+use contentera_connect_macros::served;
 use std::collections::HashMap;
 
 use crate::idempotency::{self, Claim};
@@ -36,7 +37,7 @@ use crate::{
 const TRIAL: &str = "contentera_change_replan";
 
 /// Dropping it without [`commit`](Self::commit) rolls everything back.
-pub struct Session {
+pub struct OpenSession {
     main: PostgresConnector,
     tx: Transaction<'static, Postgres>,
     /// `None` without a flex database.
@@ -44,8 +45,8 @@ pub struct Session {
 }
 
 impl PostgresConnector {
-    pub async fn session(&self) -> Result<Session, QueryError> {
-        Ok(Session {
+    pub(crate) async fn open_session(&self) -> Result<OpenSession, QueryError> {
+        Ok(OpenSession {
             tx: self
                 .pool
                 .begin()
@@ -62,11 +63,10 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
-    /// The main transaction, for the parts of a change set that do not go
-    /// through Database Connect yet: permissions, settings and the
-    /// change set's own record.
-    pub fn conn(&mut self) -> &mut PgConnection {
+#[served(Session)]
+impl OpenSession {
+    /// The main transaction.
+    pub(crate) fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
     }
 
@@ -95,6 +95,7 @@ impl Session {
     /// Plan and apply one schema change; the other nodes hear of it when the
     /// session commits. This node learns it with
     /// [`refresh_if_stale`](SchemaService::refresh_if_stale) after that.
+    #[here]
     pub async fn change_schema(
         &mut self,
         service: &SchemaService,
@@ -352,7 +353,7 @@ impl Session {
                 actor: by.actor,
                 ip: by.ip,
                 collection: collection.to_string(),
-                action: actions::ITEM_CREATE,
+                action: actions::ITEM_CREATE.into(),
                 touched: Vec::new(),
                 change_set: by.change_set,
                 before: HashMap::new(),

@@ -1,6 +1,7 @@
 //! Reading the platforms' numbers (ADR-034): which channel is due, who reads
 //! it, and what came back.
 
+use contentera_connect_macros::served;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -8,10 +9,10 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::Result;
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 /// A channel with numbers to read.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct DueChannel {
     pub id: Uuid,
     pub kind: String,
@@ -26,7 +27,7 @@ pub struct DueChannel {
 }
 
 /// A delivery whose numbers are due.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct DueReading {
     pub delivery_id: Uuid,
     pub external_id: String,
@@ -36,7 +37,7 @@ pub struct DueReading {
 }
 
 /// One number that a platform reported.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Reading<'a> {
     pub metric: &'a str,
     pub value: i64,
@@ -45,7 +46,7 @@ pub struct Reading<'a> {
 }
 
 /// What decides whether a delivery may be read again now.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct ReadingState {
     pub channel_id: Uuid,
     pub kind: String,
@@ -56,6 +57,7 @@ pub struct ReadingState {
     pub last_at: Option<DateTime<Utc>>,
 }
 
+#[served(Database)]
 impl PostgresConnector {
     /// Plan the first reading, `first` after sending, of every delivery on a
     /// channel of `kinds` that was sent within `window` and has no plan yet.
@@ -106,7 +108,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Hold the next channel with numbers to read that nobody reads and that
     /// has nothing to publish. `account_kinds` also report on the account.
     pub async fn due_channel(

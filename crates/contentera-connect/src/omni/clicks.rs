@@ -2,14 +2,17 @@
 //! dropped after two days.
 
 use chrono::NaiveDate;
+use contentera_connect_macros::served;
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::Result;
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
+#[served(Database)]
 impl PostgresConnector {
     /// Where the link of a published delivery goes.
+    #[reads]
     pub async fn link_destination(&self, token: Uuid) -> Result<Option<String>> {
         Ok(sqlx::query_scalar(
             "SELECT l.destination FROM ochna_omni_links l JOIN ochna_omni_deliveries d ON d.id = l.delivery_id \
@@ -31,6 +34,7 @@ impl PostgresConnector {
     }
 
     /// Clicks in total, the ten best channels and posts, and the last 30 days.
+    #[reads]
     pub async fn click_report(&self) -> Result<Value> {
         Ok(sqlx::query_scalar(
             "WITH totals AS (
@@ -60,7 +64,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// The day clicks are counted for now (UTC, by the database's clock).
     pub async fn click_day(&mut self) -> Result<NaiveDate> {
         Ok(

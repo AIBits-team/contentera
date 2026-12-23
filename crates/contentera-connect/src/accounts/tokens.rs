@@ -1,6 +1,7 @@
 //! Tokens, stored as hashes only: the refresh tokens of signed-in users, and
 //! the long-lived tokens of users and agents.
 
+use contentera_connect_macros::served;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -11,10 +12,10 @@ use super::{
     Result, has_code,
     users::{SIGN_IN, SignInRow},
 };
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 /// Whose long-lived token it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TokenOf {
     User,
     Agent,
@@ -31,7 +32,7 @@ impl TokenOf {
 }
 
 /// A long-lived token as listed.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct TokenRow {
     pub id: Uuid,
     pub owner_id: Uuid,
@@ -49,16 +50,18 @@ fn columns(owner: &str) -> String {
     )
 }
 
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NewTokenRow<'a> {
     pub owner_id: Uuid,
     pub name: &'a str,
+    #[serde(with = "serde_bytes")]
     pub hash: &'a [u8],
     pub prefix: &'a str,
     pub expires_at: Option<DateTime<Utc>>,
 }
 
 /// The state of a long-lived token that someone presents.
-#[derive(Clone, FromRow)]
+#[derive(Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct TokenState {
     pub token_id: Uuid,
     pub token_hash: Vec<u8>,
@@ -73,7 +76,7 @@ pub(super) const TOKEN_STATE: &str = "t.id AS token_id, t.token_hash, \
      t.revoked_at IS NOT NULL AS revoked, COALESCE(t.expires_at <= now(), false) AS expired, \
      (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS touch";
 
-#[derive(Clone, FromRow)]
+#[derive(Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct UserTokenRow {
     #[sqlx(flatten)]
     pub token: TokenState,
@@ -83,7 +86,7 @@ pub struct UserTokenRow {
 
 /// A refresh token that someone presents. All tokens that followed from one
 /// login are a family: that login's session.
-#[derive(Clone, FromRow)]
+#[derive(Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct RefreshTokenRow {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -94,12 +97,16 @@ pub struct RefreshTokenRow {
     pub expired: bool,
 }
 
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NewRefreshToken<'a> {
     pub user_id: Uuid,
     pub family_id: Uuid,
+    #[serde(with = "serde_bytes")]
     pub hash: &'a [u8],
     pub ttl: Duration,
+    #[serde(borrow)]
     pub user_agent: Option<&'a str>,
+    #[serde(borrow)]
     pub ip: Option<&'a str>,
 }
 
@@ -133,8 +140,10 @@ async fn end_family(conn: &mut PgConnection, family: Uuid) -> Result<()> {
     Ok(())
 }
 
+#[served(Database)]
 impl PostgresConnector {
     /// Newest first.
+    #[reads]
     pub async fn tokens(&self, of: TokenOf, owner: Uuid) -> Result<Vec<TokenRow>> {
         let (table, by) = of.table();
         let sql = format!(
@@ -200,6 +209,7 @@ impl PostgresConnector {
     }
 
     /// A user's token with the user it acts for.
+    #[reads]
     pub async fn user_token(&self, hash: &[u8]) -> Result<Option<UserTokenRow>> {
         let sql = format!(
             "SELECT {TOKEN_STATE}, {SIGN_IN} FROM ochna_api_tokens t \
@@ -217,6 +227,7 @@ impl PostgresConnector {
     }
 
     /// The family of a refresh token, also when it is revoked.
+    #[reads]
     pub async fn refresh_token_family(&self, hash: &[u8]) -> Result<Option<Uuid>> {
         Ok(
             sqlx::query_scalar("SELECT family_id FROM ochna_refresh_tokens WHERE token_hash = $1")
@@ -240,7 +251,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Nobody else can use the token until the end of the session.
     pub async fn lock_refresh_token(&mut self, hash: &[u8]) -> Result<Option<RefreshTokenRow>> {
         Ok(sqlx::query_as(

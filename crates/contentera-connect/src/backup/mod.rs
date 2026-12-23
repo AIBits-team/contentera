@@ -45,7 +45,7 @@ const QUIET_WAIT: &str = "500ms";
 const QUIET_TRIES: u32 = 40;
 const QUIET_PAUSE: Duration = Duration::from_millis(1500);
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum BackupError {
     /// Something on this server has to be set up or installed first.
     #[error("{0}")]
@@ -154,7 +154,7 @@ pub struct PartInfo {
 }
 
 /// A database that a restore made.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Restored {
     pub part: Part,
     pub database: String,

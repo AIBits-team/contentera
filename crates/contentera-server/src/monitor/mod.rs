@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use contentera_connect::{PostgresConnector, monitoring::Sample};
+use contentera_connect::{Database, monitoring::Sample};
 use contentera_core::{Error, Result};
 use contentera_query::QueryError;
 use serde_json::{Map, Value, json};
@@ -248,8 +248,8 @@ fn status(st: &AppState) -> Value {
     if let Some(v) = st.budgets.valkey_connection() {
         s["valkey"] = json!(up(v.is_connected()));
     }
-    if let Some(f) = &st.flex {
-        s["flex"] = json!(up(f.store().is_available()));
+    if let Some(available) = st.schema.db().flex_available() {
+        s["flex"] = json!(up(available));
     }
     if st.monitoring.secret_manager {
         s["secrets"] = json!("up");
@@ -294,7 +294,7 @@ async fn cluster_pass(st: &AppState) -> std::result::Result<(), QueryError> {
 }
 
 /// Delete what is past its retention and merge old samples.
-async fn clean(db: &PostgresConnector, days: u32) -> std::result::Result<(), QueryError> {
+async fn clean(db: &Database, days: u32) -> std::result::Result<(), QueryError> {
     let Some(mut pass) = db.monitoring_pass().await? else {
         return Ok(());
     };

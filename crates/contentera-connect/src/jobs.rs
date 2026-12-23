@@ -1,6 +1,9 @@
 //! Stored long jobs (ADR-031): the table is the truth about which job runs
 //! where. What a job does is decided by the server.
 
+use std::borrow::Cow;
+
+use contentera_connect_macros::served;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -14,7 +17,7 @@ use crate::PostgresConnector;
 type Result<T> = std::result::Result<T, QueryError>;
 
 /// One stored job.
-#[derive(Debug, Clone, PartialEq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct JobRow {
     pub id: Uuid,
     pub capability: String,
@@ -36,7 +39,7 @@ pub struct JobRow {
 }
 
 /// A job to store.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct NewJobRow {
     pub id: Uuid,
     pub capability: String,
@@ -51,9 +54,9 @@ pub struct NewJobRow {
 }
 
 /// How an attempt ended.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct JobEnd {
-    pub status: &'static str,
+    pub status: Cow<'static, str>,
     pub message: String,
     pub result: Option<Value>,
     pub error: Option<Value>,
@@ -64,6 +67,7 @@ const COLUMNS: &str = "id, capability, title, input, author, owner_id, status, s
      result, error, failure, cancel_requested, attempts, max_attempts, created_at, updated_at, \
      expires_at";
 
+#[served(Database)]
 impl PostgresConnector {
     /// Store a job that no worker holds yet. Returns once it is committed.
     pub async fn add_job(&self, job: NewJobRow) -> Result<JobRow> {
@@ -87,6 +91,7 @@ impl PostgresConnector {
             .await?)
     }
 
+    #[reads]
     pub async fn job(&self, id: Uuid) -> Result<Option<JobRow>> {
         let sql = format!("SELECT {COLUMNS} FROM ochna_jobs WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))

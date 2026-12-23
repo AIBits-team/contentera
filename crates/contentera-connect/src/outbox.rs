@@ -1,6 +1,7 @@
 //! The outbox of change events (ADR-028). A trigger of the activity log fills
 //! it inside the writing transaction; whoever relays the events empties it.
 
+use contentera_connect_macros::served;
 use std::time::Duration;
 
 use contentera_query::QueryError;
@@ -12,7 +13,7 @@ use crate::PostgresConnector;
 type Result<T> = std::result::Result<T, QueryError>;
 
 /// An event that waits to be published.
-#[derive(Debug, Clone, PartialEq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct WaitingEvent {
     pub id: i64,
     pub subject: String,
@@ -21,11 +22,13 @@ pub struct WaitingEvent {
 
 /// The oldest waiting events. They keep waiting unless [`Self::published`] is
 /// called.
-pub struct EventBatch {
+pub(crate) struct OpenBatch {
     pub events: Vec<WaitingEvent>,
+    ids: Vec<i64>,
     tx: Transaction<'static, Postgres>,
 }
 
+#[served(Database)]
 impl PostgresConnector {
     /// Start to fill the outbox. It stays on until an operator turns it off
     /// (`UPDATE ochna_event_settings SET enabled = false`).
@@ -37,7 +40,7 @@ impl PostgresConnector {
     }
 
     /// Up to `limit` events, oldest first.
-    pub async fn waiting_events(&self, limit: i64) -> Result<EventBatch> {
+    pub(crate) async fn open_waiting_events(&self, limit: i64) -> Result<OpenBatch> {
         let mut tx = self.pool.begin().await?;
         // `FOR UPDATE` without `SKIP LOCKED`: a pass that overlaps with the
         // previous leader's waits instead of overtaking its rows.
@@ -48,7 +51,8 @@ impl PostgresConnector {
         .bind(limit)
         .fetch_all(&mut *tx)
         .await?;
-        Ok(EventBatch { events, tx })
+        let ids = events.iter().map(|e: &WaitingEvent| e.id).collect();
+        Ok(OpenBatch { events, ids, tx })
     }
 
     /// Drop events that nobody published for this long.
@@ -63,12 +67,11 @@ impl PostgresConnector {
     }
 }
 
-impl EventBatch {
+impl OpenBatch {
     /// Take the events out of the outbox.
     pub async fn published(mut self) -> Result<()> {
-        let ids: Vec<i64> = self.events.iter().map(|e| e.id).collect();
         sqlx::query("DELETE FROM ochna_event_outbox WHERE id = ANY($1)")
-            .bind(ids)
+            .bind(self.ids)
             .execute(&mut *self.tx)
             .await?;
         self.tx.commit().await?;

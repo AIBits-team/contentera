@@ -9,8 +9,8 @@ use contentera_audit::{
 };
 use contentera_connect::LogError;
 use contentera_connect::{
-    Duty, PostgresConnector,
-    log::{ActivityLog, STEPS, latest_data, migrate, record, record_batch},
+    ActivityLog, Database, Duty,
+    log::{STEPS, latest_data, migrate, record, record_batch},
 };
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
@@ -447,7 +447,7 @@ async fn the_outbox_follows_committed_item_revisions_only_while_enabled() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn waiting_events_stay_until_they_are_published() {
     let db = Db::new().await;
-    let connector = PostgresConnector::new(db.pool.clone());
+    let connector = Database::new(db.pool.clone());
     connector.collect_events().await.unwrap();
     sqlx::query(
         "INSERT INTO ochna_event_outbox (subject, payload) \
@@ -476,7 +476,7 @@ async fn waiting_events_stay_until_they_are_published() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_copy_leads_at_a_time() {
     let db = Db::new().await;
-    let connector = PostgresConnector::new(db.pool.clone());
+    let connector = Database::new(db.pool.clone());
     let mut lead = connector.try_lead(Duty::Scheduler).await.unwrap().unwrap();
     assert!(lead.still_held().await);
     assert!(connector.try_lead(Duty::Scheduler).await.unwrap().is_none());

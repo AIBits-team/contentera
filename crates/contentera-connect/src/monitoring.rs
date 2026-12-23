@@ -2,6 +2,9 @@
 //! (ADR-033). What a number means and when an alert fires is decided by the
 //! server.
 
+use std::borrow::Cow;
+
+use contentera_connect_macros::served;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -11,7 +14,7 @@ use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow, PgConnection, PgExecutor, Postgres, QueryBuilder, Transaction};
 use uuid::Uuid;
 
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 type Result<T> = std::result::Result<T, QueryError>;
 
@@ -19,7 +22,7 @@ type Result<T> = std::result::Result<T, QueryError>;
 const PASS_LOCK_KEY: i64 = 0x6f63_686e_616d_6f6e;
 
 /// What one node measured since its previous sample.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Sample {
     pub node_id: String,
     pub role: String,
@@ -30,14 +33,14 @@ pub struct Sample {
 }
 
 /// The connections this process has open.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Connections {
     pub open: u32,
     pub used: u32,
     pub max: u32,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct NodeRow {
     pub node_id: String,
     pub role: String,
@@ -48,7 +51,7 @@ pub struct NodeRow {
 
 /// The seconds a node measured in one of the equal parts of a period. Part 0
 /// is the latest.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Covered {
     pub back: i32,
     pub node_id: String,
@@ -56,7 +59,7 @@ pub struct Covered {
 }
 
 /// One number of a node in one of the equal parts of a period.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Measured {
     pub back: i32,
     pub node_id: String,
@@ -64,7 +67,7 @@ pub struct Measured {
     pub n: f64,
 }
 
-#[derive(Debug, Clone, Copy, FromRow)]
+#[derive(Debug, Clone, Copy, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct DatabaseLoad {
     pub size_bytes: i64,
     pub connections: i64,
@@ -73,24 +76,24 @@ pub struct DatabaseLoad {
     pub jobs: i64,
 }
 
-#[derive(Debug, Clone, Copy, FromRow)]
+#[derive(Debug, Clone, Copy, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct PublishingLoad {
     pub sent: i64,
     pub failed: i64,
     pub waiting: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LogLine {
     pub at: DateTime<Utc>,
-    pub level: &'static str,
+    pub level: Cow<'static, str>,
     pub target: String,
     pub message: String,
     pub trace_id: Option<String>,
     pub fields: Value,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct LogRow {
     pub id: i64,
     pub at: DateTime<Utc>,
@@ -104,7 +107,7 @@ pub struct LogRow {
 }
 
 /// Which log lines to read.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LogFilter {
     pub levels: Vec<String>,
     /// Text in the message, the source, the trace id or a field.
@@ -116,14 +119,14 @@ pub struct LogFilter {
 }
 
 /// Log lines of one level in one of the equal parts of a period.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct LogCount {
     pub part: i32,
     pub level: String,
     pub lines: i64,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct AlertRow {
     pub id: Uuid,
     pub metric: String,
@@ -137,7 +140,7 @@ pub struct AlertRow {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct NewAlertRow {
     pub metric: String,
     pub op: String,
@@ -147,7 +150,7 @@ pub struct NewAlertRow {
 }
 
 /// What to change; `None` leaves a value as it is.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AlertChange {
     pub op: Option<String>,
     pub threshold: Option<f64>,
@@ -156,7 +159,7 @@ pub struct AlertChange {
 }
 
 /// One time a rule fired.
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct AlertEventRow {
     pub id: i64,
     pub alert_id: Uuid,
@@ -170,7 +173,7 @@ pub struct AlertEventRow {
 }
 
 /// How often agents used a capability.
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct CapabilityUse {
     pub name: String,
     pub calls: i64,
@@ -179,7 +182,7 @@ pub struct CapabilityUse {
     pub p95_ms: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct AgentActivity {
     pub id: Uuid,
     pub name: String,
@@ -289,6 +292,7 @@ impl LogFilter {
     }
 }
 
+#[served(Database)]
 impl PostgresConnector {
     pub fn connections(&self) -> Connections {
         let open = self.pool.size();
@@ -306,7 +310,7 @@ impl PostgresConnector {
 
     pub async fn add_log_lines(&self, node_id: &str, role: &str, lines: &[LogLine]) -> Result<()> {
         let at: Vec<_> = lines.iter().map(|l| l.at).collect();
-        let level: Vec<_> = lines.iter().map(|l| l.level).collect();
+        let level: Vec<_> = lines.iter().map(|l| &*l.level).collect();
         let target: Vec<_> = lines.iter().map(|l| l.target.as_str()).collect();
         let message: Vec<_> = lines.iter().map(|l| l.message.as_str()).collect();
         let trace: Vec<_> = lines.iter().map(|l| l.trace_id.as_deref()).collect();
@@ -332,17 +336,18 @@ impl PostgresConnector {
 
     /// Begin the pass over the whole cluster. `None` while another copy
     /// makes it.
-    pub async fn monitoring_pass(&self) -> Result<Option<MonitoringPass>> {
+    pub(crate) async fn open_monitoring_pass(&self) -> Result<Option<OpenPass>> {
         let mut tx = self.pool.begin().await?;
         let mine: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
             .bind(PASS_LOCK_KEY)
             .fetch_one(&mut *tx)
             .await?;
-        Ok(mine.then_some(MonitoringPass { tx }))
+        Ok(mine.then_some(OpenPass { tx }))
     }
 
     /// The last sample of every node but `cluster` that sent one within
     /// `lost_after`. A node lives when it sent one within `alive_for`.
+    #[reads]
     pub async fn nodes(
         &self,
         cluster: &str,
@@ -365,6 +370,7 @@ impl PostgresConnector {
 
     /// What was measured in the last `secs` seconds, in `parts` equal parts.
     /// `role`: only by the nodes of that role.
+    #[reads]
     pub async fn measured(
         &self,
         secs: i64,
@@ -375,6 +381,7 @@ impl PostgresConnector {
     }
 
     /// How many connections the database accepts.
+    #[reads]
     pub async fn max_connections(&self) -> Result<i32> {
         Ok(
             sqlx::query_scalar("SELECT current_setting('max_connections')::int")
@@ -385,6 +392,7 @@ impl PostgresConnector {
 
     /// The capabilities and the agents with the most calls in the last 24
     /// hours. Only the newest `calls_read` calls are looked at.
+    #[reads]
     pub async fn agent_activity(
         &self,
         calls_read: i64,
@@ -419,6 +427,7 @@ impl PostgresConnector {
     }
 
     /// Up to `limit` lines, newest first, older than the line `before`.
+    #[reads]
     pub async fn log_lines(
         &self,
         filter: &LogFilter,
@@ -442,6 +451,7 @@ impl PostgresConnector {
 
     /// The lines per level in each of `parts` equal parts of the filter's
     /// period. Part 0 is the oldest.
+    #[reads]
     pub async fn count_log_lines(&self, filter: &LogFilter, parts: i32) -> Result<Vec<LogCount>> {
         let step = (filter.until - filter.since).num_milliseconds() as f64 / 1000.0;
         let mut count = QueryBuilder::new("SELECT least(floor(extract(epoch FROM at - ");
@@ -456,11 +466,13 @@ impl PostgresConnector {
         Ok(count.build_query_as().fetch_all(&self.pool).await?)
     }
 
+    #[reads]
     pub async fn alerts(&self) -> Result<Vec<AlertRow>> {
         alerts(&self.pool).await
     }
 
     /// Open events first, then the latest closed ones.
+    #[reads]
     pub async fn alert_events(&self, limit: i64) -> Result<Vec<AlertEventRow>> {
         Ok(sqlx::query_as(
             "SELECT e.id, e.alert_id, a.metric, a.op, a.threshold, a.window_minutes, \
@@ -474,7 +486,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     pub async fn count_alerts(&mut self) -> Result<i64> {
         Ok(
             sqlx::query_scalar("SELECT count(*) FROM ochna_monitor_alerts")
@@ -538,11 +551,12 @@ impl Session {
 
 /// The pass over the whole cluster, which one copy makes at a time. Nothing
 /// of it is kept without [`Self::commit`].
-pub struct MonitoringPass {
+pub struct OpenPass {
     tx: Transaction<'static, Postgres>,
 }
 
-impl MonitoringPass {
+#[served(MonitoringPass)]
+impl OpenPass {
     /// Seconds since the last sample of `node_id`, if there was one today.
     pub async fn last_sample(&mut self, node_id: &str) -> Result<Option<f64>> {
         Ok(sqlx::query_scalar(

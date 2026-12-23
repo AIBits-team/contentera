@@ -1,6 +1,7 @@
 //! What administrators configure at run time: settings and stored GraphQL
 //! queries (ADR-030). Which values are allowed is decided by the server.
 
+use contentera_connect_macros::served;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
@@ -10,12 +11,12 @@ use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 type Result<T> = std::result::Result<T, QueryError>;
 
 /// A GraphQL query that clients run by its name or by the hash of its text.
-#[derive(Debug, Clone, PartialEq, Serialize, FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, FromRow, serde::Deserialize)]
 pub struct PersistedQuery {
     pub id: Uuid,
     pub name: String,
@@ -43,8 +44,10 @@ async fn find(conn: &mut PgConnection, key: &str, lock: bool) -> Result<Option<P
         .await?)
 }
 
+#[served(Database)]
 impl PostgresConnector {
     /// The stored settings; a key without a value of its own is absent.
+    #[reads]
     pub async fn settings(&self) -> Result<BTreeMap<String, Value>> {
         let rows: Vec<(String, Value)> = sqlx::query_as("SELECT key, value FROM ochna_settings")
             .fetch_all(&self.pool)
@@ -53,6 +56,7 @@ impl PostgresConnector {
     }
 
     /// By name.
+    #[reads]
     pub async fn persisted_queries(&self) -> Result<Vec<PersistedQuery>> {
         let sql = format!("SELECT {COLUMNS} FROM ochna_graphql_persisted_queries ORDER BY name");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -61,12 +65,14 @@ impl PostgresConnector {
     }
 
     /// `key` is a name, or a sha256 in any case.
+    #[reads]
     pub async fn persisted_query(&self, key: &str) -> Result<Option<PersistedQuery>> {
         find(&mut *self.pool.acquire().await?, key, false).await
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Store a value, or with `None` go back to the default. Returns the
     /// value that was stored before.
     pub async fn set_setting(

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use contentera_audit::ActivityRecord;
 use contentera_connect::{
-    ActivityLog, PostgresConnector, Session,
+    ActivityLog, Database, Session,
     omni::{
         ChannelSecretRow, ChannelWrite, NewChannelRow, NewDeliveryRow, NewPostRow, PostChange,
         Requeue, TrackedLink,
@@ -60,7 +60,7 @@ pub(crate) const DELIVERIES_COLLECTION: &str = "ochna_omni_deliveries";
 /// one. Holds no HTTP-server types.
 #[derive(Clone)]
 pub struct Omni {
-    pub(crate) db: PostgresConnector,
+    pub(crate) db: Database,
     pub(crate) vault: Arc<Vault>,
     pub(crate) cfg: Arc<OmniConfig>,
     pub(crate) adapters: Adapters,
@@ -94,7 +94,7 @@ fn platform_error(e: ChannelError) -> OmniError {
 
 impl Omni {
     /// Migrate and build the engine on `db`.
-    pub async fn start(db: PostgresConnector, vault: Vault, cfg: OmniConfig) -> Result<Omni> {
+    pub async fn start(db: Database, vault: Vault, cfg: OmniConfig) -> Result<Omni> {
         db.migrate_omni()
             .await
             .map_err(|e| OmniError::Internal(e.to_string()))?;
@@ -147,7 +147,7 @@ impl Omni {
         &self.audit
     }
 
-    pub fn db(&self) -> &PostgresConnector {
+    pub fn db(&self) -> &Database {
         &self.db
     }
 

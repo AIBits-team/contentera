@@ -1,10 +1,10 @@
 //! Accounts, as stored: users, agents, their tokens, and what their roles permit. What the values
 //! mean and which are allowed is decided by `contentera-auth`.
 
-mod agents;
-mod roles;
-mod tokens;
-mod users;
+pub(crate) mod agents;
+pub(crate) mod roles;
+pub(crate) mod tokens;
+pub(crate) mod users;
 
 use contentera_query::QueryError;
 use sqlx::PgPool;

@@ -1,15 +1,16 @@
 //! Posts and their deliveries, one per channel.
 
 use chrono::{DateTime, Duration, Utc};
+use contentera_connect_macros::served;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
 
 use super::Result;
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct PostRecord {
     pub id: Uuid,
     pub title: Option<String>,
@@ -33,7 +34,7 @@ const POST: &str = "id, title, body, link, media, channel_ids, publish_at, \
     source_collection, source_item, status, decision_note, approved_by, approved_at, \
     created_by, created_at, updated_at";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct NewPostRow {
     pub id: Uuid,
     pub title: Option<String>,
@@ -48,7 +49,7 @@ pub struct NewPostRow {
 }
 
 /// All that can be edited of a post.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PostChange {
     pub title: Option<String>,
     pub body: String,
@@ -58,14 +59,14 @@ pub struct PostChange {
     pub publish_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
 pub struct PostFilter {
     pub status: Option<String>,
     pub source_collection: Option<String>,
     pub source_item: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct DeliveryRecord {
     pub id: Uuid,
     pub post_id: Uuid,
@@ -93,7 +94,7 @@ const DELIVERY: &str = "id, post_id, channel_id, state, attempt, failures, max_a
     next_attempt_at, deadline, idempotency_key, ambiguous, external_id, external_url, sent_at, \
     unpublished_at, last_error_class, last_error, last_error_at, created_at, updated_at";
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, serde::Deserialize)]
 pub struct AttemptRecord {
     pub id: i64,
     pub attempt: i32,
@@ -106,7 +107,7 @@ pub struct AttemptRecord {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
 pub struct DeliveryFilter {
     pub post_id: Option<Uuid>,
     pub channel_id: Option<Uuid>,
@@ -114,7 +115,7 @@ pub struct DeliveryFilter {
 }
 
 /// A delivery to queue.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct NewDeliveryRow {
     pub id: Uuid,
     pub post_id: Uuid,
@@ -130,7 +131,7 @@ pub struct NewDeliveryRow {
 }
 
 /// A link that is counted, and where it leads.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TrackedLink {
     pub token: Uuid,
     pub public_url: String,
@@ -138,14 +139,16 @@ pub struct TrackedLink {
 }
 
 /// How to queue a failed delivery again.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Requeue {
     pub more_attempts: i32,
     pub max_age: Duration,
     pub idempotency_key: String,
 }
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn post(&self, id: Uuid) -> Result<Option<PostRecord>> {
         let sql = format!("SELECT {POST} FROM ochna_omni_posts WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -155,6 +158,7 @@ impl PostgresConnector {
     }
 
     /// Newest first.
+    #[reads]
     pub async fn posts(
         &self,
         filter: &PostFilter,
@@ -177,6 +181,7 @@ impl PostgresConnector {
     }
 
     /// The deliveries of one post, oldest first.
+    #[reads]
     pub async fn post_deliveries(&self, post: Uuid) -> Result<Vec<DeliveryRecord>> {
         let sql = format!(
             "SELECT {DELIVERY} FROM ochna_omni_deliveries WHERE post_id = $1 ORDER BY created_at, id"
@@ -188,6 +193,7 @@ impl PostgresConnector {
     }
 
     /// Newest first.
+    #[reads]
     pub async fn deliveries(
         &self,
         filter: &DeliveryFilter,
@@ -209,6 +215,7 @@ impl PostgresConnector {
             .await?)
     }
 
+    #[reads]
     pub async fn delivery(&self, id: Uuid) -> Result<Option<DeliveryRecord>> {
         let sql = format!("SELECT {DELIVERY} FROM ochna_omni_deliveries WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -218,6 +225,7 @@ impl PostgresConnector {
     }
 
     /// The attempts of one delivery, in order.
+    #[reads]
     pub async fn delivery_attempts(&self, delivery: Uuid) -> Result<Vec<AttemptRecord>> {
         Ok(sqlx::query_as(
             "SELECT id, attempt, node, started_at, finished_at, outcome, http_status, error_class, message \
@@ -229,6 +237,7 @@ impl PostgresConnector {
     }
 
     /// How many deliveries are in each state.
+    #[reads]
     pub async fn count_deliveries(&self) -> Result<Vec<(String, i64)>> {
         Ok(
             sqlx::query_as("SELECT state, count(*) FROM ochna_omni_deliveries GROUP BY state")
@@ -238,7 +247,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// It waits for approval.
     pub async fn add_post(&mut self, new: &NewPostRow) -> Result<PostRecord> {
         let sql = format!(

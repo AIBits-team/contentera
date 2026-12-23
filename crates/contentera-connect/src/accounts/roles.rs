@@ -1,17 +1,18 @@
 //! Roles and permissions.
 
 use chrono::{DateTime, Utc};
+use contentera_connect_macros::served;
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow};
 use uuid::Uuid;
 
 use super::{Result, has_code};
-use crate::{PostgresConnector, Session, signals::Signals};
+use crate::{PostgresConnector, session::OpenSession};
 
 /// Where a trigger announces every change of the permissions.
-const CHANGED: &str = "ochna_auth";
+pub(crate) const CHANGED: &str = "ochna_auth";
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct RoleRow {
     pub id: Uuid,
     pub name: String,
@@ -27,7 +28,7 @@ pub struct RoleRow {
 const ROLE: &str = "id, name, description, admin_access, app_access, is_system, \
      approve_change_sets, created_at, updated_at";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NewRoleRow<'a> {
     /// `None` for a new one.
     pub id: Option<Uuid>,
@@ -39,17 +40,20 @@ pub struct NewRoleRow<'a> {
 }
 
 /// `None` keeps what is stored.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct RoleChange<'a> {
+    #[serde(borrow)]
     pub name: Option<&'a str>,
+    #[serde(borrow)]
     pub description: Option<&'a str>,
     pub admin_access: Option<bool>,
     pub app_access: Option<bool>,
+    #[serde(borrow)]
     pub approve_change_sets: Option<&'a str>,
 }
 
 /// What became of a role that should be deleted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RoleDrop {
     Deleted,
     Missing,
@@ -57,7 +61,7 @@ pub enum RoleDrop {
     InUse,
 }
 
-#[derive(Debug, Clone, PartialEq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct PermissionRow {
     pub id: Uuid,
     /// `None`: everyone who is not signed in.
@@ -79,7 +83,9 @@ fn permissions_of() -> String {
     )
 }
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn role(&self, id: Uuid) -> Result<Option<RoleRow>> {
         let sql = format!("SELECT {ROLE} FROM ochna_roles WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -89,6 +95,7 @@ impl PostgresConnector {
     }
 
     /// By name.
+    #[reads]
     pub async fn roles(&self) -> Result<Vec<RoleRow>> {
         let sql = format!("SELECT {ROLE} FROM ochna_roles ORDER BY lower(name)");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -97,6 +104,7 @@ impl PostgresConnector {
     }
 
     /// Those of every role.
+    #[reads]
     pub async fn all_permissions(&self) -> Result<Vec<PermissionRow>> {
         let sql = format!("SELECT {PERMISSION} FROM ochna_permissions");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -104,20 +112,17 @@ impl PostgresConnector {
             .await?)
     }
 
+    #[reads]
     pub async fn permissions(&self, role: Option<Uuid>) -> Result<Vec<PermissionRow>> {
         Ok(sqlx::query_as(AssertSqlSafe(permissions_of()))
             .bind(role)
             .fetch_all(&self.pool)
             .await?)
     }
-
-    /// Hears every change of the permissions, whoever made it.
-    pub async fn permission_signals(&self) -> Result<Signals> {
-        self.signals(CHANGED).await
-    }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// `None` when the name (or the id) is taken.
     pub async fn add_role(&mut self, new: NewRoleRow<'_>) -> Result<Option<RoleRow>> {
         let sql = format!(

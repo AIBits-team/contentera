@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 use chrono::{DateTime, Utc};
 use contentera_connect::{
-    PostgresConnector,
+    Database,
     monitoring::{AlertEventRow, NodeRow},
 };
 use contentera_query::QueryError;
@@ -41,10 +41,7 @@ impl From<NodeRow> for NodeState {
 }
 
 /// The nodes that run, and those that vanished within the last hour.
-pub async fn nodes(
-    db: &PostgresConnector,
-    interval: Duration,
-) -> Result<Vec<NodeState>, QueryError> {
+pub async fn nodes(db: &Database, interval: Duration) -> Result<Vec<NodeState>, QueryError> {
     // Two samples missed, and time to write them.
     let alive_for = interval * 2 + Duration::from_secs(30);
     Ok(db
@@ -69,7 +66,7 @@ pub struct Service {
 }
 
 pub async fn services(
-    db: &PostgresConnector,
+    db: &Database,
     nodes: &[NodeState],
     secs: i64,
 ) -> Result<Vec<Service>, QueryError> {

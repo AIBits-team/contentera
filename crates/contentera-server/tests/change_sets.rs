@@ -826,7 +826,7 @@ async fn rest_access_listing_redaction_and_reject() {
 /// A session sees its own schema changes; nobody else does before it commits.
 #[tokio::test]
 async fn a_session_keeps_its_schema_changes_to_itself_until_it_commits() {
-    use contentera_connect::PostgresConnector;
+    use contentera_connect::Database;
     use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef, FieldType};
     let env = Env::new().await;
     let svc = &env.node.service;
@@ -842,7 +842,7 @@ async fn a_session_keeps_its_schema_changes_to_itself_until_it_commits() {
     };
 
     // Rolled back: no trace.
-    let main = PostgresConnector::new(pool.clone());
+    let main = Database::new(pool.clone());
     let mut session = main.session().await.unwrap();
     let report = session.change_schema(svc, &change, opts).await.unwrap();
     assert!(report.applied);

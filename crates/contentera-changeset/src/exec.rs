@@ -354,8 +354,10 @@ impl Executor<'_> {
                     .await
                     .map_err(|e| OpFailure::new("invalid_plugin", e.to_string()))?;
                 let installation = self.change_set.unwrap_or_else(Uuid::new_v4);
+                let stored = serde_json::to_value(package)
+                    .map_err(|e| OpFailure::new("invalid_plugin", e.to_string()))?;
                 if !session
-                    .install_plugin(&package.name, installation, package)
+                    .install_plugin(&package.name, installation, &stored)
                     .await?
                 {
                     return Err(OpFailure::new("plugin_exists", "plugin already installed"));

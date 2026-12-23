@@ -360,7 +360,7 @@ impl Run<'_> {
             actor: by.actor,
             ip: by.ip.clone(),
             collection: self.def.name.clone(),
-            action,
+            action: action.into(),
             touched,
             change_set: by.change_set,
             before: HashMap::new(),

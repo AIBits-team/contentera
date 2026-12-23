@@ -1,14 +1,15 @@
 //! Users and how they sign in with a password.
 
 use chrono::{DateTime, Utc};
+use contentera_connect_macros::served;
 use sqlx::{AssertSqlSafe, FromRow, PgConnection};
 use uuid::Uuid;
 
 use super::{Result, has_code};
-use crate::{PostgresConnector, Session};
+use crate::{PostgresConnector, session::OpenSession};
 
 /// Never carries the password hash.
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct UserRow {
     pub id: Uuid,
     pub email: String,
@@ -25,7 +26,7 @@ const USER: &str = "id, email, first_name, last_name, status, role_id, created_a
      last_login_at";
 
 /// What signing in needs. Not `Debug`: it carries the password hash.
-#[derive(Clone, FromRow)]
+#[derive(Clone, FromRow, serde::Serialize, serde::Deserialize)]
 pub struct SignInRow {
     pub id: Uuid,
     pub email: String,
@@ -41,28 +42,37 @@ pub struct SignInRow {
 pub(super) const SIGN_IN: &str = "u.id, u.email, u.password_hash, u.status, u.role_id, \
      COALESCE(r.admin_access, false) AS admin, COALESCE(r.app_access, false) AS app";
 
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NewUserRow<'a> {
     pub email: &'a str,
+    #[serde(borrow)]
     pub password_hash: Option<&'a str>,
+    #[serde(borrow)]
     pub first_name: Option<&'a str>,
+    #[serde(borrow)]
     pub last_name: Option<&'a str>,
     pub status: &'a str,
     pub role_id: Option<Uuid>,
 }
 
 /// `None` keeps what is stored, `Some(None)` clears it.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct UserChange<'a> {
+    #[serde(borrow)]
     pub email: Option<&'a str>,
+    #[serde(borrow, with = "contentera_core::twice")]
     pub first_name: Option<Option<&'a str>>,
+    #[serde(borrow, with = "contentera_core::twice")]
     pub last_name: Option<Option<&'a str>>,
+    #[serde(with = "contentera_core::twice")]
     pub role_id: Option<Option<Uuid>>,
+    #[serde(borrow)]
     pub status: Option<&'a str>,
 }
 
 /// What became of a user that should be stored. After a refusal a session
 /// can only be rolled back (to a savepoint).
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum UserWrite {
     Stored(UserRow),
     /// There is no such user.
@@ -117,7 +127,9 @@ async fn has_users(conn: &mut PgConnection) -> Result<bool> {
     )
 }
 
+#[served(Database)]
 impl PostgresConnector {
+    #[reads]
     pub async fn user(&self, id: Uuid) -> Result<Option<UserRow>> {
         let sql = format!("SELECT {USER} FROM ochna_users WHERE id = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -127,6 +139,7 @@ impl PostgresConnector {
     }
 
     /// `email` is in lower case, as stored.
+    #[reads]
     pub async fn user_by_email(&self, email: &str) -> Result<Option<UserRow>> {
         let sql = format!("SELECT {USER} FROM ochna_users WHERE email = $1");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -136,6 +149,7 @@ impl PostgresConnector {
     }
 
     /// By email.
+    #[reads]
     pub async fn users(&self, limit: i64, offset: i64) -> Result<Vec<UserRow>> {
         let sql = format!("SELECT {USER} FROM ochna_users ORDER BY email LIMIT $1 OFFSET $2");
         Ok(sqlx::query_as(AssertSqlSafe(sql))
@@ -145,6 +159,7 @@ impl PostgresConnector {
             .await?)
     }
 
+    #[reads]
     pub async fn has_users(&self) -> Result<bool> {
         has_users(&mut *self.pool.acquire().await?).await
     }
@@ -153,11 +168,13 @@ impl PostgresConnector {
         add(&mut *self.pool.acquire().await?, new).await
     }
 
+    #[reads]
     pub async fn sign_in(&self, id: Uuid) -> Result<Option<SignInRow>> {
         sign_in(&mut *self.pool.acquire().await?, id).await
     }
 
     /// `email` is in lower case, as stored.
+    #[reads]
     pub async fn sign_in_by_email(&self, email: &str) -> Result<Option<SignInRow>> {
         let sql = format!(
             "SELECT {SIGN_IN} FROM ochna_users u LEFT JOIN ochna_roles r ON r.id = u.role_id \
@@ -193,7 +210,8 @@ impl PostgresConnector {
     }
 }
 
-impl Session {
+#[served(Session)]
+impl OpenSession {
     /// Nodes that create the first administrator take turns.
     pub async fn lock_first_user(&mut self) -> Result<()> {
         sqlx::query("SELECT pg_advisory_xact_lock($1)")

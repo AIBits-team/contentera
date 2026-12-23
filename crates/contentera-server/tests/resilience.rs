@@ -342,8 +342,11 @@ async fn a_node_starts_without_the_flex_database_and_flex_recovers_when_it_appea
         .post("/items/note", json!({"title": "after recovery"}))
         .await;
     assert_eq!(s, StatusCode::CREATED, "{b}");
-    let (_, ready) = Client::new(&node2).get("/ready").await;
-    assert_eq!(ready["flex"], "available");
+    let known = wait_until(Duration::from_secs(5), || async {
+        Client::new(&node2).get("/ready").await.1["flex"] == "available"
+    })
+    .await;
+    assert!(known.is_some());
 
     drop(node2);
     let _ = sqlx::query(AssertSqlSafe(format!(

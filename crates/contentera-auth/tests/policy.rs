@@ -8,7 +8,7 @@ use common::{PASSWORD, TestDb};
 use contentera_auth::{
     Accountability, Action, AuthError, NewRole, NewUser, PermissionInput, PolicyEngine,
 };
-use contentera_connect::PostgresConnector;
+use contentera_connect::Database;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -290,10 +290,7 @@ async fn other_nodes_reload_quickly_via_listen_notify() {
     let b_pool = db.pool(4).await;
     let engine_b = PolicyEngine::new();
     let _listener = engine_b
-        .start_listener(
-            &PostgresConnector::new(b_pool.clone()),
-            Duration::from_secs(3600),
-        ) // poll effectively off
+        .start_listener(&Database::new(b_pool.clone()), Duration::from_secs(3600)) // poll effectively off
         .await
         .unwrap();
 
@@ -368,10 +365,7 @@ async fn fallback_poll_recovers_without_notifications() {
     let pool = db.pool(4).await;
     let engine = PolicyEngine::new();
     let _l = engine
-        .start_listener(
-            &PostgresConnector::new(pool.clone()),
-            Duration::from_millis(100),
-        )
+        .start_listener(&Database::new(pool.clone()), Duration::from_millis(100))
         .await
         .unwrap();
     // disable the trigger so no NOTIFY is sent, then write directly
@@ -406,18 +400,12 @@ async fn reload_is_fail_closed_before_first_load_and_listener_stops_on_drop() {
     let pool = db.pool(2).await;
     let engine = PolicyEngine::new();
     assert!(!engine.is_allowed(&Accountability::anonymous(), "a", Action::Read));
-    engine
-        .reload(&PostgresConnector::new(pool.clone()))
-        .await
-        .unwrap();
+    engine.reload(&Database::new(pool.clone())).await.unwrap();
     assert!(engine.is_allowed(&Accountability::anonymous(), "a", Action::Read));
     assert_eq!(engine.snapshot().version, 1);
 
     let l = engine
-        .start_listener(
-            &PostgresConnector::new(pool.clone()),
-            Duration::from_secs(3600),
-        )
+        .start_listener(&Database::new(pool.clone()), Duration::from_secs(3600))
         .await
         .unwrap();
     drop(l);
