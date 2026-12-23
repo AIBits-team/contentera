@@ -21,6 +21,7 @@ mod abilities;
 pub mod accounts;
 pub mod activity;
 mod backend;
+pub mod backup;
 pub mod change_sets;
 mod config;
 mod drafts;
