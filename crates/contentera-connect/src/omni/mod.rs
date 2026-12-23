@@ -1,15 +1,20 @@
 //! What omnichannel publishing (ADR-014) stores: channels, posts and their
-//! deliveries. Who may approve, what fits a platform and when to try again is
+//! deliveries, clicks and the platforms' numbers. Who may approve, what fits a platform and when to try again is
 //! decided by `contentera-omni`.
 
 mod channels;
+mod clicks;
+mod numbers;
 mod posts;
 mod queue;
+mod readings;
 
 use contentera_query::QueryError;
-use sqlx::{PgConnection, PgPool};
 
 pub use channels::{ChannelRecord, ChannelSecretRow, ChannelTarget, ChannelWrite, NewChannelRow};
+pub use numbers::{
+    GroupBy, LatestNumber, MeasuredChannel, MeasuredDelivery, PastNumber, SummaryFilter, SummaryRow,
+};
 pub use posts::{
     AttemptRecord, DeliveryFilter, DeliveryRecord, NewDeliveryRow, NewPostRow, PostChange,
     PostFilter, PostRecord, Requeue, TrackedLink,
@@ -18,6 +23,7 @@ pub use queue::{
     AttemptEnd, Bucket, CountedFailure, DeliveryContent, DueDelivery, Lease, LostDelivery,
     StartedDelivery,
 };
+pub use readings::{DueChannel, DueReading, Reading, ReadingState};
 
 use crate::{
     PostgresConnector, Session, Signals,
@@ -64,12 +70,12 @@ pub const STEPS: &[Step] = &[
     },
 ];
 
-/// Apply all pending steps; returns the names applied by this call.
-pub async fn migrate(pool: &PgPool) -> contentera_core::Result<Vec<&'static str>> {
-    MIGRATIONS.run(pool).await
-}
-
 impl PostgresConnector {
+    /// Apply all pending steps; returns the names applied by this call.
+    pub async fn migrate_omni(&self) -> contentera_core::Result<Vec<&'static str>> {
+        MIGRATIONS.run(&self.pool).await
+    }
+
     /// Hears when there is something to deliver.
     pub async fn delivery_signals(&self) -> Result<Signals> {
         self.signals(WAKE).await
@@ -79,15 +85,10 @@ impl PostgresConnector {
 impl Session {
     /// Wake the workers once this session commits.
     pub async fn signal_deliveries(&mut self) -> Result<()> {
-        signal_on(self.conn()).await
+        sqlx::query("SELECT pg_notify($1, 'wake')")
+            .bind(WAKE)
+            .execute(self.conn())
+            .await?;
+        Ok(())
     }
-}
-
-/// Wake the workers once the transaction on `conn` commits.
-pub async fn signal_on(conn: &mut PgConnection) -> Result<()> {
-    sqlx::query("SELECT pg_notify($1, 'wake')")
-        .bind(WAKE)
-        .execute(conn)
-        .await?;
-    Ok(())
 }

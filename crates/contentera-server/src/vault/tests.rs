@@ -10,7 +10,10 @@ async fn migrate_and_reopen_channel() {
         .unwrap();
     let legacy = Legacy::new(&"ab".repeat(32), []).unwrap();
     let vault = Arc::new(Vault::load().await.unwrap());
-    contentera_connect::omni::migrate(&pool).await.unwrap();
+    contentera_connect::PostgresConnector::new(pool.clone())
+        .migrate_omni()
+        .await
+        .unwrap();
     let id = Uuid::new_v4();
     let marker = Uuid::new_v4().to_string();
     let value = json!({"token":marker});
@@ -28,9 +31,13 @@ async fn migrate_and_reopen_channel() {
     .unwrap();
     let managed = legacy.with_channels(vault.clone());
     for _ in 0..2 {
-        Omni::start(pool.clone(), managed.clone(), OmniConfig::default())
-            .await
-            .unwrap();
+        Omni::start(
+            contentera_connect::PostgresConnector::new(pool.clone()),
+            managed.clone(),
+            OmniConfig::default(),
+        )
+        .await
+        .unwrap();
         let reference: String =
             sqlx::query_scalar("SELECT credentials FROM ochna_omni_channels WHERE id=$1")
                 .bind(id)

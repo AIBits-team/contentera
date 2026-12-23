@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use common::*;
+use contentera_connect::PostgresConnector;
 use contentera_omni::{
     ChannelPatch, DeliveryFilter, NewPost, Omni, OmniError, Paging, PostFilter, Vault,
     testing::Fault,
@@ -200,7 +201,7 @@ async fn two_worker_nodes_never_take_the_same_delivery() {
     // A second node: its own pool and engine on the same database.
     let pool2 = env.db.pool().await;
     let omni2 = Omni::start(
-        pool2,
+        PostgresConnector::new(pool2),
         Vault::new(KEY, []).unwrap(),
         env.omni.config().clone(),
     )
@@ -240,7 +241,7 @@ async fn claiming_is_exclusive_even_for_one_delivery() {
         .await;
     let pool2 = env.db.pool().await;
     let omni2 = Omni::start(
-        pool2,
+        PostgresConnector::new(pool2),
         Vault::new(KEY, []).unwrap(),
         env.omni.config().clone(),
     )
@@ -1059,7 +1060,7 @@ async fn credentials_survive_a_key_rotation() {
     let new_key = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
     // restart with the new key and the old one as previous: rows are re-sealed
     let omni2 = Omni::start(
-        env.db.pool.clone(),
+        PostgresConnector::new(env.db.pool.clone()),
         Vault::new(new_key, [old_key]).unwrap(),
         env.omni.config().clone(),
     )
@@ -1079,7 +1080,7 @@ async fn credentials_survive_a_key_rotation() {
     assert_eq!(state_of(&env, post, env.ms_ch).await, "sent");
     // an engine with a key that cannot open the rows cannot publish, and the delivery waits
     let omni3 = Omni::start(
-        env.db.pool.clone(),
+        PostgresConnector::new(env.db.pool.clone()),
         Vault::new(
             "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
             [],
