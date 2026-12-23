@@ -26,7 +26,7 @@
 
 {#key key + JSON.stringify(o)}
   <aside
-    class={'promo' + (editLink ? '' : (o.hide ?? []).map((d) => ' no-' + d.toLowerCase()).join(''))}
+    class={'promo site:relative site:flex site:flex-wrap site:items-center site:justify-center site:gap-x-5 site:gap-y-1.5 site:min-h-15 site:py-2 site:pr-13 site:pl-4 site:text-center site:leading-[1.4] site:[&:is([hidden],[data-closed])]:hidden site:[&_.actions]:m-0 site:[&_.actions_:is(a,button)]:min-h-11 site:[&_.actions_:is(a,button)]:px-4.5 site:[&_.actions_:is(a,button)]:py-1.5 site:[&_.actions_:is(a,button)]:text-[0.94em]/[1.2]' + (editLink ? '' : (o.hide ?? []).map((d) => ' no-' + d.toLowerCase()).join(''))}
     class:stick={o.stick}
     aria-label={block.heading}
     data-banner
@@ -37,90 +37,21 @@
     hidden={!editLink && state !== 'on'}
     use:run
   >
-    <div class="message">
-      <strong>{block.heading}</strong>
+    <div class="site:flex site:flex-wrap site:justify-center site:items-baseline site:gap-x-3 site:gap-y-0.5 site:min-w-0">
+      <strong class="site:m-0 site:font-body site:font-[700] site:text-[1em]/[1.4]">{block.heading}</strong>
       {#if block.text}<span>{block.text}</span>{/if}
-      {#if o.countdown && o.until}<span class="clock" data-clock role="timer">{remaining(o.until, now)}</span>{/if}
+      {#if o.countdown && o.until}<span class="site:font-[700] site:tabular-nums" data-clock role="timer">{remaining(o.until, now)}</span>{/if}
     </div>
     <Buttons {block} {page} {href} {follow} {editLink} />
-    {#if o.dismiss}<button class="close" data-close aria-label="Close message" hidden={!editLink}>
+    {#if o.dismiss}<button class="site:absolute site:right-1.5 site:top-1/2 site:-translate-y-1/2 site:grid site:place-items-center site:size-11 site:p-0 site:border-0 site:bg-transparent site:text-inherit site:cursor-pointer site:[&[hidden]]:hidden" data-close aria-label="Close message" hidden={!editLink}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
           <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>
       </button>{/if}
   </aside>
-  {#if editLink && (state !== 'on' || o.hide?.length)}<p class="note">
+  {#if editLink && (state !== 'on' || o.hide?.length)}<p class="site:m-0 site:px-3 site:py-1.5 site:font-[system-ui] site:text-[13px]/[1.4] site:text-center site:bg-(--selected) site:text-(--link)">
       {#if state === 'waiting'}Visitors see this from {date(o.from!)}.{/if}
       {#if state === 'over'}Ended {date(o.until!)}. Visitors no longer see this.{/if}
       {#if o.hide?.length}Hidden on {o.hide.join(' and ').toLowerCase()}.{/if}
     </p>{/if}
 {/key}
-
-<style>
-  .promo {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 6px 20px;
-    position: relative;
-    padding: 8px 52px 8px 16px;
-    min-height: 60px;
-    text-align: center;
-    line-height: 1.4;
-  }
-  .promo[hidden],
-  .promo:global([data-closed]) {
-    display: none;
-  }
-  .message {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: baseline;
-    gap: 2px 12px;
-    min-width: 0;
-  }
-  strong {
-    font: 700 1em/1.4 var(--body);
-    margin: 0;
-  }
-  .clock {
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-  .promo :global(.actions) {
-    margin: 0;
-  }
-  .promo :global(.actions :is(a, button)) {
-    min-height: 44px;
-    padding: 6px 18px;
-    font-size: 0.94em;
-  }
-  .close {
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    translate: 0 -50%;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-  }
-  .close[hidden] {
-    display: none;
-  }
-  .note {
-    margin: 0;
-    padding: 6px 12px;
-    font: 13px/1.4 system-ui;
-    text-align: center;
-    background: var(--selected);
-    color: var(--link);
-  }
-</style>

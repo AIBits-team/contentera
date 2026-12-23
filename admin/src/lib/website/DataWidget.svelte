@@ -6,6 +6,10 @@
   const o = $derived(block.settings ?? {}),
     kind = $derived(block.kind),
     limit = $derived(o.limit ?? 6);
+  const field = 'site:w-full site:min-w-0 site:p-2.5 site:border site:border-current site:rounded-theme site:bg-transparent site:text-inherit';
+  const press = 'site:px-4 site:py-2.5 site:border-0 site:rounded-theme site:bg-brand site:text-on-brand site:justify-self-start';
+  const words = 'site:whitespace-pre-wrap';
+  const row = 'site:grid site:gap-1.5';
   let offset = $state(0),
     search = $state(''),
     query = $state(''),
@@ -37,31 +41,31 @@
 </script>
 
 <h2>{block.heading}</h2>
-{#if block.text}<p>{block.text}</p>{/if}
+{#if block.text}<p class={words}>{block.text}</p>{/if}
 {#if forms.includes(kind)}
-  {#if !o.source}<p>
+  {#if !o.source}<p class={words}>
       {publicView ? 'This form is unavailable.' : 'Choose a response collection in Settings.'}
     </p>
   {:else}
-    <form onsubmit={submit}>
-      {#if kind === 'Contact' || kind === 'Registration'}<label>
-          Name<input required maxlength="120" autocomplete="name" name="name" />
+    <form class="site:grid site:gap-3.5" onsubmit={submit}>
+      {#if kind === 'Contact' || kind === 'Registration'}<label class={row}>
+          Name<input class={field} required maxlength="120" autocomplete="name" name="name" />
         </label>{/if}
-      <label>Email<input required type="email" maxlength="254" autocomplete="email" name="email" /></label>
-      {#if kind === 'Contact'}<label>
-          Message<textarea required maxlength="4000" name="message"></textarea>
+      <label class={row}>Email<input class={field} required type="email" maxlength="254" autocomplete="email" name="email" /></label>
+      {#if kind === 'Contact'}<label class={row}>
+          Message<textarea class={field} required maxlength="4000" name="message"></textarea>
         </label>{/if}
-      <label><input type="checkbox" required /> {o.consent || 'I agree to submit my information.'}</label>
-      <button disabled={busy}>
+      <label class="site:block"><input type="checkbox" required /> {o.consent || 'I agree to submit my information.'}</label>
+      <button class={press} disabled={busy}>
         {busy ? 'Sending…' : kind === 'Signup' ? 'Subscribe' : kind === 'Registration' ? 'Register' : 'Send'}
       </button>
-      <p role="status">{message}</p>
+      <p class={words} role="status">{message}</p>
     </form>
   {/if}
 {:else}
   {#if !['Article detail', 'Related posts'].includes(kind)}
     <form
-      class="search"
+      class="site:flex site:flex-wrap site:gap-3.5"
       onsubmit={(e) => {
         e.preventDefault();
         query = search.trim();
@@ -69,87 +73,35 @@
         offset = 0;
       }}
     >
-      <input aria-label="Search content" type="search" placeholder="Search…" bind:value={search} />
+      <input class={field + ' site:flex-[1_1_120px]'} aria-label="Search content" type="search" placeholder="Search…" bind:value={search} />
       {#if o.filterField}<input
+          class={field + ' site:flex-[1_1_120px]'}
           aria-label="Filter value"
           placeholder={o.filterField}
           bind:value={filter}
         />{/if}
-      <button>Search</button>
+      <button class={press}>Search</button>
     </form>
   {/if}
   {#await records(o, offset, query, category || o.match || '')}
-    <p>Loading…</p>
+    <p class={words}>Loading…</p>
   {:then result}
     {#each result.items as item, i (i)}
       {#if kind === 'Article detail'}<article>
           <h3>{item.title}</h3>
-          <p>{item.body}</p>
+          <p class={words}>{item.body}</p>
         </article>
-      {:else}<details>
-          <summary>{item.title} {item.category}</summary>
-          <p>{item.body}</p>
+      {:else}<details class="site:py-[15px] site:border-b site:border-[#80808055]">
+          <summary class="site:cursor-pointer site:font-[700]">{item.title} {item.category}</summary>
+          <p class={words}>{item.body}</p>
         </details>{/if}
-    {:else}<p>No matching content.</p>{/each}
+    {:else}<p class={words}>No matching content.</p>{/each}
     {#if offset || result.more}
-      <button disabled={!offset} onclick={() => (offset = Math.max(0, offset - limit))}>Previous</button>
-      <span>Page {Math.floor(offset / limit) + 1}</span>
-      <button disabled={!result.more} onclick={() => (offset += limit)}>Next</button>
+      <button class={press} disabled={!offset} onclick={() => (offset = Math.max(0, offset - limit))}>Previous</button>
+      <span class="site:mx-2.5">Page {Math.floor(offset / limit) + 1}</span>
+      <button class={press} disabled={!result.more} onclick={() => (offset += limit)}>Next</button>
     {/if}
-  {:catch}<p>
+  {:catch}<p class={words}>
       {publicView ? 'Content unavailable.' : 'Check the field names and public read permissions.'}
     </p>{/await}
 {/if}
-
-<style>
-  form {
-    display: grid;
-    gap: 14px;
-  }
-  label {
-    display: grid;
-    gap: 6px;
-  }
-  label:has([type='checkbox']) {
-    display: block;
-  }
-  .search {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .search input {
-    flex: 1 1 120px;
-  }
-  input:not([type='checkbox']),
-  textarea {
-    width: 100%;
-    min-width: 0;
-    background: transparent;
-    color: inherit;
-    border: 1px solid currentColor;
-    padding: 10px;
-    border-radius: var(--round);
-  }
-  button {
-    background: var(--brand);
-    color: var(--onbrand);
-    border: none;
-    border-radius: var(--round);
-    padding: 10px 16px;
-    justify-self: start;
-  }
-  details {
-    padding: 15px 0;
-    border-bottom: 1px solid #80808055;
-  }
-  summary {
-    cursor: pointer;
-    font-weight: bold;
-  }
-  p {
-    white-space: pre-wrap;
-  }
-  span {
-    margin: 0 10px;
-  }
-</style>

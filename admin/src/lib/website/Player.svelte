@@ -32,18 +32,28 @@
     );
   });
   const service = $derived(map ? 'OpenStreetMap' : block.kind);
+  const ratio = $derived(
+    {
+      '16:9': 'site:aspect-[16/9]',
+      '4:3': 'site:aspect-[4/3]',
+      '1:1': 'site:aspect-square',
+      '9:16': 'site:aspect-[9/16] site:max-w-[400px] site:mx-auto'
+    }[o.ratio ?? '16:9']
+  );
+  const cover = 'poster site:group site:absolute site:inset-0 site:block site:w-full site:h-full';
   const run = (node: HTMLElement) => (editing ? undefined : embed(node));
 </script>
 
 {#snippet poster()}
   {#if block.image}{#await picture(block.image) then img}<img
+        class="site:block site:w-full site:h-full site:object-cover"
         src={img.src}
         srcset={img.srcset}
         sizes={img.srcset && '(max-width:900px) 100vw, 900px'}
         loading={img.srcset ? 'lazy' : undefined}
         alt=""
       />{:catch}<span></span>{/await}{:else}<Art n={1} />{/if}
-  {#if map}<span class="show">Show map</span>{:else}<span class="play">
+  {#if map}<span class="site:absolute site:inset-0 site:m-auto site:w-max site:h-max site:px-6 site:py-3 site:rounded-[99px] site:bg-[#000000c7] site:text-[#fff] site:font-[600]">Show map</span>{:else}<span class="play site:absolute site:inset-0 site:m-auto site:grid site:place-items-center site:size-18 site:rounded-full site:bg-[#000000c7] site:text-[#fff] site:transition-[scale] site:duration-150 site:ease-[ease] site:motion-reduce:transition-none site:group-hover:scale-106">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="30" height="30">
         <path fill="currentColor" d="M8 5v14l11-7z" />
       </svg>
@@ -62,15 +72,15 @@
 {:else}
   {#key source.link + editing}
     <div
-      class={'player ratio-' + (o.ratio ?? '16:9').replace(':', '-')}
+      class={['player site:relative site:mt-6 site:rounded-theme site:overflow-hidden site:bg-[#000] site:[&_iframe]:absolute site:[&_iframe]:inset-0 site:[&_iframe]:block site:[&_iframe]:w-full site:[&_iframe]:h-full site:[&_iframe]:border-0', ratio]}
       data-embed
       {...source.data}
       data-title={block.heading}
       use:run
     >
-      {#if editing}<div class="poster">{@render poster()}</div>
+      {#if editing}<div class={cover}>{@render poster()}</div>
       {:else}<a
-          class="poster"
+          class={cover}
           data-open
           href={source.link}
           target="_blank"
@@ -81,83 +91,7 @@
         </a>{/if}
     </div>
   {/key}
-  <small>
+  <small class="site:block site:mt-2 site:opacity-80">
     {map ? 'Opening the map loads it from OpenStreetMap.' : 'Pressing play loads the video from ' + service + '.'}
   </small>
 {/if}
-
-<style>
-  .player {
-    position: relative;
-    margin-top: 24px;
-    aspect-ratio: 16/9;
-    border-radius: var(--round);
-    overflow: hidden;
-    background: #000;
-  }
-  .ratio-4-3 {
-    aspect-ratio: 4/3;
-  }
-  .ratio-1-1 {
-    aspect-ratio: 1;
-  }
-  .ratio-9-16 {
-    aspect-ratio: 9/16;
-    max-width: 400px;
-    margin-inline: auto;
-  }
-  .player .poster,
-  .player :global(iframe) {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-    border: 0;
-  }
-  .poster img,
-  .poster :global(svg:not(.play svg)) {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .play {
-    position: absolute;
-    inset: 0;
-    margin: auto;
-    display: grid;
-    place-items: center;
-    width: 72px;
-    height: 72px;
-    border-radius: 50%;
-    background: #000000c7;
-    color: #fff;
-    transition: scale 0.15s;
-  }
-  .show {
-    position: absolute;
-    inset: 0;
-    margin: auto;
-    width: max-content;
-    height: max-content;
-    padding: 12px 24px;
-    border-radius: 99px;
-    background: #000000c7;
-    color: #fff;
-    font-weight: 600;
-  }
-  .poster:hover .play {
-    scale: 1.06;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .play {
-      transition: none;
-    }
-  }
-  small {
-    display: block;
-    margin-top: 8px;
-    opacity: 0.8;
-  }
-</style>
