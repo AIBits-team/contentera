@@ -3,28 +3,4 @@
   let { label = 'Loading', size = 'md' }: { label?: string; size?: 'sm' | 'md' } = $props();
 </script>
 
-<span class="spinner {size}" role="status"><span class="arc" aria-hidden="true"></span><span class="visually-hidden">{label}</span></span>
-
-<style>
-  .spinner {
-    display: inline-flex;
-    vertical-align: middle;
-  }
-  .arc {
-    width: 1.25rem;
-    height: 1.25rem;
-    border: 2px solid var(--border);
-    border-top-color: var(--link);
-    border-radius: 50%;
-    animation: spin 800ms linear infinite;
-  }
-  .sm .arc {
-    width: 0.875rem;
-    height: 0.875rem;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-</style>
+<span class="inline-flex align-middle" role="status"><span class="rounded-[50%] border-2 border-x-line border-t-link border-b-line animate-spin {size === 'sm' ? 'size-3.5' : 'size-5'}" aria-hidden="true"></span><span class="sr-only">{label}</span></span>

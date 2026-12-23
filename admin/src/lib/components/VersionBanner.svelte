@@ -3,7 +3,7 @@
 </script>
 
 {#if live.change}
-  <div class="toast" role="status" aria-live="polite" data-testid="version-banner">
+  <div class="fixed right-6 bottom-[calc(24px_+_var(--bottom-bar,0px))] z-10 flex items-center gap-4 rounded-md bg-info-bg px-4 py-3 text-md text-info-fg shadow-raised" role="status" aria-live="polite" data-testid="version-banner">
     <span>
       Schema changed: version <strong>{live.change.from}</strong> to
       <strong>{live.change.to}</strong>.
@@ -11,21 +11,3 @@
     <button type="button" onclick={() => live.dismiss()}>Dismiss</button>
   </div>
 {/if}
-
-<style>
-  .toast {
-    position: fixed;
-    right: var(--space-5);
-    bottom: calc(var(--space-5) + var(--bottom-bar, 0px));
-    z-index: 10;
-    font-size: var(--text-md);
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    background: var(--info-bg);
-    color: var(--info-fg);
-    border-radius: var(--radius-2);
-    box-shadow: var(--shadow-raised);
-  }
-</style>

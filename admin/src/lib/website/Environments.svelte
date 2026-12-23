@@ -75,41 +75,41 @@
   }
 </script>
 
-<div class="surface" class:pinned role="region" aria-label="Private preview">
-  <header>
+<div class="fixed inset-0 z-1500 flex flex-col gap-3 overflow-auto bg-panel p-5 text-fg shadow-raised [&.pinned]:top-[12vh] [&.pinned]:right-0 [&.pinned]:bottom-0 [&.pinned]:left-auto [&.pinned]:w-[min(42rem,44vw)] [&.pinned]:resize-x [&.pinned]:rounded-tl-[14px] [&.pinned]:rounded-tr-none [&.pinned]:rounded-br-none [&.pinned]:rounded-bl-none max-md:[&.pinned]:w-[92vw]" class:pinned role="region" aria-label="Private preview">
+  <header class="flex flex-wrap items-center gap-2 border-b border-line-soft pb-3">
     <Icon name="lock" size={18} /><strong>Private preview</strong>
-    <span></span>
-    {#if !build}<button onclick={() => (pinned = !pinned)}>{pinned ? 'Expand' : 'Pin beside editor'}</button>{/if}
-    <button aria-label="Close preview" onclick={close}>Close</button>
+    <span class="flex-1"></span>
+    {#if !build}<button class="w-auto text-sm" onclick={() => (pinned = !pinned)}>{pinned ? 'Expand' : 'Pin beside editor'}</button>{/if}
+    <button class="w-auto text-sm" aria-label="Close preview" onclick={close}>Close</button>
   </header>
-  {#if busy}<p role="status">Building the page…</p>{/if}
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if busy}<p class="m-0 text-control" role="status">Building the page…</p>{/if}
+  {#if error}<p class="m-0 text-control" role="alert">{error}</p>{/if}
   {#if checked}
-    <div class="tools">
-      {#if build}<button onclick={() => (build = null)}>Back</button>
+    <div class="tools flex flex-wrap items-center gap-2">
+      {#if build}<button class="w-auto text-sm" onclick={() => (build = null)}>Back</button>
       {:else}
-        <select aria-label="Preview route" bind:value={pos}>
+        <select class="w-auto text-sm" aria-label="Preview route" bind:value={pos}>
           {#each current.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
-        <button aria-pressed={!!snapshot} onclick={() => (snapshot = snapshot ? null : parseSite(site))}>
+        <button class="w-auto text-sm aria-pressed:bg-accent aria-pressed:text-white" aria-pressed={!!snapshot} onclick={() => (snapshot = snapshot ? null : parseSite(site))}>
           {snapshot ? 'Resume live edits' : 'Freeze snapshot'}
         </button>
-        {#if local}<button disabled={busy} onclick={render}>Render HTML</button>{/if}
+        {#if local}<button class="w-auto text-sm" disabled={busy} onclick={render}>Render HTML</button>{/if}
       {/if}
-      <select aria-label="Viewport" bind:value={device}>
+      <select class="w-auto text-sm" aria-label="Viewport" bind:value={device}>
         {#each ['Fit', 'Desktop', 'Tablet', 'Phone'] as d (d)}<option>{d}</option>{/each}
       </select>
     </div>
-    <p>
+    <p class="m-0 text-control">
       {build
         ? 'Only this tab can view this page. Scripts are disabled here.'
         : 'Private to this tab · Autosave paused until you enable it · ' +
           (snapshot ? 'Frozen copy' : 'Following canvas edits') +
           ' · Forms are disabled.'}
     </p>
-      <div class="scroll">
+      <div class="min-h-80 flex-1 overflow-auto bg-page p-2.5">
         <div
-          class="paper"
+          class="m-auto min-h-full bg-white [font-family:system-ui] text-field leading-[normal] font-normal text-[#172125]"
           style:width={device === 'Desktop'
             ? '1280px'
             : device === 'Tablet'
@@ -118,7 +118,7 @@
                 ? '390px'
                 : '100%'}
         >
-          {#if build}<iframe
+          {#if build}<iframe class="block h-[78vh] w-full border-0"
               sandbox=""
               referrerpolicy="no-referrer"
               title="Rendered website"
@@ -135,77 +135,3 @@
       </div>
   {/if}
 </div>
-
-<style>
-  .surface {
-    position: fixed;
-    inset: 0;
-    z-index: 1500;
-    background: var(--surface);
-    color: var(--text);
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-    padding: 20px;
-    gap: 12px;
-    box-shadow: var(--shadow-raised);
-  }
-  .pinned {
-    inset: 12vh 0 0 auto;
-    width: min(42rem, 44vw);
-    resize: horizontal;
-    border-radius: 14px 0 0;
-  }
-  header,
-  .tools {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  header {
-    border-bottom: 1px solid var(--border-soft);
-    padding-bottom: 12px;
-  }
-  span {
-    flex: 1;
-  }
-  button,
-  select {
-    width: auto;
-    font-size: 13px;
-  }
-  button[aria-pressed='true'] {
-    color: white;
-    background: var(--accent);
-  }
-  p {
-    margin: 0;
-    font-size: 14px;
-  }
-  .scroll {
-    flex: 1;
-    min-height: 320px;
-    overflow: auto;
-    background: var(--bg);
-    padding: 10px;
-  }
-  .paper {
-    margin: auto;
-    background: white;
-    color: #172125;
-    min-height: 100%;
-    font: 16px system-ui;
-  }
-  iframe {
-    display: block;
-    width: 100%;
-    height: 78vh;
-    border: 0;
-  }
-  @media (max-width: 800px) {
-    .pinned {
-      width: 92vw;
-    }
-  }
-</style>

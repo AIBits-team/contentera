@@ -107,19 +107,27 @@
     phone = false;
     error = '';
   }
+
+  const noteClass = 'text-sm wrap-anywhere text-muted [.wizard:not(.planning)_&]:text-navy-text';
+  const headingClass =
+    'mx-0 mt-5.5 mb-2.5 [.wizard:not(.planning)_&]:mx-0 [.wizard:not(.planning)_&]:mt-3 [.wizard:not(.planning)_&]:mb-1.5 [.wizard:not(.planning)_&]:text-[32px] [.wizard:not(.planning)_&]:text-white';
+  const labelClass = 'text-sm wrap-anywhere text-muted [.wizard:not(.planning)_&]:text-navy-text';
+  const actionsClass = 'mx-0 my-4 flex flex-wrap items-center justify-start gap-2.5';
+  const labelClass2 =
+    'min-w-0 text-sm wrap-anywhere text-muted max-[740px]:[&:nth-of-type(2)]:col-[2/-1] max-[740px]:[&:nth-of-type(2)]:row-2! max-[740px]:[&:nth-of-type(3)]:col-[2/-1] max-[740px]:[&:nth-of-type(3)]:row-3 [.wizard:not(.planning)_&]:text-navy-text';
 </script>
 
-<section class="wizard" class:planning={!!plan || busy} aria-label="AI website generator">
-  {#if !plan && !busy}<div class="orbit"><Orbit /></div>{/if}
-  <div class="banner">
-    <strong>Website assistant</strong><small>
+<section class="wizard mb-6 rounded-lg border border-line bg-panel p-[clamp(16px,4vw,32px)] [&:not(.planning)]:relative [&:not(.planning)]:overflow-hidden [&:not(.planning)]:rounded-2xl [&:not(.planning)]:border [&:not(.planning)]:border-line-soft [&:not(.planning)]:bg-navy [&:not(.planning)]:py-7 [&:not(.planning)]:text-white [&:not(.planning)]:shadow-card min-[760px]:[&:not(.planning)]:pr-[38%]" class:planning={!!plan || busy} aria-label="AI website generator">
+  {#if !plan && !busy}<div class="pointer-events-none absolute top-0 right-0 h-full w-[36%] max-[759px]:hidden [.wizard:not(.planning)_&]:pointer-events-none [.wizard:not(.planning)_&]:scale-[1.32]"><Orbit /></div>{/if}
+  <div class="banner flex flex-wrap items-center justify-between gap-2.5 [.wizard:not(.planning)_&]:bg-transparent [.wizard:not(.planning)_&]:p-0 [.wizard:not(.planning)_&]:text-navy-text">
+    <strong class="text-link [.wizard:not(.planning)_.banner_&]:text-navy-text">Website assistant</strong><small class={noteClass}>
       {checking ? 'Checking local AI…' : model ? 'Local · ' + model : 'Local AI unavailable'}
     </small>
   </div>
   {#if !plan}
-    <h2>Create with AI</h2>
-    <label for="brief">Describe your business, audience, pages and style.</label>
-    <textarea
+    <h2 class={headingClass}>Create with AI</h2>
+    <label class={labelClass} for="brief">Describe your business, audience, pages and style.</label>
+    <textarea class="mt-1.5 w-full min-w-0 resize-y p-3.5 leading-[1.5] [.wizard:not(.planning)_&]:mt-2.5 [.wizard:not(.planning)_&]:resize-y [.wizard:not(.planning)_&]:rounded-[16px] [.wizard:not(.planning)_&]:bg-panel [.wizard:not(.planning)_&]:p-3.75 [.wizard:not(.planning)_&]:text-fg"
       id="brief"
       rows="2"
       maxlength="3000"
@@ -127,14 +135,14 @@
       disabled={busy}
       placeholder="Create a site for a Kyoto walking tour studio. Include Home, Tours and About. Use warm ivory, forest green and elegant type."
     ></textarea>
-    <div class="actions">
+    <div class={['actions', actionsClass]}>
       {#if busy}<span role="status">Designing your site plan…</span><button onclick={stop}>Cancel</button>
-      {:else if model}<button class="primary" disabled={!brief.trim()} onclick={start}>
+      {:else if model}<button class="primary ml-auto max-[740px]:ml-0" disabled={!brief.trim()} onclick={start}>
           Create site plan
         </button>
-      {:else if isMock}<small>
+      {:else if isMock}<small class={noteClass}>
           Local generation is available in the connected app.
-        </small>{:else if !checking}<small>
+        </small>{:else if !checking}<small class={noteClass}>
           Check your model connection and access, or start manually below.
         </small><button onclick={check}>Check again</button>{/if}
     </div>
@@ -150,25 +158,25 @@
         }
       }}
     >
-      {#if error}<p role="alert">{error}</p>{/if}
-      <label>Website name<input maxlength="64" bind:value={plan.name} /></label>
-      <p>
+      {#if error}<p class="text-sm wrap-anywhere text-danger-fg" role="alert">{error}</p>{/if}
+      <label class={labelClass}>Website name<input class="mt-1.5 w-full" maxlength="64" bind:value={plan.name} /></label>
+      <p class="text-sm wrap-anywhere text-muted">
         The first page is home. Choose where each page’s main button goes. The shared menu links all pages.
       </p>
       {#each plan.pages as p, i (i)}
-        <div class="node">
-          <span>{i + 1}</span>
-          <label>Page name<input maxlength="60" bind:value={p.name} /></label>
-          <label>Purpose<input maxlength="240" bind:value={p.goal} /></label>
-          <label>
-            Main button<select bind:value={p.destination}>
+        <div class="node my-3 grid grid-cols-[24px_1fr_2fr_1fr_auto] items-center gap-2.5 max-[740px]:grid-cols-[24px_1fr_auto]">
+          <span class="font-[700] text-link">{i + 1}</span>
+          <label class={labelClass2}>Page name<input class="mt-1.5 w-full" maxlength="60" bind:value={p.name} /></label>
+          <label class={labelClass2}>Purpose<input class="mt-1.5 w-full" maxlength="240" bind:value={p.goal} /></label>
+          <label class={labelClass2}>
+            Main button<select class="mt-1.5 w-full min-w-0" bind:value={p.destination}>
               <option value={undefined}>AI chooses</option>
               {#each plan.pages as target, j (j)}{#if i !== j}<option value={j}>
                     {target.name}
                   </option>{/if}{/each}
             </select>
           </label>
-          <button
+          <button class="max-[740px]:col-3 max-[740px]:row-1"
             aria-label={'Remove page ' + (i + 1)}
             disabled={i === 0 || plan.pages.length <= 2}
             onclick={() => removePage(i)}
@@ -180,9 +188,9 @@
       <button disabled={plan.pages.length >= 8} onclick={() => plan?.pages.push({ name: '', goal: '' })}>
         <Icon name="add" size={16} />Add page
       </button>
-      <details>
-        <summary>
-          {#each [plan.theme.accent, plan.theme.paper, plan.theme.ink] as color, i (i)}<i
+      <details class="mx-0 my-4.5 border-y border-line px-0 py-3.5">
+        <summary class="cursor-pointer">
+          {#each [plan.theme.accent, plan.theme.paper, plan.theme.ink] as color, i (i)}<i class="mr-1.25 inline-block size-4 rounded-full border border-line align-middle"
               style:background={color}
             ></i>{/each} Edit theme · {plan.theme.font}
         </summary>
@@ -193,7 +201,7 @@
           }}
         />
       </details>
-      <div class="actions">
+      <div class={['actions', actionsClass]}>
         <button
           onclick={() => {
             plan = null;
@@ -201,11 +209,11 @@
           }}
         >
           Edit brief
-        </button><button class="primary" onclick={() => build()}>Generate website</button>
+        </button><button class="primary ml-auto max-[740px]:ml-0" onclick={() => build()}>Generate website</button>
       </div>
     </Dialog>
   {:else}
-    <h2>{plan.name}</h2>
+    <h2 class={headingClass}>{plan.name}</h2>
     <div role="status">
       {busy && active >= 0
         ? 'Creating ' + plan.pages[active].name
@@ -213,9 +221,9 @@
           ? 'Website ready'
           : 'Generation paused'} · {done} of {plan.pages.length} pages
     </div>
-    <progress aria-label="Pages completed" value={done} max={plan.pages.length}></progress>
-    <div class="actions">
-      {#each plan.pages as p, i (i)}<button
+    <progress class="mt-1.5 w-full min-w-0 accent-accent" aria-label="Pages completed" value={done} max={plan.pages.length}></progress>
+    <div class={['actions', actionsClass]}>
+      {#each plan.pages as p, i (i)}<button class="aria-pressed:border-accent aria-pressed:text-link"
           aria-pressed={preview === i && i < done}
           disabled={i >= done}
           onclick={() => (preview = i)}
@@ -224,7 +232,7 @@
         </button>{/each}
     </div>
     {#if done}
-      <div class="actions">
+      <div class={['actions', actionsClass]}>
         <button onclick={() => (phone = !phone)}>{phone ? 'Desktop preview' : 'Phone preview'}</button><button
           disabled={busy}
           onclick={() => build(true)}
@@ -232,7 +240,7 @@
           Regenerate this page
         </button>
       </div>
-      <div class="preview">
+      <div class="preview mb-2.5 max-h-[55vh] overflow-auto rounded-md border border-line">
         {#key site.pages[preview].id}<Page
             page={site.pages[preview]}
             index={preview}
@@ -244,12 +252,12 @@
             }}
           />{/key}
       </div>
-      <small>
+      <small class={noteClass}>
         Illustrations are placeholders. Review copy and replace artwork in Studio. Only finished pages can be
         previewed.
       </small>
     {/if}
-    <div class="actions">
+    <div class={['actions', actionsClass]}>
       <button onclick={back}>Back to plan</button>
       <button
         onclick={() => {
@@ -260,11 +268,11 @@
         Cancel generation
       </button>
       {#if busy}<button onclick={stop}>Pause</button>
-      {:else if done < plan.pages.length}<button class="primary" onclick={() => build()}>
+      {:else if done < plan.pages.length}<button class="primary ml-auto max-[740px]:ml-0" onclick={() => build()}>
           Resume generation
         </button>
       {:else}<button
-          class="primary"
+          class="primary ml-auto max-[740px]:ml-0"
           onclick={() => {
             if (site && plan) open(site, plan.name.trim());
           }}
@@ -273,190 +281,6 @@
         </button>{/if}
     </div>
   {/if}
-  {#if error && (!plan || site)}<p role="alert">{error}</p>{/if}
-  <small>Nothing is saved or published automatically. Keep this tab open until you save your draft.</small>
+  {#if error && (!plan || site)}<p class="text-sm wrap-anywhere text-danger-fg" role="alert">{error}</p>{/if}
+  <small class={noteClass}>Nothing is saved or published automatically. Keep this tab open until you save your draft.</small>
 </section>
-
-<style>
-  .wizard {
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    background: var(--surface);
-    padding: clamp(16px, 4vw, 32px);
-    margin: 0 0 24px;
-  }
-  .banner,
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    justify-content: space-between;
-  }
-  .banner strong {
-    color: var(--link);
-  }
-  .actions {
-    justify-content: flex-start;
-    margin: 16px 0;
-  }
-  .actions .primary {
-    margin-left: auto;
-  }
-  .actions button[aria-pressed='true'] {
-    border-color: var(--accent);
-    color: var(--link);
-  }
-  h2 {
-    margin: 22px 0 10px;
-  }
-  small,
-  label,
-  p {
-    color: var(--text-muted);
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-  textarea,
-  select,
-  input,
-  progress {
-    width: 100%;
-    min-width: 0;
-    margin-top: 6px;
-  }
-  textarea {
-    resize: vertical;
-    padding: 14px;
-    line-height: 1.5;
-  }
-  progress {
-    accent-color: var(--accent);
-  }
-  .node {
-    display: grid;
-    grid-template-columns: 24px 1fr 2fr 1fr auto;
-    gap: 10px;
-    align-items: center;
-    margin: 12px 0;
-  }
-  .node label {
-    min-width: 0;
-  }
-  .node span {
-    color: var(--link);
-    font-weight: bold;
-  }
-  details {
-    border-block: 1px solid var(--border);
-    margin: 18px 0;
-    padding: 14px 0;
-  }
-  summary {
-    cursor: pointer;
-  }
-  i {
-    display: inline-block;
-    width: 16px;
-    height: 16px;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    vertical-align: middle;
-    margin-right: 5px;
-  }
-  .preview {
-    max-height: 55vh;
-    overflow: auto;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    margin-bottom: 10px;
-  }
-  [role='alert'] {
-    color: var(--danger-fg);
-  }
-  @media (max-width: 740px) {
-    .node {
-      grid-template-columns: 24px 1fr auto;
-    }
-    .node button {
-      grid-row: 1;
-      grid-column: 3;
-    }
-    .node label:nth-of-type(3) {
-      grid-row: 3;
-      grid-column: 2/-1;
-    }
-    .node label:nth-of-type(2) {
-      grid-row: 2;
-      grid-column: 2/-1;
-    }
-    .actions .primary {
-      margin-left: 0;
-    }
-  }
-  .orbit {
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: 36%;
-    height: 100%;
-    pointer-events: none;
-  }
-  .wizard:not(.planning) {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(110deg, var(--surface) 40%, var(--selected));
-    border: 1px solid var(--border-soft);
-    box-shadow: var(--shadow);
-  }
-  .wizard:not(.planning) h2 {
-    font-size: 28px;
-    margin: 12px 0 6px;
-  }
-  .wizard:not(.planning) textarea {
-    margin-top: 10px;
-    background: var(--surface);
-    padding: 15px;
-    border-radius: 14px;
-    resize: vertical;
-  }
-  @media (min-width: 760px) {
-    .wizard:not(.planning) {
-      padding-right: 38%;
-    }
-  }
-  @media (max-width: 759px) {
-    .orbit {
-      display: none;
-    }
-  }
-  .wizard:not(.planning) {
-    background: var(--navy);
-    color: white;
-    border-radius: var(--radius-hero);
-    padding-block: 28px;
-  }
-  .wizard:not(.planning) .banner {
-    background: none;
-    color: var(--navy-text);
-    padding: 0;
-  }
-  .wizard:not(.planning) .banner strong {
-    color: var(--navy-text);
-  }
-  .wizard:not(.planning) :is(small, label) {
-    color: var(--navy-text);
-  }
-  .wizard:not(.planning) textarea {
-    color: var(--text);
-    border-radius: 16px;
-  }
-  .wizard:not(.planning) h2 {
-    color: white;
-    font-size: 32px;
-  }
-  .wizard:not(.planning) .orbit {
-    transform: scale(1.32);
-    pointer-events: none;
-  }
-</style>

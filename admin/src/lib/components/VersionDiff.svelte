@@ -27,23 +27,27 @@
     update(root);
     return { update };
   }
+
+  const boxClass = 'rounded-[14px] border border-line bg-panel p-4.5';
+  const valueClass =
+    'mx-0 mt-3 mb-0 overflow-auto text-field leading-[1.7] [&_del]:bg-danger-bg [&_del]:text-danger-fg [&_ins]:bg-ok-bg [&_ins]:text-ok-fg [&_ins]:underline-offset-3 [&:not(.prose)]:whitespace-pre-wrap';
 </script>
 
-<div class="comparison" data-testid="version-diff">
+<div class="@container w-full wrap-anywhere" data-testid="version-diff">
   {#each fields as field (field)}
     {@const before = value(published, field)}
     {@const after = value(pending, field)}
     {@const pair = compareText(before, after)}
-    <div class="field">
-      <strong>{field.replaceAll('_', ' ')}</strong>
+    <div class="field [.field+&]:mt-5.5">
+      <strong class="mb-2 block text-field first-letter:uppercase">{field.replaceAll('_', ' ')}</strong>
       {#if pair.limited}<p>Long revision. Both versions are shown in full without highlights.</p>
       {:else if pair.sameText}<p>Check formatting and media. The wording is unchanged.</p>{/if}
-      <dl>
-        <div><dt>What readers see now</dt>
-          <dd class:prose={isRich(before)} use:render={pair.left}></dd>
+      <dl class="m-0 grid grid-cols-2 gap-4 @max-[576px]:grid-cols-1 @max-[576px]:gap-2">
+        <div class={boxClass}><dt class="text-sm font-bold text-muted">What readers see now</dt>
+          <dd class={valueClass} class:prose={isRich(before)} use:render={pair.left}></dd>
         </div>
-        <div class="pending"><dt>Your update</dt>
-          <dd class:prose={isRich(after)} use:render={pair.right}></dd>
+        <div class={boxClass}><dt class="text-sm font-bold text-link">Your update</dt>
+          <dd class={valueClass} class:prose={isRich(after)} use:render={pair.right}></dd>
         </div>
       </dl>
     </div>
@@ -51,21 +55,3 @@
     <p>{t('No changed fields are visible to you.')}</p>
   {/each}
 </div>
-
-<style>
-  .comparison { container-type:inline-size; width:100%; overflow-wrap:anywhere }
-  .field + .field { margin-top:22px }
-  strong { display:block; margin-bottom:8px; font-size:1rem }
-  strong::first-letter { text-transform:uppercase }
-  dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:0 }
-  dl > div { padding:18px; border:1px solid var(--border); border-radius:14px; background:var(--surface) }
-  dt { font-size:var(--text-sm); font-weight:650; color:var(--text-muted) }
-  .pending dt { color:var(--link) }
-  dd { margin:12px 0 0; line-height:1.7; font-size:1rem; overflow:auto }
-  dd:not(.prose) { white-space:pre-wrap }
-  dd :global(del) { color:var(--danger-fg); background:var(--danger-bg) }
-  dd :global(ins) { color:var(--ok-fg); background:var(--ok-bg); text-underline-offset:3px }
-  @container (max-width: 36rem) {
-    dl { grid-template-columns:minmax(0,1fr); gap:8px }
-  }
-</style>

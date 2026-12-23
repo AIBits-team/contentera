@@ -3,30 +3,11 @@
 
   let { cls }: { cls: string } = $props();
   const meta = $derived(classMeta(cls));
+  const TONE = {
+    ok: 'bg-ok-bg text-ok-fg',
+    warn: 'bg-warn-bg text-warn-fg',
+    danger: 'bg-danger-bg text-danger-fg'
+  };
 </script>
 
-<span class="badge {meta.tone}" title={meta.description} data-class={meta.class}>{meta.label}</span>
-
-<style>
-  .badge {
-    display: inline-block;
-    padding: 5px 10px;
-    border-radius: 24px;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-  .ok {
-    background: var(--ok-bg);
-    color: var(--ok-fg);
-  }
-  .warn {
-    background: var(--warn-bg);
-    color: var(--warn-fg);
-  }
-  .danger {
-    background: var(--danger-bg);
-    color: var(--danger-fg);
-  }
-</style>
+<span class="px-2.5 py-1.25 rounded-[24px] inline-block text-xs font-label leading-[1.2] whitespace-nowrap {TONE[meta.tone]}" title={meta.description} data-class={meta.class}>{meta.label}</span>

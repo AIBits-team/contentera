@@ -1,0 +1,40 @@
+/* The small squares in the Studio animation picker: `try-` and the name of the effect. */
+@keyframes try-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes try-slide {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes try-zoom {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+@keyframes try-focus {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+@keyframes try-flip {
+  from {
+    opacity: 0;
+    transform: perspective(80px) rotateX(80deg);
+  }
+}
+@keyframes try-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes try-float {
+  50% {
+    translate: 0 -6px;
+  }
+}

@@ -102,7 +102,7 @@
 {#if preview}<Dialog open title={preview.title} onclose={()=>preview=null}>
  <ClassBadge cls={preview.risk}/> <StatusTag set={preview}/>
  <p>{headlineOf(preview)}</p>
- <p class="muted">{authorLabel(preview)} · {formatTimestamp(preview.created_at)}</p>
+ <p class="text-muted">{authorLabel(preview)} · {formatTimestamp(preview.created_at)}</p>
  <a class="button primary" href="/change-sets/{preview.id}">Review all changes</a>
 </Dialog>{/if}
 <PageHeader title="Reviews" description="Review proposed changes before they take effect.">
@@ -110,40 +110,40 @@
     <button type="button" onclick={() => load()} data-testid="refresh">Refresh</button>
   {/snippet}
 </PageHeader>
-<p class="muted lead">
+<p class="mt-0 max-w-208 text-muted">
   Every change to the data model that an agent or a person proposes is a <strong>change set</strong>: it is reviewed first and applied
   only when someone allowed to approve it says yes.
   {#if seesAll}You see all of them.{:else}You see the ones you or your agents proposed.{/if}
 </p>
 
-<div class="queue" role="group" aria-label="Review queue">
+<div class="my-4.5 flex flex-wrap gap-1.5" role="group" aria-label="Review queue">
     {#each [{value:'',label:'All'},...STATUSES.slice(0,3)] as choice (choice.value)}
-      <button aria-pressed={status===choice.value} onclick={()=>status=choice.value as ChangeSetStatus|''}>{choice.label}</button>
+      <button class="aria-pressed:border-transparent aria-pressed:bg-selected aria-pressed:font-semibold aria-pressed:text-link" aria-pressed={status===choice.value} onclick={()=>status=choice.value as ChangeSetStatus|''}>{choice.label}</button>
     {/each}
   </div>
-<form class="filters" onsubmit={(e) => e.preventDefault()} aria-label="Filter change sets" data-testid="filters">
-  <div class="field">
+<form class="mb-4 flex flex-wrap items-end gap-3 rounded-lg bg-panel px-6 py-4 shadow-card" onsubmit={(e) => e.preventDefault()} aria-label="Filter change sets" data-testid="filters">
+  <div class="grid gap-1">
     <label for="f-status">Status</label>
     <select id="f-status" bind:value={status}>
       <option value="">Any status</option>
       {#each STATUSES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
     </select>
   </div>
-  <div class="field">
+  <div class="grid gap-1">
     <label for="f-risk">Risk</label>
     <select id="f-risk" bind:value={risk}>
       <option value="">Any risk</option>
       {#each RISKS as r (r)}<option value={r}>{r}</option>{/each}
     </select>
   </div>
-  <div class="field">
+  <div class="grid gap-1">
     <label for="f-author">Asked by</label>
     <select id="f-author" bind:value={author}>
       <option value="">Anyone</option>
       {#each Object.entries(people) as [id, name] (id)}<option value={id}>{name}</option>{/each}
     </select>
   </div>
-  <div class="field">
+  <div class="grid gap-1">
     <label for="f-agent">Agent</label>
     <select id="f-agent" bind:value={agent}>
       <option value="">Any agent</option>
@@ -159,29 +159,29 @@
     <button type="button" onclick={() => load()}>Try again</button>
   </Alert>
 {:else if loading}
-  <p class="muted" role="status">Loading change sets…</p>
+  <p class="text-muted" role="status">Loading change sets…</p>
 {:else}
   <div class="table-wrap">
     <table class="data" data-testid="change-set-table">
-      <caption class="visually-hidden">Change sets{filtered ? ' (filtered)' : ''}</caption>
+      <caption class="sr-only">Change sets{filtered ? ' (filtered)' : ''}</caption>
       <thead>
         <tr><th>Change</th><th>Risk</th><th>Status</th><th>Asked by</th><th>Proposed</th></tr>
       </thead>
       <tbody>
         {#each rows as s (s.id)}
           <tr data-testid="change-set-row" data-status={s.status}>
-            <td>
-              <a href="/change-sets/{s.id}" data-testid="change-set-link"><strong>{s.title}</strong></a>
-              <div class="muted headline">{headlineOf(s)}</div>
+            <td class="py-4.5">
+              <a class="font-label text-fg no-underline hover:text-link" href="/change-sets/{s.id}" data-testid="change-set-link"><strong>{s.title}</strong></a>
+              <div class="text-sm text-muted">{headlineOf(s)}</div>
             </td>
-            <td><ClassBadge cls={s.risk} /></td>
-            <td><StatusTag set={s} /> <button class="link" onclick={()=>preview=s}>Quick review</button></td>
-            <td>{authorLabel(s)}</td>
-            <td>{formatTimestamp(s.created_at)}</td>
+            <td class="py-4.5"><ClassBadge cls={s.risk} /></td>
+            <td class="py-4.5"><StatusTag set={s} /> <button class="link" onclick={()=>preview=s}>Quick review</button></td>
+            <td class="py-4.5">{authorLabel(s)}</td>
+            <td class="py-4.5">{formatTimestamp(s.created_at)}</td>
           </tr>
         {:else}
           <tr>
-            <td colspan="5" class="empty" data-testid="list-empty">
+            <td colspan="5" class="empty py-4.5" data-testid="list-empty">
               {filtered ? 'No change sets match these filters.' : 'No change sets yet. When an agent or a person proposes a change, it appears here.'}
             </td>
           </tr>
@@ -190,30 +190,3 @@
     </table>
   </div>
 {/if}
-
-<style>
-  .lead {
-    margin-top: 0;
-    max-width: 52rem;
-  }
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    align-items: end;
-    margin-bottom: var(--space-4);
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-  }
-  .headline {
-    font-size: var(--text-sm);
-  }
-.queue {display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
-.queue button[aria-pressed=true] {background:var(--selected);border-color:transparent;color:var(--link);font-weight:600}
-.filters {background:var(--surface);padding:var(--space-4) var(--space-5);border-radius:var(--radius-card);box-shadow:var(--shadow)}
-table.data td {padding-block:18px}
-td a {color:var(--text);font-weight:var(--weight-medium);text-decoration:none}
-td a:hover {color:var(--link)}
-</style>

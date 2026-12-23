@@ -104,13 +104,16 @@
       /* clipboard unavailable: the JSON is selectable on screen */
     }
   }
+
+  const buttonClass =
+    'rounded-none first:rounded-tl-sm first:rounded-tr-none first:rounded-br-none first:rounded-bl-sm last:rounded-tl-none last:rounded-tr-sm last:rounded-br-sm last:rounded-bl-none last:border-l-0 [&.active]:border-accent [&.active]:bg-accent [&.active]:font-semibold [&.active]:text-on-accent';
 </script>
 
-<div class="builder" data-testid="filter-builder">
-  <div class="bar">
-    <div class="tabs" role="group" aria-label="Filter editor mode">
-      <button type="button" class:active={mode === 'builder'} aria-pressed={mode === 'builder'} onclick={toBuilder} disabled={mode === 'json' && !parsed.ok}>Builder</button>
-      <button type="button" class:active={mode === 'json'} aria-pressed={mode === 'json'} onclick={toJson} data-testid="filter-mode-json">JSON</button>
+<div class="grid gap-3" data-testid="filter-builder">
+  <div class="flex items-center justify-between gap-3">
+    <div class="tabs inline-flex" role="group" aria-label="Filter editor mode">
+      <button class={buttonClass} type="button" class:active={mode === 'builder'} aria-pressed={mode === 'builder'} onclick={toBuilder} disabled={mode === 'json' && !parsed.ok}>Builder</button>
+      <button class={buttonClass} type="button" class:active={mode === 'json'} aria-pressed={mode === 'json'} onclick={toJson} data-testid="filter-mode-json">JSON</button>
     </div>
     <button type="button" class="small" onclick={clear}>Clear</button>
   </div>
@@ -120,13 +123,13 @@
   {#if mode === 'builder'}
     <FilterGroupEditor bind:node={root} {fields} errors={built.errors} {uid} />
   {:else}
-    <label for="{uid}-json" class="visually-hidden">Filter as JSON</label>
+    <label for="{uid}-json" class="sr-only">Filter as JSON</label>
     <textarea
       id="{uid}-json"
       rows="8"
       spellcheck="false"
       bind:value={jsonText}
-      class="mono"
+      class="font-mono text-sm"
       aria-invalid={!parsed.ok ? 'true' : undefined}
       aria-describedby="{uid}-json-err"
       placeholder={'{"title": {"_contains": "hello"}}'}
@@ -143,73 +146,12 @@
     <p class="field-error" role="status">{current.message}</p>
   {/if}
 
-  <div class="preview">
-    <div class="preview-head">
-      <h3>Filter JSON</h3>
+  <div class="preview rounded-md border border-line bg-panel">
+    <div class="flex items-center justify-between border-b border-line px-3 py-1">
+      <h3 class="m-0 text-sm text-muted">Filter JSON</h3>
       <button type="button" class="small" onclick={copy} disabled={!shownJson}>{copied ? 'Copied' : 'Copy'}</button>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <pre data-testid="filter-json" aria-label="Generated filter JSON" tabindex="0">{shownJson || '(no filter: matches everything)'}</pre>
+    <pre class="m-0 max-h-64 overflow-auto p-3 wrap-anywhere whitespace-pre-wrap" data-testid="filter-json" aria-label="Generated filter JSON" tabindex="0">{shownJson || '(no filter: matches everything)'}</pre>
   </div>
 </div>
-
-<style>
-  .builder {
-    display: grid;
-    gap: var(--space-3);
-  }
-  .bar {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-3);
-    align-items: center;
-  }
-  .tabs {
-    display: inline-flex;
-  }
-  .tabs button {
-    border-radius: 0;
-  }
-  .tabs button:first-child {
-    border-radius: var(--radius-1) 0 0 var(--radius-1);
-  }
-  .tabs button:last-child {
-    border-radius: 0 var(--radius-1) var(--radius-1) 0;
-    border-left: 0;
-  }
-  .tabs button.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-on);
-    font-weight: 600;
-  }
-  .mono {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-  }
-  .preview {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    background: var(--surface);
-  }
-  .preview-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--space-1) var(--space-3);
-    border-bottom: 1px solid var(--border);
-  }
-  .preview-head h3 {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  pre {
-    margin: 0;
-    padding: var(--space-3);
-    overflow: auto;
-    max-height: 16rem;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-</style>

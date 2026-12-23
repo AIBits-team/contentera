@@ -8,13 +8,7 @@
 <div class="page-title">
   <div>
     <h1>{title}</h1>
-    {#if description}<p class="muted description">{description}</p>{/if}
+    {#if description}<p class="mx-0 mt-2 mb-0 text-muted">{description}</p>{/if}
   </div>
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
 </div>
-
-<style>
-  .description {
-    margin: var(--space-2) 0 0;
-  }
-</style>

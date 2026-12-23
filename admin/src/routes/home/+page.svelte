@@ -88,27 +88,36 @@
     void loadNeeds();
     return followReviews(() => loadNeeds(true));
   });
+
+  const headClass =
+    'mb-2 flex min-h-11 flex-wrap items-center justify-between gap-2 [&_a.button.link]:mr-[calc(-1_*_12px)]';
+  const itemClass =
+    'relative flex items-center gap-4 border-t border-line-soft px-0 py-4 text-md hover:bg-row';
+  const avatarClass =
+    'grid size-10 flex-none place-items-center rounded-full bg-selected text-link max-sm:hidden';
+  const linkClass = 'block text-fg no-underline after:absolute after:inset-0';
+  const goOnClass = 'text-meta transition-transform duration-220 [.rows_li:hover_&]:translate-x-0.75';
 </script>
 
 <svelte:head>
   <title>Home · Contentera admin</title>
 </svelte:head>
 
-<section class="hero" aria-labelledby="home-h">
-  <div class="orbit"><Orbit /></div>
-  <h1 id="home-h" data-testid="home-greeting">
-    {greeting}, {name}. <span>{t('What should we do today?')}</span>
+<section class="hero relative isolate mb-5 flex flex-col items-start overflow-hidden rounded-2xl bg-ink p-[clamp(28px,3.5vw,52px)] text-ink-text" aria-labelledby="home-h">
+  <div class="pointer-events-none absolute top-0 right-0 -z-1 h-full w-[48%] [mask-image:linear-gradient(to_right,transparent,#000_38%)] max-sm:opacity-40 [&_svg]:scale-[1.35]"><Orbit /></div>
+  <h1 class="m-0 max-w-[62%] text-hero leading-[1.08] tracking-hero max-sm:max-w-[9em]" id="home-h" data-testid="home-greeting">
+    {greeting}, {name}. <span class="mt-3 mb-6 block font-sans text-card leading-[1.3] font-normal tracking-body text-ink-muted">{t('What should we do today?')}</span>
   </h1>
   <form
-    class="ask"
+    class="flex w-[min(62%,580px)] items-center gap-2.5 rounded-pill bg-panel py-1.5 pr-1.5 pl-5 text-fg focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-accent max-xl:w-full"
     onsubmit={(e) => {
       e.preventDefault();
       ask(prompt);
     }}
   >
-    <span class="lead"><Icon name="spark" /></span>
-    <label for="home-ask">{t('Ask the assistant')}</label>
-    <textarea
+    <span class="text-link"><Icon name="spark" /></span>
+    <label class="absolute size-px overflow-hidden [clip-path:inset(50%)]" for="home-ask">{t('Ask the assistant')}</label>
+    <textarea class="flex-1 resize-none border-0 bg-transparent px-0.5 py-2.5 focus-visible:outline-none"
       id="home-ask"
       rows="1"
       bind:value={prompt}
@@ -117,24 +126,24 @@
       onkeydown={(e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(prompt);
       }}></textarea>
-    <div class="ask-row">
-      <span class="muted small">{t('Every change comes back as a proposal for you to review.')}</span>
-      <button class="go" type="submit" aria-label={t('Ask')} disabled={!prompt.trim()} data-testid="home-send">
+    <div>
+      <span class="absolute size-px overflow-hidden text-sm text-muted [clip-path:inset(50%)]">{t('Every change comes back as a proposal for you to review.')}</span>
+      <button class="grid size-11 place-items-center rounded-full border-0 bg-accent p-0 text-on-accent hover:not-disabled:bg-accent-active" type="submit" aria-label={t('Ask')} disabled={!prompt.trim()} data-testid="home-send">
         <Icon name="chevron-right" />
       </button>
     </div>
   </form>
-  <ul class="chips" aria-label={t('Suggestions')} data-testid="home-suggestions">
+  <ul class="mx-0 mt-4 mb-0 flex max-w-[62%] list-none flex-wrap gap-2 p-0 max-xl:max-w-none" aria-label={t('Suggestions')} data-testid="home-suggestions">
     {#each SUGGESTIONS as suggestion (suggestion)}
-      <li><button type="button" class="chip" onclick={() => ask(suggestion)}>{suggestion}</button></li>
+      <li><button type="button" class="border-ink-line bg-ink-chip text-sm text-ink-text hover:bg-ink-line" onclick={() => ask(suggestion)}>{suggestion}</button></li>
     {/each}
   </ul>
 </section>
 
-<div class="columns">
-  <section class="card" aria-labelledby="needs-h">
-    <div class="head">
-      <h2 id="needs-h">{t('Needs your review')}</h2>
+<div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-5 max-xl:grid-cols-1">
+  <section class="card min-w-0" aria-labelledby="needs-h">
+    <div class={headClass}>
+      <h2 class="m-0" id="needs-h">{t('Needs your review')}</h2>
       {#if needs.length}
         <Button href="/change-sets" variant="link" data-testid="needs-all">
           {t('Review')}
@@ -149,7 +158,7 @@
         <button type="button" onclick={() => loadNeeds()}>{t('Try again')}</button>
       </Alert>
     {:else if loadingNeeds}
-      <p class="muted" role="status">{t('Loading…')}</p>
+      <p class="text-muted" role="status">{t('Loading…')}</p>
     {:else if needs.length === 0}
       <EmptyState
         title={t('Nothing needs you')}
@@ -157,16 +166,16 @@
         testid="needs-empty"
       />
     {:else}
-      <ul class="rows" data-testid="needs-list">
+      <ul class="rows m-0 list-none p-0" data-testid="needs-list">
         {#each needs as set (set.id)}
-          <li>
-            <span class="avatar"><Icon name="reviews" size={18} /></span>
-            <div>
-              <a href="/change-sets/{set.id}" data-testid="needs-item"><strong>{set.title}</strong></a>
-              <span class="muted small">{authorLabel(set)} · {formatTimestamp(set.created_at)}</span>
+          <li class={itemClass}>
+            <span class={avatarClass}><Icon name="reviews" size={18} /></span>
+            <div class="min-w-0 flex-1 wrap-anywhere">
+              <a class={linkClass} href="/change-sets/{set.id}" data-testid="needs-item"><strong class="font-label">{set.title}</strong></a>
+              <span class="text-sm text-muted">{authorLabel(set)} · {formatTimestamp(set.created_at)}</span>
             </div>
             <ClassBadge cls={set.risk} />
-            <span class="go-on"><Icon name="chevron-right" size={16} /></span>
+            <span class={goOnClass}><Icon name="chevron-right" size={16} /></span>
           </li>
         {/each}
       </ul>
@@ -174,9 +183,9 @@
   </section>
 
   {#if posts}<WeeklyPosts {posts} />{/if}
-  <section class="card" aria-labelledby="recent-h">
-    <div class="head">
-      <h2 id="recent-h">{t('Recent conversations')}</h2>
+  <section class="card min-w-0" aria-labelledby="recent-h">
+    <div class={headClass}>
+      <h2 class="m-0" id="recent-h">{t('Recent conversations')}</h2>
       <Button href="/agent" variant="link" data-testid="open-assistant">{t('Open the assistant')}</Button>
     </div>
     {#if recent.length === 0}
@@ -186,252 +195,29 @@
         testid="recent-empty"
       />
     {:else}
-      <ul class="rows" data-testid="recent-list">
+      <ul class="rows m-0 list-none p-0" data-testid="recent-list">
         {#each recent as conversation (conversation.id)}
-          <li>
-            <span class="avatar"><Icon name="assistant" size={18} /></span>
-            <div>
-              <a href="/agent?conversation={conversation.id}" data-testid="recent-item">
-                <strong>{conversation.title}</strong>
+          <li class={itemClass}>
+            <span class={avatarClass}><Icon name="assistant" size={18} /></span>
+            <div class="min-w-0 flex-1 wrap-anywhere">
+              <a class={linkClass} href="/agent?conversation={conversation.id}" data-testid="recent-item">
+                <strong class="font-label">{conversation.title}</strong>
               </a>
-              <span class="muted small">{formatTimestamp(conversation.updatedAt)}</span>
+              <span class="text-sm text-muted">{formatTimestamp(conversation.updatedAt)}</span>
             </div>
-            <span class="go-on"><Icon name="chevron-right" size={16} /></span>
+            <span class={goOnClass}><Icon name="chevron-right" size={16} /></span>
           </li>
         {/each}
       </ul>
     {/if}
   </section>
-  {#if posts}<section class="card rank">
-      <div class="head">
-        <h2>Top channels by clicks</h2>
+  {#if posts}<section class="card min-w-0">
+      <div class={headClass}>
+        <h2 class="m-0">Top channels by clicks</h2>
         <Button href="/omni?view=analytics" variant="link">Open analytics</Button>
       </div>
-      {#each ranked as c (c.id)}<p>{c.name}<b>{c.total}</b></p>{:else}<p class="muted">
+      {#each ranked as c (c.id)}<p class="m-0 flex justify-between px-0 py-2.5">{c.name}<b class="font-semibold tabular-nums">{c.total}</b></p>{:else}<p class="m-0 flex justify-between px-0 py-2.5 text-muted">
           No tracked deliveries to show.
         </p>{/each}
     </section>{/if}
 </div>
-
-<style>
-  .hero {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    margin-bottom: var(--panel-gap);
-    padding: clamp(28px, 3.5vw, 52px);
-    border-radius: var(--radius-hero);
-    background: var(--ink);
-    color: var(--ink-text);
-  }
-  .hero h1 {
-    margin: 0;
-    max-width: 62%;
-    font-size: var(--text-hero);
-    line-height: 1.08;
-    letter-spacing: var(--tracking-hero);
-  }
-  .hero h1 span {
-    display: block;
-    margin: 12px 0 24px;
-    color: var(--ink-muted);
-    font: 400 var(--text-card) / 1.3 var(--font-sans);
-    letter-spacing: var(--tracking-body);
-  }
-  .orbit {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 48%;
-    height: 100%;
-    z-index: -1;
-    pointer-events: none;
-    mask-image: linear-gradient(to right, transparent, #000 38%);
-  }
-  .orbit :global(svg) {
-    transform: scale(1.35);
-  }
-  .ask {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: min(62%, 580px);
-    padding: 6px 6px 6px 20px;
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-  }
-  .ask:focus-within {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
-  .lead {
-    color: var(--link);
-  }
-  .ask label,
-  .ask-row span.muted {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .ask textarea {
-    flex: 1;
-    resize: none;
-    padding: 10px 2px;
-    border: 0;
-    background: transparent;
-  }
-  .ask textarea:focus-visible {
-    outline: none;
-  }
-  .go {
-    display: grid;
-    place-items: center;
-    width: var(--hit-min);
-    height: var(--hit-min);
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-on);
-  }
-  .go:hover:not(:disabled) {
-    background: var(--accent-active);
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    max-width: 62%;
-    margin: var(--space-4) 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .chips .chip {
-    border-color: var(--ink-border);
-    background: var(--ink-chip);
-    color: var(--ink-text);
-    font-size: var(--text-sm);
-  }
-  .chips .chip:hover {
-    background: var(--ink-border);
-  }
-
-  .columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: var(--panel-gap);
-  }
-  .card {
-    min-width: 0;
-  }
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    min-height: var(--hit-min);
-    margin-bottom: var(--space-2);
-  }
-  .head h2 {
-    margin: 0;
-  }
-  .head :global(a.button.link) {
-    margin-right: calc(-1 * var(--space-3));
-  }
-  .rows {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .rows li {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-4) 0;
-    border-top: 1px solid var(--border-soft);
-    font-size: var(--text-md);
-  }
-  .rows li:hover {
-    background: var(--surface-warm);
-  }
-  .rows li > div {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .rows a {
-    display: block;
-    color: var(--text);
-    text-decoration: none;
-  }
-  /* The whole row opens the item. */
-  .rows a::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-  }
-  .rows strong {
-    font-weight: var(--weight-medium);
-  }
-  .avatar {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: var(--selected);
-    color: var(--link);
-  }
-  .go-on {
-    color: var(--meta);
-    transition: transform var(--duration-normal) var(--ease);
-  }
-  .rows li:hover .go-on {
-    transform: translateX(3px);
-  }
-  .small {
-    font-size: var(--text-sm);
-  }
-  .rank p {
-    display: flex;
-    justify-content: space-between;
-    margin: 0;
-    padding: 10px 0;
-  }
-  .rank b {
-    font-weight: var(--weight-strong);
-    font-variant-numeric: tabular-nums;
-  }
-
-  @media (max-width: 1080px) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .ask {
-      width: 100%;
-    }
-    .chips {
-      max-width: none;
-    }
-  }
-  @media (max-width: 640px) {
-    .hero h1 {
-      max-width: 9em;
-    }
-    .orbit {
-      opacity: 0.4;
-    }
-    .avatar {
-      display: none;
-    }
-  }
-</style>

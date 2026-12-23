@@ -108,15 +108,15 @@
   {#snippet actions()}<ThemeToggle />{/snippet}
 </PageHeader>
 
-<nav class="toc card" aria-label="Kit contents">
-  <ul>
+<nav class="card" aria-label="Kit contents">
+  <ul class="m-0 flex list-none flex-wrap gap-x-4 gap-y-2 p-0">
     {#each ['Tokens', 'Icon', 'Button', 'Field', 'Alert', 'Toast', 'Dialog', 'DataTable', 'EmptyState', 'Badge', 'Spinner', 'PageHeader', 'Accessibility'] as s (s)}
       <li><a href="#kit-{s.toLowerCase()}">{s}</a></li>
     {/each}
   </ul>
 </nav>
 
-<section id="kit-tokens" aria-labelledby="kit-tokens-h">
+<section class="my-8" id="kit-tokens" aria-labelledby="kit-tokens-h">
   <h2 id="kit-tokens-h">Tokens</h2>
   <p>
     The admin is styled with Tailwind classes, and <code>lib/styles/theme.css</code> decides which exist: only the
@@ -170,26 +170,26 @@
   </ul>
 </section>
 
-<section id="kit-icon" aria-labelledby="kit-icon-h">
+<section class="my-8" id="kit-icon" aria-labelledby="kit-icon-h">
   <h2 id="kit-icon-h">Icon</h2>
   <p>
     The only icons in the admin, drawn on a 24 px grid. They are decorative: the button or link carries the words or
     an <code>aria-label</code>. <code>active</code> gives the filled version for the current navigation item.
   </p>
-  <ul class="icons">
+  <ul class="grid list-none grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2 p-0">
     {#each icons as name (name)}
-      <li><Icon {name} /><code>{name}</code></li>
+      <li class="flex items-center gap-2"><Icon {name} /><code>{name}</code></li>
     {/each}
   </ul>
 </section>
 
-<section id="kit-button" aria-labelledby="kit-button-h">
+<section class="my-8" id="kit-button" aria-labelledby="kit-button-h">
   <h2 id="kit-button-h">Button</h2>
   <p>
     One primary action per area. <code>danger</code> only for actions that destroy data, and always behind a
     confirmation. Give <code>href</code> for navigation, so it renders a real link.
   </p>
-  <div class="demo actions">
+  <div class="actions mt-3">
     <Button variant="primary" onclick={fakeSave} {busy}>Save</Button>
     <Button>Cancel</Button>
     <Button variant="danger" onclick={() => (confirmOpen = true)}>Delete…</Button>
@@ -200,13 +200,13 @@
   </div>
 </section>
 
-<section id="kit-field" aria-labelledby="kit-field-h">
+<section class="my-8" id="kit-field" aria-labelledby="kit-field-h">
   <h2 id="kit-field-h">Field</h2>
   <p>
     Wraps any control with its label, hint and error. The <code>control</code> snippet gets the id and ARIA attributes
     to spread on the input, so the error is read out with it.
   </p>
-  <div class="demo form">
+  <div class="mt-3 grid max-w-96 gap-4">
     <Field label="Name" hint="Shown to editors in lists." required>
       {#snippet control(a)}<input {...a} bind:value={name} />{/snippet}
     </Field>
@@ -221,13 +221,13 @@
   </div>
 </section>
 
-<section id="kit-alert" aria-labelledby="kit-alert-h">
+<section class="my-8" id="kit-alert" aria-labelledby="kit-alert-h">
   <h2 id="kit-alert-h">Alert</h2>
   <p>
     A message that belongs to the page or form. <code>danger</code> and <code>warn</code> are announced at once.
     Say what happened and what to do next.
   </p>
-  <div class="demo stack">
+  <div class="mt-3 grid gap-2 [&_.banner]:m-0">
     <Alert>Changes made by agents wait for review before they apply.</Alert>
     <Alert tone="ok">The collection was created.</Alert>
     <Alert tone="warn" title="Schema changed">Another user changed this collection. Reload to see their changes.</Alert>
@@ -241,13 +241,13 @@
   </div>
 </section>
 
-<section id="kit-toast" aria-labelledby="kit-toast-h">
+<section class="my-8" id="kit-toast" aria-labelledby="kit-toast-h">
   <h2 id="kit-toast-h">Toast</h2>
   <p>
     A short confirmation after an action, from anywhere: <code>toasts.ok('Saved.')</code>. Errors stay until
     dismissed. Use an Alert instead when the message must not be missed or belongs to a form.
   </p>
-  <div class="demo actions">
+  <div class="actions mt-3">
     <Button onclick={() => toasts.push('Schema reloaded.')}>Info</Button>
     <Button onclick={() => toasts.ok('Token created.')}>Success</Button>
     <Button onclick={() => toasts.push('Rate limit is close.', { tone: 'warn' })}>Warning</Button>
@@ -255,13 +255,13 @@
   </div>
 </section>
 
-<section id="kit-dialog" aria-labelledby="kit-dialog-h">
+<section class="my-8" id="kit-dialog" aria-labelledby="kit-dialog-h">
   <h2 id="kit-dialog-h">Dialog and ConfirmDialog</h2>
   <p>
     Modal, on the native <code>&lt;dialog&gt;</code>: focus stays inside and returns afterwards, Escape closes it.
     <code>ConfirmDialog</code> asks a yes or no question; with <code>danger</code>, focus starts on Cancel.
   </p>
-  <div class="demo actions">
+  <div class="actions mt-3">
     <Button onclick={() => (dialogOpen = true)}>Open a dialog</Button>
     <Button variant="danger" onclick={() => (confirmOpen = true)}>Open a confirmation</Button>
   </div>
@@ -295,7 +295,7 @@
   </ConfirmDialog>
 </section>
 
-<section id="kit-datatable" aria-labelledby="kit-datatable-h">
+<section class="my-8" id="kit-datatable" aria-labelledby="kit-datatable-h">
   <h2 id="kit-datatable-h">DataTable</h2>
   <p>
     Lists of records. The caption names the table for screen readers; the <code>cell</code> snippet renders links,
@@ -314,12 +314,12 @@
       {/if}
     {/snippet}
   </DataTable>
-  <div class="demo">
+  <div class="mt-3">
     <DataTable caption="Loading example" {columns} rows={[]} rowKey={(r: Row) => r.id} loading />
   </div>
 </section>
 
-<section id="kit-emptystate" aria-labelledby="kit-emptystate-h">
+<section class="my-8" id="kit-emptystate" aria-labelledby="kit-emptystate-h">
   <h2 id="kit-emptystate-h">EmptyState</h2>
   <p>What a list shows before it has anything: say what is missing and offer the next step.</p>
   <EmptyState title="No API tokens yet" description="Tokens let scripts and other apps use the API as a role.">
@@ -327,10 +327,10 @@
   </EmptyState>
 </section>
 
-<section id="kit-badge" aria-labelledby="kit-badge-h">
+<section class="my-8" id="kit-badge" aria-labelledby="kit-badge-h">
   <h2 id="kit-badge-h">Badge</h2>
   <p>A short status. The words carry the meaning; colour only supports them.</p>
-  <div class="demo actions">
+  <div class="actions mt-3">
     <Badge>neutral</Badge>
     <Badge tone="ok">published</Badge>
     <Badge tone="warn">pending review</Badge>
@@ -339,18 +339,18 @@
   </div>
 </section>
 
-<section id="kit-spinner" aria-labelledby="kit-spinner-h">
+<section class="my-8" id="kit-spinner" aria-labelledby="kit-spinner-h">
   <h2 id="kit-spinner-h">Spinner</h2>
   <p>For waits under a few seconds. Always has a text alternative; buttons show it through <code>busy</code>.</p>
-  <div class="demo actions"><Spinner /> <Spinner size="sm" label="Saving" /></div>
+  <div class="actions mt-3"><Spinner /> <Spinner size="sm" label="Saving" /></div>
 </section>
 
-<section id="kit-pageheader" aria-labelledby="kit-pageheader-h">
+<section class="my-8" id="kit-pageheader" aria-labelledby="kit-pageheader-h">
   <h2 id="kit-pageheader-h">PageHeader</h2>
   <p>Each screen starts with one: the page's only <code>&lt;h1&gt;</code>, a line of context, and its actions.</p>
 </section>
 
-<section id="kit-accessibility" aria-labelledby="kit-accessibility-h">
+<section class="my-8" id="kit-accessibility" aria-labelledby="kit-accessibility-h">
   <h2 id="kit-accessibility-h">Accessibility baseline</h2>
   <ul>
     <li>Every control has a visible label (Field) or an <code>aria-label</code> for icon buttons.</li>
@@ -362,44 +362,3 @@
     <li>"Skip to content" is the first stop; Escape closes dialogs and the mobile menu.</li>
   </ul>
 </section>
-
-<style>
-  section {
-    margin: var(--space-6) 0;
-  }
-  .toc ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-4);
-  }
-  .demo {
-    margin-top: var(--space-3);
-  }
-  .form {
-    display: grid;
-    gap: var(--space-4);
-    max-width: 24rem;
-  }
-  .stack {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .stack :global(.banner) {
-    margin: 0;
-  }
-  .icons {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: var(--space-2);
-  }
-  .icons li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-</style>

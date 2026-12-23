@@ -356,7 +356,7 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Layout');
   await page.getByLabel('Column widths').fill('3 6 3');
   await click('Add grid');
-  await btn('Heading').dragTo(page.locator('.grid .cell').nth(3));
+  await btn('Heading').dragTo(page.locator('.site .grid .cell').nth(3));
   await click('Settings');
   await page.locator('.options input').first().fill('A new day');
   await click('Done');
@@ -369,8 +369,8 @@ export async function websiteFlow(page, shot, live = false) {
   await shot('lwSettings');
   await page.keyboard.press('Escape');
   await mode.selectOption('A');
-  await btn('Heading · 3').dragTo(page.locator('.grid .cell').nth(4));
-  await page.locator('.grid .cell').nth(4).getByText('A new day').waitFor();
+  await btn('Heading · 3').dragTo(page.locator('.site .grid .cell').nth(4));
+  await page.locator('.site .grid .cell').nth(4).getByText('A new day').waitFor();
   await click('Move section 3 up');
   await click('Undo');
   await click('Layout');
@@ -382,8 +382,8 @@ export async function websiteFlow(page, shot, live = false) {
   await page.getByLabel('Template name').fill('Story heading');
   await click('Save to library');
   await click('Layout');
-  await btn('6 / 6').dragTo(page.locator('.grid .cell').nth(3));
-  const nested = page.locator('.grid .grid');
+  await btn('6 / 6').dragTo(page.locator('.site .grid .cell').nth(3));
+  const nested = page.locator('.site .grid .grid');
   const grip = nested.locator('.grip');
   await grip.press('ArrowRight');
   assert.match(await nested.locator('.slot').first().innerText(), /7\/12/);
@@ -444,7 +444,7 @@ export async function websiteFlow(page, shot, live = false) {
     .first()
     .click();
   await click('Open Home');
-  await page.locator('.grid .grid').getByText('A new day').waitFor();
+  await page.locator('.site .grid .grid').getByText('A new day').waitFor();
   await btn('Story heading').waitFor();
   await click('Phone');
   assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'29px');

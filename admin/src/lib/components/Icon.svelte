@@ -7,7 +7,7 @@
 </script>
 
 <svg
-  class="icon"
+  class="icon block flex-none"
   width={size}
   height={size}
   viewBox="0 0 24 24"
@@ -22,10 +22,3 @@
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- drawings from icons.ts, never user input -->
   {@html filled ?? ICONS[name]}
 </svg>
-
-<style>
-  .icon {
-    display: block;
-    flex: none;
-  }
-</style>

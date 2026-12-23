@@ -109,7 +109,7 @@
     {/if}
     <PlanView {plan} />
   {:else}
-    <form id="field-form" onsubmit={submit} novalidate>
+    <form class="grid gap-4 [&_:is(input:not([type=checkbox]),select,textarea)]:w-full" id="field-form" onsubmit={submit} novalidate>
       <Field label="Field name" hint="Lowercase letters, numbers and underscores" error={errors.name}>
         {#snippet control(a)}
           <input {...a} type="text" placeholder="reading_time" autocomplete="off" spellcheck="false" bind:value={draft.name} disabled={busy} />
@@ -132,9 +132,9 @@
           {/snippet}
         </Field>
       {/if}
-      <div class="checks">
-        <label><input type="checkbox" bind:checked={draft.required} disabled={busy} /> Required</label>
-        <label><input type="checkbox" bind:checked={draft.unique} disabled={busy} /> Unique</label>
+      <div class="flex flex-wrap gap-6">
+        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={draft.required} disabled={busy} /> Required</label>
+        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={draft.unique} disabled={busy} /> Unique</label>
       </div>
       <Field label="Default value" hint="Used when an item leaves this field out" error={errors.default}>
         {#snippet control(a)}
@@ -170,7 +170,7 @@
         {removing ? 'Delete field' : 'Apply changes'}
       </Button>
     {:else}
-      {#if field}<Button class="start" variant="danger" onclick={askDelete} disabled={busy}>Delete field</Button>{/if}
+      {#if field}<Button class="mr-auto" variant="danger" onclick={askDelete} disabled={busy}>Delete field</Button>{/if}
       <Button onclick={close} disabled={busy}>Cancel</Button>
       <Button variant="primary" type="submit" form="field-form" {busy} disabled={unchanged}>
         {field ? 'Save changes' : 'Add field'}
@@ -178,26 +178,3 @@
     {/if}
   {/snippet}
 </Dialog>
-
-<style>
-  form {
-    display: grid;
-    gap: var(--space-4);
-  }
-  form :global(:is(input:not([type='checkbox']), select, textarea)) {
-    width: 100%;
-  }
-  .checks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-5);
-  }
-  .checks label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  :global(.footer > .start) {
-    margin-right: auto;
-  }
-</style>

@@ -68,13 +68,13 @@
   }
 </script>
 
-<section class="flex-settings" aria-label="Flex settings of {collection.name}" data-testid="flex-settings">
-  <h3>Flex part</h3>
-  <label class="check">
+<section class="my-3 grid gap-2" aria-label="Flex settings of {collection.name}" data-testid="flex-settings">
+  <h3 class="m-0">Flex part</h3>
+  <label class="flex items-center gap-2">
     <input type="checkbox" bind:checked={infer} disabled={busy} data-testid="infer-attributes" />
     <span>Define unknown fields from written values</span>
   </label>
-  <div class="field">
+  <div class="grid max-w-56 gap-1">
     <label for="max-attributes-{collection.name}">Most attributes</label>
     <input
       id="max-attributes-{collection.name}"
@@ -88,9 +88,9 @@
       aria-invalid={problem ? 'true' : undefined}
       aria-describedby={problem ? 'max-attributes-err-' + collection.name : undefined}
     />
-    {#if problem}<p class="err" id="max-attributes-err-{collection.name}">{problem}</p>{/if}
+    {#if problem}<p class="m-0 text-sm text-danger-fg" id="max-attributes-err-{collection.name}">{problem}</p>{/if}
   </div>
-  <div class="actions">
+  <div class="actions flex flex-wrap gap-3">
     <button
       type="button"
       onclick={() => preview('settings')}
@@ -134,34 +134,3 @@
     <PlanView {plan} />
   </ConfirmDialog>
 {/if}
-
-<style>
-  .flex-settings {
-    display: grid;
-    gap: var(--space-2);
-    margin: var(--space-3) 0;
-  }
-  h3 {
-    margin: 0;
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-    max-width: 14rem;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .err {
-    margin: 0;
-    color: var(--danger-fg);
-    font-size: var(--text-sm);
-  }
-</style>

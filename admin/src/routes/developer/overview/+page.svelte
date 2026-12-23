@@ -95,6 +95,12 @@
     [t('Agent runs today'), days ? String(days[6].count) : none, t('Proposals since 00:00 UTC')],
     [t('MCP requests/min'), latest == null ? none : number.format(latest), t('Latest sample interval')]
   ]);
+
+  const sectionClass = 'rounded-lg bg-panel p-6 wrap-anywhere shadow-card @max-[768px]:col-span-full';
+  const graphicClass = 'mx-0 mt-4 mb-2 block w-full overflow-visible fill-current text-(--chart)';
+  const roleClass = 'rounded-[24px] bg-selected px-2.5 py-1.25 text-xs font-label text-link';
+  const linkClass =
+    'inline-flex min-h-11 items-center rounded-[30px] border border-line-soft bg-panel px-4 py-0 text-control font-medium text-link no-underline hover:bg-selected';
 </script>
 
 <svelte:head><title>{t('Developer overview')} · Contentera</title></svelte:head>
@@ -109,28 +115,28 @@
   {#if audit && (!calls || !days)}
     <Alert tone="warn">{t('Some activity could not be loaded. Refresh to retry.')}</Alert>
   {/if}
-  <section class="pulse"><div><Orbit/></div>Requests · last 24 hours<strong>{calls?calls.total.toLocaleString():none}</strong><span>Agent runs today · {days?days[6].count:none}</span></section>
-  <div class="overview">
-    <div class="tiles">
+  <section class="relative isolate mb-5 overflow-hidden rounded-2xl bg-ink p-[clamp(28px,3.5vw,52px)] wrap-anywhere text-ink-text shadow-card"><div class="absolute top-[-35%] right-0 -z-1 h-[170%] w-[45%] max-[700px]:opacity-40"><Orbit/></div>Requests · last 24 hours<strong class="my-3 block text-hero leading-[1.08] font-semibold tracking-hero">{calls?calls.total.toLocaleString():none}</strong><span>Agent runs today · {days?days[6].count:none}</span></section>
+  <div class="@container grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-5 tabular-nums [--chart:var(--color-chart-1)]">
+    <div class="tiles col-span-full grid grid-cols-4 gap-5 @max-[768px]:grid-cols-2">
       {#each tiles as [label,value,hint] (label)}
-        <section><h2>{label}</h2><strong class:empty={value === none}>{value}</strong><small>{hint}</small></section>
+        <section class="rounded-lg bg-panel p-6 wrap-anywhere shadow-card"><h2 class="m-0 text-sm font-normal tracking-normal text-muted">{label}</h2><strong class="my-2 block text-[1.875rem] leading-[1.2] font-semibold tracking-heading [&.empty]:text-card" class:empty={value === none}>{value}</strong><small class="text-sm text-muted">{hint}</small></section>
       {/each}
     </div>
-    <section>
-      <header>
-        <h2>{t('MCP requests per minute')}</h2>
-        <select aria-label={t('Request history')} bind:value={minutes}>
+    <section class={sectionClass}>
+      <header class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="m-0 text-lg">{t('MCP requests per minute')}</h2>
+        <select class="w-auto text-sm" aria-label={t('Request history')} bind:value={minutes}>
           {#each [5,15,60] as n (n)}<option value={n}>{t('Last ')}{n}{t(' min')}</option>{/each}
         </select>
       </header>
       {#if values.length}
-        <p>{t('Peak ')}{number.format(peak)}{t(' / min · Live samples since opening this page')}</p>
-        <svg viewBox="-48 0 655 160" role="img" aria-label={t('Live MCP request rate')}>
+        <p class="mx-0 my-2 text-sm text-muted">{t('Peak ')}{number.format(peak)}{t(' / min · Live samples since opening this page')}</p>
+        <svg class={graphicClass} viewBox="-48 0 655 160" role="img" aria-label={t('Live MCP request rate')}>
           {#each [8,43,78,113,148] as y (y)}
-            <path d={'M0 '+y+'H600'} stroke="var(--border)" />
+            <path d={'M0 '+y+'H600'} stroke="var(--color-line)" />
           {/each}
-          <text x="-24" y="14">{number.format(Math.max(1,peak))}</text>
-          <text x="-24" y="152">0</text>
+          <text class="fill-fg text-field [text-anchor:middle]" x="-24" y="14">{number.format(Math.max(1,peak))}</text>
+          <text class="fill-fg text-field [text-anchor:middle]" x="-24" y="152">0</text>
           {#each segments as segment (segment)}
             {@const line = segment.map(p => p.x + ',' + p.y).join(' ')}
             <polygon points={segment[0].x+',148 '+line+' '+segment[segment.length-1].x+',148'} opacity=".1" />
@@ -140,35 +146,35 @@
             {/each}
           {/each}
         </svg>
-        <footer><span>{Math.round(span/1000)}{t(' seconds ago')}</span><span>{t('Now')}</span></footer>
+        <footer class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><span>{Math.round(span/1000)}{t(' seconds ago')}</span><span>{t('Now')}</span></footer>
       {:else}
         <EmptyState title={none} description={t('Waiting for two consecutive MCP counter readings.')} />
       {/if}
     </section>
-    <section>
-      <h2>{t('Services')}</h2>
+    <section class={sectionClass}>
+      <h2 class="m-0 text-lg">{t('Services')}</h2>
       {#each sample?.nodes ?? [] as node,i (bases[i])}
-        <div class="service">
-          <header><span class="role">{node.role}</span><b>{node.id}</b><Badge tone={node.status === 'Healthy' ? 'ok' : node.status === 'Unavailable' ? 'danger' : 'warn'}>{t(node.status)}</Badge></header>
-          {#if node.version != null}<small>{t('Schema v')}{node.version}</small>{/if}
-          {#if node.requests != null}<p>{node.requests}{t(' MCP requests')}{node.inFlight != null ? ' · '+ node.inFlight + t(' in flight') : ''}</p>{/if}
-          {#if node.connections != null}<small>{node.connections}{t(' DB connections')}{node.idle != null ? ' · '+ node.idle + t(' idle') : ''}</small>{/if}
+        <div class="mt-4 border-t border-line-soft pt-4">
+          <header class="mb-2 flex flex-wrap items-center justify-between gap-2"><span class={roleClass}>{node.role}</span><b class="flex-1">{node.id}</b><Badge tone={node.status === 'Healthy' ? 'ok' : node.status === 'Unavailable' ? 'danger' : 'warn'}>{t(node.status)}</Badge></header>
+          {#if node.version != null}<small class="text-sm text-muted">{t('Schema v')}{node.version}</small>{/if}
+          {#if node.requests != null}<p class="mx-0 my-2 text-sm text-muted">{node.requests}{t(' MCP requests')}{node.inFlight != null ? ' · '+ node.inFlight + t(' in flight') : ''}</p>{/if}
+          {#if node.connections != null}<small class="text-sm text-muted">{node.connections}{t(' DB connections')}{node.idle != null ? ' · '+ node.idle + t(' idle') : ''}</small>{/if}
           {#if node.issues.length}<Alert tone="warn">{node.issues.map(t).join(' · ')}</Alert>{/if}
         </div>
       {/each}
     </section>
-    <section>
-      <h2>{t('Agent runs · last 7 days')}</h2>
+    <section class={sectionClass}>
+      <h2 class="m-0 text-lg">{t('Agent runs · last 7 days')}</h2>
       {#if days && total}
-        <p>{total}{t(' change sets proposed by agents · UTC')}</p>
-        <svg viewBox="0 0 560 184" role="img" aria-label={t('Agent runs by day') + ' ' + days.map(d => weekday.format(new Date(d.date)) + ' ' + d.count).join(', ')}>
+        <p class="mx-0 my-2 text-sm text-muted">{total}{t(' change sets proposed by agents · UTC')}</p>
+        <svg class={graphicClass} viewBox="0 0 560 184" role="img" aria-label={t('Agent runs by day') + ' ' + days.map(d => weekday.format(new Date(d.date)) + ' ' + d.count).join(', ')}>
           {#each days as day,i (day.date)}
             {@const height = day.count/highest*120}
             <g transform={'translate('+(40+i*80)+' 0)'}>
               <rect x="-20" y="30" width="40" height="120" rx="6" opacity=".08" />
               <rect x="-20" y={150-height} width="40" {height} rx="6"/>
-              <text y={142-height}>{day.count}</text>
-              <text y="177">{weekday.format(new Date(day.date))}</text>
+              <text class="fill-fg text-field [text-anchor:middle]" y={142-height}>{day.count}</text>
+              <text class="fill-fg text-field [text-anchor:middle]" y="177">{weekday.format(new Date(day.date))}</text>
             </g>
           {/each}
         </svg>
@@ -176,52 +182,19 @@
         <EmptyState title={none} description={t('Agent proposals appear here for the last seven UTC days.')} />
       {/if}
     </section>
-    <section>
-      <h2>{t('Top MCP tools by calls')}</h2>
-      <p>{t('Latest 100 capability calls · 24h')}</p>
+    <section class={sectionClass}>
+      <h2 class="m-0 text-lg">{t('Top MCP tools by calls')}</h2>
+      <p class="mx-0 my-2 text-sm text-muted">{t('Latest 100 capability calls · 24h')}</p>
       {#if calls?.total}
         {#each calls.top as [name,count], i (name)}
-          <div class="tool"><span>{i+1}</span><code>{name}</code><b>{count}</b></div>
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-4"><span class={roleClass}>{i+1}</span><code class="min-w-0 flex-1">{name}</code><b>{count}</b></div>
         {/each}
       {:else}
         <EmptyState title={none} description={t('Audited MCP calls populate rankings, latency and error rate.')} />
       {/if}
     </section>
   </div>
-  <nav aria-label="Developer shortcuts">
-    <a href="/agents">Agent settings</a><a href="/developer/mcp">MCP connections</a><a href="/developer/evals">Evaluation reports</a>
+  <nav class="my-5 flex flex-wrap gap-2.5" aria-label="Developer shortcuts">
+    <a class={linkClass} href="/agents">Agent settings</a><a class={linkClass} href="/developer/mcp">MCP connections</a><a class={linkClass} href="/developer/evals">Evaluation reports</a>
   </nav>
 {/if}
-
-<style>
-  .overview, .tiles { display:grid; gap:var(--panel-gap); grid-template-columns:minmax(0, 1.65fr) minmax(0,1fr); }
-  .overview { --chart:var(--chart-1); font-variant-numeric:tabular-nums; container-type:inline-size; }
-  .tiles { grid-column:1/-1; grid-template-columns:repeat(4,minmax(0,1fr)); }
-  section { background:var(--surface); padding:var(--space-5); border-radius:var(--radius-card); box-shadow:var(--shadow); overflow-wrap:anywhere; }
-  header, footer, .tool { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; }
-  h2 { font-size:var(--text-lg); margin:0; }
-  .tiles h2 { font-weight:400; letter-spacing:0; }
-  .tiles h2, small, p, footer { color:var(--text-muted); font-size:var(--text-sm); }
-  strong { display:block; margin:.5rem 0; font-size:1.875rem; font-weight:600; line-height:1.2; letter-spacing:var(--tracking-heading); }
-  strong.empty { font-size:var(--text-card); }
-  select { font-size:var(--text-sm); width:auto; }
-  p { margin:.5rem 0; }
-  .service, .tool { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border-soft); }
-  .role, .tool span { color:var(--link); background:var(--selected); border-radius:24px; font-size:var(--text-xs); padding:5px 10px; font-weight:var(--weight-medium); }
-  .service b { flex:1; }
-  .service header { margin-bottom:.5rem; }
-  code { flex:1; min-width:0; }
-  svg { display:block; width:100%; color:var(--chart); fill:currentColor; overflow:visible; margin:1rem 0 .5rem; }
-  text { fill:var(--text); text-anchor:middle; font-size:16px; }
-  @container (max-width: 48rem) {
-    .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .overview > section { grid-column:1/-1; }
-  }
-nav {display:flex;gap:10px;flex-wrap:wrap;margin-block:20px}
-nav a {background:var(--surface);color:var(--link);border:1px solid var(--border-soft);border-radius:30px;min-height:var(--hit-min);display:inline-flex;align-items:center;padding:0 16px;font-size:var(--text-control);text-decoration:none;font-weight:500}
-nav a:hover {background:var(--selected)}
-.pulse {color:var(--ink-text);background:var(--ink);position:relative;overflow:hidden;isolation:isolate;border-radius:var(--radius-hero);padding:clamp(28px,3.5vw,52px);margin-bottom:var(--panel-gap)}
-.pulse strong{display:block;font-size:var(--text-hero);line-height:1.08;margin:12px 0;letter-spacing:var(--tracking-hero)}
-.pulse div{position:absolute;right:0;top:-35%;width:45%;height:170%;z-index:-1}
-@media(max-width:700px){.pulse div{opacity:.4}}
-</style>

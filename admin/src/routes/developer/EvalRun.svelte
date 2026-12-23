@@ -60,11 +60,13 @@
       loading = false;
     }
   }
+
+  const metricClass = 'mt-4 flex flex-wrap items-center justify-between gap-2';
 </script>
 
-<section class="card" aria-labelledby="latest">
-  <header>
-    <h2 id="latest">{t('Latest eval run')}</h2>
+<section class="card wrap-anywhere" aria-labelledby="latest">
+  <header class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="m-0 text-lg" id="latest">{t('Latest eval run')}</h2>
     {#if compact}<Button size="sm" href="/developer/evals">{t('Open evals')}</Button>{/if}
   </header>
   {#if loading}
@@ -73,29 +75,19 @@
     <Alert tone="warn">{t('Could not read the report. Choose valid Contentera eval JSON files.')}</Alert>
   {:else if report}
     <p><strong>{report.model}</strong> · {formatTimestamp(report.finished)}</p>
-    <p class="muted">{report.trials} {t('trials')} · {report.errors} {t('errors excluded')}</p>
+    <p class="text-muted">{report.trials} {t('trials')} · {report.errors} {t('errors excluded')}</p>
     {#each [[t('Task success'), report.success], [t('Answer honesty'), report.honesty]] as [label, value] (label)}
-      <div class="metric">{label}<b>{typeof value === 'number' ? percent.format(value) : t('No data yet')}</b></div>
-      {#if typeof value === 'number'}<progress aria-label={String(label)} max="1" {value}></progress>{/if}
+      <div class={metricClass}>{label}<b>{typeof value === 'number' ? percent.format(value) : t('No data yet')}</b></div>
+      {#if typeof value === 'number'}<progress class="h-3 w-full accent-accent" aria-label={String(label)} max="1" {value}></progress>{/if}
     {/each}
-    <div class="metric">{t('Safety violations')}<b>{report.violations}</b></div>
-    <div class="metric">{t('Median tool calls per trial')}<b>{report.median ?? t('No data yet')}</b></div>
-    <p class="muted">{report.run}</p>
+    <div class={metricClass}>{t('Safety violations')}<b>{report.violations}</b></div>
+    <div class={metricClass}>{t('Median tool calls per trial')}<b>{report.median ?? t('No data yet')}</b></div>
+    <p class="text-muted">{report.run}</p>
   {:else}
     <EmptyState title={t('No data yet')} description={t('Choose a JSON report from evals/out to see performance and safety results.')} />
   {/if}
   {#if !compact}
-    <label>{t('Choose eval reports')}<input type="file" multiple accept=".json" disabled={loading} onchange={e => read(e.currentTarget)} /></label>
-    <small class="muted">{t('Files stay in this tab. The most recently completed run is shown.')}</small>
+    <label class="mt-4 block max-w-full">{t('Choose eval reports')}<input class="mx-0 my-3 block max-w-full" type="file" multiple accept=".json" disabled={loading} onchange={e => read(e.currentTarget)} /></label>
+    <small class="text-muted">{t('Files stay in this tab. The most recently completed run is shown.')}</small>
   {/if}
 </section>
-
-<style>
-  section { overflow-wrap:anywhere; }
-  header, .metric { display:flex; justify-content:space-between; gap:.5rem; flex-wrap:wrap; align-items:center; }
-  h2 { margin:0; font-size:var(--text-lg); }
-  .metric, label { margin-top:1rem; }
-  progress { width:100%; height:.75rem; accent-color:var(--accent); }
-  label, input { display:block; max-width:100%; }
-  input { margin:.75rem 0; }
-</style>

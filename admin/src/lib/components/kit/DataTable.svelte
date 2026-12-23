@@ -61,26 +61,26 @@
 {:else}
   <div class="table-wrap">
     <table class="data" data-testid={testid} aria-busy={loading || undefined}>
-      <caption class:visually-hidden={!showCaption}>{caption}</caption>
+      <caption class={showCaption ? 'p-3 text-left font-semibold' : 'sr-only'}>{caption}</caption>
       <thead>
         <tr>
           {#each columns as col (col.key)}
-            <th scope="col" class:end={col.align === 'end'}>
-              {#if col.hideLabel}<span class="visually-hidden">{col.label}</span>{:else}{col.label}{/if}
+            <th class="[&.end]:text-right" scope="col" class:end={col.align === 'end'}>
+              {#if col.hideLabel}<span class="sr-only">{col.label}</span>{:else}{col.label}{/if}
             </th>
           {/each}
         </tr>
       </thead>
       <tbody>
         {#if loading && rows.length === 0}
-          <tr><td colspan={columns.length} class="state"><Spinner label="Loading {caption}" /></td></tr>
+          <tr><td colspan={columns.length} class="p-6 text-center"><Spinner label="Loading {caption}" /></td></tr>
         {:else if rows.length === 0}
-          <tr><td colspan={columns.length} class="state muted">{emptyText}</td></tr>
+          <tr><td colspan={columns.length} class="p-6 text-center text-muted">{emptyText}</td></tr>
         {:else}
           {#each rows as row (rowKey(row))}
             <tr>
               {#each columns as col (col.key)}
-                <td class:end={col.align === 'end'}>
+                <td class="[&.end]:text-right" class:end={col.align === 'end'}>
                   {#if cell}{@render cell(row, col)}{:else}{plain(row, col.key)}{/if}
                 </td>
               {/each}
@@ -91,18 +91,3 @@
     </table>
   </div>
 {/if}
-
-<style>
-  caption {
-    text-align: left;
-    padding: var(--space-3);
-    font-weight: var(--weight-strong);
-  }
-  .end {
-    text-align: right;
-  }
-  .state {
-    text-align: center;
-    padding: var(--space-5);
-  }
-</style>

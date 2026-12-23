@@ -40,7 +40,7 @@
   };
 </script>
 
-<svg aria-hidden="true" width="58" height="32" viewBox="0 0 58 32" fill="currentColor">
+<svg class="mx-auto my-0.5 block max-w-full text-link" aria-hidden="true" width="58" height="32" viewBox="0 0 58 32" fill="currentColor">
   {#if glyphs[kind]}<text x="29" y="22" font-size="15" font-weight="600" text-anchor="middle">
       {glyphs[kind]}
     </text>
@@ -81,12 +81,3 @@
       /><rect x={x + 2} y="19" width="8" height="2" />{/each}
   {/if}
 </svg>
-
-<style>
-  svg {
-    display: block;
-    margin: 2px auto;
-    color: var(--link);
-    max-width: 100%;
-  }
-</style>

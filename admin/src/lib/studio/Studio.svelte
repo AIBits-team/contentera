@@ -214,10 +214,14 @@
   $effect(() => {
     editor?.setEditable(!disabled, false);
   });
+
+  const buttonClass =
+    'border-0 bg-transparent px-2.5 py-1.75 text-control font-label hover:not-disabled:bg-panel hover:not-disabled:text-link';
+  const toolsClass = 'flex flex-wrap items-center gap-1 rounded-md bg-page p-1.5';
 </script>
 
 {#snippet formatting(ed: Editor)}
-  <button
+  <button class={buttonClass}
     type="button"
     onmousedown={(e) => e.preventDefault()}
     aria-label="Bold"
@@ -225,7 +229,7 @@
   >
     <b>B</b>
   </button>
-  <button
+  <button class={buttonClass}
     type="button"
     onmousedown={(e) => e.preventDefault()}
     aria-label="Italic"
@@ -233,7 +237,7 @@
   >
     <i>I</i>
   </button>
-  <button
+  <button class={buttonClass}
     type="button"
     onmousedown={(e) => e.preventDefault()}
     aria-label="Underline"
@@ -241,28 +245,28 @@
   >
     <u>U</u>
   </button>
-  <button type="button" onmousedown={(e) => e.preventDefault()} class:active={activeLink} onclick={link}>
+  <button class="border-0 bg-transparent px-2.5 py-1.75 text-control font-label hover:not-disabled:bg-panel hover:not-disabled:text-link [&.active]:bg-panel [&.active]:text-link" type="button" onmousedown={(e) => e.preventDefault()} class:active={activeLink} onclick={link}>
     Link
   </button>
 {/snippet}
 
-<div class="studio">
-  <div class="head">
-    <strong>{label.replaceAll('_', ' ')}{required ? ' *' : ''}</strong>
+<div class="contents">
+  <div class="-mb-3.5 flex flex-wrap items-center justify-between gap-1 text-sm text-muted">
+    <strong class="first-letter:uppercase">{label.replaceAll('_', ' ')}{required ? ' *' : ''}</strong>
   </div>
   {#if editor}
     {@const ed = editor}
-    <fieldset {disabled}>
-      <div class="tools" role="group" aria-label="Formatting">
-        <button type="button" aria-label="Undo" onclick={() => ed.chain().focus().undo().run()}><Icon name="undo" size={18} /></button>
-        <button type="button" aria-label="Redo" onclick={() => ed.chain().focus().redo().run()}><span class="redo"><Icon name="undo" size={18} /></span></button>
+    <fieldset class="sticky top-17.5 z-1 -order-1 m-0 min-w-0 border-0 p-0" {disabled}>
+      <div class={['tools', toolsClass]} role="group" aria-label="Formatting">
+        <button class={buttonClass} type="button" aria-label="Undo" onclick={() => ed.chain().focus().undo().run()}><Icon name="undo" size={18} /></button>
+        <button class={buttonClass} type="button" aria-label="Redo" onclick={() => ed.chain().focus().redo().run()}><span class="block transform-[scaleX(-1)]"><Icon name="undo" size={18} /></span></button>
         {@render formatting(ed)}
-        <button type="button" onclick={() => media?.show()}>Image</button>
-        <button type="button" aria-expanded={menu} onclick={() => (menu = !menu)}><Icon name="add" size={16} />Insert</button>
+        <button class={buttonClass} type="button" onclick={() => media?.show()}>Image</button>
+        <button class={buttonClass} type="button" aria-expanded={menu} onclick={() => (menu = !menu)}><Icon name="add" size={16} />Insert</button>
       </div>
       {#if menu}
-        <div class="tools choices" role="group" aria-label="Insert block">
-          <button
+        <div class="tools mt-1.5 flex flex-wrap items-center gap-1 rounded-md border border-line bg-page p-1.5" role="group" aria-label="Insert block">
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -272,7 +276,7 @@
           >
             Paragraph
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -282,7 +286,7 @@
           >
             Heading
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -292,7 +296,7 @@
           >
             Subheading
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -302,7 +306,7 @@
           >
             Bullet list
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -312,7 +316,7 @@
           >
             Numbered list
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -322,7 +326,7 @@
           >
             Quote
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -332,7 +336,7 @@
           >
             Table
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -342,7 +346,7 @@
           >
             Divider
           </button>
-          <button
+          <button class={buttonClass}
             type="button"
             onclick={() => {
               menu = false;
@@ -354,10 +358,10 @@
         </div>
       {/if}
       {#if inTable}
-        <div class="tools">
-          <button type="button" onclick={() => ed.chain().focus().addRowAfter().run()}><Icon name="add" size={16} />Row</button>
-          <button type="button" onclick={() => ed.chain().focus().addColumnAfter().run()}><Icon name="add" size={16} />Column</button>
-          <button type="button" onclick={() => ed.chain().focus().deleteTable().run()}>Remove table</button>
+        <div class={['tools', toolsClass]}>
+          <button class={buttonClass} type="button" onclick={() => ed.chain().focus().addRowAfter().run()}><Icon name="add" size={16} />Row</button>
+          <button class={buttonClass} type="button" onclick={() => ed.chain().focus().addColumnAfter().run()}><Icon name="add" size={16} />Column</button>
+          <button class={buttonClass} type="button" onclick={() => ed.chain().focus().deleteTable().run()}>Remove table</button>
         </div>
       {/if}
     </fieldset>
@@ -367,7 +371,7 @@
       {@const ed = editor}
       {#if selection}
         <div
-          class="tools floating"
+          class="tools floating absolute z-4 flex flex-wrap items-center gap-1 rounded-md border border-line bg-page p-1.5 shadow-card"
           style:top={selection.top + 'px'}
           style:left={selection.left + 'px'}
           role="group"
@@ -377,95 +381,7 @@
         </div>
       {/if}
     {/if}
-    <div class="host" bind:this={host}></div>
+    <div class="min-w-0 [&_.studio-grip]:cursor-grab [&_.studio-grip]:pr-1.5 [&_.studio-grip]:text-[22px] [&_.studio-grip]:text-muted [&_.tiptap]:min-h-57.5 [&_.tiptap]:py-0 [&_.tiptap]:pr-1.5 [&_.tiptap]:pl-6.5 [&_.tiptap]:outline-none [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:[float:left] [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]" bind:this={host}></div>
   </div>
-  {#if error || notice}<span role="alert">{error || notice}</span>{/if}
+  {#if error || notice}<span class="text-danger-fg" role="alert">{error || notice}</span>{/if}
 </div>
-
-<style>
-  .studio {
-    display: contents;
-  }
-  .head,
-  .tools {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .head {
-    justify-content: space-between;
-    margin-bottom: -14px;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  strong::first-letter {
-    text-transform: uppercase;
-  }
-  fieldset {
-    order: -1;
-    position: sticky;
-    top: 70px;
-    z-index: 1;
-    border: 0;
-    padding: 0;
-    margin: 0;
-    min-width: 0;
-  }
-  .tools {
-    background: var(--surface-2);
-    padding: 6px;
-    border-radius: 12px;
-  }
-  .choices {
-    margin-top: 6px;
-    border: 1px solid var(--border);
-  }
-  button {
-    border: 0;
-    padding: 7px 10px;
-    background: transparent;
-    font-size: 14px;
-    font-weight: 550;
-  }
-  button:hover:not(:disabled),
-  button.active {
-    background: var(--surface);
-    color: var(--link);
-  }
-  .redo {
-    display: block;
-    transform: scaleX(-1);
-  }
-  .host {
-    margin: 0;
-    min-width: 0;
-  }
-  .host :global(.tiptap) {
-    min-height: 230px;
-    outline: none;
-    padding: 0 6px 0 26px;
-  }
-  .host :global(p.is-editor-empty:first-child::before) {
-    content: attr(data-placeholder);
-    color: var(--text-muted);
-    pointer-events: none;
-    float: left;
-    height: 0;
-  }
-  .host :global(.studio-grip) {
-    cursor: grab;
-    font-size: 22px;
-    color: var(--text-muted);
-    padding-right: 6px;
-  }
-  .floating {
-    position: absolute;
-    z-index: 4;
-    box-shadow: var(--shadow);
-    border: 1px solid var(--border);
-  }
-  [role='alert'] {
-    color: var(--danger-fg);
-  }
-</style>

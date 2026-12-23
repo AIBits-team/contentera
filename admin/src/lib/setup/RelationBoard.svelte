@@ -152,6 +152,9 @@
     if (l.kind === 'one_to_one') return `Each entry in ${meName} can choose one entry from ${other}, and each can be chosen only once.`;
     return `Each entry in ${meName} can choose one entry from ${other}.`;
   }
+
+  const headingClass = 'mx-0 mt-0 mb-3 font-display text-body font-semibold wrap-anywhere outline-none';
+  const lblClass = 'mx-0 mt-0 mb-1.5 block text-sm font-semibold wrap-anywhere text-fg';
 </script>
 
 <svelte:window
@@ -165,24 +168,24 @@
 {#snippet card(id: string, hue: string, fields: readonly string[])}
   {@const p = centre.get(id)!}
   <div
-    class="mcard"
+    class="absolute z-2 grid -translate-x-1/2 -translate-y-1/2 content-between rounded-[16px] border border-line bg-panel px-4 py-3.5 max-[900px]:p-3 [&.me]:border-accent [&.me]:shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-accent),transparent_84%),var(--shadow-raised)]"
     class:me={id === ME}
     data-node={id}
     style:left="{p.x}px"
     style:top="{p.y}px"
     style:width="{place.card.w}px"
     style:height="{place.card.h}px"
-    style:--hue="var(--h-{hue})"
+    style:--hue="var(--color-hue-{hue})"
   >
-    <div class="t"><span class="tile"><Icon name={id === ME ? 'articles' : 'data-model'} /></span><b title={nameOf(id)}>{nameOf(id)}</b></div>
-    <div class="f">{fields.slice(0, 3).join(' · ') || 'No questions yet'}</div>
-    <div class="ft">
-      {#if id === ME}<button type="button" class="lnk" onclick={edit}>Edit form →</button>
+    <div class="flex min-w-0 items-center gap-2.5"><span class="row-span-2 grid size-8 flex-none place-items-center rounded-[9px] bg-[color-mix(in_oklab,var(--hue),transparent_86%)] text-(--hue) [&_.icon]:size-4.5"><Icon name={id === ME ? 'articles' : 'data-model'} /></span><b class="truncate text-md font-semibold" title={nameOf(id)}>{nameOf(id)}</b></div>
+    <div class="min-w-0 truncate text-sm text-muted">{fields.slice(0, 3).join(' · ') || 'No questions yet'}</div>
+    <div class="min-w-0 border-t border-line-soft pt-2 text-sm text-muted">
+      {#if id === ME}<button type="button" class="rounded-[6px] border-0 bg-transparent p-0 text-sm font-semibold text-link no-underline hover:bg-transparent hover:underline" onclick={edit}>Edit form →</button>
       {:else}{count(id)} connection{count(id) === 1 ? '' : 's'}{/if}
     </div>
     <button
       type="button"
-      class="plus"
+      class="absolute top-[calc(50%_-_14px)] -right-3.5 grid size-7 min-w-0 cursor-crosshair touch-none place-items-center rounded-full border-2 border-panel bg-accent p-0 text-white before:absolute before:-inset-2 before:rounded-[50%] hover:bg-accent-active [&_.icon]:size-3.5 [&_.icon]:stroke-[2.6] [&.pending]:shadow-[0_0_0_5px_color-mix(in_oklab,var(--color-accent),transparent_60%)]"
       class:pending={pending === id}
       aria-label="Connect {nameOf(id)} to another collection"
       aria-pressed={pending === id}
@@ -198,8 +201,8 @@
 {/snippet}
 
 {#if collections.length > MANY}
-  <label class="search find"
-    ><Icon name="search" /><span class="visually-hidden">Find a collection</span><input
+  <label class="relative mb-3 block w-65 max-w-full max-[600px]:w-full [&_.icon]:absolute [&_.icon]:top-3 [&_.icon]:left-3 [&_.icon]:size-4.5"
+    ><Icon name="search" /><span class="sr-only">Find a collection</span><input class="h-10.5 w-full rounded-md py-0 pr-3.5 pl-9.5 text-control placeholder:text-muted placeholder:opacity-100"
       type="search"
       placeholder="Find a collection"
       bind:value={search}
@@ -207,16 +210,16 @@
   >
 {/if}
 
-<div class="board" bind:this={board} bind:clientWidth={width} style:height="{place.height}px">
+<div class="board relative touch-pan-y overflow-hidden rounded-lg border border-line-soft select-none [background:radial-gradient(var(--color-line)_1px,transparent_1.5px)_0_0_/_22px_22px_var(--color-panel)]" bind:this={board} bind:clientWidth={width} style:height="{place.height}px">
   {#if width}
-    <svg class="edges" aria-hidden="true">
+    <svg class="absolute inset-0 size-full fill-none" aria-hidden="true">
       {#each lines as l (l.id)}
         <!-- The label is the button for the keyboard; the line is a larger target for a pointer. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <path class="hit" d={l.d} onclick={() => (selected = l.id)} />
-        <path class="ln" class:cur={l.draft} class:sel={selected === l.id} d={l.d} />
+        <path class="hit [pointer-events:stroke] cursor-pointer stroke-transparent stroke-18" d={l.d} onclick={() => (selected = l.id)} />
+        <path class="pointer-events-none stroke-line stroke-2 [stroke-linecap:round] [&.cur]:stroke-accent [&.cur]:stroke-[2.5] [&.sel]:stroke-4" class:cur={l.draft} class:sel={selected === l.id} d={l.d} />
       {/each}
-      {#if drag?.moved}<path class="tmp" d="M{drag.start.x} {drag.start.y}L{drag.at.x} {drag.at.y}" />{/if}
+      {#if drag?.moved}<path class="stroke-accent stroke-[2.5] [stroke-dasharray:6_6]" d="M{drag.start.x} {drag.start.y}L{drag.at.x} {drag.at.y}" />{/if}
     </svg>
     {@render card(ME, 'blue', draft.questions.map((q) => q.label.trim() || 'Untitled'))}
     {#each shown as c, i (c.name)}
@@ -225,7 +228,7 @@
     {#each lines as l (l.id)}
       <button
         type="button"
-        class="elab"
+        class="absolute z-3 h-6.5 max-w-37.5 -translate-x-1/2 -translate-y-1/2 truncate rounded-pill px-2.5 py-0 text-xs font-semibold [&.cur]:border-accent [&.cur]:text-link [&.sel]:border-accent [&.sel]:bg-accent [&.sel]:text-white"
         class:cur={l.draft}
         class:sel={selected === l.id}
         aria-pressed={selected === l.id}
@@ -237,36 +240,36 @@
     {/each}
   {/if}
 </div>
-<p class="hint" role="status">
+<p class="mx-0.5 mt-3 mb-0 text-muted" role="status">
   {#if pending}Connecting from {nameOf(pending)}. Tap another card’s + to finish, or press Esc to cancel.
   {:else if !collections.length}There is nothing to connect to yet. Create this collection first, then add another.
   {:else if search.trim() && !shown.length}No collection matches “{search.trim()}”.
   {:else}Select a line or its label to edit the connection.{/if}
 </p>
 
-<section class="panel insp" aria-label="Connections">
-  <div>
-    <h2 bind:this={heading} tabindex="-1">Connections from {meName}</h2>
+<section class="mt-5 grid min-w-0 grid-cols-[1fr_1fr] gap-7 rounded-lg border border-line-soft bg-panel p-6 max-lg:grid-cols-[1fr] max-[600px]:p-4.5" aria-label="Connections">
+  <div class="min-w-0">
+    <h2 class={headingClass} bind:this={heading} tabindex="-1">Connections from {meName}</h2>
     {#if draft.links.length}
-      <ul class="cl">
+      <ul class="m-0 grid list-none gap-2 p-0 [&_.icon]:size-4">
         {#each draft.links as l (l.key)}
           <li>
-            <button type="button" aria-pressed={selected === String(l.key)} onclick={() => (selected = String(l.key))}>
-              <Icon name={l.outgoing ? 'chevron-right' : 'chevron-left'} /><span>{nameOf(l.other)}</span><em>{l.label.trim() || LINK_KINDS[l.kind]}</em>
+            <button class="flex w-full items-center gap-2.5 rounded-md border border-line-soft bg-row px-3 py-2.5 text-left aria-pressed:border-accent aria-pressed:bg-selected" type="button" aria-pressed={selected === String(l.key)} onclick={() => (selected = String(l.key))}>
+              <Icon name={l.outgoing ? 'chevron-right' : 'chevron-left'} /><span>{nameOf(l.other)}</span><em class="ml-auto text-sm wrap-anywhere not-italic">{l.label.trim() || LINK_KINDS[l.kind]}</em>
             </button>
           </li>
         {/each}
       </ul>
-    {:else}<p class="muted">No connections yet. Drag the + on {meName} onto another card.</p>{/if}
+    {:else}<p class="m-0 text-muted">No connections yet. Drag the + on {meName} onto another card.</p>{/if}
   </div>
   {#if link}
-    <div class="fld">
-      <h2>Edit connection</h2>
-      <p class="muted">{nameOf(current!.a)} → {nameOf(current!.b)}</p>
+    <div class="grid min-w-0 gap-3.5">
+      <h2 class="m-0 font-display text-body font-semibold wrap-anywhere outline-none">Edit connection</h2>
+      <p class="m-0 text-muted">{nameOf(current!.a)} → {nameOf(current!.b)}</p>
       <div>
-        <label class="lbl" for="link-kind">Relationship</label>
+        <label class={lblClass} for="link-kind">Relationship</label>
         <select
-          class="in"
+          class="h-11 w-full rounded-md py-0 pr-2 pl-3.5 text-control placeholder:text-muted placeholder:opacity-100"
           id="link-kind"
           value={link.kind}
           aria-describedby="link-means"
@@ -274,12 +277,12 @@
         >
           {#each Object.entries(LINK_KINDS) as [kind, text] (kind)}<option value={kind}>{text}</option>{/each}
         </select>
-        <p class="muted small" id="link-means">{meaning(link)}</p>
+        <p class="mx-0 mt-1.5 mb-0 text-sm text-muted" id="link-means">{meaning(link)}</p>
       </div>
       <div>
-        <label class="lbl" for="link-label">Label</label>
+        <label class={lblClass} for="link-label">Label</label>
         <input
-          class="in"
+          class="h-11 w-full rounded-md px-3.5 py-0 text-control placeholder:text-muted placeholder:opacity-100"
           id="link-label"
           bind:this={labelInput}
           value={link.label}
@@ -289,23 +292,23 @@
           aria-describedby={problems[link.key] ? 'link-err' : undefined}
           oninput={(e) => change(link.key, { label: e.currentTarget.value })}
         />
-        {#if problems[link.key]}<p class="err" id="link-err">{problems[link.key]}</p>{/if}
+        {#if problems[link.key]}<p class="mx-0 mt-1.5 mb-0 text-sm text-danger" id="link-err">{problems[link.key]}</p>{/if}
       </div>
-      <div class="row">
-        <button type="button" class="btn" onclick={() => drop(link.key)}><Icon name="delete" /> Remove</button>
-        <button type="button" class="btn pri" onclick={() => (selected = '')}>Done</button>
+      <div class="flex flex-wrap gap-2.5">
+        <button type="button" class="inline-flex h-11 items-center justify-center gap-2 rounded-pill border border-line bg-panel px-5 py-0 font-semibold whitespace-nowrap text-fg no-underline hover:not-disabled:bg-page [&_.icon]:size-4.5" onclick={() => drop(link.key)}><Icon name="delete" /> Remove</button>
+        <button type="button" class="inline-flex h-11 items-center justify-center gap-2 rounded-pill border border-accent bg-accent px-5 py-0 font-semibold whitespace-nowrap text-white no-underline hover:not-disabled:bg-accent-active [&_.icon]:size-4.5" onclick={() => (selected = '')}>Done</button>
       </div>
     </div>
   {:else if current}
-    <div>
-      <h2>{current.label}</h2>
-      <p class="muted">{nameOf(current.a)} → {nameOf(current.b)}</p>
-      <p class="muted">This connection is already in use. You can change it in Collections once you finish here.</p>
+    <div class="min-w-0">
+      <h2 class={headingClass}>{current.label}</h2>
+      <p class="m-0 text-muted">{nameOf(current.a)} → {nameOf(current.b)}</p>
+      <p class="m-0 text-muted">This connection is already in use. You can change it in Collections once you finish here.</p>
     </div>
   {:else}
-    <div>
-      <h2>Edit a connection</h2>
-      <p class="muted">Select a line or a connection to change its relationship or label.</p>
+    <div class="min-w-0">
+      <h2 class={headingClass}>Edit a connection</h2>
+      <p class="m-0 text-muted">Select a line or a connection to change its relationship or label.</p>
     </div>
   {/if}
 </section>

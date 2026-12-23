@@ -62,6 +62,10 @@
     ...(modeOf(col) === 'hybrid' ? [{ key: 'storage', label: 'Storage' }] : []),
     ...(auth.isAdmin ? [actions] : [])
   ];
+
+  const buttonClass =
+    'min-h-9.5 rounded-[9px] border-0 bg-transparent aria-pressed:bg-selected aria-pressed:font-semibold aria-pressed:text-link';
+  const noteClass = 'rounded-[24px] bg-panel px-2.25 py-1 text-xs font-label text-link';
 </script>
 
 <svelte:head>
@@ -97,14 +101,14 @@
     {/snippet}
   </EmptyState>
 {:else}
-  <div class="views">
-    <button aria-pressed={!mapping} onclick={() => mapping = false}>Collections ({live.schema.collections.length})</button>
-    <button aria-pressed={mapping} onclick={() => mapping = true}>Relationship map</button>
+  <div class="mb-4 flex w-fit flex-wrap gap-2 rounded-md bg-panel p-0.75">
+    <button class={buttonClass} aria-pressed={!mapping} onclick={() => mapping = false}>Collections ({live.schema.collections.length})</button>
+    <button class={buttonClass} aria-pressed={mapping} onclick={() => mapping = true}>Relationship map</button>
   </div>
   {#if mapping}
     {#if current}
       <section class="card">
-        <label>Show connections from
+        <label class="mb-4 block">Show connections from
           <select value={current.name} onchange={e => focus = e.currentTarget.value}>
             {#each typed as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
           </select>
@@ -119,31 +123,31 @@
       </section>
     {:else}<p>Connections need typed collections.</p>{/if}
   {:else}
-  <div class="model-tools">
-  <input class="lookup" type="search" placeholder="Find a collection or field…" aria-label="Find a collection or field" bind:value={term} />
-  <label><input type="checkbox" bind:checked={technical}/> Show technical details</label>
+  <div class="mb-2 flex flex-wrap items-baseline gap-3">
+  <input class="mb-4 w-[min(100%,32rem)]" type="search" placeholder="Find a collection or field…" aria-label="Find a collection or field" bind:value={term} />
+  <label class="text-sm"><input type="checkbox" bind:checked={technical}/> Show technical details</label>
   </div>
   {#if !matches.length}<p role="status">No matching collections. <button onclick={()=>term=""}>Clear search</button></p>{/if}
-  <div class="list">
+  <div class="grid gap-5">
     {#each matches as col (col.name)}
-      <section class="card" data-testid="collection" aria-labelledby="col-{col.name}">
-        <div class="col-head">
-          <div class="col-title">
-            <h2 id="col-{col.name}">{displayName(col)}</h2>
-            <small><code>{col.name}</code> · {col.fields.length} {col.fields.length===1?'field':'fields'} · {col.relations?.length??0} connected</small>
+      <section class="card min-w-0" data-testid="collection" aria-labelledby="col-{col.name}">
+        <div class="flex flex-wrap items-baseline justify-between gap-3 wrap-anywhere">
+          <div class="flex flex-wrap items-baseline gap-2 wrap-anywhere">
+            <h2 class="first-letter:uppercase" id="col-{col.name}">{displayName(col)}</h2>
+            <small class="text-muted"><code>{col.name}</code> · {col.fields.length} {col.fields.length===1?'field':'fields'} · {col.relations?.length??0} connected</small>
             <span class="tag" data-testid="mode">{modeLabel(col.mode)}</span>
             {#if !inMenu(col)}<span class="tag" data-testid="hidden">Hidden from menu</span>{/if}
           </div>
-          <div class="field-actions">
-            <a href="/content/{col.name}">Browse items</a>
+          <div class="flex flex-wrap items-center gap-4">
+            <a class="text-control font-medium no-underline" href="/content/{col.name}">Browse items</a>
             {#if auth.isAdmin}
               <Button aria-label="Edit collection {displayName(col)}" onclick={() => (editing = { collection: col, whole: true })}>Edit collection</Button>
               <Button variant="primary" onclick={() => (editing = { collection: col })}><Icon name="add" size={16} />Add field</Button>
             {/if}
           </div>
         </div>
-        {#if col.description}<p class="muted">{col.description}</p>{/if}
-        {#if hasFlexPart(col.mode)}<p class="muted" data-testid="flex-summary">{flexSummary(col)}</p>{/if}
+        {#if col.description}<p class="text-muted">{col.description}</p>{/if}
+        {#if hasFlexPart(col.mode)}<p class="text-muted" data-testid="flex-summary">{flexSummary(col)}</p>{/if}
         {#if auth.isAdmin}
           {#key JSON.stringify([col.id, col.name, col.workflow])}
             <WorkflowSettings collection={col} />
@@ -155,16 +159,16 @@
           {/if}
         {/if}
         {#if !technical && modeOf(col)==='typed'}
-          <ul aria-label="Fields of {displayName(col)}" class="field-list">
+          <ul aria-label="Fields of {displayName(col)}" class="grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,245px),1fr))] gap-2.5 p-0">
             {#each col.fields as f (f.name)}
               {@const owner=keyOwner(col,f.name)}
-              <li>
-                <strong>{f.name.replaceAll('_',' ')}</strong>
-                <span>{FIELD_TYPE_LABELS[f.type] ?? f.type}</span>
-                {#if owner}<small>key of {owner.name}</small>{/if}
-                {#if f.unique}<small>Unique</small>{/if}
-                {#if !f.nullable && f.default==null}<small>Required</small>{/if}
-                {#if !owner && isManagedField(col, f.name)}<small>Set by workflow</small>{/if}
+              <li class="flex flex-wrap items-center gap-2 rounded-md bg-page p-4 text-sm wrap-anywhere [&_button]:ml-auto">
+                <strong class="w-full text-md font-label first-letter:uppercase">{f.name.replaceAll('_',' ')}</strong>
+                <span class="text-muted">{FIELD_TYPE_LABELS[f.type] ?? f.type}</span>
+                {#if owner}<small class={noteClass}>key of {owner.name}</small>{/if}
+                {#if f.unique}<small class={noteClass}>Unique</small>{/if}
+                {#if !f.nullable && f.default==null}<small class={noteClass}>Required</small>{/if}
+                {#if !owner && isManagedField(col, f.name)}<small class={noteClass}>Set by workflow</small>{/if}
                 {@render editField(col, f)}
               </li>
             {/each}
@@ -195,43 +199,3 @@
   </div>
   {/if}
 {/if}
-
-<style>
-  .views { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px }
-  .views [aria-pressed=true] { color:var(--link); font-weight:600 }
-  .card label { display:block; margin-bottom:16px }
-  .col-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: var(--space-3);
-  }
-  .col-title {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-  }
-  .list {
-    display: grid;
-    gap: var(--panel-gap);
-  }
-.lookup {width:min(100%,32rem);margin-bottom:var(--space-4)}
-  .views {background:var(--surface-2); width:fit-content; padding:3px;border-radius:var(--radius-2);background:var(--surface)}
-  .views button {min-height:38px;border:none;border-radius:9px;background:transparent}
-  .views button[aria-pressed=true] {background:var(--selected)}
-  .list .card {min-width:0}
-  .col-head,.col-title {flex-wrap:wrap;overflow-wrap:anywhere}
-  .col-title h2::first-letter {text-transform:uppercase}
-  .col-title small {color:var(--text-muted)}
-  .col-head a:not(.button) {font-size:var(--text-control);font-weight:500;text-decoration:none}
-.model-tools {display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:8px}
-.model-tools label {font-size:var(--text-sm)}
-.field-list {list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:10px}
-.field-list li {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px;background:var(--surface-2);border-radius:var(--radius-2);overflow-wrap:anywhere;font-size:var(--text-sm)}
-.field-list strong {width:100%;font-size:var(--text-md);font-weight:var(--weight-medium)}
-.field-list strong::first-letter {text-transform:uppercase}
-.field-list li :global(button) {margin-left:auto}
-.field-list span {color:var(--text-muted)}
-.field-list small {background:var(--surface);color:var(--link);padding:4px 9px;border-radius:24px;font-size:var(--text-xs);font-weight:var(--weight-medium)}
-.field-actions{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-</style>

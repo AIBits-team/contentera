@@ -50,42 +50,42 @@
 {#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 {#if access.create_channels || replace}
-  <form class="card" onsubmit={e => { e.preventDefault(); void save(replace); }}>
-    <h2>{replace ? t('Replace token for ') + replace.name : t('Connect a channel')}</h2>
+  <form class="card mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4" onsubmit={e => { e.preventDefault(); void save(replace); }}>
+    <h2 class="col-span-full m-0">{replace ? t('Replace token for ') + replace.name : t('Connect a channel')}</h2>
     {#if !replace}
-      <label>{t('Platform')}
-        <select bind:value={kind} onchange={() => { target = token = ''; }}>
+      <label class="grid min-w-0 gap-[.4rem]">{t('Platform')}
+        <select class="w-full min-w-0" bind:value={kind} onchange={() => { target = token = ''; }}>
           {#each platforms as p (p.kind)}<option value={p.kind}>{p.name}</option>{/each}
         </select>
       </label>
-      <label>{t('Channel name')}<input required bind:value={name} /></label>
+      <label class="grid min-w-0 gap-[.4rem]">{t('Channel name')}<input class="w-full" required bind:value={name} /></label>
       {#if platform.key}
-        <label>{platform.field}
+        <label class="grid min-w-0 gap-[.4rem]">{platform.field}
           {#if platform.choices}
-            <select required bind:value={target}>
+            <select class="w-full min-w-0" required bind:value={target}>
               <option value="">{t('Choose privacy')}</option>
               {#each platform.choices as choice (choice)}<option>{choice}</option>{/each}
             </select>
           {:else}
-            <input required bind:value={target} />
+            <input class="w-full" required bind:value={target} />
           {/if}
         </label>
       {/if}
     {/if}
     {#if storedSecrets}
-      <label>{t('Token from')}
-        <select value={stored ? 'stored' : 'typed'} onchange={e => { stored = e.currentTarget.value === 'stored'; token = ''; }}>
+      <label class="grid min-w-0 gap-[.4rem]">{t('Token from')}
+        <select class="w-full min-w-0" value={stored ? 'stored' : 'typed'} onchange={e => { stored = e.currentTarget.value === 'stored'; token = ''; }}>
           <option value="typed">{t('Type it here')}</option>
           <option value="stored">{t('Secret Manager')}</option>
         </select>
       </label>
     {/if}
     {#if stored}
-      <label>{t('Secret name')}<input required placeholder="integrations/news" bind:value={token} /></label>
+      <label class="grid min-w-0 gap-[.4rem]">{t('Secret name')}<input class="w-full" required placeholder="integrations/news" bind:value={token} /></label>
     {:else}
-      <label>{t('Access token')}<input required type="password" autocomplete="new-password" bind:value={token} /></label>
+      <label class="grid min-w-0 gap-[.4rem]">{t('Access token')}<input class="w-full" required type="password" autocomplete="new-password" bind:value={token} /></label>
     {/if}
-    <div class="actions">
+    <div class="actions col-span-full m-0 flex flex-wrap items-center gap-2 wrap-anywhere">
       <Button type="submit" variant="primary" {busy}>{replace ? t('Save token') : t('Connect channel')}</Button>
       {#if replace}<Button onclick={() => reset()}>{t('Cancel')}</Button>
       {:else}<Button href="/integrations">{t('Custom HTTP')}</Button>{/if}
@@ -94,15 +94,15 @@
 {/if}
 {#if access.channels}
   <section class="card">
-    <h2>{t('Connected channels')}</h2>
+    <h2 class="col-span-full m-0">{t('Connected channels')}</h2>
     {#each channels as c (c.id)}
-      <div class="row">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft py-4 wrap-anywhere">
         <div><strong>{c.name}</strong> · {c.kind} {c.account_label ?? ''}
           <Badge tone={c.status === 'active' ? 'ok' : c.status === 'credentials_invalid' ? 'danger' : 'warn'}>{c.status}</Badge>
           {#if c.last_error}<Alert tone="warn">{c.last_error}</Alert>{/if}
         </div>
         {#if access.update_channels}
-          <div class="actions">
+          <div class="actions flex flex-wrap items-center gap-2 wrap-anywhere">
             <Button size="sm" disabled={busy} onclick={() => save(c,'validate')}>{t('Validate')}</Button>
             {#if platforms.some(p => p.kind === c.kind)}
               <Button size="sm" disabled={busy} onclick={() => reset(c)}>{t('Replace token')}</Button>
@@ -116,12 +116,3 @@
     {:else}<EmptyState title={t('No channels connected')} />{/each}
   </section>
 {/if}
-
-<style>
-  form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:1rem; margin-bottom:1rem; }
-  h2, form .actions { grid-column:1/-1; margin:0; }
-  label { display:grid; gap:.4rem; min-width:0; }
-  input, select { width:100%; min-width:0; }
-  .row, .actions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; overflow-wrap:anywhere; }
-  .row { justify-content:space-between; padding:1rem 0; border-bottom:1px solid var(--border-soft); }
-</style>

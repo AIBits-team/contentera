@@ -62,21 +62,23 @@
       hover = '';
     }
   }
+
+  const graphicClass = 'pointer-events-none absolute inset-0 fill-none stroke-link stroke-2';
 </script>
 
 {#snippet handle(name: string)}
-  <button type="button" class="handle" aria-label="Connect from {name}" aria-pressed={selected === name}
+  <button type="button" class="absolute top-[calc(50%_-_15px)] -right-3.75 size-7.5 cursor-crosshair touch-none rounded-full bg-accent p-0 text-[20px] text-on-accent hover:not-disabled:bg-accent hover:not-disabled:[filter:brightness(1.1)] [.target_&]:-left-3.75" aria-label="Connect from {name}" aria-pressed={selected === name}
     onpointerdown={e => start(e,name)} onpointermove={move} onpointerup={release}
     onpointercancel={clear} onclick={e => { if (!e.detail) choose(name); }}>+</button>
 {/snippet}
 
-<div class="map">
-  <div class="guide">
-    <h2>Relationship map</h2>
-    <span>━ Just one</span><span class="many">┄ Multiple</span>
+<div class="min-w-0 rounded-[14px] border border-line bg-panel p-4">
+  <div class="flex flex-wrap gap-3.5 text-link">
+    <h2 class="my-0 mr-auto ml-0 text-md text-fg">Relationship map</h2>
+    <span>━ Just one</span><span class="many text-chart-3">┄ Multiple</span>
   </div>
   {#if connect}
-    <p aria-live="polite">
+    <p class="text-sm text-muted" aria-live="polite">
       {#if selected}
         Choose where to connect {selected}. <button type="button" onclick={clear}>Cancel</button>
       {:else}
@@ -88,81 +90,58 @@
     <label>Find a collection <input type="search" bind:value={search} placeholder="Filter cards" /></label>
   {/if}
   {#if targets.length}
-    <div class="scroll">
-      <div class="canvas" bind:this={canvas} style:height={height + 'px'}>
-        <svg aria-hidden="true" width="100%" height={height} viewBox="0 0 1000 {height}" preserveAspectRatio="none">
+    <div class="mt-3 overflow-auto [background:radial-gradient(var(--color-line)_1px,transparent_1px)_0_0/16px_16px]">
+      <div class="canvas relative min-w-142.5" bind:this={canvas} style:height={height + 'px'}>
+        <svg class={graphicClass} aria-hidden="true" width="100%" height={height} viewBox="0 0 1000 {height}" preserveAspectRatio="none">
           {#each targets as target,i (target.name)}
             {@const matches = target.matches}
             {#each matches as link,j (j)}
               {@const end = i*110 + 55 + (j-(matches.length-1)/2)*Math.min(12,50/matches.length)}
-              <path class:multiple={link.kind === 'many_to_many'} d="M 280 {height/2} C 480 {height/2},520 {end},720 {end}"/>
+              <path class="[&.multiple]:stroke-chart-3 [&.multiple]:[stroke-dasharray:6_4]" class:multiple={link.kind === 'many_to_many'} d="M 280 {height/2} C 480 {height/2},520 {end},720 {end}"/>
             {/each}
           {/each}
         </svg>
-        <div class="node origin" data-node={source} class:active={selected === source || hover === source}>
+        <div class="node absolute top-1/2 left-[2%] grid w-[26%] -translate-y-1/2 gap-1.25 rounded-[13px] border border-accent bg-panel px-5 py-3.5 shadow-[0_5px_16px_#19204010] [&.active]:outline-3 [&.active]:outline-link" data-node={source} class:active={selected === source || hover === source}>
           {#if selected && selected !== source}
-            <button type="button" onclick={() => choose(source)}>{source}</button>
-          {:else}<strong>{source}</strong>{/if}
-          <small>{links.length} outgoing</small>
+            <button class="truncate" type="button" onclick={() => choose(source)}>{source}</button>
+          {:else}<strong class="truncate">{source}</strong>{/if}
+          <small class="text-sm text-muted">{links.length} outgoing</small>
           {#if connect}{@render handle(source)}{/if}
         </div>
         {#each targets as target,i (target.name)}
           {@const matches = target.matches}
-          <div class="node target" data-node={target.name} style:top={i*110+55+'px'}
+          <div class="node target absolute right-[2%] grid w-[26%] -translate-y-1/2 gap-1.25 rounded-[13px] border border-line bg-panel px-5 py-3.5 shadow-[0_5px_16px_#19204010] [&.active]:outline-3 [&.active]:outline-link" data-node={target.name} style:top={i*110+55+'px'}
             class:active={selected === target.name || hover === target.name}>
             {#if selected || focusCollection}
-              <button class="title" type="button" onclick={() => {
+              <button class="truncate border-0 bg-transparent p-0 text-left font-semibold hover:not-disabled:bg-line-soft" type="button" onclick={() => {
                 if (selected) choose(target.name);
                 else focusCollection?.(target.name);
               }}>{target.name}</button>
-            {:else}<strong>{target.name}</strong>{/if}
-            <small>{target.fields.length} fields</small>
+            {:else}<strong class="truncate">{target.name}</strong>{/if}
+            <small class="text-sm text-muted">{target.fields.length} fields</small>
             {#if focusCollection && connect}{@render handle(target.name)}{/if}
             {#if matches.length}
-              <div class="labels">
+              <div class="absolute top-1/2 right-[115%] max-h-22.5 w-[78%] -translate-y-1/2 overflow-auto rounded-sm bg-panel text-center text-sm wrap-anywhere text-link">
                 {#each matches as link,j (j)}
-                  <span class:many={link.kind === 'many_to_many'}>{link.name} · {link.kind === 'many_to_many' ? 'multiple' : 'one'}</span>
+                  <span class="block p-1 [&.many]:text-chart-3" class:many={link.kind === 'many_to_many'}>{link.name} · {link.kind === 'many_to_many' ? 'multiple' : 'one'}</span>
                 {/each}
               </div>
             {/if}
           </div>
         {/each}
         {#if drag?.moved}
-          <svg aria-hidden="true" width="100%" height={height}>
+          <svg class={graphicClass} aria-hidden="true" width="100%" height={height}>
             <line x1={drag.startX} y1={drag.startY} x2={drag.x} y2={drag.y}/>
           </svg>
         {/if}
       </div>
     </div>
   {:else if available.length}
-    <p>No matching cards. Clear your search to see all collections.</p>
+    <p class="text-sm text-muted">No matching cards. Clear your search to see all collections.</p>
   {:else}
-    <p>Add a second typed collection to draw a connection.</p>
+    <p class="text-sm text-muted">Add a second typed collection to draw a connection.</p>
   {/if}
   {#each links.filter(l => l.target === source) as link,i (i)}
-    <p>{link.name} links back to {source} ({link.kind === 'many_to_many' ? 'multiple' : 'one'})</p>
+    <p class="text-sm text-muted">{link.name} links back to {source} ({link.kind === 'many_to_many' ? 'multiple' : 'one'})</p>
   {/each}
 </div>
-
-<style>
-  .map { min-width:0; padding:16px; border:1px solid var(--border); border-radius:14px; background:var(--surface) }
-  .guide { display:flex; flex-wrap:wrap; gap:14px; color:var(--link) }
-  .guide h2 { font-size:var(--text-md); margin:0; margin-right:auto; color:var(--text) }
-  p,small { color:var(--text-muted); font-size:var(--text-sm) }
-  .scroll { overflow:auto; margin-top:12px; background:radial-gradient(var(--border) 1px,transparent 1px) 0 0/16px 16px }
-  .canvas { min-width:570px; position:relative }
-  svg { position:absolute; inset:0; pointer-events:none; stroke:var(--link); stroke-width:2; fill:none }
-  .multiple { stroke:var(--chart-3); stroke-dasharray:6 4 }
-  .many { color:var(--chart-3) }
-  .node { position:absolute; width:26%; transform:translateY(-50%); background:var(--surface); border:1px solid var(--border); border-radius:13px; padding:14px 20px; display:grid; gap:5px; box-shadow:0 5px 16px #19204010 }
-  .node strong,.node button:not(.handle) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  .origin { top:50%; left:2%; border-color:var(--accent) }
-  .target { right:2% }
-  .active { outline:3px solid var(--focus) }
-  .title { border:none; padding:0; text-align:left; background:none; font-weight:600 }
-  .handle { position:absolute; right:-15px; top:calc(50% - 15px); width:30px; height:30px; padding:0; border-radius:50%; background:var(--accent); color:var(--accent-on); cursor:crosshair; touch-action:none; font-size:20px }
-  .handle:hover:not(:disabled) { background:var(--accent); filter:brightness(1.1) }
-  .target .handle { left:-15px }
-  .labels { position:absolute; right:115%; width:78%; top:50%; transform:translateY(-50%); max-height:90px; overflow:auto; color:var(--link); font-size:var(--text-sm); text-align:center; background:var(--surface); border-radius:8px; overflow-wrap:anywhere }
-  .labels span { display:block; padding:4px }
-</style>

@@ -48,9 +48,9 @@
   }
 </script>
 
-<div class="switch">
+<div class="mb-4 flex gap-2">
   {#each ['Sections', 'Pages'] as type, i (type)}
-    <button
+    <button class="aria-pressed:border-accent aria-pressed:bg-page aria-pressed:text-link"
       aria-pressed={full === !!i}
       onclick={() => {
         full = !!i;
@@ -61,19 +61,19 @@
     </button>
   {/each}
 </div>
-<div class="library">
-  <div class="list">
+<div class="grid grid-cols-[160px_minmax(0,1fr)] gap-5 max-[650px]:block">
+  <div class="max-h-[58dvh] overflow-auto max-[650px]:flex max-[650px]:gap-1.5">
     {#each items as item, i (item.name)}
-      <button aria-pressed={choice === i} onclick={() => select(i)}>
-        <img alt="" src={art[item.art]} />{item.name}
+      <button class="mx-0 mt-0 mb-2 block w-full p-1.5 text-left text-sm aria-pressed:border-accent aria-pressed:bg-page aria-pressed:text-link max-[650px]:min-w-30" aria-pressed={choice === i} onclick={() => select(i)}>
+        <img class="mb-1.5 block w-full rounded-xs" alt="" src={art[item.art]} />{item.name}
       </button>
     {/each}
   </div>
-  <div class="sample">
+  <div class="max-h-[58dvh] overflow-auto">
     {#if full}
-      <label>Page name<input maxlength="64" bind:value={title} /></label>
-      <label>Page path<input maxlength="180" bind:value={path} /></label>
-      <p>Adds a new page linked from {site.pages[index].name}. Existing content stays in place.</p>
+      <label class="mx-0 my-2 block">Page name<input class="w-full" maxlength="64" bind:value={title} /></label>
+      <label class="mx-0 my-2 block">Page path<input class="w-full" maxlength="180" bind:value={path} /></label>
+      <p class="mx-0 mt-0 mb-3 text-control">Adds a new page linked from {site.pages[index].name}. Existing content stays in place.</p>
       <button
         class="primary"
         disabled={!title.trim() || !path.trim()}
@@ -82,75 +82,11 @@
         Create connected page
       </button>
     {:else}
-      <p>Adds an editable section below the current top-level row.</p>
+      <p class="mx-0 mt-0 mb-3 text-control">Adds an editable section below the current top-level row.</p>
       <button class="primary" onclick={() => insert(sections[choice])}>Insert section</button>
     {/if}
-    <div class="preview" inert>
+    <div class="preview mt-3.5 [zoom:0.78]" inert>
       <Page fragment={!full} page={sample} index={full ? site.pages.length : index} theme={site.theme} />
     </div>
   </div>
 </div>
-
-<style>
-  .switch {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 16px;
-  }
-  .library {
-    display: grid;
-    grid-template-columns: 160px minmax(0, 1fr);
-    gap: 20px;
-  }
-  .list,
-  .sample {
-    max-height: 58dvh;
-    overflow: auto;
-  }
-  .list button {
-    display: block;
-    text-align: left;
-    width: 100%;
-    font-size: 13px;
-    padding: 6px;
-    margin: 0 0 8px;
-  }
-  button[aria-pressed='true'] {
-    color: var(--link);
-    border-color: var(--accent);
-    background: var(--surface-2);
-  }
-  img {
-    display: block;
-    width: 100%;
-    border-radius: 5px;
-    margin-bottom: 6px;
-  }
-  label {
-    display: block;
-    margin: 8px 0;
-  }
-  input {
-    width: 100%;
-  }
-  p {
-    margin: 0 0 12px;
-    font-size: 14px;
-  }
-  .preview {
-    margin-top: 14px;
-    zoom: 0.78;
-  }
-  @media (max-width: 650px) {
-    .library {
-      display: block;
-    }
-    .list {
-      display: flex;
-      gap: 6px;
-    }
-    .list button {
-      min-width: 120px;
-    }
-  }
-</style>

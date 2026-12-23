@@ -1,6 +1,6 @@
 <!--
   A button, or a link styled as one when `href` is set. Variants and sizes map to the shared
-  classes in base.css. `busy` keeps the width, disables the button and says so to screen readers.
+  classes in styles/base.css. `busy` keeps the width, disables the button and says so to screen readers.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -34,7 +34,7 @@
   }: Props = $props();
 
   const classes = $derived(
-    [variant === 'default' ? '' : variant, size === 'sm' ? 'small' : '', busy ? 'busy' : '', extra]
+    [variant === 'default' ? '' : variant, size === 'sm' ? 'small' : '', busy ? 'inline-flex items-center gap-2' : '', extra]
       .filter(Boolean)
       .join(' ')
   );
@@ -58,11 +58,3 @@
     {@render children()}
   </button>
 {/if}
-
-<style>
-  button.busy {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-</style>
