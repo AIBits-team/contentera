@@ -68,6 +68,8 @@ http-body-util = "0.1"
 ipnet = "2"
 jsonwebtoken = { version = "12", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
+# Where backups are kept. Its own web client is off: it would bring a second TLS stack.
+object_store = { version = "0.14.3", default-features = false, features = ["fs", "aws-base", "ring"] }
 # The gateway's proxy engine (ADR-029); no TLS feature: TLS ends in front of it.
 pingora-core = { version = "0.9", default-features = false }
 pingora-error = "0.9"
