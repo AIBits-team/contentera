@@ -11,6 +11,7 @@ import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
 import classes from '../src/lib/styles/website.css?inline';
 export { starter, parseSite, upgrade, webfonts, art };
+export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { zipSync } from 'fflate';
 // Without a class in use the sheet is only a list of layers.
 const sheet = classes.includes('{') ? classes.trim() : '';

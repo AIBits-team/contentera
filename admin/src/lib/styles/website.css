@@ -22,9 +22,9 @@
   --spacing-section-lg: clamp(64px, 9cqw, 220px);
 
   /* Content is as wide as the theme says, and grows with very wide windows. */
-  --container-content: max(var(--width), min(80cqw, 1840px));
+  --container-content: max(var(--width), min(80cqw, var(--widest)));
   --container-prose: 65ch;
-  /* The least width of a card in a grid */
+  /* The least width of a card in a grid: three fit on a tablet */
   --container-card: 215px;
 
   --text-body: calc(clamp(17px, 13px + 0.25cqw, 20px) * var(--scale));
@@ -54,5 +54,49 @@
 @custom-variant tablet (@container website (min-width: 560.02px) and (max-width: 900px));
 @custom-variant compact (@container website (max-width: 900px));
 @custom-variant wide (@container website (min-width: 1600px));
-/* A phone on its side. Only the window knows its height. */
-@custom-variant short (@media (max-height: 500px) and (orientation: landscape));
+/* A phone on its side. Only the window knows its height, so Studio's preview sets `sideways` instead. */
+@custom-variant short {
+  @media (max-height: 500px) and (orientation: landscape) {
+    @slot;
+  }
+  &:is(.sideways, .sideways *) {
+    @slot;
+  }
+}
+
+/*
+ * How a page fits its screen. The renderer's own styles read these values, so every template and widget
+ * follows the same rules. Up to a 1600px window the page keeps its familiar sizes, then all of them grow.
+ * The values hold `cqw`, so they measure the container of the element that reads them.
+ */
+@layer base {
+  .site.fresh {
+    --widest: 1840px;
+    --h1: --theme(--text-hero);
+    --h2: --theme(--text-h2);
+    --edge: --theme(--spacing-edge);
+    --content: --theme(--container-content);
+    --card-min: --theme(--container-card);
+    --gutter: clamp(16px, 2.4cqw, 64px);
+    --card-gap: clamp(18px, 2.4cqw, 48px);
+    --section-sm: --theme(--spacing-section-sm);
+    --section: --theme(--spacing-section);
+    --section-lg: --theme(--spacing-section-lg);
+    --poster: clamp(440px, 46cqw, min(max(720px, 85svh), 1080px));
+    --bar: 76px;
+
+    /* The first section, with its button, fits on a phone that is held sideways. */
+    @variant short {
+      --h1: calc(clamp(1.9rem, 1rem + 2.4cqw, 2.6rem) * var(--scale));
+      --section-sm: 16px;
+      --section: 24px;
+      --section-lg: 32px;
+      --poster: calc(100svh - 76px);
+      --bar: 56px;
+    }
+  }
+  .site.fresh.own-width {
+    --widest: 0px;
+    --gutter: clamp(16px, 2.4cqw, 40px);
+  }
+}

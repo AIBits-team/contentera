@@ -54,6 +54,7 @@ jobs:
         working-directory: admin
         run: |
           pnpm smoke
+          pnpm test:screens
           GATE3_MODE=mock node e2e/gate3.mjs
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
