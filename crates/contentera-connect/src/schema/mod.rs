@@ -24,6 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::PostgresConnector;
 use contentera_core::{Error, Result};
 use contentera_schema::{
     ApplyOptions, Change, ChangeReport, CollectionDef, CollectionMode, CompiledOp, FieldStorage,
@@ -156,7 +157,11 @@ impl Freshness {
 
 impl SchemaService {
     /// Load the initial snapshot from the registry. Migrations must have run.
-    pub async fn start(pool: PgPool, node_id: impl Into<String>) -> Result<Self> {
+    pub async fn start(
+        db: impl Into<PostgresConnector>,
+        node_id: impl Into<String>,
+    ) -> Result<Self> {
+        let pool = db.into().pool().clone();
         let snapshot = store::load_snapshot(&pool).await?;
         info!(
             version = snapshot.version,
@@ -226,6 +231,12 @@ impl SchemaService {
         self.flex.is_some()
     }
 
+    /// The database this schema belongs to.
+    pub fn db(&self) -> PostgresConnector {
+        PostgresConnector::new(self.pool.clone())
+    }
+
+    /// For tests that look at the tables.
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }

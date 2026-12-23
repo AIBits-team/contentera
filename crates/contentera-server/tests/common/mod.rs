@@ -106,7 +106,7 @@ impl TestDb {
     }
 
     pub async fn node_opts(&self, node_id: &str, sync: SyncConfig, opts: ServerOptions) -> Node {
-        Node::start_with_pool(self.pool(5).await, node_id.to_string(), sync, opts)
+        Node::start_on(self.pool(5).await, node_id.to_string(), sync, opts)
             .await
             .expect("start node")
     }

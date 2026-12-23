@@ -645,14 +645,10 @@ async fn an_mcp_node_cancels_slow_statements() {
         .unwrap();
     let mut opts = test_options();
     opts.role = contentera_server::ServiceRole::Mcp;
-    let node = contentera_server::Node::start_with_pool(
-        pool,
-        "mcp-slow".into(),
-        SyncConfig::default(),
-        opts,
-    )
-    .await
-    .unwrap();
+    let node =
+        contentera_server::Node::start_on(pool, "mcp-slow".into(), SyncConfig::default(), opts)
+            .await
+            .unwrap();
     let client = Client::bearer(&node, bot);
 
     let mut lock = sqlx::PgConnection::connect(&env.db.url()).await.unwrap();

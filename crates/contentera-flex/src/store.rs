@@ -206,6 +206,12 @@ impl FlexStore {
         &self.inner.pool
     }
 
+    /// Give every connection back. No new one is handed out from the moment
+    /// this is called; the future ends when the last one is back.
+    pub fn close(&self) -> impl Future<Output = ()> + '_ {
+        self.inner.pool.close()
+    }
+
     /// Spawn a task that clears cached registry entries when any node changes
     /// the registry (`LISTEN`). The task ends when the store is dropped.
     pub async fn listen(&self) -> Result<tokio::task::JoinHandle<()>> {

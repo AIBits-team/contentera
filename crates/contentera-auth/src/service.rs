@@ -8,7 +8,6 @@ use contentera_connect::{
     PostgresConnector,
     accounts::{NewUserRow, UserChange, UserWrite},
 };
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
@@ -54,7 +53,7 @@ impl AuthService {
     /// but does not touch the database; call
     /// [`migrate`](contentera_connect::accounts::migrate) first,
     /// or use [`AuthService::init`].
-    pub fn new(pool: PgPool, cfg: AuthConfig) -> Result<Self> {
+    pub fn new(db: PostgresConnector, cfg: AuthConfig) -> Result<Self> {
         cfg.validate()?;
         let jwt = JwtCodec::new(
             &cfg.jwt_secret,
@@ -68,7 +67,7 @@ impl AuthService {
             .ip_throttle()
             .map(|c| Arc::new(MemoryLoginThrottle::new(c)) as Arc<dyn LoginLimiter>);
         Ok(AuthService {
-            db: PostgresConnector::new(pool),
+            db,
             cfg: Arc::new(cfg),
             jwt: Arc::new(jwt),
             passwords,
@@ -81,9 +80,10 @@ impl AuthService {
     }
 
     /// Run the migrations, build the service and load the policy.
-    pub async fn init(pool: PgPool, cfg: AuthConfig) -> Result<Self> {
-        contentera_connect::accounts::migrate(&pool).await?;
-        let svc = Self::new(pool, cfg)?;
+    pub async fn init(db: impl Into<PostgresConnector>, cfg: AuthConfig) -> Result<Self> {
+        let db = db.into();
+        contentera_connect::accounts::migrate(db.pool()).await?;
+        let svc = Self::new(db, cfg)?;
         svc.policy.reload(&svc.db).await?;
         Ok(svc)
     }

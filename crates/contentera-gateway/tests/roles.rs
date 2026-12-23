@@ -84,7 +84,7 @@ impl Pod {
             .connect_with(db.options.clone())
             .await
             .unwrap();
-        let node = Node::start_with_pool(pool, name.to_string(), sync, opts)
+        let node = Node::start_on(pool, name.to_string(), sync, opts)
             .await
             .expect("start node");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

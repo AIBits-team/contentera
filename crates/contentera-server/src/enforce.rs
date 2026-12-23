@@ -79,8 +79,8 @@ struct Ctx {
 
 impl Enforcer {
     pub fn new(schema: SchemaService, auth: AuthService) -> Self {
-        let audit = ActivityLog::new(schema.pool().clone());
-        let main = PostgresConnector::new(schema.pool().clone());
+        let main = schema.db();
+        let audit = main.log();
         Enforcer {
             schema,
             auth,
