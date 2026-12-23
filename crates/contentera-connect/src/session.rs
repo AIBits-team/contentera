@@ -180,6 +180,7 @@ impl Session {
         let backend = self.main.backend(schema, collection)?;
         let (flex, hybrid) = match &backend {
             Backend::Typed => return Ok(backend),
+            Backend::Flex(flex) => (flex, false),
             Backend::Split(s) => (&s.flex, s.hybrid),
         };
         let side = self.side.as_ref().ok_or_else(|| {

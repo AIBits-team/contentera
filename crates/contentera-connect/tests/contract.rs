@@ -700,6 +700,32 @@ async fn many_keyed_saves_of_one_item_do_not_block_each_other() {
     }
 }
 
+/// Both kinds of flex saves need a connection of each database. If they took
+/// them in different orders, each kind could hold all of one pool.
+#[tokio::test(flavor = "multi_thread")]
+async fn flex_saves_with_and_without_drafts_do_not_block_each_other() {
+    let db = Db::with_pages(CollectionMode::Flex).await;
+    let mut plain = SchemaSnapshot::clone(&db.schema);
+    plain.collections.get_mut("page").unwrap().workflow = WorkflowMode::None;
+    let schemas = [db.schema.clone(), Arc::new(plain)];
+    let mut saves = Vec::new();
+    for n in 0..200 {
+        let make = json!({"op": "create", "collection": "page", "items": [{"title": "x"}]});
+        let (connect, schema) = (db.connect.clone(), schemas[n % 2].clone());
+        saves.push(tokio::spawn(async move {
+            connect.save(&schema, package(make)).await.map(drop)
+        }));
+    }
+    let all = async {
+        for s in saves {
+            s.await.unwrap().unwrap();
+        }
+    };
+    let done = tokio::time::timeout(std::time::Duration::from_secs(20), all).await;
+    assert!(done.is_ok(), "the saves wait for each other");
+    db.drop().await;
+}
+
 #[tokio::test]
 async fn a_refused_save_gives_its_key_back() {
     for mode in MODES {

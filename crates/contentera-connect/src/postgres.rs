@@ -20,6 +20,8 @@ use crate::{
     hybrid, save,
 };
 
+type Tx = Transaction<'static, Postgres>;
+
 /// Our own collections: the typed tables of the main database, and the flex
 /// database when there is one.
 #[derive(Clone)]
@@ -109,8 +111,11 @@ impl Connector for PostgresConnector {
             _ => None,
         };
         match self.write(&backend, schema, &p).await {
-            Ok((tx, saved)) => {
+            Ok((tx, log, saved)) => {
                 backend.commit(tx).await?;
+                if let Some(log) = log {
+                    log.commit().await?;
+                }
                 Ok(saved)
             }
             Err(e) => {
@@ -127,16 +132,24 @@ impl Connector for PostgresConnector {
 }
 
 impl PostgresConnector {
-    /// Everything of a save but its commit.
+    /// Everything of a save but its commit. The second transaction is the
+    /// log's, when the items are in another database: a failed write then
+    /// leaves no log, and only a connection lost between the two commits can
+    /// lose a log entry.
     async fn write(
         &self,
         backend: &Backend,
         schema: &SchemaSnapshot,
         p: &SavePackage,
-    ) -> Result<(Transaction<'static, Postgres>, Saved), SaveError> {
+    ) -> Result<(Tx, Option<Tx>, Saved), SaveError> {
         let mut tx = backend.begin(&self.pool, schema, &p.collection).await?;
         let (saved, entries) = save::apply(backend, &mut tx, schema, p).await?;
-        save::record(&self.audit, &mut tx, p.claim.as_ref(), entries).await?;
-        Ok((tx, saved))
+        let mut log = match backend {
+            Backend::Flex(_) if !entries.is_empty() => Some(self.pool.begin().await?),
+            _ => None,
+        };
+        let on = log.as_mut().unwrap_or(&mut tx);
+        save::record(&self.audit, on, p.claim.as_ref(), entries).await?;
+        Ok((tx, log, saved))
     }
 }

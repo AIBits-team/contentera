@@ -183,6 +183,11 @@ impl Split {
         Ok(g)
     }
 
+    /// Open the side transaction of a request before its main one.
+    pub async fn open(&self) -> Result<(), QueryError> {
+        self.side().await.map(drop)
+    }
+
     /// A read outside any transaction.
     pub async fn run(
         &self,
@@ -198,12 +203,12 @@ impl Split {
             return self.flex.execute(Operation::Read(r), scope, vars).await;
         }
         let def = hybrid_def(snapshot, &r.collection)?;
-        let mut main = self.main.acquire().await?;
         let mut fc = self.flex.pool().acquire().await.inspect_err(|e| {
             if contentera_db::is_unavailable(e) {
                 self.flex.set_available(false);
             }
         })?;
+        let mut main = self.main.acquire().await?;
         let mut out = read(
             &mut main, &mut fc, &self.flex, snapshot, def, r, scope, vars,
         )
@@ -1429,6 +1434,7 @@ async fn replay(
     collection: &str,
     id: Uuid,
 ) -> Result<bool, QueryError> {
+    let mut f = store.pool().begin().await?;
     let mut m = main.begin().await?;
     let Some(def) = snapshot
         .collection(collection)
@@ -1445,7 +1451,6 @@ async fn replay(
         return Ok(true);
     };
     let hybrid = def.is_hybrid();
-    let mut f = store.pool().begin().await?;
     let mut exists = None;
     if hybrid {
         let lock = format!(
