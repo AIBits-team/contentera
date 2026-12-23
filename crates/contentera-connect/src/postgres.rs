@@ -46,6 +46,12 @@ impl PostgresConnector {
         self
     }
 
+    /// For the parts that do not go through Database Connect yet, and for
+    /// tests that look at the tables.
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     pub(crate) fn backend(
         &self,
         schema: &SchemaSnapshot,

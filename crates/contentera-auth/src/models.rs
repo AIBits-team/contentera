@@ -4,10 +4,9 @@
 use std::{fmt, str::FromStr};
 
 use chrono::{DateTime, Utc};
-use contentera_connect::accounts::{RoleRow, TokenRow, UserRow};
+use contentera_connect::accounts::{AgentRow, RoleRow, TokenRow, UserRow};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
-use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
 use crate::{
@@ -331,35 +330,31 @@ pub struct Agent {
     pub updated_at: DateTime<Utc>,
 }
 
-impl Agent {
-    pub(crate) fn from_row(row: &PgRow) -> Result<Agent> {
-        let status: String = row.try_get("status")?;
-        let autonomy: String = row.try_get("autonomy_level")?;
+impl TryFrom<AgentRow> for Agent {
+    type Error = AuthError;
+
+    fn try_from(a: AgentRow) -> Result<Agent> {
         Ok(Agent {
-            id: row.try_get("id")?,
-            name: row.try_get("name")?,
-            description: row.try_get("description")?,
-            owner_user_id: row.try_get("owner_user_id")?,
-            status: status.parse()?,
-            autonomy_level: autonomy.parse()?,
-            cap_role_id: row.try_get("cap_role_id")?,
-            max_runs_per_day: row.try_get("max_runs_per_day")?,
-            max_tokens_per_day: row.try_get("max_tokens_per_day")?,
-            max_tool_calls_per_day: row.try_get("max_tool_calls_per_day")?,
-            capability_scope: row
-                .try_get::<Option<sqlx::types::Json<crate::CapabilityScope>>, _>(
-                    "capability_scope",
-                )?
-                .map(|j| j.0),
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
+            id: a.id,
+            name: a.name,
+            description: a.description,
+            owner_user_id: a.owner_user_id,
+            status: a.status.parse()?,
+            autonomy_level: a.autonomy_level.parse()?,
+            cap_role_id: a.cap_role_id,
+            max_runs_per_day: a.max_runs_per_day,
+            max_tokens_per_day: a.max_tokens_per_day,
+            max_tool_calls_per_day: a.max_tool_calls_per_day,
+            capability_scope: a
+                .capability_scope
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| AuthError::internal(format!("stored capability scope: {e}")))?,
+            created_at: a.created_at,
+            updated_at: a.updated_at,
         })
     }
 }
-
-pub(crate) const AGENT_COLUMNS: &str = "id, name, description, owner_user_id, status, \
-     autonomy_level, cap_role_id, max_runs_per_day, max_tokens_per_day, max_tool_calls_per_day, \
-     capability_scope, created_at, updated_at";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NewAgent {

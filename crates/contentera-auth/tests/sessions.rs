@@ -47,7 +47,7 @@ async fn login_success_and_generic_failures() {
     assert!(svc.get_user(u.id).await.unwrap().last_login_at.is_some());
     let (ip, ua): (Option<String>, Option<String>) =
         sqlx::query_as("SELECT ip, user_agent FROM ochna_refresh_tokens")
-            .fetch_one(svc.pool())
+            .fetch_one(svc.db().pool())
             .await
             .unwrap();
     assert_eq!(ip.as_deref(), Some("10.0.0.1"));
@@ -174,20 +174,20 @@ async fn refresh_rotates_and_old_token_is_spent() {
 
     // same family throughout, old tokens linked to their successor
     let fams: i64 = common::count(
-        svc.pool(),
+        svc.db().pool(),
         "SELECT count(DISTINCT family_id) FROM ochna_refresh_tokens",
     )
     .await;
     assert_eq!(fams, 1);
     assert_eq!(
         common::count(
-            svc.pool(),
+            svc.db().pool(),
             "SELECT count(*) FROM ochna_refresh_tokens WHERE replaced_by IS NOT NULL"
         )
         .await,
         2
     );
-    assert_eq!(tokens_active(svc.pool()).await, 1);
+    assert_eq!(tokens_active(svc.db().pool()).await, 1);
     // new access token is usable
     svc.verify_bearer(t3.access_token.expose()).await.unwrap();
     db.cleanup().await;
@@ -218,7 +218,7 @@ async fn refresh_token_reuse_revokes_the_whole_family() {
         .refresh(a2.refresh_token.expose(), None, None)
         .await
         .unwrap();
-    assert_eq!(tokens_active(svc.pool()).await, 2); // a3 and b1
+    assert_eq!(tokens_active(svc.db().pool()).await, 2); // a3 and b1
 
     // an attacker (or a buggy client) replays the already-used a1
     let err = svc
@@ -233,7 +233,7 @@ async fn refresh_token_reuse_revokes_the_whole_family() {
         Err(AuthError::TokenInvalid)
     ));
     // ...but the other session is untouched
-    assert_eq!(tokens_active(svc.pool()).await, 1);
+    assert_eq!(tokens_active(svc.db().pool()).await, 1);
     svc.refresh(b1.refresh_token.expose(), None, None)
         .await
         .unwrap();
@@ -257,7 +257,7 @@ async fn concurrent_refresh_with_same_token_yields_one_winner_and_kills_family()
     // exactly one rotation succeeded; the loser is treated as reuse
     assert_eq!([a.is_ok(), b.is_ok()].iter().filter(|x| **x).count(), 1);
     assert_eq!(
-        tokens_active(svc.pool()).await,
+        tokens_active(svc.db().pool()).await,
         0,
         "reuse killed the family"
     );
@@ -295,7 +295,7 @@ async fn expired_unknown_and_malformed_refresh_tokens() {
     ));
 
     sqlx::query("UPDATE ochna_refresh_tokens SET expires_at = now() - interval '1 second'")
-        .execute(svc.pool())
+        .execute(svc.db().pool())
         .await
         .unwrap();
     let err = svc
@@ -321,7 +321,7 @@ async fn refresh_tokens_are_stored_only_as_hashes() {
         .await
         .unwrap();
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM ochna_refresh_tokens")
-        .fetch_one(svc.pool())
+        .fetch_one(svc.db().pool())
         .await
         .unwrap();
     assert_eq!(stored.len(), 32);
@@ -333,7 +333,7 @@ async fn refresh_tokens_are_stored_only_as_hashes() {
     );
     let dump: String =
         sqlx::query_scalar("SELECT string_agg(r::text, '|') FROM ochna_refresh_tokens r")
-            .fetch_one(svc.pool())
+            .fetch_one(svc.db().pool())
             .await
             .unwrap();
     assert!(!dump.contains(secret));
@@ -450,7 +450,7 @@ async fn change_password_revokes_all_refresh_tokens() {
         Err(AuthError::WeakPassword(_))
     ));
     assert_eq!(
-        tokens_active(svc.pool()).await,
+        tokens_active(svc.db().pool()).await,
         2,
         "failed changes revoke nothing"
     );
@@ -458,7 +458,7 @@ async fn change_password_revokes_all_refresh_tokens() {
     svc.change_password(u.id, PASSWORD, "a brand new password")
         .await
         .unwrap();
-    assert_eq!(tokens_active(svc.pool()).await, 0);
+    assert_eq!(tokens_active(svc.db().pool()).await, 0);
     for s in [&s1, &s2] {
         assert!(
             svc.refresh(s.refresh_token.expose(), None, None)
@@ -511,7 +511,7 @@ async fn password_hash_is_upgraded_on_login_when_params_change() {
         .await
         .unwrap();
     let before: String = sqlx::query_scalar("SELECT password_hash FROM ochna_users")
-        .fetch_one(svc.pool())
+        .fetch_one(svc.db().pool())
         .await
         .unwrap();
     assert!(before.contains("m=64,"));
@@ -530,7 +530,7 @@ async fn password_hash_is_upgraded_on_login_when_params_change() {
         .await
         .unwrap();
     let after: String = sqlx::query_scalar("SELECT password_hash FROM ochna_users")
-        .fetch_one(svc.pool())
+        .fetch_one(svc.db().pool())
         .await
         .unwrap();
     assert!(after.contains("m=128,t=2,p=1"), "{after}");
@@ -575,7 +575,7 @@ async fn api_tokens_lifecycle() {
     // only the hash is stored
     let dump: String =
         sqlx::query_scalar("SELECT string_agg(t::text, '|') FROM ochna_api_tokens t")
-            .fetch_one(svc.pool())
+            .fetch_one(svc.db().pool())
             .await
             .unwrap();
     assert!(!dump.contains(&plain));
@@ -671,7 +671,7 @@ async fn api_token_expiry_and_user_deletion() {
         .unwrap();
     svc.verify_bearer(t.token.expose()).await.unwrap();
     sqlx::query("UPDATE ochna_api_tokens SET expires_at = now() - interval '1 second'")
-        .execute(svc.pool())
+        .execute(svc.db().pool())
         .await
         .unwrap();
     let err = svc.verify_bearer(t.token.expose()).await.unwrap_err();
@@ -684,7 +684,7 @@ async fn api_token_expiry_and_user_deletion() {
         Err(AuthError::TokenInvalid)
     ));
     assert_eq!(
-        common::count(svc.pool(), "SELECT count(*) FROM ochna_api_tokens").await,
+        common::count(svc.db().pool(), "SELECT count(*) FROM ochna_api_tokens").await,
         0
     );
     db.cleanup().await;

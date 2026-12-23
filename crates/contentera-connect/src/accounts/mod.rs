@@ -1,6 +1,7 @@
-//! Accounts, as stored: users, their tokens, and what their roles permit. What the values
+//! Accounts, as stored: users, agents, their tokens, and what their roles permit. What the values
 //! mean and which are allowed is decided by `contentera-auth`.
 
+mod agents;
 mod roles;
 mod tokens;
 mod users;
@@ -10,6 +11,10 @@ use sqlx::PgPool;
 
 use crate::migrations::{Migrations, Step};
 
+pub use agents::{
+    AgentChange, AgentRightsRow, AgentRow, AgentTokenRow, AgentUsageRow, AgentWrite, Counted,
+    Counting, NewAgentRow, Spent,
+};
 pub use roles::{NewRoleRow, PermissionRow, RoleChange, RoleDrop, RoleRow};
 pub use tokens::{
     NewRefreshToken, NewTokenRow, RefreshTokenRow, TokenOf, TokenRow, TokenState, UserTokenRow,

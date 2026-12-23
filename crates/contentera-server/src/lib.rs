@@ -318,7 +318,7 @@ impl Node {
                     if let Err(e) = auth.purge_expired_tokens().await {
                         tracing::warn!(error = %e, "purging expired tokens failed");
                     }
-                    match events::purge_outbox(auth.pool(), outbox_retention).await {
+                    match events::purge_outbox(auth.db().pool(), outbox_retention).await {
                         Ok(0) => {}
                         Ok(n) => tracing::warn!(
                             dropped = n,

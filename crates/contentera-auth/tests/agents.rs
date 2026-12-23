@@ -32,7 +32,7 @@ fn agent(name: &str, owner: Uuid, cap: Option<Uuid>) -> NewAgent {
 async fn migration_creates_agent_tables_with_constraints() {
     let db = TestDb::create().await;
     let svc = db.service().await;
-    let pool = svc.pool().clone();
+    let pool = svc.db().pool().clone();
     let owner = svc
         .create_user(NewUser::new("o@example.com", PASSWORD))
         .await
@@ -220,7 +220,7 @@ async fn agent_tokens_authenticate_as_the_agent() {
     // only the hash is stored
     let dump: String =
         sqlx::query_scalar("SELECT string_agg(t::text, ',') FROM ochna_agent_tokens t")
-            .fetch_one(svc.pool())
+            .fetch_one(svc.db().pool())
             .await
             .unwrap();
     assert!(!dump.contains(&plain));
@@ -283,7 +283,7 @@ async fn agent_tokens_authenticate_as_the_agent() {
         "UPDATE ochna_agent_tokens SET expires_at = now() - interval '1 second' WHERE id = $1",
     )
     .bind(short.info.id)
-    .execute(svc.pool())
+    .execute(svc.db().pool())
     .await
     .unwrap();
     assert!(matches!(
