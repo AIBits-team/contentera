@@ -5,16 +5,35 @@ import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { art, plan, compile, listing, initialIcon, starter, upgrade } from '../build-render/compiler.js';
+import {
+  art,
+  plan,
+  compile,
+  listing,
+  initialIcon,
+  outside,
+  parseSite,
+  signature,
+  starter,
+  upgrade,
+  withoutOutside
+} from '../build-render/compiler.js';
 import { fontAssets } from './fonts.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { LocalTarget } from './target.mjs';
+import { policyFor } from './policy.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
 import { Clouds } from './clouds.mjs';
 import { Servers } from './servers.mjs';
 const small = await readFile(new URL('../build-render/site.js', import.meta.url), 'utf8');
 const smallName = named('site', small, 'js');
-const smallFile = { [smallName]: Buffer.from(small).toString('base64') };
+// The cookie banner and the connected services. The name starts like the other script, so every host caches it.
+const consent = await readFile(new URL('../build-render/consent.js', import.meta.url), 'utf8');
+const consentName = named('site', consent, 'js');
+const smallFile = {
+  [smallName]: Buffer.from(small).toString('base64'),
+  [consentName]: Buffer.from(consent).toString('base64')
+};
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
 const fontDir = new URL('../build-render/fonts/', import.meta.url);
@@ -115,6 +134,7 @@ async function build(doc, previewPath) {
     const key = keyOf([
       asset,
       smallName,
+      tree.connected && [consentName, tree.connected],
       p.props,
       tree.seo,
       tree.visits,
@@ -128,14 +148,14 @@ async function build(doc, previewPath) {
     const cached = previewPath === undefined && !p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind));
     files[path] =
       (cached && pageCache.get(key)) ||
-      linked(compile({ ...tree, pages: [p] }, data, asset, faces, smallName)[path]);
+      linked(compile({ ...tree, pages: [p] }, data, asset, faces, smallName, consentName)[path]);
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
     if (cached) pageCache.set(key, files[path]);
   }
   const extras = {};
   if (tree.missing) {
-    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, faces, smallName));
+    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, faces, smallName, consentName));
     // A page the owner made at /404 replaces the built-in one.
     Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
   }
@@ -181,8 +201,14 @@ const hosting = new Hosting(
   servers,
   clouds
 );
-const policy =
-  "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.openstreetmap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// Only a website with connected services may load outside code, and only from those services.
+const policies = new WeakMap();
+function policyOf(release) {
+  if (!release?.document) return policyFor([]);
+  if (!policies.has(release))
+    policies.set(release, policyFor(outside(parseSite(release.document)).map((s) => s.id)));
+  return policies.get(release);
+}
 // Keys are immutable release objects. Old variants become collectible on activation.
 const variants = new WeakMap();
 const compress = promisify(gzip);
@@ -226,7 +252,7 @@ async function serve(req, res, owner, path, body, fixed) {
 export const live = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Content-Security-Policy', policy);
+  res.setHeader('Content-Security-Policy', policyOf(target.current));
   res.setHeader('Cache-Control', 'no-cache');
   try {
     if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
@@ -408,11 +434,13 @@ async function manage(req) {
   const key = user.id + ':' + id;
   const stamp = hash(JSON.stringify([item.updated_at, item.document]));
   if (req.url === '/review') {
-    const result = await build(item.document);
+    const plain = options?.outside === false;
+    const reviewed = plain ? withoutOutside(parseSite(item.document)) : item.document;
+    const result = await build(reviewed);
     const active = (await history()).active;
     reviews.delete(key);
     if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
-    reviews.set(key, { result, active, stamp, expires: Date.now() + 600000 });
+    reviews.set(key, { result, reviewed, active, stamp, expires: Date.now() + 600000 });
     return { ...result, assets: previewAssets(Object.values(result.files), result.assets), active };
   }
   const review = reviews.get(key);
@@ -425,10 +453,13 @@ async function manage(req) {
     review.result.digest !== digest
   )
     fail(409, 'Review expired or content changed. Review the build again.');
-  const { files, extras, assets } = review.result;
+  const { result: { files, extras, assets }, reviewed } = review;
+  // Other people's code goes live only if the administrator was shown exactly this code.
+  if (JSON.stringify(signature(parseSite(reviewed))) !== JSON.stringify(options?.outside ?? []))
+    fail(409, 'Look at the outside code of this website before you publish it.');
   if (req.url === '/export') return bundle({ files, extras, assets, asset, runtime, digest }, options);
   const refreshPaths = req.url === '/deploy-live'
-    ? plan(item.document)
+    ? plan(reviewed)
         .pages.filter((p) => p.stories || p.bindings.length)
         .map((p) => p.props.page.path)
     : [];
@@ -442,7 +473,7 @@ async function manage(req) {
       runtime,
       digest,
       // Kept so the Studio can say what changed since this version.
-      document: item.document,
+      document: reviewed,
       refreshPaths
     },
     active,

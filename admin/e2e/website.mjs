@@ -30,6 +30,50 @@ async function websiteService(page) {
   return () => page.unroute(url);
 }
 
+/** Connects two services, changes the banner and answers it as a visitor. */
+async function connectionsFlow(page, shot) {
+  const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
+  await click('Connections');
+  await page.getByText('Not needed yet').waitFor();
+  await click('Connect Google Tag Manager');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Container ID').fill('G-ABC1234567');
+  await dialog.getByLabel('Container ID').press('Enter');
+  await dialog.getByText('This is a Google Analytics ID. A container ID starts with GTM-.').waitFor();
+  await checkAccessibility(page);
+  await shot('website-connect');
+  await dialog.getByLabel('Container ID').fill('gtm-abc1234');
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByText('GTM-ABC1234').waitFor();
+  await click('Connect Meta Pixel');
+  await dialog.getByLabel('Pixel ID').fill('123456789012345');
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByText('Visits may be counted twice.').waitFor();
+  await click('Edit banner');
+  await dialog.getByLabel('Refuse button').fill('No, thanks');
+  await checkAccessibility(page);
+  await shot('website-banner');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await checkAccessibility(page);
+  await shot('website-connections');
+  await click('Try it as a visitor');
+  const loads = page.getByRole('region', { name: 'What loads now' });
+  assert.equal(await loads.getByText('Waits', { exact: true }).count(), 2);
+  // The suggested words follow the language of the website, which is Vietnamese since the search settings.
+  await click('Tùy chọn');
+  await page.getByLabel(/Thống kê/).check();
+  await checkAccessibility(page);
+  await shot('website-visitor');
+  await click('Lưu lựa chọn');
+  await loads.getByText('Loads', { exact: true }).waitFor();
+  assert.equal(await loads.getByText('Waits', { exact: true }).count(), 1);
+  await click('Start again');
+  await click('No, thanks');
+  assert.equal(await loads.getByText('Waits', { exact: true }).count(), 2);
+  await click('Back to connections');
+  await click('Storyboard');
+}
+
 /** A row where elements stand anywhere: drop, drag, resize, and an arrangement for one screen. */
 async function freeformFlow(page, shot) {
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
@@ -494,6 +538,7 @@ export async function websiteFlow(page, shot, live = false) {
   for (const label of ['Explore guides', 'Read article', 'Join newsletter', 'Continue']) await page.locator('.visit').getByRole('button', { name: label, exact: true }).first().click();
   await page.getByRole('heading', { name: 'Thank you', exact: true }).waitFor();
   await click('Exit preview');
+  await connectionsFlow(page, shot);
   await click('Save draft');
   const stop = live && (await websiteService(page));
   await click('Publish');
@@ -511,6 +556,18 @@ export async function websiteFlow(page, shot, live = false) {
     await drop.first().click();
     await page.getByText('Removed from the website.').first().waitFor();
   }
+  // Outside code waits for someone who can publish.
+  const code = page.getByRole('region', { name: 'Checks' });
+  if (live) {
+    await btn('Review 1 item to publish').waitFor();
+    await code.getByText('Code address').last().click();
+    await code.getByText('https://connect.facebook.net/en_US/fbevents.js').waitFor();
+    await checkAccessibility(page);
+    await shot('website-outside-code');
+    await code.getByLabel(/I know these services/).check();
+    await click('Publish without outside code');
+    await page.getByRole('dialog', { name: 'Publish without outside code?' }).getByRole('button', { name: 'Cancel' }).click();
+  } else await code.getByText('An administrator reviews this before it goes live.').waitFor();
   await click(live ? 'Publish website' : 'Approve changes');
   await page.getByText(live ? 'Version 1 is published.' : /^Approved\. Visitors see it/).waitFor();
   await page.getByRole('link', { name: live ? 'Open website' : 'Public site' }).waitFor();

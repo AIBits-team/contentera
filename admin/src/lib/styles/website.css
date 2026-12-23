@@ -9,7 +9,7 @@
 @layer theme, base, components, utilities;
 
 @import 'tailwindcss/utilities.css' layer(utilities) prefix(site) source(none);
-@source '../website/{Art,BeforeAfter,Buttons,CompareTable,DataWidget,Freeform,Page,Player,Popup,Promo,SectionMenu,Slides,Widget}.svelte';
+@source '../website/{Art,BeforeAfter,Buttons,CompareTable,CookieBanner,DataWidget,Freeform,Page,Player,Popup,Promo,SectionMenu,Slides,Widget}.svelte';
 
 @theme inline prefix(site) {
   --*: initial;

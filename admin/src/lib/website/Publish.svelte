@@ -7,9 +7,12 @@
   import Icon from '../components/Icon.svelte';
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
+  import Dialog from '../components/kit/Dialog.svelte';
   import Page from './Page.svelte';
   import Places, { type Choice } from './Places.svelte';
   import { feeds } from './catalog';
+  import { nameOf, outside, reasons, signature, withoutOutside } from './connections';
+  import { address } from './consent';
   import { diagnose } from './checks';
   import { editableSite, type Site } from './site';
   import type { Loaded } from './storage';
@@ -82,7 +85,9 @@
     asking = $state(0),
     step = $state(-1),
     busy = $state(false),
-    copied = $state(false);
+    copied = $state(false),
+    agreed = $state(''),
+    leaving = $state(false);
   let path = $state('/'),
     phone = $state(false),
     space = $state(0);
@@ -97,13 +102,24 @@
       : { label: 'This computer', address: liveHost, url: 'http://' + liveHost }
   );
   const live = $derived((target ? target.live : status?.live) ?? null);
+  // Without the website service or administrator rights a publisher can still approve.
+  const canGoLive = $derived(local && admin && !!status);
   // Releases made before versions kept their content are compared with the approved website.
   const diff = $derived(live ? changes(readable(live.document) ?? loaded?.published ?? site, site) : []);
+  // Code of other companies. What visitors already get was reviewed before.
+  const running = $derived(outside(site));
+  const reviewed = $derived(live ? outside(readable(live.document) ?? {}) : []);
+  const fresh = $derived(
+    running.flatMap((s) => {
+      const before = reviewed.find((v) => v.id === s.id);
+      return before?.code === s.code ? [] : [{ ...s, tag: before ? 'Changed' : 'New' }];
+    })
+  );
+  const freshKey = $derived(fresh.map((s) => s.id + ':' + s.code).join());
+  const unseen = $derived(canGoLive && fresh.length > 0 && agreed !== freshKey);
   const mode = $derived(step >= 0 ? 'publishing' : !live ? 'before' : diff.length ? 'changed' : 'live');
   const unsaved = $derived(!loaded || JSON.stringify(loaded.site) !== key);
   const waiting = $derived(unsaved || !loaded?.published || loaded.version > 0);
-  // Without the website service or administrator rights a publisher can still approve.
-  const canGoLive = $derived(local && admin && !!status);
   const lists = $derived(
     site.pages.some((p) =>
       p.blocks.some((b) => b.kind === 'Articles' || feeds.includes(b.kind))
@@ -286,23 +302,33 @@
       }
     });
   }
-  function publish() {
+  /** `bare` leaves out the connected services and the cookie banner. The draft keeps them. */
+  function publish(bare = false) {
     asking = 0;
+    leaving = false;
+    const shown = bare ? [] : signature(site);
     void run(async () => {
       try {
         step = 0;
         if (!loaded) await store();
-        build = await call<Build>('check', { document: editableSite(site) });
+        build = await call<Build>('check', { document: editableSite(bare ? withoutOutside(site) : site) });
         step = 1;
         await approve();
-        const review = await call<Review>('review');
+        const review = await call<Review>('review', { options: { outside: !bare } });
         build = review;
         step = 2;
         const action = target ? 'stage' : keepLists && lists ? 'deploy-live' : 'deploy';
-        const result = await call<Status>(action, { digest: review.digest, active: review.active });
+        const result = await call<Status>(action, {
+          digest: review.digest,
+          active: review.active,
+          options: { outside: shown }
+        });
         if (target) await send(result.history[0].id);
         else status = result;
-        notice = 'Version ' + (target ? result.history[0].number : result.live?.number) + ' is published.';
+        notice =
+          'Version ' +
+          (target ? result.history[0].number : result.live?.number) +
+          (bare ? ' is published without outside code.' : ' is published.');
         fixes = [];
       } catch (e) {
         const reason = message(e);
@@ -375,7 +401,11 @@
       if (!release) {
         await approve();
         const review = await call<Review>('review');
-        status = await call<Status>('stage', { digest: review.digest, active: review.active });
+        status = await call<Status>('stage', {
+          digest: review.digest,
+          active: review.active,
+          options: { outside: signature(site) }
+        });
         release = versions(status.history)[0];
       }
       const zip = await call<Blob>('export', { release: release.id, options });
@@ -596,11 +626,55 @@
     <button class="primary w-full" disabled>
       {count ? 'Fix ' + (count === 1 ? '1 item' : count + ' items') + ' to publish' : label}
     </button>
+  {:else if unseen}
+    <button class="primary w-full" disabled>Review 1 item to publish</button>
   {:else if waiting && !loaded?.canPublish}
     <button class="primary w-full" disabled>{label}</button>
     <p class="m-0 text-sm text-muted">A publisher must approve these changes first.</p>
   {:else}
-    <button class="primary w-full" disabled={busy} onclick={publish}>{label}</button>
+    <button class="primary w-full" disabled={busy} onclick={() => publish()}>{label}</button>
+  {/if}
+  {#if running.length && !count && !checkError && problems && (!waiting || loaded?.canPublish)}{@render withoutCode()}{/if}
+{/snippet}
+
+{#snippet withoutCode()}
+  <Button variant="link" class="whitespace-normal" disabled={busy} onclick={() => (leaving = true)}>Publish without outside code</Button>
+{/snippet}
+
+{#snippet codeRow()}
+  {#if fresh.length}
+    <div class={rowClass}>
+      <span class={unseen ? 'bad text-warn-fg' : 'good text-ok-fg'}><Icon name={unseen ? 'warning' : 'check-circle'} size={22} /></span>
+      <div class={growClass}>
+        <div class={titleClass}><b class="font-label">Outside code</b>{#if unseen}<span class="tag warn">Needs a review</span>{/if}</div>
+        <p class="m-0 text-sm text-muted">
+          These companies’ code will run on your website. It can see what visitors do there.
+        </p>
+        {#each fresh as s (s.id)}
+          <div class="mt-3 border-t border-line-soft pt-3">
+            <div class={titleClass2}><b class="font-label">{nameOf(s.id)}</b><span class="tag">{s.tag}</span></div>
+            <p class="m-0 text-sm text-muted">
+              {s.code}. Every page{site.banner?.own ? '' : ', after the visitor accepts ' + reasons(s.id)}.
+            </p>
+            <details class="mt-1 text-sm">
+              <summary class="min-h-11 cursor-pointer content-center text-link">Code address</summary>
+              <code class="block rounded-md bg-page p-3 font-mono wrap-anywhere">{s.id === 'search' ? '' : address[s.id](s.code)}</code>
+            </details>
+          </div>
+        {/each}
+        {#if canGoLive}
+          <label class="mt-3 flex gap-3 border-t border-line-soft pt-4">
+            <input
+              class="size-5 flex-none"
+              type="checkbox"
+              checked={!unseen}
+              onchange={(e) => (agreed = e.currentTarget.checked ? freshKey : '')}
+            />
+            <span>I know these services and want them on this website.</span>
+          </label>
+        {:else}<p class="mx-0 mt-3 mb-0 text-sm text-muted">An administrator reviews this before it goes live.</p>{/if}
+      </div>
+    </div>
   {/if}
 {/snippet}
 
@@ -616,6 +690,7 @@
         {:else if !problems}Checking what visitors can see…
         {:else if problems.length}{problems.length === 1 ? 'One thing' : problems.length + ' things'} to fix, then
           your website can go live.
+        {:else if unseen}Look at the new outside code, then your website can go live.
         {:else}Everything is ready. Your website can go live.{/if}
       </p>
     </div>
@@ -684,7 +759,7 @@
                     : 'One ZIP file. This saves version 1 without putting it live.'}
                 </p>
               </div>
-              <button class="self-center" disabled={busy || (!rows.length && !!problems?.length)} onclick={() => download()}>
+              <button class="self-center" disabled={busy || (!rows.length && (!!problems?.length || unseen))} onclick={() => download()}>
                 Download
               </button>
             </div>
@@ -715,12 +790,21 @@
               <div class={titleClass2}>
                 <h2 class="m-0 text-lg">Before you publish</h2>
                 {#if problems?.length}<span class="tag warn">{problems.length} to fix</span>
+                {:else if unseen}<span class="tag warn">1 to review</span>
                 {:else if problems && !checkError}<span class="tag ok">Ready</span>{/if}
               </div>
               {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
                 <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
               {#if !problems && !checkError}<p class={rowClass2} role="status">Checking as a visitor…</p>{/if}
               {@render problemRows()}
+              {@render codeRow()}
+              {#if running.length}{@render checked(
+                  !site.banner?.own,
+                  'Cookie banner',
+                  site.banner?.own
+                    ? 'You use your own banner. Services load right away.'
+                    : 'Services wait until the visitor accepts.'
+                )}{/if}
               {@render checked(pages.ok, 'Pages and links', pages.text)}
               {#if problems && !pictures}{@render checked(true, 'Pictures', 'All pictures are ready for visitors.')}{/if}
               <div class={rowClass}>
@@ -755,11 +839,13 @@
                 <div class={titleClass2}>
                   <h2 class="m-0 text-lg">{diff.length === 1 ? '1 change' : diff.length + ' changes'} to publish</h2>
                   {#if problems?.length}<span class="tag warn">{problems.length} to fix</span>
+                  {:else if unseen}<span class="tag warn">1 to review</span>
                   {:else if problems && !checkError}<span class="tag ok">Checks passed</span>{/if}
                 </div>
                 {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
                   <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
                 {@render problemRows()}
+                {@render codeRow()}
                 {#each diff as c, i (i)}
                   <div class={rowClass}>
                     <div class={growClass}><b class="font-label">{c.title}</b><p class="m-0 text-sm text-muted">{c.note}</p></div>
@@ -816,7 +902,7 @@
                           ? 'Refresh within a minute of publishing an article.'
                           : 'Stay as they are until you publish again.'}
                       </p>
-                      {#if mode === 'live' && !live.refresh}<Button variant="link" disabled={busy} onclick={publish}>
+                      {#if mode === 'live' && !live.refresh}<Button variant="link" disabled={busy} onclick={() => publish()}>
                           Publish again
                         </Button>{/if}
                     </div>
@@ -861,6 +947,16 @@
                   <button disabled={busy} onclick={() => open('settings')}>Settings</button>
                 </div>
               {/if}
+              {#if reviewed.length}
+                <div class={rowClass}>
+                  <span class="later text-muted"><Icon name="connect" size={22} /></span>
+                  <div class={growClass}>
+                    <b class="font-label">Outside code</b>
+                    <p class="m-0 text-sm text-muted">{new Intl.ListFormat('en').format(reviewed.map((s) => nameOf(s.id)))}.</p>
+                    {#if mode === 'live' && canGoLive}{@render withoutCode()}{/if}
+                  </div>
+                </div>
+              {/if}
               <Button variant="link" disabled={busy} onclick={() => open('place')}>
                 Change where it goes
               </Button>
@@ -872,6 +968,20 @@
     </div>
   </div>
 </div>
+{#if leaving}
+  <Dialog open title="Publish without outside code?" onclose={() => (leaving = false)}>
+    <p>
+      Visitors get the website without these services and without the cookie banner. Your connections stay in the
+      draft, so you can publish them later.
+    </p>
+    {#if mode === 'changed'}<p>Your other changes in the draft go live too.</p>{/if}
+    <p>Use this if a service breaks the website.</p>
+    {#snippet footer()}
+      <Button variant="link" onclick={() => (leaving = false)}>Cancel</Button>
+      <Button variant="primary" onclick={() => publish(true)}>Publish without code</Button>
+    {/snippet}
+  </Dialog>
+{/if}
 {#if choosing}<Places
     {name}
     start={choosing}
