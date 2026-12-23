@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use contentera_auth::{Accountability, ApprovalLevel, AuthService, AutonomyLevel, UserStatus};
-use contentera_connect::{PostgresConnector, SchemaService};
+use contentera_connect::{
+    PostgresConnector, SchemaService, Session,
+    change_sets::{AppliedOp, ChangeOpRow, ChangeSetQuery, ChangeSetRow, NewChangeSet, PlanRow},
+};
 use contentera_schema::OpClass;
-use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -51,7 +52,6 @@ pub struct ListFilter {
 
 #[derive(Clone)]
 pub struct ChangeSetService {
-    pool: PgPool,
     /// The database that holds the change sets.
     main: PostgresConnector,
     schema: SchemaService,
@@ -59,10 +59,6 @@ pub struct ChangeSetService {
     gate: Arc<dyn ItemGate>,
     handlers: Arc<OpHandlers>,
 }
-
-const SET_COLUMNS: &str = "id, title, reason, status, risk, author_kind, author_id, on_behalf_of, \
-     autonomy, base_schema_version, plan, decision, created_at, decided_by, decided_at, \
-     applied_at, undo_of, error";
 
 impl ChangeSetService {
     /// `main` runs the change sets; `gate` is the enforcement point item
@@ -75,7 +71,6 @@ impl ChangeSetService {
     ) -> Self {
         ChangeSetService {
             main,
-            pool: schema.pool().clone(),
             schema,
             auth,
             gate,
@@ -94,11 +89,6 @@ impl ChangeSetService {
         &self.handlers
     }
 
-    /// Run this crate's migrations.
-    pub async fn migrate(&self) -> Result<Vec<&'static str>> {
-        crate::migrate::migrate(&self.pool).await
-    }
-
     // ------------------------------------------------------------ propose
 
     /// Store a proposal, plan it (dry run with the author's permissions) and
@@ -106,7 +96,9 @@ impl ChangeSetService {
     /// auto-apply is applied right away, but only for a non-human author:
     /// a person's sets wait for an explicit approve.
     pub async fn propose(&self, proposal: Proposal, author: Author) -> Result<Proposed> {
-        self.propose_inner(None, proposal, author).await
+        self.propose_inner(Uuid::new_v4(), proposal, author)
+            .await?
+            .ok_or_else(id_taken)
     }
 
     /// [`Self::propose`] with an id fixed by the caller (a long job,
@@ -125,14 +117,10 @@ impl ChangeSetService {
         if let Some(p) = self.resume(id, &author).await? {
             return Ok(p);
         }
-        match self.propose_inner(Some(id), proposal, author.clone()).await {
-            Err(ChangeSetError::Database(sqlx::Error::Database(e)))
-                if e.code().as_deref() == Some("23505") =>
-            {
-                // Another attempt stored it in the meantime.
-                self.resume(id, &author).await?.ok_or_else(|| not_found(id))
-            }
-            other => other,
+        match self.propose_inner(id, proposal, author.clone()).await? {
+            Some(p) => Ok(p),
+            // Another attempt stored it in the meantime.
+            None => self.resume(id, &author).await?.ok_or_else(|| not_found(id)),
         }
     }
 
@@ -187,12 +175,13 @@ impl ChangeSetService {
         }))
     }
 
+    /// `None` when `id` is taken.
     async fn propose_inner(
         &self,
-        id: Option<Uuid>,
+        id: Uuid,
         proposal: Proposal,
         author: Author,
-    ) -> Result<Proposed> {
+    ) -> Result<Option<Proposed>> {
         validate_proposal(&proposal, MAX_OPS)?;
         for (seq, op) in proposal.ops.iter().enumerate() {
             if let ChangeOp::Ext {
@@ -222,7 +211,7 @@ impl ChangeSetService {
                 ));
             }
         }
-        let (set, plan, decision) = self
+        let Some((set, plan, decision)) = self
             .create(
                 id,
                 proposal.title,
@@ -231,37 +220,40 @@ impl ChangeSetService {
                 author.clone(),
                 None,
             )
-            .await?;
+            .await?
+        else {
+            return Ok(None);
+        };
         if decision == Decision::AutoApply && !author.kind.is_human() {
             let applied = self.apply_inner(set.id, None).await?;
-            return Ok(Proposed {
+            return Ok(Some(Proposed {
                 change_set: applied,
                 plan,
                 decision,
                 applied: true,
-            });
+            }));
         }
-        Ok(Proposed {
+        Ok(Some(Proposed {
             change_set: set,
             plan,
             decision,
             applied: false,
-        })
+        }))
     }
 
+    /// `None` when `id` is taken.
     async fn create(
         &self,
-        id: Option<Uuid>,
+        id: Uuid,
         title: String,
         reason: String,
         ops: Vec<ChangeOp>,
         author: Author,
         undo_of: Option<Uuid>,
-    ) -> Result<(ChangeSet, PlanReport, Decision)> {
+    ) -> Result<Option<(ChangeSet, PlanReport, Decision)>> {
         let who = self.accountability(&author).await?;
         let (plan, _) = self.trial(&who, &ops, undo_of.is_some()).await?;
         let decision = decide(&plan, author.autonomy);
-        let id = id.unwrap_or_else(Uuid::new_v4);
         let (status, error) = match &decision {
             Decision::Refused { reasons } => (
                 Status::Rejected,
@@ -271,41 +263,26 @@ impl ChangeSetService {
         };
 
         let mut session = self.main.session().await?;
-        sqlx::query(
-            "INSERT INTO ochna_change_sets (id, title, reason, status, risk, author_kind, \
-             author_id, on_behalf_of, autonomy, base_schema_version, plan, decision, undo_of, \
-             error, decided_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
-             CASE WHEN $4 = 'rejected' THEN now() END)",
-        )
-        .bind(id)
-        .bind(&title)
-        .bind(&reason)
-        .bind(status.as_str())
-        .bind(plan.risk.as_str())
-        .bind(author.kind.as_str())
-        .bind(author.id)
-        .bind(author.on_behalf_of)
-        .bind(author.autonomy.map(AutonomyLevel::as_str))
-        .bind(plan.base_schema_version)
-        .bind(serde_json::to_value(&plan)?)
-        .bind(serde_json::to_value(&decision)?)
-        .bind(undo_of)
-        .bind(&error)
-        .execute(session.conn())
-        .await?;
-        for (seq, op) in ops.iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO ochna_change_ops (change_set_id, seq, kind, payload, class) \
-                 VALUES ($1, $2, $3, $4, $5)",
-            )
-            .bind(id)
-            .bind(seq_i32(seq)?)
-            .bind(op.kind().as_str())
-            .bind(serde_json::to_value(op)?)
-            .bind(plan.ops[seq].class.as_str())
-            .execute(session.conn())
+        let added = session
+            .add_change_set(NewChangeSet {
+                id,
+                title: &title,
+                reason: &reason,
+                status: status.as_str(),
+                author_kind: author.kind.as_str(),
+                author_id: author.id,
+                on_behalf_of: author.on_behalf_of,
+                autonomy: author.autonomy.map(AutonomyLevel::as_str),
+                undo_of,
+                plan: plan_row(&plan, &decision, error.as_deref())?,
+                ops: ops
+                    .iter()
+                    .map(|op| Ok((op.kind().as_str(), serde_json::to_value(op)?)))
+                    .collect::<Result<_>>()?,
+            })
             .await?;
+        if !added {
+            return Ok(None);
         }
         let summary = serde_json::json!({
             "title": title,
@@ -315,12 +292,12 @@ impl ChangeSetService {
             "ops": ops.len(),
             "undo_of": undo_of,
         });
-        self.event(session.conn(), &who, id, Event::Propose, summary)
+        self.event(&mut session, &who, id, Event::Propose, summary)
             .await?;
         session.commit().await?;
         info!(change_set = %id, status = %status, risk = plan.risk.as_str(), ops = ops.len(), "change set proposed");
         let set = self.get(id).await?;
-        Ok((set, plan, decision))
+        Ok(Some((set, plan, decision)))
     }
 
     // --------------------------------------------------------------- plan
@@ -390,14 +367,14 @@ impl ChangeSetService {
     /// Record a lifecycle step through the gate (the activity log).
     async fn event(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         who: &Accountability,
         id: Uuid,
         event: Event,
         summary: serde_json::Value,
     ) -> Result<()> {
         self.gate
-            .event(conn, who, id, event, summary)
+            .event(session, who, id, event, summary)
             .await
             .map_err(|e| ChangeSetError::Internal(format!("activity log: {e}")))
     }
@@ -410,28 +387,9 @@ impl ChangeSetService {
         error: Option<&str>,
     ) -> Result<()> {
         let mut session = self.main.session().await?;
-        sqlx::query(
-            "UPDATE ochna_change_sets SET plan = $2, decision = $3, risk = $4, \
-             base_schema_version = $5, error = $6 WHERE id = $1",
-        )
-        .bind(id)
-        .bind(serde_json::to_value(plan)?)
-        .bind(serde_json::to_value(decision)?)
-        .bind(plan.risk.as_str())
-        .bind(plan.base_schema_version)
-        .bind(error)
-        .execute(session.conn())
-        .await?;
-        for o in &plan.ops {
-            sqlx::query(
-                "UPDATE ochna_change_ops SET class = $3 WHERE change_set_id = $1 AND seq = $2",
-            )
-            .bind(id)
-            .bind(seq_i32(o.seq)?)
-            .bind(o.class.as_str())
-            .execute(session.conn())
+        session
+            .replan_change_set(id, plan_row(plan, decision, error)?)
             .await?;
-        }
         session.commit().await?;
         Ok(())
     }
@@ -521,26 +479,20 @@ impl ChangeSetService {
             ));
         }
         let mut session = self.main.session().await?;
-        let n = sqlx::query(
-            "UPDATE ochna_change_sets SET status = 'rejected', decided_by = $2, \
-             decided_at = now(), error = $3 WHERE id = $1 AND status = 'proposed'",
-        )
-        .bind(id)
-        .bind(by.user_id)
-        .bind(note.as_ref().map(|n| truncate(n, MAX_REASON_CHARS)))
-        .execute(session.conn())
-        .await?
-        .rows_affected();
-        if n == 0 {
+        let note = note.map(|n| truncate(&n, MAX_REASON_CHARS));
+        if !session
+            .reject_change_set(id, by.user_id, note.as_deref())
+            .await?
+        {
             return Err(ChangeSetError::InvalidState(format!(
                 "change set is {}; only a proposed set can be rejected",
                 set.status
             )));
         }
         let summary = serde_json::json!({
-            "note": note.map(|n| truncate(&n, MAX_REASON_CHARS)),
+            "note": note,
         });
-        self.event(session.conn(), by, id, Event::Reject, summary)
+        self.event(&mut session, by, id, Event::Reject, summary)
             .await?;
         session.commit().await?;
         info!(change_set = %id, by = %by.user_id, "change set rejected");
@@ -569,9 +521,11 @@ impl ChangeSetService {
         let approver = approval.map(|(a, _)| a);
         let decided_by = approver.map(|a| a.user_id);
         let mut session = self.main.session().await?;
-        let set = load_set(session.conn(), id, true)
+        let set = session
+            .lock_change_set(id)
             .await?
-            .ok_or_else(|| not_found(id))?;
+            .ok_or_else(|| not_found(id))
+            .and_then(from_row)?;
         if set.status != Status::Proposed {
             return Err(ChangeSetError::InvalidState(format!(
                 "change set is {}; only a proposed set can be applied",
@@ -666,47 +620,29 @@ impl ChangeSetService {
         }
 
         let finish = async {
-            for o in &outcomes {
-                sqlx::query(
-                    "UPDATE ochna_change_ops SET inverse = $3, class = $4 \
-                     WHERE change_set_id = $1 AND seq = $2",
-                )
-                .bind(id)
-                .bind(seq_i32(o.plan.seq)?)
-                .bind(o.inverse.as_ref().map(serde_json::to_value).transpose()?)
-                .bind(o.plan.class.as_str())
-                .execute(session.conn())
+            let done = outcomes
+                .iter()
+                .map(|o| {
+                    Ok(AppliedOp {
+                        seq: o.plan.seq,
+                        class: o.plan.class.as_str(),
+                        inverse: o.inverse.as_ref().map(serde_json::to_value).transpose()?,
+                    })
+                })
+                .collect::<Result<_>>()?;
+            session
+                .change_set_applied(id, decided_by, current, risk.as_str(), done)
                 .await?;
-            }
-            sqlx::query(
-                "UPDATE ochna_change_sets SET status = 'applied', applied_at = now(), \
-                 decided_by = $2, decided_at = now(), base_schema_version = $3, risk = $4, \
-                 error = NULL WHERE id = $1",
-            )
-            .bind(id)
-            .bind(decided_by)
-            .bind(current)
-            .bind(risk.as_str())
-            .execute(session.conn())
-            .await?;
-            if let Some(original) = set.undo_of {
-                let n = sqlx::query(
-                    "UPDATE ochna_change_sets SET status = 'undone' \
-                     WHERE id = $1 AND status = 'applied'",
-                )
-                .bind(original)
-                .execute(session.conn())
-                .await?
-                .rows_affected();
-                if n == 0 {
-                    return Err(ChangeSetError::InvalidState(format!(
-                        "change set {original} is no longer applied; this undo is stale"
-                    )));
-                }
+            if let Some(original) = set.undo_of
+                && !session.change_set_undone(original).await?
+            {
+                return Err(ChangeSetError::InvalidState(format!(
+                    "change set {original} is no longer applied; this undo is stale"
+                )));
             }
             if let Some(a) = approver {
                 let summary = serde_json::json!({ "title": set.title, "risk": risk.as_str() });
-                self.event(session.conn(), a, id, Event::Approve, summary)
+                self.event(&mut session, a, id, Event::Approve, summary)
                     .await?;
             }
             let summary = serde_json::json!({
@@ -717,7 +653,7 @@ impl ChangeSetService {
                 "approved_by": decided_by,
                 "undo_of": set.undo_of,
             });
-            self.event(session.conn(), &who, id, Event::Apply, summary)
+            self.event(&mut session, &who, id, Event::Apply, summary)
                 .await?;
             // What the flex side must become, in this transaction (ADR-023).
             session
@@ -763,16 +699,7 @@ impl ChangeSetService {
     /// Record a failed apply (outside the rolled-back transaction).
     async fn fail(&self, id: Uuid, decided_by: Option<Uuid>, e: ChangeSetError) -> ChangeSetError {
         let message = truncate(&e.to_string(), MAX_REASON_CHARS);
-        if let Err(db) = sqlx::query(
-            "UPDATE ochna_change_sets SET status = 'failed', error = $2, decided_by = $3, \
-             decided_at = now() WHERE id = $1 AND status = 'proposed'",
-        )
-        .bind(id)
-        .bind(&message)
-        .bind(decided_by)
-        .execute(&self.pool)
-        .await
-        {
+        if let Err(db) = self.main.change_set_failed(id, &message, decided_by).await {
             warn!(change_set = %id, error = %db, "could not record the failed apply");
         }
         warn!(change_set = %id, error = %message, "change set apply failed and was rolled back");
@@ -830,11 +757,12 @@ impl ChangeSetService {
         let reason = format!("undo of change set {id}");
         let person = requester.kind.is_human() && !by.is_agent();
         let (set, plan, decision) = self
-            .create(None, title, reason, ops, requester, Some(id))
-            .await?;
+            .create(Uuid::new_v4(), title, reason, ops, requester, Some(id))
+            .await?
+            .ok_or_else(id_taken)?;
         let mut session = self.main.session().await?;
         let summary = serde_json::json!({ "undo_set": set.id, "status": set.status.as_str() });
-        self.event(session.conn(), by, id, Event::Undo, summary)
+        self.event(&mut session, by, id, Event::Undo, summary)
             .await?;
         session.commit().await?;
         // Clicking undo is the approval for a person who could approve the
@@ -866,46 +794,25 @@ impl ChangeSetService {
     // ------------------------------------------------------------- read
 
     pub async fn get(&self, id: Uuid) -> Result<ChangeSet> {
-        let mut conn = self.pool.acquire().await?;
-        load_set(&mut conn, id, false)
-            .await?
-            .ok_or_else(|| not_found(id))
+        let row = self.main.change_set(id).await?;
+        from_row(row.ok_or_else(|| not_found(id))?)
     }
 
     /// Newest first.
     pub async fn list(&self, f: ListFilter) -> Result<Vec<ChangeSet>> {
-        let limit = i64::from(f.limit.unwrap_or(50).clamp(1, 200));
-        let offset = i64::try_from(f.offset).unwrap_or(i64::MAX);
-        let sql = format!(
-            "SELECT {SET_COLUMNS} FROM ochna_change_sets \
-             WHERE ($1::text IS NULL OR status = $1) AND ($2::uuid IS NULL OR author_id = $2) \
-             AND ($5::uuid IS NULL OR author_id = $5 \
-                  OR (author_kind = 'agent' AND on_behalf_of = $5)) \
-             AND ($6::text IS NULL OR risk = $6) \
-             AND ($7::uuid IS NULL OR author_id = $7 \
-                  OR (author_kind = 'agent' AND on_behalf_of = $7)) \
-             AND ($8::uuid IS NULL OR (author_kind = 'agent' AND author_id = $8)) \
-             ORDER BY created_at DESC, id LIMIT $3 OFFSET $4"
-        );
-        let mut conn = self.pool.acquire().await?;
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(f.status.map(Status::as_str))
-            .bind(f.author_id)
-            .bind(limit)
-            .bind(offset)
-            .bind(f.mine)
-            .bind(f.risk.map(OpClass::as_str))
-            .bind(f.person)
-            .bind(f.agent)
-            .fetch_all(&mut *conn)
+        let rows = self
+            .main
+            .change_sets(ChangeSetQuery {
+                status: f.status.map(Status::as_str),
+                risk: f.risk.map(OpClass::as_str),
+                author: f.author_id,
+                people: [f.mine, f.person],
+                agent: f.agent,
+                limit: i64::from(f.limit.unwrap_or(50).clamp(1, 200)),
+                offset: i64::try_from(f.offset).unwrap_or(i64::MAX),
+            })
             .await?;
-        let mut out = Vec::with_capacity(rows.len());
-        for r in &rows {
-            let mut set = set_from_row(r)?;
-            set.ops = load_ops(&mut conn, set.id).await?;
-            out.push(set);
-        }
-        Ok(out)
+        rows.into_iter().map(from_row).collect()
     }
 
     /// The author's permissions as they are NOW (role and status re-read), so
@@ -1169,58 +1076,28 @@ fn truncate(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
-fn seq_i32(seq: usize) -> Result<i32> {
-    i32::try_from(seq).map_err(|_| ChangeSetError::Internal("too many operations".into()))
-}
-
 fn not_found(id: Uuid) -> ChangeSetError {
     ChangeSetError::NotFound(format!("change set {id} not found"))
 }
 
-async fn load_set(
-    conn: &mut PgConnection,
-    id: Uuid,
-    for_update: bool,
-) -> Result<Option<ChangeSet>> {
-    let sql = format!(
-        "SELECT {SET_COLUMNS} FROM ochna_change_sets WHERE id = $1{}",
-        if for_update { " FOR UPDATE" } else { "" }
-    );
-    let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?
-    else {
-        return Ok(None);
-    };
-    let mut set = set_from_row(&row)?;
-    set.ops = load_ops(conn, id).await?;
-    Ok(Some(set))
+/// A fresh random id cannot be taken.
+fn id_taken() -> ChangeSetError {
+    ChangeSetError::Internal("the id of a new change set is taken".into())
 }
 
-async fn load_ops(conn: &mut PgConnection, id: Uuid) -> Result<Vec<StoredOp>> {
-    let rows = sqlx::query(
-        "SELECT seq, kind, payload, inverse, class FROM ochna_change_ops \
-         WHERE change_set_id = $1 ORDER BY seq",
-    )
-    .bind(id)
-    .fetch_all(&mut *conn)
-    .await?;
-    rows.iter()
-        .map(|r| {
-            let seq: i32 = r.try_get("seq")?;
-            let kind: String = r.try_get("kind")?;
-            let class: String = r.try_get("class")?;
-            let inverse: Option<serde_json::Value> = r.try_get("inverse")?;
-            Ok(StoredOp {
-                seq: usize::try_from(seq).unwrap_or(0),
-                kind: serde_json::from_value(serde_json::Value::String(kind))?,
-                class: parse_class(&class)?,
-                payload: serde_json::from_value(r.try_get("payload")?)?,
-                inverse: inverse.map(serde_json::from_value).transpose()?,
-            })
-        })
-        .collect()
+fn plan_row<'a>(
+    plan: &'a PlanReport,
+    decision: &Decision,
+    error: Option<&'a str>,
+) -> Result<PlanRow<'a>> {
+    Ok(PlanRow {
+        base_schema_version: plan.base_schema_version,
+        risk: plan.risk.as_str(),
+        plan: serde_json::to_value(plan)?,
+        decision: serde_json::to_value(decision)?,
+        error,
+        classes: plan.ops.iter().map(|o| o.class.as_str()).collect(),
+    })
 }
 
 fn parse_class(s: &str) -> Result<OpClass> {
@@ -1228,43 +1105,46 @@ fn parse_class(s: &str) -> Result<OpClass> {
         .map_err(|_| ChangeSetError::Internal(format!("unknown class '{s}'")))
 }
 
-fn set_from_row(r: &PgRow) -> Result<ChangeSet> {
-    let status: String = r.try_get("status")?;
-    let risk: String = r.try_get("risk")?;
-    let kind: String = r.try_get("author_kind")?;
-    let autonomy: Option<String> = r.try_get("autonomy")?;
-    let plan: serde_json::Value = r.try_get("plan")?;
-    let decision: Option<serde_json::Value> = r.try_get("decision")?;
-    let plan = match plan {
+fn op_from_row(r: ChangeOpRow) -> Result<StoredOp> {
+    Ok(StoredOp {
+        seq: usize::try_from(r.seq).unwrap_or(0),
+        kind: serde_json::from_value(serde_json::Value::String(r.kind))?,
+        class: parse_class(&r.class)?,
+        payload: serde_json::from_value(r.payload)?,
+        inverse: r.inverse.map(serde_json::from_value).transpose()?,
+    })
+}
+
+fn from_row(r: ChangeSetRow) -> Result<ChangeSet> {
+    let plan = match r.plan {
         serde_json::Value::Object(m) if m.is_empty() => None,
         v => Some(serde_json::from_value(v)?),
     };
     Ok(ChangeSet {
-        id: r.try_get("id")?,
-        title: r.try_get("title")?,
-        reason: r.try_get("reason")?,
-        status: status.parse().map_err(ChangeSetError::Internal)?,
-        risk: parse_class(&risk)?,
+        id: r.id,
+        title: r.title,
+        reason: r.reason,
+        status: r.status.parse().map_err(ChangeSetError::Internal)?,
+        risk: parse_class(&r.risk)?,
         author: Author {
-            kind: kind
+            kind: r
+                .author_kind
                 .parse::<AuthorKind>()
                 .map_err(ChangeSetError::Internal)?,
-            id: r.try_get("author_id")?,
-            on_behalf_of: r.try_get("on_behalf_of")?,
-            autonomy: autonomy
-                .as_deref()
-                .and_then(|s| s.parse::<AutonomyLevel>().ok()),
+            id: r.author_id,
+            on_behalf_of: r.on_behalf_of,
+            autonomy: r.autonomy.and_then(|s| s.parse::<AutonomyLevel>().ok()),
         },
-        base_schema_version: r.try_get("base_schema_version")?,
+        base_schema_version: r.base_schema_version,
         plan,
-        decision: decision.map(serde_json::from_value).transpose()?,
-        created_at: r.try_get::<DateTime<Utc>, _>("created_at")?,
-        decided_by: r.try_get("decided_by")?,
-        decided_at: r.try_get("decided_at")?,
-        applied_at: r.try_get("applied_at")?,
-        undo_of: r.try_get("undo_of")?,
-        error: r.try_get("error")?,
-        ops: Vec::new(),
+        decision: r.decision.map(serde_json::from_value).transpose()?,
+        created_at: r.created_at,
+        decided_by: r.decided_by,
+        decided_at: r.decided_at,
+        applied_at: r.applied_at,
+        undo_of: r.undo_of,
+        error: r.error,
+        ops: r.ops.into_iter().map(op_from_row).collect::<Result<_>>()?,
     })
 }
 

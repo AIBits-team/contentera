@@ -17,7 +17,6 @@ use contentera_connect::{ApplyHook, Session};
 use contentera_query::{CreateOp, DeleteOp, Operation, Record, Target, UpdateOp};
 use contentera_schema::{Change, ChangeReport, SchemaSnapshot};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -135,7 +134,7 @@ impl ItemGate for Enforcer {
 
     async fn schema_applied(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         who: &Accountability,
         change_set: Uuid,
         change: &Change,
@@ -146,7 +145,7 @@ impl ItemGate for Enforcer {
             who,
             change_set: Some(change_set),
         }
-        .after_apply(conn, change, report)
+        .after_apply(session.conn(), change, report)
         .await
         .map_err(|e| GateError {
             status: 500,
@@ -157,14 +156,14 @@ impl ItemGate for Enforcer {
 
     async fn event(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         who: &Accountability,
         change_set: Uuid,
         event: Event,
         summary: Value,
     ) -> Result<(), GateError> {
         // A keyed request's lifecycle step commits with its log entry.
-        if let Err(e) = crate::idempotency::mark_committed(conn).await {
+        if let Err(e) = crate::idempotency::mark_committed(session.conn()).await {
             return Err(gate_error(e).await);
         }
         let activity = ActivityRecord::new(Actor::from_accountability(who), event.action())
@@ -173,7 +172,7 @@ impl ItemGate for Enforcer {
             .ip(who.ip.clone())
             .summary(summary);
         self.audit()
-            .record(conn, activity, None)
+            .record(session.conn(), activity, None)
             .await
             .map(|_| ())
             .map_err(|e| GateError {

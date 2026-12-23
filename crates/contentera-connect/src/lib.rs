@@ -20,6 +20,7 @@
 mod abilities;
 pub mod activity;
 mod backend;
+pub mod change_sets;
 mod drafts;
 pub mod hybrid;
 mod postgres;

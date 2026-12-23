@@ -29,7 +29,6 @@ use contentera_connect::Session;
 use contentera_query::Record;
 use contentera_schema::{Change, ChangeReport, SchemaSnapshot};
 use serde_json::Value;
-use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::error::GateError;
@@ -146,7 +145,7 @@ pub trait ItemGate: Send + Sync {
     /// (not called in dry runs). `who` is the author.
     async fn schema_applied(
         &self,
-        _conn: &mut PgConnection,
+        _session: &mut Session,
         _who: &Accountability,
         _change_set: Uuid,
         _change: &Change,
@@ -159,7 +158,7 @@ pub trait ItemGate: Send + Sync {
     /// that makes the step happen). `who` is the actor.
     async fn event(
         &self,
-        _conn: &mut PgConnection,
+        _session: &mut Session,
         _who: &Accountability,
         _change_set: Uuid,
         _event: Event,

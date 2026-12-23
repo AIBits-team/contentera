@@ -26,7 +26,6 @@ mod error;
 mod exec;
 mod ext;
 mod gate;
-mod migrate;
 mod model;
 mod op;
 mod plan;
@@ -40,7 +39,6 @@ pub use ext::{
     payload as ext_payload,
 };
 pub use gate::{Event, ItemGate, ItemWrite};
-pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use model::{Author, AuthorKind, ChangeSet, Proposal, Proposed, Status, StoredOp};
 pub use op::{ChangeOp, CollectionPatchJson, FieldPatchJson, OpKind, SchemaOp};
 pub use plan::{Decision, OpPlan, PermissionVerdict, PlanReport, StepPreview, decide};

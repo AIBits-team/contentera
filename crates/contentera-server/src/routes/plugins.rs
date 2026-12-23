@@ -38,20 +38,21 @@ async fn invoke(
             "plugin invocation requires an administrator session",
         ));
     }
-    let sqlx::types::Json(plugin) = sqlx::query_scalar::<_, sqlx::types::Json<Package>>(
-        "SELECT package FROM ochna_plugins WHERE name=$1",
-    )
-    .bind(name)
-    .fetch_optional(st.schema.pool())
-    .await
-    .map_err(|_| ApiError::internal("plugin registry unavailable"))?
-    .ok_or_else(|| {
-        ApiError::http(
-            StatusCode::NOT_FOUND,
-            "plugin_missing",
-            "plugin is not installed",
-        )
-    })?;
+    let package = st
+        .enforcer()
+        .main()
+        .plugin(&name)
+        .await
+        .map_err(|_| ApiError::internal("plugin registry unavailable"))?
+        .ok_or_else(|| {
+            ApiError::http(
+                StatusCode::NOT_FOUND,
+                "plugin_missing",
+                "plugin is not installed",
+            )
+        })?;
+    let plugin: Package = serde_json::from_value(package)
+        .map_err(|_| ApiError::internal("plugin registry unavailable"))?;
     let result =
         isolated(move || plugin.invoke(request.kind, &request.input, &who.user_id.to_string()))
             .await

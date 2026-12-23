@@ -359,10 +359,11 @@ impl Executor<'_> {
                 contentera_plugin::isolated(move || plugin.validate())
                     .await
                     .map_err(|e| OpFailure::new("invalid_plugin", e.to_string()))?;
-                let result = sqlx::query("INSERT INTO ochna_plugins(name,installation,package) VALUES ($1,$2,$3) ON CONFLICT (name) DO NOTHING")
-                    .bind(&package.name).bind(self.change_set.unwrap_or_else(Uuid::new_v4))
-                    .bind(sqlx::types::Json(package)).execute(session.conn()).await?;
-                if result.rows_affected() != 1 {
+                let installation = self.change_set.unwrap_or_else(Uuid::new_v4);
+                if !session
+                    .install_plugin(&package.name, installation, package)
+                    .await?
+                {
                     return Err(OpFailure::new("plugin_exists", "plugin already installed"));
                 }
                 plan.affected_rows = 1;
@@ -370,13 +371,7 @@ impl Executor<'_> {
                 Ok((None, false))
             }
             ChangeOp::PluginRemove { name, installation } => {
-                let result =
-                    sqlx::query("DELETE FROM ochna_plugins WHERE name=$1 AND installation=$2")
-                        .bind(name)
-                        .bind(installation)
-                        .execute(session.conn())
-                        .await?;
-                if result.rows_affected() != 1 {
+                if !session.remove_plugin(name, *installation).await? {
                     return Err(OpFailure::new(
                         "plugin_missing",
                         "installation no longer exists",
@@ -751,7 +746,7 @@ impl Executor<'_> {
             && let Some(id) = self.change_set
         {
             self.gate
-                .schema_applied(session.conn(), self.who, id, &change, &report)
+                .schema_applied(session, self.who, id, &change, &report)
                 .await?;
         }
         plan.class = report.class;
