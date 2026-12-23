@@ -205,7 +205,7 @@ async function contentSetupFlow(page, { target }) {
   await page.getByTestId('apply').click();
   await page.getByRole('link', { name: 'Add the first entry' }).click();
   await page.getByText('What is your motto?').waitFor();
-  await page.getByRole('link', { name: 'Manage data model' }).click();
+  await page.getByRole('link', { name: 'Data model', exact: true }).click();
   const key = page.getByRole('region', { name: 'guided_profiles', exact: true }).getByRole('listitem').filter({ hasText: 'key of person' });
   assert.match(await key.innerText(), /Unique/);
 }

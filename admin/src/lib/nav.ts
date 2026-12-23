@@ -67,7 +67,8 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
       links: [
         { href: USER_HOME, label: 'Home', icon: 'home' },
         { href: '/agent', label: 'Assistant', icon: 'assistant' },
-        { href: '/change-sets', label: 'Reviews', icon: 'reviews' }
+        { href: '/change-sets', label: 'Reviews', icon: 'reviews' },
+        { href: '/website', label: 'Website Studio', icon: 'website-studio' }
       ]
     }
   ],
@@ -82,6 +83,9 @@ export const USER_GROUPS: { before: NavGroup[]; after: NavGroup[] } = {
   ]
 };
 
+/** Under Build in the Developer portal, and in the User portal's workspace for administrators. */
+export const DATA_MODEL_LINK: NavLink = { href: '/', label: 'Data model', icon: 'data-model' };
+
 export const DEVELOPER_GROUPS: NavGroup[] = [
   { title: '', links: [{ href: DEVELOPER_HOME, label: 'Overview', icon: 'overview' }] },
   {
@@ -94,7 +98,7 @@ export const DEVELOPER_GROUPS: NavGroup[] = [
   },
   {
     title: 'Build',
-    links: [{ href: '/', label: 'Data model', icon: 'data-model' }]
+    links: [DATA_MODEL_LINK]
   },
   {
     title: 'Agents and MCP',

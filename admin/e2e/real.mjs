@@ -647,7 +647,7 @@ await step('Writing Studio opens by default, embeds shared media and previews sa
 });
 
 await step('Website Studio connects pages, tests navigation and separates saved edits from published pages', async () => {
-  await page.getByRole('link', { name: 'Data model', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Developer overview' }).waitFor();
   await portal('User');
   await page.getByRole('link', { name: 'Website Studio' }).click();
   await websiteFlow(page,shot);
