@@ -135,6 +135,7 @@ fn query_status(e: &QueryError) -> StatusCode {
         }
         QueryError::NotSupported(_) => StatusCode::NOT_IMPLEMENTED,
         QueryError::Conflict { .. } | QueryError::RelationRestricted { .. } => StatusCode::CONFLICT,
+        QueryError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         QueryError::Database(_) | QueryError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }

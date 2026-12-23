@@ -5,7 +5,7 @@
 //! code as a REST write (scope, field allow-list, presets, post-write row
 //! filter and validation checks), with the author's accountability, inside
 //! the change set's transaction. Items of flex and hybrid collections are
-//! written on the run's flex side ([`ChangeSetSide`]), which commits after
+//! written on the run's flex side ([`FlexSide`]), which commits after
 //! the change set's transaction from redo rows recorded in it (ADR-023).
 
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use axum::{http::StatusCode, response::IntoResponse};
 use contentera_audit::{ActivityRecord, Actor};
 use contentera_auth::{Accountability, Action};
 use contentera_changeset::{ChangeSetError, Event, GateError, ItemGate, ItemWrite, Stores};
+use contentera_connect::ChangeSetSide;
 use contentera_query::{CreateOp, DeleteOp, Operation, Record, Target, UpdateOp};
 use contentera_schema::{ApplyHook, Change, ChangeReport, SchemaSnapshot};
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::SchemaAudit,
-    enforce::{ChangeSetSide, Enforcer, WorkflowOp, reject_reserved},
+    enforce::{Enforcer, WorkflowOp, reject_reserved},
     error::ApiError,
 };
 
@@ -222,28 +223,38 @@ impl ItemGate for Enforcer {
     }
 }
 
+/// The flex side of a change set's run (ADR-023).
+pub struct FlexSide(pub ChangeSetSide);
+
+impl FlexSide {
+    /// The flex side among `stores`, if this server has a flex database.
+    pub fn of(stores: &dyn Stores) -> Option<&ChangeSetSide> {
+        stores.as_any().downcast_ref::<FlexSide>().map(|s| &s.0)
+    }
+}
+
 #[async_trait]
-impl Stores for ChangeSetSide {
+impl Stores for FlexSide {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
 
     async fn savepoint(&self, verb: &str, name: &str) -> Result<(), GateError> {
-        match ChangeSetSide::savepoint(self, verb, name).await {
+        match self.0.savepoint(verb, name).await {
             Ok(()) => Ok(()),
             Err(e) => Err(gate_error(ApiError::Query(e)).await),
         }
     }
 
     async fn prepare(&self, conn: &mut PgConnection) -> Result<(), GateError> {
-        match ChangeSetSide::prepare(self, conn).await {
+        match self.0.prepare(conn).await {
             Ok(()) => Ok(()),
             Err(e) => Err(gate_error(ApiError::Query(e)).await),
         }
     }
 
     async fn finish(&self) {
-        ChangeSetSide::finish(self).await;
+        self.0.finish().await;
     }
 }
 

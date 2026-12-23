@@ -219,7 +219,7 @@ impl Enforcer {
             expected,
         };
         let package = package(&cx, who, collection, write, None);
-        self.save(&cx.snapshot, &cx.backend, who, package).await?;
+        self.save(&cx.snapshot, who, package).await?;
         // The published item, as the caller may read it.
         self.get(who, collection, id, None).await
     }
@@ -238,14 +238,13 @@ impl Enforcer {
         id: Uuid,
         change_set: Option<Uuid>,
     ) -> Result<bool, ApiError> {
-        let mut cx = self.editor_ctx(snapshot, who, collection)?;
-        self.in_change_set(&mut cx, collection, stores).await?;
+        let cx = self.editor_ctx(snapshot, who, collection)?;
         let write = Write::Discard {
             key: id.into(),
             expected: None,
         };
         let package = package(&cx, who, collection, write, change_set);
-        let saved = self.save_in(conn, &cx, who, package).await?;
+        let saved = self.save_in(conn, stores, &cx, who, package).await?;
         Ok(saved.draft_version.is_some())
     }
 }

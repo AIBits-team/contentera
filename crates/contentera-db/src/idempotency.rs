@@ -514,12 +514,15 @@ pub async fn mark_committed_for(conn: &mut PgConnection, claim: &Claim) -> Resul
 /// instead of running the write again.
 pub async fn mark_possible(pool: &PgPool) -> Result<(), MarkError> {
     match current() {
-        Some(claim) => {
-            let mut conn = pool.acquire().await?;
-            mark(&mut conn, &claim, Effect::Possible).await
-        }
+        Some(claim) => mark_possible_for(pool, &claim).await,
         None => Ok(()),
     }
+}
+
+/// [`mark_possible`] for a claim that came with the write.
+pub async fn mark_possible_for(pool: &PgPool, claim: &Claim) -> Result<(), MarkError> {
+    let mut conn = pool.acquire().await?;
+    mark(&mut conn, claim, Effect::Possible).await
 }
 
 #[cfg(test)]

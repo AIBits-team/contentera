@@ -2,7 +2,7 @@
 //! database they live in.
 //!
 //! * [`Connector`]: what a database has to offer. [`PostgresConnector`] is
-//!   the first one and serves our own PostgreSQL.
+//!   the first one and serves our own collections: typed, flex and hybrid.
 //! * [`Connect`]: what the rest of the server talks to. It refuses what a
 //!   connector did not declare in its [`Abilities`] with `not_supported`, so
 //!   nothing is ever emulated by reading a whole table.
@@ -15,7 +15,10 @@
 
 mod abilities;
 pub mod activity;
+mod backend;
+mod change_set;
 mod drafts;
+pub mod hybrid;
 mod postgres;
 pub mod save;
 
@@ -32,6 +35,7 @@ use uuid::Uuid;
 
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
+pub use hybrid::ChangeSetSide;
 pub use postgres::PostgresConnector;
 
 /// One read with the caller's limits.

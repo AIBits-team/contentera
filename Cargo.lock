@@ -873,6 +873,7 @@ dependencies = [
  "chrono",
  "contentera-audit",
  "contentera-db",
+ "contentera-flex",
  "contentera-query",
  "contentera-schema",
  "serde",
@@ -880,6 +881,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

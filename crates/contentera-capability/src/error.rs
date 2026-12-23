@@ -79,6 +79,7 @@ impl From<contentera_query::QueryError> for ToolError {
             Q::UnresolvedVariable(_) | Q::FieldNotAllowed { .. } => 403,
             Q::NotSupported(_) => 501,
             Q::Conflict { .. } | Q::RelationRestricted { .. } => 409,
+            Q::Unavailable(_) => 503,
             Q::Database(_) | Q::Internal(_) => return ToolError::internal(e.to_string()),
         };
         let mut out = ToolError::new(status, e.code(), e.to_string());

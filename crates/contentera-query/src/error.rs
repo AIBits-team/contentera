@@ -82,6 +82,11 @@ pub enum QueryError {
         constraint: String,
     },
 
+    /// The flex database, which holds (part of) the collection, cannot be
+    /// reached. Retrying later may work.
+    #[error("{0}")]
+    Unavailable(String),
+
     #[error("database error: {0}")]
     Database(sqlx::Error),
 
@@ -109,6 +114,7 @@ impl QueryError {
             QueryError::Conflict { .. } => "conflict",
             QueryError::InvalidReference { .. } => "invalid_reference",
             QueryError::RelationRestricted { .. } => "relation_restricted",
+            QueryError::Unavailable(_) => "flex_unavailable",
             QueryError::Database(_) => "database_error",
             QueryError::Internal(_) => "internal_error",
         }
@@ -116,7 +122,10 @@ impl QueryError {
 
     /// True for errors caused by the request (as opposed to the server).
     pub fn is_client_error(&self) -> bool {
-        !matches!(self, QueryError::Database(_) | QueryError::Internal(_))
+        !matches!(
+            self,
+            QueryError::Unavailable(_) | QueryError::Database(_) | QueryError::Internal(_)
+        )
     }
 
     pub(crate) fn invalid_value(field: &str, message: impl Into<String>) -> Self {
