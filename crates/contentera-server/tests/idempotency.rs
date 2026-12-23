@@ -13,7 +13,10 @@ use axum::{
     http::{Method, StatusCode},
 };
 use common::*;
-use contentera_db::idempotency::{self as store, Begin, Effect, Keyed, MarkError, Settings};
+use contentera_connect::{
+    PostgresConnector,
+    idempotency::{self as store, Begin, Effect, Keyed, MarkError, Settings},
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -294,6 +297,7 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
     let env = Env::new().await;
     env.article_collection().await;
     let pool = env.node.service.pool().clone();
+    let db = PostgresConnector::new(pool.clone());
     let principal = admin_principal(&env).await;
     let body = json!({"title": "flight"});
     let request = |key: &'static str| Keyed {
@@ -305,7 +309,8 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
     };
 
     // another request holds the claim: 409, nothing written
-    let held = store::begin(&pool, &request("busy"), Settings::default(), Effect::None)
+    let held = db
+        .begin_keyed(&request("busy"), Settings::default(), Effect::None)
         .await
         .unwrap();
     assert!(matches!(held, Begin::Claimed(_)));
@@ -328,7 +333,8 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
         lease: Duration::from_millis(1),
         ..Settings::default()
     };
-    let Begin::Claimed(old) = store::begin(&pool, &request("vanished"), short, Effect::None)
+    let Begin::Claimed(old) = db
+        .begin_keyed(&request("vanished"), short, Effect::None)
         .await
         .unwrap()
     else {
@@ -366,7 +372,8 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
     assert_eq!((r.status, replayed(&r)), (StatusCode::CREATED, true));
 
     // its holder vanished after its write committed: never executed again
-    let Begin::Claimed(c) = store::begin(&pool, &request("committed"), short, Effect::None)
+    let Begin::Claimed(c) = db
+        .begin_keyed(&request("committed"), short, Effect::None)
         .await
         .unwrap()
     else {
@@ -388,7 +395,8 @@ async fn a_request_in_flight_answers_409_and_a_vanished_one_is_taken_over() {
     assert_eq!(r.json()["error"]["code"], "idempotency_outcome_lost");
     assert_eq!(r.json()["error"]["details"]["applied"], true);
     // a route whose writes do not mark themselves: "unknown", not re-run
-    let Begin::Claimed(_) = store::begin(&pool, &request("possible"), short, Effect::Possible)
+    let Begin::Claimed(_) = db
+        .begin_keyed(&request("possible"), short, Effect::Possible)
         .await
         .unwrap()
     else {
@@ -638,7 +646,9 @@ async fn records_expire_and_are_purged() {
     )
     .await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    let purged = contentera_server::idempotency::purge(&pool).await.unwrap();
+    let purged = contentera_server::idempotency::purge(&PostgresConnector::new(pool.clone()))
+        .await
+        .unwrap();
     assert_eq!(purged, 2);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ochna_idempotency")
         .fetch_one(&pool)

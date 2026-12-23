@@ -25,6 +25,7 @@ pub mod change_sets;
 mod config;
 mod drafts;
 pub mod hybrid;
+pub mod idempotency;
 mod jobs;
 mod lead;
 pub mod log;
@@ -41,12 +42,13 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use contentera_audit::{Actor, AuditError, versions::DraftVersion};
-use contentera_db::idempotency::{Claim, MarkError};
 use contentera_query::{
     Filter, ItemKey, Operation, Output, QueryError, ReadOp, Record, Scope, Target, VarContext,
 };
 use contentera_schema::SchemaSnapshot;
 use uuid::Uuid;
+
+use idempotency::{Claim, MarkError};
 
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;

@@ -5,7 +5,7 @@
 //! The key is an HTTP header, so it works the same for REST, GraphQL
 //! (`POST /graphql`) and SOAP (`POST /soap`): it covers the whole HTTP
 //! request, whatever operations its body holds. The record lives in the main
-//! database ([`contentera_db::idempotency`]); its scope is the caller, the
+//! database ([`contentera_connect::idempotency`]); its scope is the caller, the
 //! method, the path and the key; the fingerprint is the query string, the
 //! content type and the body.
 //!
@@ -25,10 +25,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use contentera_auth::Accountability;
-use contentera_core::{Error, Result};
-use contentera_db::idempotency::{
-    self as store, Begin, Effect, Finished, Keyed, Outcome, Settings, Stored,
+use contentera_connect::{
+    PostgresConnector,
+    idempotency::{self as store, Begin, Effect, Finished, Keyed, Outcome, Settings, Stored},
 };
+use contentera_core::{Error, Result};
+use contentera_query::QueryError;
 use serde_json::{Value, json};
 
 use crate::{error::ApiError, extract::authenticate, state::AppState};
@@ -198,16 +200,8 @@ fn parse_key(values: &[&HeaderValue]) -> std::result::Result<String, ApiError> {
     Ok(key.to_string())
 }
 
-fn db_failure(e: &sqlx::Error) -> Response {
-    if contentera_db::is_unavailable(e) {
-        crate::error::unavailable_response(e)
-    } else {
-        ApiError::internal(format!("idempotency record: {e}")).into_response()
-    }
-}
-
 fn unavailable() -> Response {
-    crate::error::unavailable_response(&sqlx::Error::PoolTimedOut)
+    crate::error::unavailable_response("the idempotency record took too long")
 }
 
 fn lost(effect: Effect) -> Response {
@@ -363,15 +357,15 @@ pub async fn middleware(State(st): State<AppState>, req: Request, next: Next) ->
     } else {
         Effect::Possible
     };
-    let pool = st.schema.pool().clone();
+    let db = st.auth.db().clone();
     let begun = tokio::time::timeout(
         STORE_BOUND,
-        store::begin(&pool, &keyed, st.idempotency.settings, initial),
+        db.begin_keyed(&keyed, st.idempotency.settings, initial),
     )
     .await;
     let claim = match begun {
         Err(_) => return unavailable(),
-        Ok(Err(e)) => return db_failure(&e),
+        Ok(Err(e)) => return ApiError::from(e).into_response(),
         Ok(Ok(Begin::Claimed(c))) => c,
         Ok(Ok(Begin::Mismatch)) => {
             return ApiError::http(
@@ -393,7 +387,7 @@ pub async fn middleware(State(st): State<AppState>, req: Request, next: Next) ->
             Ok(b) => b,
             Err(e) => {
                 tracing::warn!(error = %e, "could not read a keyed response");
-                let _ = store::finish(&pool, &claim, Outcome::Transient).await;
+                let _ = db.finish_keyed(&claim, Outcome::Transient).await;
                 return ApiError::internal(format!("keyed response body: {e}")).into_response();
             }
         };
@@ -412,7 +406,7 @@ pub async fn middleware(State(st): State<AppState>, req: Request, next: Next) ->
                 body: body.to_vec(),
             })
         };
-        match tokio::time::timeout(STORE_BOUND, store::finish(&pool, &claim, outcome)).await {
+        match tokio::time::timeout(STORE_BOUND, db.finish_keyed(&claim, outcome)).await {
             Ok(Ok(Finished::NotOurs)) => {
                 tracing::warn!(
                     path,
@@ -445,10 +439,10 @@ pub fn superseded() -> ApiError {
 }
 
 /// Delete expired records, at most [`PURGE_ROUNDS`] batches per call.
-pub async fn purge(pool: &sqlx::PgPool) -> std::result::Result<u64, sqlx::Error> {
+pub async fn purge(db: &PostgresConnector) -> std::result::Result<u64, QueryError> {
     let mut total = 0;
     for _ in 0..PURGE_ROUNDS {
-        let n = store::purge_expired(pool, PURGE_BATCH).await?;
+        let n = db.purge_keyed(PURGE_BATCH).await?;
         total += n;
         if n < PURGE_BATCH as u64 {
             break;

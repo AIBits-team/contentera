@@ -2,8 +2,8 @@
 //! request, the claim of the request executing it, and the marker a write
 //! sets inside its own transaction.
 //!
-//! The HTTP layer calls [`begin`] before it runs a keyed request and
-//! [`finish`] after; the write paths call [`mark_committed`] inside the
+//! The HTTP layer calls [`PostgresConnector::begin_keyed`] before it runs a
+//! keyed request and [`PostgresConnector::finish_keyed`] after; the write paths call [`mark_committed`] inside the
 //! transaction that changes data (so the marker commits or rolls back with the
 //! write), or [`announce`] before a write that cannot share that
 //! transaction (the flex database). Both markers check the claim's token: a
@@ -16,10 +16,13 @@
 
 use std::{future::Future, time::Duration};
 
+use contentera_query::QueryError;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
+
+use crate::PostgresConnector;
 
 /// Longest accepted key, in bytes.
 pub const MAX_KEY_LEN: usize = 255;
@@ -142,7 +145,7 @@ pub struct Stored {
 pub enum Begin {
     /// Execute it (first time, after the previous record expired, or taking
     /// over a claim whose holder vanished before anything committed), then
-    /// call [`finish`].
+    /// call [`PostgresConnector::finish_keyed`].
     Claimed(Claim),
     /// The key was used for a different request.
     Mismatch,
@@ -193,19 +196,44 @@ fn is_lock_timeout(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some("55P03"))
 }
 
-/// Decide what to do with a keyed request, claiming it when it is to be
-/// executed. `initial` is the effect recorded with the claim: [`Effect::None`]
-/// when its writes mark themselves, [`Effect::Possible`] when they do not
-/// (a crash then never lets a retry run the request again).
-pub async fn begin(
-    pool: &PgPool,
-    req: &Keyed<'_>,
-    settings: Settings,
-    initial: Effect,
-) -> Result<Begin, sqlx::Error> {
-    match try_begin(pool, req, settings, initial).await {
-        Err(e) if is_lock_timeout(&e) => Ok(Begin::InFlight),
-        other => other,
+impl PostgresConnector {
+    /// Decide what to do with a keyed request, claiming it when it is to be
+    /// executed. `initial` is the effect recorded with the claim:
+    /// [`Effect::None`] when its writes mark themselves, [`Effect::Possible`]
+    /// when they do not (a crash then never lets a retry run the request
+    /// again).
+    pub async fn begin_keyed(
+        &self,
+        req: &Keyed<'_>,
+        settings: Settings,
+        initial: Effect,
+    ) -> Result<Begin, QueryError> {
+        match try_begin(&self.pool, req, settings, initial).await {
+            Err(e) if is_lock_timeout(&e) => Ok(Begin::InFlight),
+            other => Ok(other?),
+        }
+    }
+
+    /// Record how a claimed request ended.
+    pub async fn finish_keyed(
+        &self,
+        claim: &Claim,
+        outcome: Outcome,
+    ) -> Result<Finished, QueryError> {
+        Ok(finish(&self.pool, claim, outcome).await?)
+    }
+
+    /// Delete up to `batch` expired records; returns how many were deleted.
+    pub async fn purge_keyed(&self, batch: i64) -> Result<u64, QueryError> {
+        let done = sqlx::query(
+            "DELETE FROM ochna_idempotency WHERE scope IN ( \
+                SELECT scope FROM ochna_idempotency WHERE expires_at <= now() \
+                ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED)",
+        )
+        .bind(batch)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected())
     }
 }
 
@@ -345,7 +373,7 @@ async fn try_begin(
     Ok(Begin::InFlight)
 }
 
-/// What [`finish`] did.
+/// What [`PostgresConnector::finish_keyed`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Finished {
     /// The response is stored for replay.
@@ -359,12 +387,7 @@ pub enum Finished {
     NotOurs,
 }
 
-/// Record how a claimed request ended.
-pub async fn finish(
-    pool: &PgPool,
-    claim: &Claim,
-    outcome: Outcome,
-) -> Result<Finished, sqlx::Error> {
+async fn finish(pool: &PgPool, claim: &Claim, outcome: Outcome) -> Result<Finished, sqlx::Error> {
     match outcome {
         Outcome::Store(s) => {
             let done = sqlx::query(
@@ -414,19 +437,6 @@ pub async fn finish(
             })
         }
     }
-}
-
-/// Delete up to `batch` expired records; returns how many were deleted.
-pub async fn purge_expired(pool: &PgPool, batch: i64) -> Result<u64, sqlx::Error> {
-    let r = sqlx::query(
-        "DELETE FROM ochna_idempotency WHERE scope IN ( \
-            SELECT scope FROM ochna_idempotency WHERE expires_at <= now() \
-            ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED)",
-    )
-    .bind(batch)
-    .execute(pool)
-    .await?;
-    Ok(r.rows_affected())
 }
 
 // ---------------------------------------------------------------- markers
@@ -502,7 +512,7 @@ pub async fn mark_committed(conn: &mut PgConnection, claim: &Claim) -> Result<()
 /// take effect. A crash after this makes a retry answer "outcome unknown"
 /// instead of running the write again. Returns whether this call set the
 /// mark; only then may [`withdraw`] take it back.
-pub async fn announce(pool: &PgPool, claim: &Claim) -> Result<bool, MarkError> {
+pub(crate) async fn announce(pool: &PgPool, claim: &Claim) -> Result<bool, MarkError> {
     let first: Option<bool> = sqlx::query_scalar(
         "UPDATE ochna_idempotency i \
          SET effect = CASE WHEN i.effect = 'committed' THEN i.effect ELSE 'possible' END \
@@ -518,7 +528,7 @@ pub async fn announce(pool: &PgPool, claim: &Claim) -> Result<bool, MarkError> {
 }
 
 /// The write that was [announced](announce) did not happen.
-pub async fn withdraw(pool: &PgPool, claim: &Claim) -> Result<(), sqlx::Error> {
+pub(crate) async fn withdraw(pool: &PgPool, claim: &Claim) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE ochna_idempotency SET effect = 'none' \
          WHERE scope = $1 AND token = $2 AND state = 'in_flight' AND effect = 'possible'",

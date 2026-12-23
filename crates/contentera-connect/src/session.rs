@@ -7,8 +7,8 @@
 
 use std::collections::HashMap;
 
+use crate::idempotency::{self, Claim};
 use contentera_audit::{ActivityRecord, actions};
-use contentera_db::idempotency::{self, Claim};
 use contentera_query::{
     Bind, FieldSelector, Filter, Operation, Output, QueryError, ReadOp, Record, Scope, VarContext,
     bind_all,

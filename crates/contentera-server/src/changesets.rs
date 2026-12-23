@@ -165,7 +165,7 @@ impl ItemGate for Enforcer {
             .ip(who.ip.clone())
             .summary(summary);
         // A keyed request's lifecycle step commits with its log entry.
-        let claim = contentera_db::idempotency::current();
+        let claim = contentera_connect::idempotency::current();
         match session.record(claim.as_ref(), activity).await {
             Ok(()) => Ok(()),
             Err(e) => Err(gate_error(save_error(who, CHANGE_SET_COLLECTION, e)).await),

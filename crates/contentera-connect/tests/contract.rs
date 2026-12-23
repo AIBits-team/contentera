@@ -6,12 +6,12 @@ use std::{collections::HashMap, str::FromStr, sync::Arc};
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
 use contentera_audit::{Actor, AuditError, Page, actions, versions::DraftVersion};
+use contentera_connect::idempotency::{Begin, Claim, Effect, Keyed, Settings};
 use contentera_connect::{
     Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
     SavePackage, Saved, SchemaService, VisibleItems, Write,
     change_sets::{AppliedOp, ChangeSetQuery, NewChangeSet, PlanRow},
 };
-use contentera_db::idempotency::{self, Begin, Claim, Effect, Keyed, Settings};
 use contentera_flex::{AttributeSpec, CollectionOptions, FlexStore};
 use contentera_query::{
     Filter, ItemKey, Operation, Output, QueryError, ReadOp, Record, Scope, SortSpec, Target,
@@ -204,7 +204,9 @@ impl Db {
             key,
             fingerprint: vec![1],
         };
-        let begun = idempotency::begin(&self.pool, &req, Settings::default(), Effect::None).await;
+        let begun = PostgresConnector::new(self.pool.clone())
+            .begin_keyed(&req, Settings::default(), Effect::None)
+            .await;
         let Begin::Claimed(claim) = begun.unwrap() else {
             panic!("a new key is claimed")
         };

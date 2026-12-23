@@ -1,10 +1,10 @@
 //! Recording a schema change in the activity log (ADR-009).
 
+use crate::idempotency::{Claim, MarkError, mark_committed};
 use contentera_audit::{
     ActivityRecord, Actor, AuditError, RevisionRecord, SCHEMA_COLLECTION, actions,
 };
 use contentera_core::{Error, Result};
-use contentera_db::idempotency::{Claim, MarkError, mark_committed};
 use contentera_schema::{Change, ChangeReport};
 use serde_json::{Value, json};
 use sqlx::PgConnection;

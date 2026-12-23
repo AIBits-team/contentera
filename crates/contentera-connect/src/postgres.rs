@@ -2,9 +2,9 @@
 
 use std::{collections::HashMap, sync::LazyLock, time::Instant};
 
+use crate::idempotency;
 use async_trait::async_trait;
 use contentera_audit::{AuditError, versions::DraftVersion};
-use contentera_db::idempotency;
 use contentera_flex::FlexStore;
 use contentera_query::{Output, QueryError};
 use contentera_schema::SchemaSnapshot;

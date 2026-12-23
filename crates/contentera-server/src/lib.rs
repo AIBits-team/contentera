@@ -455,13 +455,13 @@ impl Node {
         // purges; the statement skips rows another node is deleting.
         let idempotency_purge = Task(opts.idempotency.purge_interval.filter(|_| maintenance).map(
             |every| {
-                let pool = service.pool().clone();
+                let db = auth.db().clone();
                 tokio::spawn(async move {
                     let mut tick = tokio::time::interval(every);
                     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     loop {
                         tick.tick().await;
-                        match idempotency::purge(&pool).await {
+                        match idempotency::purge(&db).await {
                             Ok(0) => {}
                             Ok(n) => {
                                 tracing::debug!(deleted = n, "expired idempotency records purged")
