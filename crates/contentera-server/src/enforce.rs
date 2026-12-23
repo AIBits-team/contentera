@@ -19,15 +19,15 @@ use axum::http::StatusCode;
 use contentera_audit::{Actor, AuditService};
 use contentera_auth::{Accountability, Action, AuthService, PolicySnapshot, ResolvedPermission};
 use contentera_connect::{
-    Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved, Session,
-    VisibleItems, Write,
+    Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved, SchemaService,
+    Session, VisibleItems, Write,
 };
 use contentera_flex::FlexStore;
 use contentera_query::{
     CreateOp, DeleteOp, FieldSelector, Filter, ItemKey, Operation, Output, QueryError, ReadOp,
     Record, Scope, SortSpec, Target, UpdateOp, VarContext,
 };
-use contentera_schema::{SchemaService, SchemaSnapshot};
+use contentera_schema::SchemaSnapshot;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

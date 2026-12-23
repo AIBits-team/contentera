@@ -16,9 +16,8 @@ use contentera_query::{
     execute_in,
 };
 use contentera_schema::{
-    FieldType, SchemaSnapshot,
+    ApplyOptions, Change, ChangeReport, FieldType, SchemaSnapshot,
     ident::{quote_ident, table_name},
-    service::DDL_LOCK_KEY,
 };
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgConnection, Postgres, Transaction};
@@ -30,6 +29,7 @@ use crate::{
     backend::{Backend, repair},
     hybrid::{ChangeSetSide, Split},
     save::{self, Entry, ItemStore},
+    schema::{DDL_LOCK_KEY, SchemaService, store},
 };
 
 const TRIAL: &str = "contentera_change_replan";
@@ -59,7 +59,7 @@ impl PostgresConnector {
 
 impl Session {
     /// The main transaction, for the parts of a change set that do not go
-    /// through Database Connect yet: schema, permissions, settings and the
+    /// through Database Connect yet: permissions, settings and the
     /// change set's own record.
     pub fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
@@ -75,6 +75,28 @@ impl Session {
             .await
             .map_err(QueryError::Database)?;
         Ok(())
+    }
+
+    /// The schema version, this session's own changes included.
+    pub async fn schema_version(&mut self) -> contentera_core::Result<i64> {
+        store::current_version_conn(&mut self.tx).await
+    }
+
+    /// The schema, this session's own changes included.
+    pub async fn schema(&mut self) -> contentera_core::Result<SchemaSnapshot> {
+        store::load_snapshot_in(&mut self.tx).await
+    }
+
+    /// Plan and apply one schema change; the other nodes hear of it when the
+    /// session commits. This node learns it with
+    /// [`refresh_if_stale`](SchemaService::refresh_if_stale) after that.
+    pub async fn change_schema(
+        &mut self,
+        service: &SchemaService,
+        change: &Change,
+        opts: ApplyOptions,
+    ) -> contentera_core::Result<ChangeReport> {
+        service.apply_in(&mut self.tx, change, opts).await
     }
 
     /// Run a fixed statement on the main transaction.

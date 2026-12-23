@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use common::*;
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_flex::FlexConfig;
-use contentera_schema::sync::SyncConfig;
 use serde_json::{Value, json};
 
 fn code(body: &Value) -> &str {

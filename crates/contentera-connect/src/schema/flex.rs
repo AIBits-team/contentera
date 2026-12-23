@@ -5,7 +5,7 @@
 //! truth for a flex collection's *declared* fields; each declared field is
 //! mirrored as an attribute of the same name in the flex database
 //! (ADR-008, `docs/flex.md`). The mirror runs inside the registry transaction
-//! (see [`contentera_schema::FlexHook`]), so a flex change that is refused rolls the
+//! (see [`FlexHook`]), so a flex change that is refused rolls the
 //! registry change back.
 
 use std::{
@@ -22,12 +22,14 @@ use contentera_flex::{
 };
 use contentera_query::QueryError;
 use contentera_schema::{
-    Change, CollectionDef, CollectionMode, FieldDef, FieldStorage, FlexHook, HookFuture,
-    SchemaService, SchemaSnapshot, WorkflowMode, ddl, ident, planner, workflow,
+    Change, CollectionDef, CollectionMode, FieldDef, FieldStorage, SchemaSnapshot, WorkflowMode,
+    ddl, ident, planner, workflow,
 };
 use serde_json::Value as Json;
 use sqlx::{AssertSqlSafe, PgConnection};
 use tracing::{error, info, warn};
+
+use super::{FlexHook, HookFuture, SchemaService};
 
 /// The node's connection to the flex database.
 pub struct FlexRuntime {

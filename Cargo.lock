@@ -851,6 +851,7 @@ dependencies = [
  "axum",
  "chrono",
  "contentera-auth",
+ "contentera-connect",
  "contentera-db",
  "contentera-flex",
  "contentera-graphql",
@@ -873,6 +874,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "contentera-audit",
+ "contentera-core",
  "contentera-db",
  "contentera-flex",
  "contentera-query",
@@ -930,6 +932,7 @@ dependencies = [
 name = "contentera-flex"
 version = "0.0.1"
 dependencies = [
+ "contentera-connect",
  "contentera-core",
  "contentera-db",
  "contentera-query",
@@ -971,6 +974,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "contentera-auth",
+ "contentera-connect",
  "contentera-schema",
  "contentera-server",
  "http",
@@ -1069,6 +1073,7 @@ name = "contentera-query"
 version = "0.0.1"
 dependencies = [
  "chrono",
+ "contentera-connect",
  "contentera-core",
  "contentera-db",
  "contentera-schema",
@@ -1090,10 +1095,7 @@ dependencies = [
  "sea-query",
  "serde",
  "serde_json",
- "sqlx",
- "thiserror",
  "tokio",
- "tracing",
  "uuid",
 ]
 

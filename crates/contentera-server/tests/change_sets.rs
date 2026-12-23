@@ -823,11 +823,11 @@ async fn rest_access_listing_redaction_and_reject() {
     env.cleanup().await;
 }
 
-/// The transaction hooks added to `contentera-schema` for change sets:
-/// `SchemaService::apply_in` and `store::load_snapshot_in`.
+/// A session sees its own schema changes; nobody else does before it commits.
 #[tokio::test]
-async fn schema_apply_in_composes_with_the_callers_transaction() {
-    use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef, FieldType, store};
+async fn a_session_keeps_its_schema_changes_to_itself_until_it_commits() {
+    use contentera_connect::PostgresConnector;
+    use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef, FieldType};
     let env = Env::new().await;
     let svc = &env.node.service;
     let pool = svc.pool().clone();
@@ -841,22 +841,24 @@ async fn schema_apply_in_composes_with_the_callers_transaction() {
         confirm: false,
     };
 
-    // Rolled back by the caller: no trace.
-    let mut tx = pool.begin().await.unwrap();
-    let report = svc.apply_in(&mut tx, &change, opts).await.unwrap();
+    // Rolled back: no trace.
+    let main = PostgresConnector::new(pool.clone());
+    let mut session = main.session().await.unwrap();
+    let report = session.change_schema(svc, &change, opts).await.unwrap();
     assert!(report.applied);
-    let inside = store::load_snapshot_in(&mut tx).await.unwrap();
+    let inside = session.schema().await.unwrap();
     assert!(inside.collection("kv").is_some());
     assert_eq!(inside.version, version + 1);
+    assert_eq!(session.schema_version().await.unwrap(), version + 1);
     assert!(svc.snapshot().collection("kv").is_none());
-    tx.rollback().await.unwrap();
+    session.rollback().await.unwrap();
     assert!(!table_exists(&pool, "c_kv").await);
     assert_eq!(common::counter(&pool).await, version);
 
-    // Committed by the caller, then made live with refresh_if_stale.
-    let mut tx = pool.begin().await.unwrap();
-    svc.apply_in(&mut tx, &change, opts).await.unwrap();
-    tx.commit().await.unwrap();
+    // Committed, then made live with refresh_if_stale.
+    let mut session = main.session().await.unwrap();
+    session.change_schema(svc, &change, opts).await.unwrap();
+    session.commit().await.unwrap();
     assert!(svc.refresh_if_stale().await.unwrap());
     assert!(svc.snapshot().collection("kv").is_some());
     assert!(table_exists(&pool, "c_kv").await);

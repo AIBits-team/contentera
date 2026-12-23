@@ -10,6 +10,7 @@ description = "Database Connect: one contract for reading and saving items in an
 async-trait.workspace = true
 chrono.workspace = true
 contentera-audit.workspace = true
+contentera-core.workspace = true
 contentera-db.workspace = true
 contentera-flex.workspace = true
 contentera-query.workspace = true

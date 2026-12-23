@@ -7,11 +7,10 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
+use contentera_connect::SchemaService;
 use contentera_flex::CollectionOptions;
 use contentera_query::{Operation, Scope, VarContext};
-use contentera_schema::{
-    ApplyOptions, Change, CollectionDef, FieldDef, FieldType, SchemaService, SchemaSnapshot,
-};
+use contentera_schema::{ApplyOptions, Change, CollectionDef, FieldDef, FieldType, SchemaSnapshot};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;

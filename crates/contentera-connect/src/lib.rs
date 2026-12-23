@@ -1,5 +1,5 @@
-//! Database Connect (ADR-036): the one way to read and save items, whatever
-//! database they live in.
+//! Database Connect (ADR-036): the one way to the data and its schema,
+//! whatever database they live in.
 //!
 //! * [`Connector`]: what a database has to offer. [`PostgresConnector`] is
 //!   the first one and serves our own collections: typed, flex and hybrid.
@@ -11,6 +11,8 @@
 //!   between two calls.
 //! * [`Session`]: the open transaction of a change set, whose writes commit
 //!   together with its schema and permission changes.
+//! * [`SchemaService`]: stores the definitions of the collections and applies
+//!   changes to them, in the main database and in the flex one.
 //!
 //! Permissions are decided by the enforcement point (ADR-003). It puts the
 //! decision into the request; a connector only applies it.
@@ -22,6 +24,7 @@ mod drafts;
 pub mod hybrid;
 mod postgres;
 pub mod save;
+pub mod schema;
 mod session;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -38,6 +41,7 @@ use uuid::Uuid;
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
 pub use postgres::PostgresConnector;
+pub use schema::{ApplyHook, FlexHook, HookFuture, NoHook, SchemaService, flex::FlexRuntime};
 pub use session::Session;
 
 /// One read with the caller's limits.

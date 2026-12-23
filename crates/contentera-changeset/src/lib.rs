@@ -19,7 +19,7 @@
 //!
 //! Item writes go through the enforcement point via the [`ItemGate`] trait
 //! (implemented by `contentera-server`); schema operations through
-//! `contentera_schema::SchemaService::apply_in`. See ADR-012 and
+//! `contentera_connect::Session::change_schema`. See ADR-012 and
 //! `docs/change-sets.md`.
 
 mod error;

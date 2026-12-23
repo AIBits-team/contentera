@@ -18,9 +18,10 @@ use axum::{
     routing::post,
 };
 use contentera_auth::{Accountability, Action};
+use contentera_connect::SchemaService;
 use contentera_graphql::{Backend, GqlError, GraphqlService, ReadParams as GqlReadParams};
 use contentera_query::{Output, Record, Target, WorkflowOp};
-use contentera_schema::{SchemaService, SchemaSnapshot};
+use contentera_schema::SchemaSnapshot;
 use serde_json::{Value, json};
 
 use crate::{

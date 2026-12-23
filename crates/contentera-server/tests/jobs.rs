@@ -102,7 +102,7 @@ impl Pod {
     }
 }
 
-use contentera_schema::sync::SyncConfig;
+use contentera_connect::schema::sync::SyncConfig;
 
 fn options(role: R, nats: Option<&Nats>) -> contentera_server::ServerOptions {
     let mut o = test_options();

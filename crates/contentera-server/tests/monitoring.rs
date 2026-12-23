@@ -10,7 +10,7 @@ use axum::{
     http::{Method, StatusCode},
 };
 use common::{Client, TestDb, test_options};
-use contentera_schema::sync::SyncConfig;
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_server::{Node, ServerOptions, ServiceRole, monitor::logs::LogBuffer};
 use serde_json::{Value, json};
 use tracing_subscriber::prelude::*;

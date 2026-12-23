@@ -17,6 +17,7 @@ thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+contentera-connect.workspace = true
 contentera-db.workspace = true
 tokio.workspace = true
 

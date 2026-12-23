@@ -19,6 +19,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+contentera-connect.workspace = true
 # `io-util` for the socket forwarder in the connection tests
 tokio = { workspace = true, features = ["io-util"] }
 

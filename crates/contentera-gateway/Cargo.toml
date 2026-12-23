@@ -30,6 +30,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+contentera-connect.workspace = true
 contentera-auth.workspace = true
 contentera-schema.workspace = true
 contentera-server = { path = "../contentera-server" }

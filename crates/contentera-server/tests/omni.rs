@@ -14,11 +14,11 @@ use std::{
 
 use axum::http::StatusCode;
 use common::{Client, Env, test_options, wait_until};
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_omni::{
     OmniConfig, OmniSettings, Vault,
     testing::{Fault, MockFacebook, MockMastodon, MockTelegram},
 };
-use contentera_schema::sync::SyncConfig;
 use contentera_server::ServerOptions;
 use serde_json::{Value, json};
 

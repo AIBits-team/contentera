@@ -6,8 +6,8 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{Client, TestDb, test_options};
+use contentera_connect::schema::sync::SyncConfig;
 use contentera_omni::{OmniConfig, OmniSettings, Vault, testing::MockTelegram};
-use contentera_schema::sync::SyncConfig;
 use contentera_server::{Node, ServerOptions};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
