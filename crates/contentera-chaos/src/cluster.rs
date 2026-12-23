@@ -13,6 +13,7 @@ use crate::api::Api;
 
 pub const ADMIN_EMAIL: &str = "chaos@example.com";
 pub const ADMIN_PASSWORD: &str = "chaos-harness-password-0123";
+const SERVICE_TOKEN: &str = "chaos-harness-service-token-0123456789abcdef";
 const JWT_SECRET: &str = "chaos-harness-jwt-secret-0123456789abcdef0123456789";
 
 pub struct NodeProc {
@@ -24,12 +25,16 @@ pub struct NodeProc {
     pub log: PathBuf,
     child: Option<Child>,
     pub spawns: u32,
+    /// Where a `connect` node serves the databases.
+    service: Option<u16>,
 }
 
 pub struct Cluster {
     bin: PathBuf,
     env: Vec<(String, String)>,
     pub nodes: Vec<NodeProc>,
+    /// The databases are behind the `connect` nodes.
+    behind: bool,
 }
 
 impl Cluster {
@@ -88,12 +93,14 @@ impl Cluster {
                 log: logs.join(format!("node-{}.log", i + 1)),
                 child: None,
                 spawns: 0,
+                service: None,
             })
             .collect();
         Cluster {
             bin: bin.to_path_buf(),
             env,
             nodes,
+            behind: false,
         }
     }
 
@@ -109,8 +116,24 @@ impl Cluster {
             addr: SocketAddr::from(([127, 0, 0, 1], port)),
             child: None,
             spawns: 0,
+            service: None,
         });
         idx
+    }
+
+    /// Put the databases behind two `connect` nodes; the other nodes learn
+    /// no database address.
+    pub fn put_behind_services(&mut self, logs: &Path, free_port: impl Fn() -> u16) {
+        for _ in 0..2 {
+            let idx = self.add_node(logs, "connect", free_port());
+            self.nodes[idx].service = Some(free_port());
+        }
+        self.behind = true;
+    }
+
+    pub fn services(&self) -> Vec<usize> {
+        let served = self.nodes.iter().filter(|n| n.service.is_some());
+        served.map(|n| n.idx).collect()
     }
 
     /// The addresses of the nodes that serve the API (the load goes there).
@@ -132,6 +155,12 @@ impl Cluster {
 
     /// Start the process (no wait).
     pub async fn spawn(&mut self, idx: usize) -> Result<(), String> {
+        let places: Vec<String> = self
+            .nodes
+            .iter()
+            .filter_map(|n| n.service)
+            .map(|port| format!("127.0.0.1:{port}"))
+            .collect();
         let n = &mut self.nodes[idx];
         if n.child.is_some() {
             return Err(format!("{} is already running", n.id));
@@ -142,11 +171,28 @@ impl Cluster {
             .open(&n.log)
             .map_err(|e| format!("{}: {e}", n.log.display()))?;
         let err = log.try_clone().map_err(|e| e.to_string())?;
-        let child = Command::new(&self.bin)
+        let mut command = Command::new(&self.bin);
+        command
             .envs(self.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .env("CONTENTERA_NODE_ID", &n.id)
             .env("CONTENTERA_ROLE", n.role)
-            .env("CONTENTERA_BIND", n.addr.to_string())
+            .env("CONTENTERA_BIND", n.addr.to_string());
+        if self.behind {
+            command.env("CONTENTERA_CONNECT_TOKEN", SERVICE_TOKEN);
+            match n.service {
+                Some(port) => {
+                    command.env("CONTENTERA_CONNECT_LISTEN", format!("127.0.0.1:{port}"));
+                }
+                None => {
+                    let urls: Vec<_> = places.iter().map(|p| format!("http://{p}")).collect();
+                    command
+                        .env("CONTENTERA_CONNECT_URL", urls.join(","))
+                        .env_remove("DATABASE_URL")
+                        .env_remove("CONTENTERA_FLEX_DATABASE_URL");
+                }
+            }
+        }
+        let child = command
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(err))

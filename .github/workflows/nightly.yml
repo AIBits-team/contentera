@@ -92,12 +92,16 @@ jobs:
           echo "chaos seed: ${SEED} (repeat: cargo run -p contentera-chaos -- --seed ${SEED} --duration ${DURATION})"
           target/debug/contentera-chaos --seed "${SEED}" --duration "${DURATION}" \
             --workdir "${RUNNER_TEMP}/chaos" --keep
+          target/debug/contentera-chaos --seed "${SEED}" --profile smoke --connect \
+            --workdir "${RUNNER_TEMP}/chaos-connect" --keep
       - name: Upload logs and ledger of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: chaos-run
-          path: ${{ runner.temp }}/chaos
+          path: |
+            ${{ runner.temp }}/chaos
+            ${{ runner.temp }}/chaos-connect
           if-no-files-found: ignore
           retention-days: 14
 
