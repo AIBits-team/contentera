@@ -93,12 +93,10 @@ impl AuthService {
         let Some(role) = who.role_id else {
             return Ok(ApprovalLevel::None);
         };
-        let level: Option<String> =
-            sqlx::query_scalar("SELECT approve_change_sets FROM ochna_roles WHERE id = $1")
-                .bind(role)
-                .fetch_optional(self.pool())
-                .await?;
-        level.map_or(Ok(ApprovalLevel::None), |l| l.parse())
+        match self.db().role(role).await? {
+            Some(role) => role.approve_change_sets.parse(),
+            None => Ok(ApprovalLevel::None),
+        }
     }
 }
 

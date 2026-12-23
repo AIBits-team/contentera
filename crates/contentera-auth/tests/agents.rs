@@ -65,7 +65,12 @@ async fn migration_creates_agent_tables_with_constraints() {
         );
     }
     // re-running the migrations is a no-op
-    assert!(contentera_auth::migrate(&pool).await.unwrap().is_empty());
+    assert!(
+        contentera_connect::accounts::migrate(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     db.cleanup().await;
 }
 

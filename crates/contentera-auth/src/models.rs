@@ -4,6 +4,7 @@
 use std::{fmt, str::FromStr};
 
 use chrono::{DateTime, Utc};
+use contentera_connect::accounts::RoleRow;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use sqlx::{Row, postgres::PgRow};
@@ -58,24 +59,25 @@ impl Role {
     pub fn is_public(&self) -> bool {
         self.id.is_nil()
     }
+}
 
-    pub(crate) fn from_row(row: &PgRow) -> Result<Role> {
+impl TryFrom<RoleRow> for Role {
+    type Error = AuthError;
+
+    fn try_from(r: RoleRow) -> Result<Role> {
         Ok(Role {
-            id: row.try_get("id")?,
-            name: row.try_get("name")?,
-            description: row.try_get("description")?,
-            admin_access: row.try_get("admin_access")?,
-            app_access: row.try_get("app_access")?,
-            is_system: row.try_get("is_system")?,
-            approve_change_sets: row.try_get::<String, _>("approve_change_sets")?.parse()?,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            admin_access: r.admin_access,
+            app_access: r.app_access,
+            is_system: r.is_system,
+            approve_change_sets: r.approve_change_sets.parse()?,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
         })
     }
 }
-
-pub(crate) const ROLE_COLUMNS: &str = "id, name, description, admin_access, app_access, \
-     is_system, approve_change_sets, created_at, updated_at";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NewRole {

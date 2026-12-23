@@ -205,7 +205,7 @@ impl OpHandler for RolesOps {
     ) -> Result<ExtApplied, GateError> {
         match role_op(op, payload)? {
             RoleOp::Create(c) => {
-                let role = contentera_auth::create_role_in(session.conn(), c.id, c.role)
+                let role = contentera_auth::create_role_in(session, c.id, c.role)
                     .await
                     .map_err(auth_error)?;
                 Ok(ExtApplied {
@@ -215,7 +215,7 @@ impl OpHandler for RolesOps {
                 })
             }
             RoleOp::Update(u) => {
-                let before = contentera_auth::role_for_update_in(session.conn(), u.id)
+                let before = contentera_auth::role_for_update_in(session, u.id)
                     .await
                     .map_err(auth_error)?
                     .ok_or_else(|| auth_error(contentera_auth::AuthError::NotFound("role")))?;
@@ -240,7 +240,7 @@ impl OpHandler for RolesOps {
                         json!(before.approve_change_sets),
                     );
                 }
-                contentera_auth::update_role_in(session.conn(), u.id, u.update)
+                contentera_auth::update_role_in(session, u.id, u.update)
                     .await
                     .map_err(auth_error)?;
                 Ok(ExtApplied {
@@ -250,15 +250,15 @@ impl OpHandler for RolesOps {
                 })
             }
             RoleOp::Delete(d) => {
-                let before = contentera_auth::role_for_update_in(session.conn(), d.id)
+                let before = contentera_auth::role_for_update_in(session, d.id)
                     .await
                     .map_err(auth_error)?
                     .ok_or_else(|| auth_error(contentera_auth::AuthError::NotFound("role")))?;
                 let permissions: Vec<PermissionInput> =
-                    contentera_auth::permission_inputs_in(session.conn(), Some(d.id))
+                    contentera_auth::permission_inputs_in(session, Some(d.id))
                         .await
                         .map_err(auth_error)?;
-                contentera_auth::delete_role_in(session.conn(), d.id)
+                contentera_auth::delete_role_in(session, d.id)
                     .await
                     .map_err(auth_error)?;
                 let mut inverse = vec![ext(

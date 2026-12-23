@@ -25,9 +25,9 @@
 use std::{collections::HashMap, fmt, str::FromStr, sync::Arc, time::Duration};
 
 use arc_swap::ArcSwap;
+use contentera_connect::{PostgresConnector, accounts::PermissionRow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row, postgres::PgListener};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -35,9 +35,6 @@ use crate::{
     accountability::Accountability,
     error::{AuthError, Result},
 };
-
-/// PostgreSQL NOTIFY channel used to announce permission changes.
-pub const NOTIFY_CHANNEL: &str = "ochna_auth";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -108,6 +105,23 @@ pub struct PermissionRecord {
     pub filter: Option<Value>,
     pub validation: Option<Value>,
     pub presets: Option<Value>,
+}
+
+impl TryFrom<PermissionRow> for PermissionRecord {
+    type Error = AuthError;
+
+    fn try_from(p: PermissionRow) -> Result<Self> {
+        Ok(PermissionRecord {
+            id: p.id,
+            role_id: p.role_id,
+            collection: p.collection,
+            action: p.action.parse()?,
+            fields: p.fields,
+            filter: p.filter,
+            validation: p.validation,
+            presets: p.presets,
+        })
+    }
 }
 
 /// What the caller may do for one (collection, action).
@@ -343,78 +357,51 @@ impl PolicyEngine {
     }
 
     /// Replace the snapshot with the database's current permissions.
-    pub async fn reload(&self, pool: &PgPool) -> Result<()> {
+    pub async fn reload(&self, db: &PostgresConnector) -> Result<()> {
         let _guard = self.inner.reload_lock.lock().await;
-        let rows = sqlx::query(
-            "SELECT id, role_id, collection, action, fields, filter, validation, presets \
-             FROM ochna_permissions",
-        )
-        .fetch_all(pool)
-        .await?;
-        let mut records = Vec::with_capacity(rows.len());
-        for row in rows {
-            let action: String = row.try_get("action")?;
-            let Ok(action) = action.parse::<Action>() else {
-                tracing::warn!(action = %action, "ignoring permission row with unknown action");
-                continue;
-            };
-            records.push(PermissionRecord {
-                id: row.try_get("id")?,
-                role_id: row.try_get("role_id")?,
-                collection: row.try_get("collection")?,
-                action,
-                fields: row.try_get("fields")?,
-                filter: row.try_get("filter")?,
-                validation: row.try_get("validation")?,
-                presets: row.try_get("presets")?,
-            });
-        }
+        let records: Vec<_> = db
+            .all_permissions()
+            .await?
+            .into_iter()
+            .filter_map(|row| {
+                PermissionRecord::try_from(row)
+                    .inspect_err(|e| tracing::warn!(error = %e, "ignoring a stored permission"))
+                    .ok()
+            })
+            .collect();
         let mut snap = PolicySnapshot::new(records);
         snap.version = self.inner.snapshot.load().version + 1;
         self.inner.snapshot.store(Arc::new(snap));
         Ok(())
     }
 
-    /// Start listening for `NOTIFY ochna_auth` and reload on every
-    /// notification (bursts are coalesced). `LISTEN` is established before this
-    /// returns, followed by an initial reload, so no change can fall into the
-    /// gap. A full reload also runs every `fallback_poll` as a safety net
-    /// (notifications are lost while a connection is down).
+    /// Reload on every signal that the permissions changed (bursts are
+    /// coalesced). The signals are heard before this returns, followed by an
+    /// initial reload, so no change can fall into the gap. A full reload also
+    /// runs every `fallback_poll` as a safety net (signals are lost while a
+    /// connection is down).
     ///
     /// Dropping the returned handle stops the listener.
     pub async fn start_listener(
         &self,
-        pool: &PgPool,
+        db: &PostgresConnector,
         fallback_poll: Duration,
     ) -> Result<ListenerHandle> {
-        let mut listener = PgListener::connect_with(pool).await?;
-        listener.listen(NOTIFY_CHANNEL).await?;
-        self.reload(pool).await?;
+        let mut signals = db.permission_signals().await?;
+        self.reload(db).await?;
         let notify = Arc::new(tokio::sync::Notify::new());
 
         // Task 1 only ever waits on the connection (never cancelled mid-read)
-        // and turns notifications into a wake-up; `Notify` coalesces bursts.
+        // and turns signals into a wake-up; `Notify` coalesces bursts.
         let wake = Arc::clone(&notify);
         let receiver = tokio::spawn(async move {
-            loop {
-                // `Some`: a notification. `None`: the connection was lost and
-                // re-established under us, so notifications may have been missed:
-                // reload in both cases.
-                match listener.try_recv().await {
-                    Ok(_) => wake.notify_one(),
-                    // The pool is shutting down: give the connection back, or
-                    // `PgPool::close` would wait for it forever.
-                    Err(sqlx::Error::PoolClosed) => return,
-                    Err(e) => {
-                        tracing::warn!(error = %e, "policy listener error; retrying");
-                        tokio::time::sleep(Duration::from_millis(500)).await;
-                    }
-                }
+            while signals.next().await {
+                wake.notify_one();
             }
         });
 
         // Task 2 reloads on wake-ups and, as a safety net, every `fallback_poll`.
-        let (engine, pool) = (self.clone(), pool.clone());
+        let (engine, db) = (self.clone(), db.clone());
         let reloader = tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -424,7 +411,7 @@ impl PolicyEngine {
                     }
                     _ = tokio::time::sleep(fallback_poll) => {}
                 }
-                if let Err(e) = engine.reload(&pool).await {
+                if let Err(e) = engine.reload(&db).await {
                     tracing::warn!(error = %e, "policy reload failed");
                 }
             }

@@ -100,7 +100,7 @@ impl Session {
     }
 
     /// Run a fixed statement on the main transaction.
-    async fn sql(&mut self, sql: &str) -> Result<(), QueryError> {
+    pub(crate) async fn sql(&mut self, sql: &str) -> Result<(), QueryError> {
         sqlx::query(AssertSqlSafe(sql.to_string()))
             .execute(&mut *self.tx)
             .await

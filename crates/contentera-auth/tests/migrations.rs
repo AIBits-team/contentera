@@ -1,7 +1,8 @@
 mod common;
 
 use common::TestDb;
-use contentera_auth::{AuthError, MIGRATION_STEPS, migrate};
+use contentera_auth::AuthError;
+use contentera_connect::accounts::{STEPS as MIGRATION_STEPS, migrate};
 
 async fn tables(pool: &sqlx::PgPool) -> Vec<String> {
     sqlx::query_scalar(
@@ -86,7 +87,7 @@ async fn checksum_mismatch_is_detected() {
         .execute(&pool)
         .await
         .unwrap();
-    let err = migrate(&pool).await.unwrap_err();
+    let err = AuthError::from(migrate(&pool).await.unwrap_err());
     assert!(matches!(err, AuthError::Migration(_)), "{err:?}");
     assert_eq!(err.code(), "migration_failed");
     db.cleanup().await;
