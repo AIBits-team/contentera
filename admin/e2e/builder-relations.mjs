@@ -36,7 +36,7 @@ export async function builderRelationsFlow(page, o = {}) {
   await page.getByLabel('Field 1 name').fill(field);
   await page.getByRole('button', { name: 'Connect using relationship map' }).click();
   await page.getByLabel('Connect from ' + collection, { exact: true }).press('Enter');
-  await page.getByRole('button', { name: oneTarget, exact: true }).press('Enter');
+  await page.getByRole('button', { name: shownAs(oneTarget), exact: true }).press('Enter');
   await page.getByRole('button', { name: 'Add connection' }).click();
   assert.equal(await page.getByLabel('Relation 1 target').inputValue(), oneTarget);
   await page.getByLabel('Entry preview').getByText('Choose one from ' + oneTarget).waitFor();

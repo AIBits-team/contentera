@@ -83,6 +83,7 @@ export async function homeFlow(page, shot) {
   await page.waitForURL(/\/home$/);
   await page.getByTestId('recent-empty').waitFor();
   // What the editor's agent proposed now waits for the administrator.
+  await page.getByTestId('reviews-waiting').waitFor();
   await page.getByTestId('needs-item').first().waitFor();
   assert.match(await page.getByTestId('needs-list').innerText(), /Add field "subtitle" to "articles"/);
   await axeInBothThemes('14-home-as-admin');
