@@ -27,6 +27,10 @@ export type Target = {
   domain: string;
   revision: string;
   live: LiveVersion | null;
+  /** Set for a server that was connected here. Other destinations come from the installation's settings. */
+  server?: string;
+  aliases?: string[];
+  connected?: boolean;
   events: { id: string; state: string; at: string; release: string }[];
 };
 export type Status = {
@@ -35,6 +39,8 @@ export type Status = {
   /** The name of another website in the live place, empty when its name is unknown. */
   other: string | null;
   targets: Target[];
+  /** Website servers that are already connected, for any website. */
+  servers?: string[];
   history: Release[];
 };
 export type Build = {
@@ -76,10 +82,23 @@ export async function delivery<T>(
       cause: e
     });
   }
-  if (r.ok && action === 'export') return (await r.blob()) as T;
+  if (r.ok && ['export', 'server-package'].includes(action)) return (await r.blob()) as T;
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(data.error || 'The website service is busy. Try again in a moment.');
   return data;
+}
+
+/** What people paste from the browser: https://Example.com/ becomes example.com. */
+export const cleanAddress = (text: string) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/$/, '');
+/** The suggested address for the server of a website. */
+export function serverFor(domain: string) {
+  const name = cleanAddress(domain).replace(/^www\./, '');
+  return name.includes('.') ? 'deploy.' + name : '';
 }
 
 export type Place = { page: string; kind: string; id: string; block: number };

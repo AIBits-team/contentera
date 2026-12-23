@@ -8,56 +8,90 @@
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
-  import { liveHost, type Target } from './publishing';
+  import Server from './Server.svelte';
+  import { liveHost, type Status, type Target } from './publishing';
 
   let {
     name,
     start,
     place,
     targets,
+    servers,
     busy,
     error,
     choose,
     download,
+    manage,
     close
   }: {
     name: string;
     start: Choice;
     place: string;
     targets: Target[];
+    servers: string[];
     busy: boolean;
     error: string;
     choose: (place: string) => void;
     download: (options?: object) => void;
+    /** Change or check a connected server. Null means that it failed and `error` says why. */
+    manage: (action: string, options: object) => Promise<(Status & { added?: string; astray?: string[] }) | null>;
     close: () => void;
   } = $props();
 
   let picked = $state(untrack(() => (start === 'place' ? place : start))),
     form = $state(false),
+    setup = $state(''),
     kind = $state('workers'),
     project = $state(untrack(() => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, ''))),
     domain = $state('');
   const options = $derived([
     { id: 'here', title: 'This computer', text: liveHost + '. Good for trying things out.' },
-    ...targets.map((t) => ({ id: t.name, title: t.domain, text: 'Ready to use. Public, on your own web address.' })),
+    ...targets.map((t) => ({
+      id: t.name,
+      title: t.domain,
+      text:
+        t.connected === false
+          ? 'Not connected yet. Finish the setup of your server.'
+          : 'Ready to use. Public, on your own web address.'
+    })),
     { id: 'cloudflare', title: 'Cloudflare', text: 'Public, on your own web address. Needs a Cloudflare account.' },
-    { id: 'server', title: 'Your own server', text: 'Public, on a server you already have.' },
+    { id: 'server', title: 'Your own server', text: 'Public, on a server you rent or own.' },
     { id: 'files', title: 'Download the files', text: 'One ZIP file to upload anywhere.' }
   ]);
-  const action = $derived(
-    { here: 'Use this computer', cloudflare: 'Connect Cloudflare', server: 'Connect server', files: 'Download ZIP' }[
-      picked
-    ] ?? 'Use this address'
-  );
+  const target = $derived(targets.find((t) => t.name === (setup || picked)));
+  const unfinished = $derived(target?.connected === false);
+  const actions: Record<string, string> = {
+    here: 'Use this computer',
+    cloudflare: 'Connect Cloudflare',
+    server: 'Connect server',
+    files: 'Download ZIP'
+  };
+  const action = $derived(unfinished ? 'Continue setup' : (actions[picked] ?? 'Use this address'));
   function next() {
     if (picked === 'files') download();
     else if (picked === 'cloudflare' || picked === 'server') form = true;
-    else choose(picked);
+    else if (unfinished) {
+      setup = picked;
+      form = true;
+    } else choose(picked);
   }
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    const provider = picked === 'server' ? 'docker' : kind;
-    download({ provider, project: provider === 'docker' ? '' : project.trim(), domain: provider === 'pages' ? '' : domain.trim().toLowerCase() });
+    download({ provider: kind, project: project.trim(), domain: kind === 'pages' ? '' : domain.trim().toLowerCase() });
+  }
+  async function add(domain: string, server: string) {
+    const result = await manage('server-add', { domain, server });
+    if (result?.added) setup = result.added;
+  }
+  async function remove() {
+    if (!(await manage('server-remove', { name: setup }))) return;
+    if (picked === setup) picked = 'here';
+    back();
+  }
+  function back() {
+    form = false;
+    if (setup && targets.some((t) => t.name === setup)) picked = setup;
+    setup = '';
   }
 </script>
 
@@ -74,18 +108,40 @@
     </div>
     {#if error}<Alert tone="danger" flush>{error}</Alert>{/if}
     {#snippet footer()}
+      {#if target?.server && !unfinished}<Button
+          variant="link"
+          onclick={() => {
+            setup = picked;
+            form = true;
+          }}
+        >
+          Server settings
+        </Button>{/if}
       <Button variant="link" onclick={close}>Cancel</Button>
       <Button variant="primary" {busy} onclick={next}>{action}</Button>
     {/snippet}
   </Dialog>
+{:else if setup || picked === 'server'}
+  <Server
+    target={setup ? (target ?? null) : null}
+    {servers}
+    {busy}
+    {error}
+    {add}
+    {remove}
+    {back}
+    {close}
+    download={() => void manage('server-package', { name: setup })}
+    check={async () => (await manage('server-check', { name: setup }))?.astray ?? null}
+    use={() => choose(setup)}
+  />
 {:else}
-  <Dialog open title={picked === 'server' ? 'Connect your own server' : 'Connect Cloudflare'} onclose={close}>
+  <Dialog open title="Connect Cloudflare" onclose={close}>
     <form id="connect" onsubmit={submit}>
       <p>
-        Download a package that is ready for {picked === 'server' ? 'your server' : 'Cloudflare'}, then start it once.
-        Download it again after you publish a new version.
+        Download a package that is ready for Cloudflare, then start it once. Download it again after you publish a new
+        version.
       </p>
-      {#if picked === 'cloudflare'}
         <label>
           Cloudflare service<select bind:value={kind}>
             <option value="workers">Workers, for a new website</option>
@@ -96,12 +152,10 @@
           Project name<input required pattern="[a-z][a-z0-9\-]*[a-z0-9]" maxlength="56" bind:value={project} />
           <small>Small letters, numbers and dashes.</small>
         </label>
-      {/if}
-      {#if picked === 'server' || kind === 'workers'}
+      {#if kind === 'workers'}
         <label>
           Web address<input
             placeholder="www.example.com"
-            required={picked === 'server'}
             pattern={'([A-Za-z0-9]([A-Za-z0-9\\-]*[A-Za-z0-9])?\\.)+[A-Za-z]{2,}'}
             bind:value={domain}
           />
@@ -109,11 +163,7 @@
         </label>
       {/if}
       <ol>
-        {#if picked === 'server'}
-          <li>Point the web address to your server, and open ports 80 and 443.</li>
-          <li>Copy the package to the server and unpack it. The server needs Docker.</li>
-          <li>Run <code>docker compose up -d</code> in that folder. HTTPS turns on by itself.</li>
-        {:else if kind === 'workers'}
+        {#if kind === 'workers'}
           <li>Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
           <li>Run <code>wrangler deploy</code> in that folder.</li>
         {:else}

@@ -10,7 +10,7 @@ import { gzip } from 'node:zlib';
 const run = promisify(execFile);
 const compress = promisify(gzip);
 const slug = /^[a-z][a-z0-9-]{0,54}[a-z0-9]$/;
-function check(ok, message = 'Invalid hosting settings.') {
+export function check(ok, message = 'Invalid hosting settings.') {
   if (!ok) throw Object.assign(Error(message), { status: 422 });
 }
 function validateDomain(domain) {
@@ -287,9 +287,13 @@ async function verifyRemote(t, digest) {
 }
 export class Hosting {
   locks = new Set();
-  constructor(dir, targets) {
+  constructor(dir, targets, servers) {
     this.dir = dir;
-    this.targets = configured(targets);
+    this.fixed = configured(targets);
+    this.servers = servers;
+  }
+  get targets() {
+    return [...this.fixed, ...(this.servers?.targets ?? [])];
   }
   async list(site) {
     const result = [];
@@ -304,12 +308,19 @@ export class Hosting {
       } catch (e) {
         if (e.code !== 'ENOENT') throw e;
       }
+      const entry = this.servers?.entry(t.name);
       result.push({
         name: t.name,
         provider: t.provider,
         domain: t.domain,
         revision: t.revision,
-        events: events.slice(-20).reverse()
+        events: events.slice(-20).reverse(),
+        // Only servers that were added in the Publish tab can be changed there.
+        ...(entry && {
+          server: new URL(t.endpoint).hostname,
+          aliases: t.aliases,
+          connected: entry.connected
+        })
       });
     }
     return result;
@@ -342,7 +353,8 @@ export class Hosting {
       if (!request.verifyOnly) {
         await record('Deploying');
         try {
-          await push(t, release);
+          const key = this.servers?.entry(t.name)?.key;
+          await push(t, release, key && { secret: async () => key });
         } catch (e) {
           await record('Upload failed');
           check(false, e.status ? e.message : 'Deployment failed. Check provider configuration and credentials.');
