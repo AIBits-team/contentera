@@ -1,0 +1,51 @@
+# Database Connect as a service of its own (docs/database-connect.md): two copies have the
+# databases, and the server reaches them there instead of opening connections itself.
+#
+#   export CONTENTERA_CONNECT_TOKEN=$(openssl rand -hex 32)
+#   docker compose -f infra/docker-compose.yml -f infra/connect.yml --profile app up -d --build --wait
+#
+# The server finds every copy behind the name `connect`: change the number with `--scale connect=3`.
+# The copies also make the backups. The traffic between them stays on the private network of this
+# project and is not encrypted; across machines set CONTENTERA_CONNECT_TLS_CERT and _KEY.
+
+services:
+  connect:
+    profiles: ["app"]
+    image: contentera-server:dev
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    command: ["--role", "connect"]
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      flex-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${CONTENTERA_PG_USER:-contentera}:${CONTENTERA_PG_PASSWORD:-contentera}@postgres:5432/${CONTENTERA_PG_DB:-contentera}
+      CONTENTERA_FLEX_DATABASE_URL: ${CONTENTERA_FLEX_DATABASE_URL-postgres://${CONTENTERA_PG_USER:-contentera}:${CONTENTERA_PG_PASSWORD:-contentera}@flex-db:5432/contentera_flex}
+      CONTENTERA_CONNECT_LISTEN: 0.0.0.0:50051
+      CONTENTERA_CONNECT_TOKEN: ${CONTENTERA_CONNECT_TOKEN:?set it to the output of openssl rand -hex 32}
+      CONTENTERA_BACKUP_KEY: ${CONTENTERA_BACKUP_KEY:-}
+      CONTENTERA_BACKUP_TO: ${CONTENTERA_BACKUP_TO:-${CONTENTERA_BACKUP_KEY:+/var/lib/contentera/backups}}
+      CONTENTERA_BACKUP_S3_ENDPOINT: ${CONTENTERA_BACKUP_S3_ENDPOINT:-}
+      CONTENTERA_BACKUP_S3_REGION: ${CONTENTERA_BACKUP_S3_REGION:-}
+      CONTENTERA_BACKUP_S3_ACCESS_KEY_ID: ${CONTENTERA_BACKUP_S3_ACCESS_KEY_ID:-}
+      CONTENTERA_BACKUP_S3_SECRET_ACCESS_KEY: ${CONTENTERA_BACKUP_S3_SECRET_ACCESS_KEY:-}
+      CONTENTERA_BACKUP_VAULT_DATABASE_URL: ${CONTENTERA_BACKUP_VAULT_DATABASE_URL:-}
+    volumes:
+      - contentera-backups:/var/lib/contentera/backups
+
+  contentera:
+    depends_on:
+      connect:
+        condition: service_healthy
+    environment:
+      # It has no address of a database any more.
+      DATABASE_URL: ""
+      CONTENTERA_FLEX_DATABASE_URL: ""
+      CONTENTERA_CONNECT_URL: http://connect:50051
+      CONTENTERA_CONNECT_TOKEN: ${CONTENTERA_CONNECT_TOKEN:?set it to the output of openssl rand -hex 32}

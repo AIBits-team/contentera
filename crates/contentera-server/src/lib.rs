@@ -13,6 +13,7 @@ pub mod changesets;
 mod client_ip;
 pub mod cluster;
 pub mod config;
+pub mod connect;
 pub mod enforce;
 pub mod error;
 pub mod events;
@@ -37,7 +38,7 @@ use std::time::Duration;
 use axum::Router;
 use contentera_auth::{AuthService, ListenerHandle};
 use contentera_connect::{
-    Database, Duty, FlexRuntime, PoolSettings, SchemaService,
+    Database, Duty, FlexRuntime, Host, PoolSettings, PostgresConnector, SchemaService,
     schema::sync::{self, SyncConfig, SyncTasks},
 };
 use contentera_core::{Config, Error, Result};
@@ -176,6 +177,9 @@ pub struct Node {
     /// This node's enforcement point (tests drive the scheduler through it).
     pub enforcer: enforce::Enforcer,
     state: AppState,
+    /// Database Connect for the other nodes, on a `connect` node: whoever
+    /// runs the node takes it and serves it.
+    pub connect: Option<connect::Listening>,
     _scheduler: Task,
     _sync: SyncTasks,
     _policy: ListenerHandle,
@@ -207,6 +211,24 @@ impl Node {
             poll_interval: cfg.sync_poll_interval,
             lease: cfg.schema_lease,
         };
+        let agents = |s: PoolSettings| PoolSettings {
+            max_connections: opts.mcp_db.max_connections,
+            statement_timeout: opts.mcp_db.statement_timeout,
+            ..s
+        };
+        let agents = opts
+            .connect
+            .serve
+            .as_ref()
+            .map(|_| PostgresConnector::lazy(&cfg.database_url, agents(settings)))
+            .transpose()?;
+        if let Some(service) = opts.connect.service.clone() {
+            let db = Database::dial(service, cfg.db_connect_wait).await?;
+            return Node::start_with(db, None, cfg.node_id.clone(), sync, opts).await;
+        }
+        if cfg.database_url.is_empty() {
+            return Err(Error::Config("DATABASE_URL is required".into()));
+        }
         if !settings.statement_timeout.is_zero() {
             let boot = Database::connect(
                 &cfg.database_url,
@@ -222,7 +244,7 @@ impl Node {
             migrated?;
         }
         let db = Database::connect(&cfg.database_url, settings).await?;
-        Node::start_with(db, cfg.node_id.clone(), sync, opts).await
+        Node::start_with(db, agents, cfg.node_id.clone(), sync, opts).await
     }
 
     /// Like [`Node::start`] on an open database (used by tests).
@@ -235,11 +257,14 @@ impl Node {
         let db = db.into();
         #[cfg(feature = "through-service")]
         let db = db.through_service(opts.flex.clone());
-        Node::start_with(db, node_id, sync_cfg, opts).await
+        Node::start_with(db, None, node_id, sync_cfg, opts).await
     }
 
+    /// `agents`: the main database for the agents of other nodes, when this
+    /// node serves it to them.
     async fn start_with(
         db: Database,
+        agents: Option<PostgresConnector>,
         node_id: String,
         sync_cfg: SyncConfig,
         opts: ServerOptions,
@@ -258,6 +283,17 @@ impl Node {
             service = service.with_flex(flex);
         }
         let db = service.db();
+        let connect = match &opts.connect.serve {
+            Some(serve) => {
+                let agents = match agents {
+                    Some(agents) => agents,
+                    None => PostgresConnector::new(db.pool().clone()),
+                };
+                let host = Host::new(service.clone(), agents, serve.token.clone())?;
+                Some(connect::Listening::bind(host, serve).await?)
+            }
+            None => None,
+        };
         let valkey = match &opts.valkey {
             Some(settings) => Some(std::sync::Arc::new(valkey::Valkey::connect(settings)?)),
             None => None,
@@ -521,7 +557,8 @@ impl Node {
             .spawn()
         }));
         let monitor = Task(monitor::spawn(state.clone()));
-        let makes_backups = maintenance && (!db.is_remote() || cfg!(feature = "through-service"));
+        let makes_backups =
+            role.runs_backups() && (!db.is_remote() || cfg!(feature = "through-service"));
         let backups = Task(
             opts.backups
                 .clone()
@@ -545,6 +582,7 @@ impl Node {
             omni,
             router,
             enforcer,
+            connect,
             _scheduler: scheduler,
             _sync: sync,
             _policy: policy,

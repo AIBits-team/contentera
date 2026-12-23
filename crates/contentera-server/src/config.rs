@@ -117,10 +117,15 @@ pub enum ServiceRole {
     /// is served and no scheduled job runs. Stateless: several such nodes
     /// share PostgreSQL and, for agent budgets, Valkey.
     Mcp,
+    /// Database Connect as a service of its own (ADR-036): the only nodes
+    /// with a database connection, which the others reach at
+    /// `CONTENTERA_CONNECT_URL`. They also make the backups. Serves the
+    /// operational routes only, besides that service.
+    Connect,
 }
 
 /// Every role, in the order of the help text.
-pub const ROLES: [ServiceRole; 7] = [
+pub const ROLES: [ServiceRole; 8] = [
     ServiceRole::All,
     ServiceRole::Api,
     ServiceRole::Worker,
@@ -128,6 +133,7 @@ pub const ROLES: [ServiceRole; 7] = [
     ServiceRole::Agent,
     ServiceRole::Omni,
     ServiceRole::Mcp,
+    ServiceRole::Connect,
 ];
 
 impl ServiceRole {
@@ -156,6 +162,7 @@ impl ServiceRole {
             ServiceRole::Agent => "agent",
             ServiceRole::Omni => "omni",
             ServiceRole::Mcp => "mcp",
+            ServiceRole::Connect => "connect",
         }
     }
 
@@ -191,6 +198,12 @@ impl ServiceRole {
     /// repair, the change event relay and its retention purge.
     pub fn runs_maintenance(self) -> bool {
         matches!(self, ServiceRole::All | ServiceRole::Worker)
+    }
+
+    /// The backups, on a node with a database connection (one leader among
+    /// them).
+    pub fn runs_backups(self) -> bool {
+        self.runs_maintenance() || self == ServiceRole::Connect
     }
 
     /// Scheduled publishing (one leader among the nodes that run it).
@@ -365,6 +378,8 @@ pub struct ServerOptions {
     pub monitoring: crate::monitor::MonitoringOptions,
     /// Backups of our own databases (`CONTENTERA_BACKUP_*`). `None`: not set up.
     pub backups: Option<crate::backups::BackupOptions>,
+    /// Database Connect as a service (`CONTENTERA_CONNECT_*`).
+    pub connect: crate::connect::ConnectOptions,
 }
 
 /// Default of [`ServerOptions::hybrid_repair_interval`].
@@ -395,6 +410,7 @@ impl ServerOptions {
             trusted_proxies: Vec::new(),
             monitoring: crate::monitor::MonitoringOptions::default(),
             backups: None,
+            connect: crate::connect::ConnectOptions::default(),
         }
     }
 
@@ -410,12 +426,20 @@ impl ServerOptions {
             Some("1" | "true" | "TRUE" | "yes")
         );
         let secret_given = get("CONTENTERA_JWT_SECRET").is_some_and(|s| !s.is_empty());
+        let role = match get("CONTENTERA_ROLE") {
+            Some(raw) => ServiceRole::parse(&raw)
+                .map_err(|e| Error::Config(format!("CONTENTERA_ROLE: {e}")))?,
+            None => ServiceRole::All,
+        };
 
-        let auth = if !secret_given && dev {
-            tracing::warn!(
-                "CONTENTERA_DEV_INSECURE=1 and no CONTENTERA_JWT_SECRET: using a random signing key, \
-                 all sessions end when the server restarts. Never use this in production"
-            );
+        // A database service signs nobody in and needs no key for it.
+        let auth = if !secret_given && (dev || role == ServiceRole::Connect) {
+            if role != ServiceRole::Connect {
+                tracing::warn!(
+                    "CONTENTERA_DEV_INSECURE=1 and no CONTENTERA_JWT_SECRET: using a random signing key, \
+                     all sessions end when the server restarts. Never use this in production"
+                );
+            }
             // Two v4 UUIDs: 64 hex characters from the OS CSPRNG.
             let random = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
             AuthConfig::from_lookup(|k| {
@@ -506,11 +530,7 @@ impl ServerOptions {
             scheduler: SchedulerOptions::from_lookup(&get)?,
             idempotency: crate::idempotency::IdempotencyOptions::from_lookup(&get)?,
             hybrid_repair_interval: Some(DEFAULT_HYBRID_REPAIR_INTERVAL),
-            role: match get("CONTENTERA_ROLE") {
-                Some(raw) => ServiceRole::parse(&raw)
-                    .map_err(|e| Error::Config(format!("CONTENTERA_ROLE: {e}")))?,
-                None => ServiceRole::All,
-            },
+            role,
             mcp_db: McpDatabase::from_lookup(&get)?,
             valkey: crate::valkey::ValkeySettings::from_lookup(&get)?,
             nats: crate::events::NatsSettings::from_lookup(&get)?,
@@ -521,6 +541,7 @@ impl ServerOptions {
             .map_err(|e| Error::Config(format!("CONTENTERA_TRUSTED_PROXIES: {e}")))?,
             monitoring: crate::monitor::MonitoringOptions::from_lookup(&get)?,
             backups: crate::backups::BackupOptions::from_lookup(&get)?,
+            connect: crate::connect::ConnectOptions::from_lookup(&get, role)?,
         })
     }
 }
