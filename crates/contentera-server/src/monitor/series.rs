@@ -7,8 +7,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use contentera_connect::{
+    PostgresConnector,
+    monitoring::{Covered, Measured},
+};
+use contentera_query::QueryError;
 use serde::Serialize;
-use sqlx::{PgConnection, Row};
 
 use super::{
     CLUSTER,
@@ -340,55 +344,33 @@ fn quantile(counts: &[f64], q: f64) -> Option<f64> {
 /// The last `secs` seconds in `buckets` equal parts, oldest first. `role`:
 /// only the nodes of that role.
 pub async fn load(
-    conn: &mut PgConnection,
+    db: &PostgresConnector,
     secs: i64,
     buckets: usize,
     role: Option<&str>,
-) -> Result<Vec<Bucket>, sqlx::Error> {
-    let step = secs as f64 / buckets as f64;
+) -> Result<Vec<Bucket>, QueryError> {
+    Ok(fill(buckets, db.measured(secs, buckets, role).await?))
+}
+
+pub(super) fn fill(
+    buckets: usize,
+    (covered, numbers): (Vec<Covered>, Vec<Measured>),
+) -> Vec<Bucket> {
     let mut out = vec![Bucket::default(); buckets];
-    // The bucket of a sample, counted back from now.
-    const ROWS: &str = "SELECT at, node_id, secs, metrics, \
-             floor(extract(epoch FROM now() - at)::float8 / $2)::int AS back \
-         FROM ochna_monitor_samples \
-         WHERE at > now() - make_interval(secs => $1) AND at <= now() \
-           AND ($3::text IS NULL OR role = $3)";
-    let covered = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT back, node_id, sum(secs)::float8 AS secs FROM ({ROWS}) s GROUP BY 1, 2"
-    )))
-    .bind(secs as f64)
-    .bind(step)
-    .bind(role)
-    .fetch_all(&mut *conn)
-    .await?;
+    // Counted back from now.
     let place = |back: i32| buckets.checked_sub(1 + back.max(0) as usize);
-    for r in covered {
-        if let Some(b) = place(r.get("back")) {
-            out[b].0.entry(r.get("node_id")).or_default().secs = r.get("secs");
+    for c in covered {
+        if let Some(b) = place(c.back) {
+            out[b].0.entry(c.node_id).or_default().secs = c.secs;
         }
     }
-    let numbers = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT back, node_id, e.key AS key, \
-                CASE WHEN e.key LIKE 'g\\_%' THEN (array_agg(e.value::float8 ORDER BY at DESC))[1] \
-                     ELSE sum(e.value::float8) END AS n \
-         FROM ({ROWS}) s, jsonb_each_text(metrics) e GROUP BY 1, 2, 3"
-    )))
-    .bind(secs as f64)
-    .bind(step)
-    .bind(role)
-    .fetch_all(&mut *conn)
-    .await?;
-    for r in numbers {
-        if let Some(b) = place(r.get("back")) {
-            out[b]
-                .0
-                .entry(r.get("node_id"))
-                .or_default()
-                .numbers
-                .insert(r.get("key"), r.get("n"));
+    for m in numbers {
+        if let Some(b) = place(m.back) {
+            let cell = out[b].0.entry(m.node_id).or_default();
+            cell.numbers.insert(m.key, m.n);
         }
     }
-    Ok(out)
+    out
 }
 
 /// One line of a chart.

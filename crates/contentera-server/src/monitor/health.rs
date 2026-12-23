@@ -1,19 +1,23 @@
 //! The Health screen: which nodes are there, whether their dependencies
 //! answer, and one verdict over all of it.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use chrono::{DateTime, Utc};
+use contentera_connect::{
+    PostgresConnector,
+    monitoring::{AlertEventRow, NodeRow},
+};
+use contentera_query::QueryError;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
 
-use super::{CLUSTER, alerts::AlertEvent, series};
+use super::{CLUSTER, series};
 
 /// A node that stopped without saying so is listed this long.
-const LOST_FOR: &str = "1 hour";
+const LOST_FOR: Duration = Duration::from_secs(3600);
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct NodeState {
     pub node_id: String,
     pub role: String,
@@ -24,26 +28,31 @@ pub struct NodeState {
     pub status: Value,
 }
 
+impl From<NodeRow> for NodeState {
+    fn from(n: NodeRow) -> Self {
+        NodeState {
+            node_id: n.node_id,
+            role: n.role,
+            seen_at: n.seen_at,
+            alive: n.alive,
+            status: n.status,
+        }
+    }
+}
+
 /// The nodes that run, and those that vanished within the last hour.
 pub async fn nodes(
-    conn: &mut PgConnection,
-    interval_secs: f64,
-) -> Result<Vec<NodeState>, sqlx::Error> {
-    let nodes: Vec<NodeState> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT DISTINCT ON (node_id) node_id, role, at AS seen_at, status, \
-                at > now() - make_interval(secs => $2) AS alive \
-         FROM ochna_monitor_samples \
-         WHERE at > now() - interval '{LOST_FOR}' AND node_id <> $1 \
-         ORDER BY node_id, at DESC"
-    )))
-    .bind(CLUSTER)
+    db: &PostgresConnector,
+    interval: Duration,
+) -> Result<Vec<NodeState>, QueryError> {
     // Two samples missed, and time to write them.
-    .bind(interval_secs * 2.0 + 30.0)
-    .fetch_all(conn)
-    .await?;
-    Ok(nodes
+    let alive_for = interval * 2 + Duration::from_secs(30);
+    Ok(db
+        .nodes(CLUSTER, alive_for, LOST_FOR)
+        .await?
         .into_iter()
         .filter(|n| n.status["stopped"] != json!(true))
+        .map(NodeState::from)
         .collect())
 }
 
@@ -60,17 +69,17 @@ pub struct Service {
 }
 
 pub async fn services(
-    conn: &mut PgConnection,
+    db: &PostgresConnector,
     nodes: &[NodeState],
     secs: i64,
-) -> Result<Vec<Service>, sqlx::Error> {
+) -> Result<Vec<Service>, QueryError> {
     let mut by_role: BTreeMap<&str, Vec<NodeState>> = BTreeMap::new();
     for n in nodes {
         by_role.entry(&n.role).or_default().push(n.clone());
     }
     let mut out = Vec::new();
     for (role, nodes) in by_role {
-        let measured = series::load(conn, secs, 1, Some(role)).await?;
+        let measured = series::load(db, secs, 1, Some(role)).await?;
         let of = |id: &str| series::find(id).and_then(|m| m.over(&measured));
         let alive = nodes.iter().filter(|n| n.alive).count();
         out.push(Service {
@@ -123,7 +132,7 @@ pub struct Issue {
 pub fn verdict(
     services: &[Service],
     dependencies: &BTreeMap<&'static str, &'static str>,
-    open_alerts: &[&AlertEvent],
+    open_alerts: &[&AlertEventRow],
 ) -> (&'static str, Vec<Issue>) {
     let mut issues = Vec::new();
     for s in services {

@@ -12,9 +12,10 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
+use contentera_connect::{PostgresConnector, monitoring::LogLine as Line};
+use contentera_query::QueryError;
 use serde_json::{Map, Value};
-use sqlx::PgPool;
 use tracing::{
     Event, Level, Subscriber,
     field::{Field, Visit},
@@ -33,16 +34,6 @@ const MAX_FIELDS: usize = 24;
 /// The module whose own events are not stored: a failing log writer must not
 /// feed itself.
 const OWN_TARGET: &str = module_path!();
-
-#[derive(Debug, Clone)]
-struct Line {
-    at: DateTime<Utc>,
-    level: &'static str,
-    target: String,
-    message: String,
-    trace_id: Option<String>,
-    fields: Value,
-}
 
 #[derive(Debug, Default)]
 struct Inner {
@@ -96,10 +87,10 @@ impl LogBuffer {
     /// Store what is waiting, for this node.
     pub(super) async fn flush(
         &self,
-        pool: &PgPool,
+        db: &PostgresConnector,
         node_id: &str,
         role: &str,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), QueryError> {
         loop {
             let (mut lines, dropped) = self.take();
             if dropped > 0 {
@@ -117,7 +108,7 @@ impl LogBuffer {
                 return Ok(());
             }
             let full = lines.len() >= BATCH;
-            if let Err(e) = insert(pool, node_id, role, &lines).await {
+            if let Err(e) = db.add_log_lines(node_id, role, &lines).await {
                 if dropped > 0 {
                     lines.pop();
                 }
@@ -129,37 +120,6 @@ impl LogBuffer {
             }
         }
     }
-}
-
-async fn insert(
-    pool: &PgPool,
-    node_id: &str,
-    role: &str,
-    lines: &[Line],
-) -> Result<(), sqlx::Error> {
-    let at: Vec<_> = lines.iter().map(|l| l.at).collect();
-    let level: Vec<_> = lines.iter().map(|l| l.level.to_string()).collect();
-    let target: Vec<_> = lines.iter().map(|l| l.target.clone()).collect();
-    let message: Vec<_> = lines.iter().map(|l| l.message.clone()).collect();
-    let trace: Vec<_> = lines.iter().map(|l| l.trace_id.clone()).collect();
-    let fields: Vec<_> = lines.iter().map(|l| l.fields.clone()).collect();
-    sqlx::query(
-        "INSERT INTO ochna_monitor_logs (at, node_id, role, level, target, message, trace_id, fields) \
-         SELECT t.at, $1, $2, t.level, t.target, t.message, t.trace_id, t.fields \
-         FROM unnest($3::timestamptz[], $4::text[], $5::text[], $6::text[], $7::text[], $8::jsonb[]) \
-              AS t(at, level, target, message, trace_id, fields)",
-    )
-    .bind(node_id)
-    .bind(role)
-    .bind(at)
-    .bind(level)
-    .bind(target)
-    .bind(message)
-    .bind(trace)
-    .bind(fields)
-    .execute(pool)
-    .await?;
-    Ok(())
 }
 
 /// See [`LogBuffer::layer`].

@@ -21,9 +21,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use contentera_connect::{PostgresConnector, monitoring::Sample};
 use contentera_core::{Error, Result};
+use contentera_query::QueryError;
 use serde_json::{Map, Value, json};
-use sqlx::PgPool;
 
 use crate::state::AppState;
 
@@ -39,9 +40,6 @@ const FIRST_SAMPLE: Duration = Duration::from_secs(5);
 const CLEAN_EVERY: Duration = Duration::from_secs(600);
 /// Most log lines kept, whatever their age.
 const MAX_LOG_ROWS: i64 = 1_000_000;
-
-/// Advisory lock (transaction level) of the cluster pass ('ochnamon').
-const PASS_LOCK_KEY: i64 = 0x6f63_686e_616d_6f6e;
 
 /// `CONTENTERA_MONITORING*`.
 #[derive(Debug, Clone)]
@@ -147,7 +145,7 @@ pub(crate) fn spawn(st: AppState) -> Option<tokio::task::JoinHandle<()>> {
                         }
                         if cleaned.is_none_or(|t| t.elapsed() >= CLEAN_EVERY) {
                             cleaned = Some(Instant::now());
-                            if let Err(e) = clean(st.schema.pool(), opts.retention_days).await {
+                            if let Err(e) = clean(st.auth.db(), opts.retention_days).await {
                                 tracing::warn!(error = %e, "cleaning up monitoring data failed");
                             }
                         }
@@ -159,10 +157,10 @@ pub(crate) fn spawn(st: AppState) -> Option<tokio::task::JoinHandle<()>> {
 }
 
 /// Store the waiting log lines of this node.
-pub(crate) async fn flush_logs(st: &AppState) -> std::result::Result<(), sqlx::Error> {
+pub(crate) async fn flush_logs(st: &AppState) -> std::result::Result<(), QueryError> {
     match &st.monitoring.logs {
         Some(b) => {
-            b.flush(st.schema.pool(), st.schema.node_id(), st.role.as_str())
+            b.flush(st.auth.db(), st.schema.node_id(), st.role.as_str())
                 .await
         }
         None => Ok(()),
@@ -176,14 +174,14 @@ pub(crate) async fn farewell(st: &AppState) {
         return;
     }
     let _ = flush_logs(st).await;
-    let _ = sqlx::query(
-        "INSERT INTO ochna_monitor_samples (at, node_id, role, secs, status) \
-         VALUES (now(), $1, $2, 0, '{\"stopped\": true}') ON CONFLICT DO NOTHING",
-    )
-    .bind(st.schema.node_id())
-    .bind(st.role.as_str())
-    .execute(st.schema.pool())
-    .await;
+    let stopped = Sample {
+        node_id: st.schema.node_id().to_string(),
+        role: st.role.as_str().to_string(),
+        secs: 0.0,
+        metrics: json!({}),
+        status: json!({ "stopped": true }),
+    };
+    let _ = st.auth.db().add_sample(&stopped).await;
 }
 
 /// Turns the node's counters into samples.
@@ -206,7 +204,7 @@ impl Sampler {
         c
     }
 
-    async fn store(&mut self, st: &AppState) -> std::result::Result<(), sqlx::Error> {
+    async fn store(&mut self, st: &AppState) -> std::result::Result<(), QueryError> {
         let secs = self.at.elapsed().as_secs_f32();
         let now = Self::counters(st);
         let mut m = Map::new();
@@ -217,28 +215,18 @@ impl Sampler {
                 m.insert(k.clone(), json!(n));
             }
         }
-        let pool = st.schema.pool();
-        let open = pool.size();
-        m.insert("g_db_open".into(), json!(open));
-        m.insert(
-            "g_db_used".into(),
-            json!((open as usize).saturating_sub(pool.num_idle())),
-        );
-        m.insert(
-            "g_db_max".into(),
-            json!(pool.options().get_max_connections()),
-        );
-        sqlx::query(
-            "INSERT INTO ochna_monitor_samples (at, node_id, role, secs, metrics, status) \
-             VALUES (now(), $1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
-        )
-        .bind(st.schema.node_id())
-        .bind(st.role.as_str())
-        .bind(secs)
-        .bind(Value::Object(m))
-        .bind(status(st))
-        .execute(pool)
-        .await?;
+        let connections = st.auth.db().connections();
+        m.insert("g_db_open".into(), json!(connections.open));
+        m.insert("g_db_used".into(), json!(connections.used));
+        m.insert("g_db_max".into(), json!(connections.max));
+        let sample = Sample {
+            node_id: st.schema.node_id().to_string(),
+            role: st.role.as_str().to_string(),
+            secs,
+            metrics: Value::Object(m),
+            status: status(st),
+        };
+        st.auth.db().add_sample(&sample).await?;
         // Only once it is stored: a failed sample is part of the next one.
         self.before = now.into_iter().collect();
         self.at = Instant::now();
@@ -271,131 +259,48 @@ fn status(st: &AppState) -> Value {
 
 /// What concerns the cluster and not one node: the database, the queues and
 /// the alerts. One node does it per interval.
-async fn cluster_pass(st: &AppState) -> std::result::Result<(), sqlx::Error> {
-    let mut tx = st.schema.pool().begin().await?;
-    let mine: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-        .bind(PASS_LOCK_KEY)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !mine {
+async fn cluster_pass(st: &AppState) -> std::result::Result<(), QueryError> {
+    let Some(mut pass) = st.auth.db().monitoring_pass().await? else {
         return Ok(());
-    }
+    };
     // Another node did it moments ago.
-    let since: Option<f64> = sqlx::query_scalar(
-        "SELECT extract(epoch FROM now() - max(at))::float8 FROM ochna_monitor_samples \
-         WHERE node_id = $1 AND at > now() - interval '1 day'",
-    )
-    .bind(CLUSTER)
-    .fetch_one(&mut *tx)
-    .await?;
+    let since = pass.last_sample(CLUSTER).await?;
     let every = st.monitoring.interval.as_secs_f64();
     if since.is_some_and(|s| s < every * 0.8) {
         return Ok(());
     }
     let secs = since.unwrap_or(every);
+    let db = pass.database_load().await?;
     let mut m = Map::new();
-    let (size, used, max, jobs): (i64, i64, i32, i64) = sqlx::query_as(
-        "SELECT pg_database_size(current_database()), \
-                (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'), \
-                current_setting('max_connections')::int, \
-                (SELECT count(*) FROM ochna_jobs WHERE status = 'working')",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    m.insert("g_pg_size".into(), json!(size));
-    m.insert("g_pg_used".into(), json!(used));
-    m.insert("g_pg_max".into(), json!(max));
-    m.insert("g_jobs".into(), json!(jobs));
-    // The publishing tables exist once an omni node has started.
-    let omni: bool = sqlx::query_scalar("SELECT to_regclass('ochna_omni_attempts') IS NOT NULL")
-        .fetch_one(&mut *tx)
-        .await?;
-    if omni {
-        let (sent, failed, waiting): (i64, i64, i64) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE a.outcome = 'sent'), \
-                    count(*) FILTER (WHERE a.outcome = 'failed'), \
-                    (SELECT count(*) FROM ochna_omni_deliveries WHERE state = 'queued') \
-             FROM (SELECT outcome, finished_at FROM ochna_omni_attempts ORDER BY id DESC LIMIT 10000) a \
-             WHERE a.finished_at > now() - make_interval(secs => $1)",
-        )
-        .bind(secs)
-        .fetch_one(&mut *tx)
-        .await?;
-        for (k, n) in [("sent", sent), ("unsent", failed), ("g_waiting", waiting)] {
-            m.insert(k.into(), json!(n));
-        }
+    m.insert("g_pg_size".into(), json!(db.size_bytes));
+    m.insert("g_pg_used".into(), json!(db.connections));
+    m.insert("g_pg_max".into(), json!(db.max_connections));
+    m.insert("g_jobs".into(), json!(db.jobs));
+    if let Some(p) = pass.publishing_load(secs).await? {
+        m.insert("sent".into(), json!(p.sent));
+        m.insert("unsent".into(), json!(p.failed));
+        m.insert("g_waiting".into(), json!(p.waiting));
     }
-    sqlx::query(
-        "INSERT INTO ochna_monitor_samples (at, node_id, role, secs, metrics) \
-         VALUES (now(), $1, $1, $2, $3) ON CONFLICT DO NOTHING",
-    )
-    .bind(CLUSTER)
-    .bind(secs as f32)
-    .bind(Value::Object(m))
-    .execute(&mut *tx)
+    pass.add_sample(&Sample {
+        node_id: CLUSTER.into(),
+        role: CLUSTER.into(),
+        secs: secs as f32,
+        metrics: Value::Object(m),
+        status: json!({}),
+    })
     .await?;
-    alerts::evaluate(&mut tx).await?;
-    tx.commit().await
+    alerts::evaluate(&mut pass).await?;
+    pass.commit().await
 }
 
-/// Delete what is past its retention and merge samples older than two days
-/// into one per node and half hour.
-async fn clean(pool: &PgPool, days: u32) -> std::result::Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let mine: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-        .bind(PASS_LOCK_KEY)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !mine {
+/// Delete what is past its retention and merge old samples.
+async fn clean(db: &PostgresConnector, days: u32) -> std::result::Result<(), QueryError> {
+    let Some(mut pass) = db.monitoring_pass().await? else {
         return Ok(());
-    }
-    let days = days as i32;
-    sqlx::query("DELETE FROM ochna_monitor_logs WHERE at < now() - make_interval(days => $1)")
-        .bind(days)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "DELETE FROM ochna_monitor_logs \
-         WHERE id <= (SELECT max(id) FROM ochna_monitor_logs) - $1",
-    )
-    .bind(MAX_LOG_ROWS)
-    .execute(&mut *tx)
-    .await?;
-    for sql in [
-        "DELETE FROM ochna_monitor_samples WHERE at < now() - make_interval(days => $1 * 2)",
-        "DELETE FROM ochna_monitor_alert_events \
-         WHERE resolved_at < now() - make_interval(days => $1 * 2)",
-    ] {
-        sqlx::query(sql).bind(days).execute(&mut *tx).await?;
-    }
-    compact(&mut tx).await?;
-    tx.commit().await
-}
-
-async fn compact(conn: &mut sqlx::PgConnection) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query(
-        "WITH old AS ( \
-             DELETE FROM ochna_monitor_samples \
-             WHERE NOT compacted \
-               AND at < date_bin('30 minutes', now() - interval '2 days', 'epoch'::timestamptz) \
-             RETURNING *, date_bin('30 minutes', at, 'epoch'::timestamptz) AS slot \
-         ), numbers AS ( \
-             SELECT slot, node_id, e.key, \
-                    CASE WHEN e.key LIKE 'g\\_%' THEN (array_agg(e.value::float8 ORDER BY at DESC))[1] \
-                         ELSE sum(e.value::float8) END AS n \
-             FROM old, jsonb_each_text(metrics) e GROUP BY 1, 2, 3 \
-         ) \
-         INSERT INTO ochna_monitor_samples (at, node_id, role, secs, metrics, status, compacted) \
-         SELECT o.slot, o.node_id, max(o.role), sum(o.secs), \
-                coalesce((SELECT jsonb_object_agg(n.key, n.n) FROM numbers n \
-                          WHERE n.slot = o.slot AND n.node_id = o.node_id), '{}'), \
-                (array_agg(o.status ORDER BY o.at DESC))[1], true \
-         FROM old o GROUP BY o.slot, o.node_id \
-         ON CONFLICT DO NOTHING",
-    )
-    .execute(conn)
-    .await?;
-    Ok(())
+    };
+    pass.delete_old(days as i32, MAX_LOG_ROWS).await?;
+    pass.merge_old_samples().await?;
+    pass.commit().await
 }
 
 #[cfg(test)]

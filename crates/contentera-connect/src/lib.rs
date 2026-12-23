@@ -30,6 +30,7 @@ mod jobs;
 mod lead;
 pub mod log;
 mod migrations;
+pub mod monitoring;
 mod outbox;
 mod postgres;
 pub mod save;
