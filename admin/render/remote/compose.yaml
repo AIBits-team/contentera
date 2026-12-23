@@ -1,0 +1,44 @@
+name: contentera-websites
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      receiver:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DEPLOY_HOST: ${DEPLOY_HOST:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+
+  receiver:
+    image: node:22-bookworm-slim
+    restart: unless-stopped
+    init: true
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["node", "/receiver.mjs"]
+    environment:
+      DEPLOY_HOST: ${DEPLOY_HOST:?}
+      DEPLOY_KEY: ${DEPLOY_KEY:?}
+    volumes:
+      - ./receiver.mjs:/receiver.mjs:ro
+      # A new volume copies the owner of this folder from the image, so the "node" user can write to it.
+      - websites:/home/node
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+volumes:
+  certificates:
+  websites:

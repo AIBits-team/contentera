@@ -6,7 +6,9 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 const run = promisify(execFile);
+const compress = promisify(gzip);
 const slug = /^[a-z][a-z0-9-]{0,54}[a-z0-9]$/;
 function check(ok, message = 'Invalid hosting settings.') {
   if (!ok) throw Object.assign(Error(message), { status: 422 });
@@ -138,7 +140,7 @@ export function configured(targets) {
         slug.test(t.name) &&
         !seen.has(t.name) &&
         typeof t.site === 'string' &&
-        ['workers', 'pages', 'vps', 'custom'].includes(t.provider)
+        ['workers', 'pages', 'vps', 'remote', 'custom'].includes(t.provider)
     );
     seen.add(t.name);
     validateDomain(t.domain);
@@ -150,6 +152,15 @@ export function configured(targets) {
       const url = new URL(t.endpoint);
       check(url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash);
     }
+    if (t.provider === 'remote') {
+      const url = new URL(t.endpoint);
+      check(url.protocol === 'https:' && url.origin === t.endpoint && url.hostname !== t.domain);
+      check(t.aliases === undefined || (Array.isArray(t.aliases) && t.aliases.length <= 10));
+      for (const alias of t.aliases ?? []) {
+        validateDomain(alias);
+        check(alias !== t.domain && alias !== url.hostname);
+      }
+    }
     const revision = createHash('sha256').update(JSON.stringify(t)).digest('hex');
     return { ...t, revision };
   });
@@ -160,6 +171,42 @@ async function writeSite(root, release, flat) {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, value, { flag: 'wx' });
   }
+}
+/** Sends a version to render/remote/receiver.mjs. A version that is already there is only switched on. */
+async function sendRemote(t, release, token, request) {
+  const call = async (method, body, headers, wait) => {
+    try {
+      return await request(t.endpoint + '/v1/sites/' + t.domain + '/releases/' + release.digest, {
+        method,
+        redirect: 'error',
+        headers: { authorization: 'Bearer ' + token, 'x-contentera-site': t.site, ...headers },
+        body,
+        signal: AbortSignal.timeout(wait)
+      });
+    } catch {
+      check(false, 'Could not reach ' + t.endpoint + '. Check that the server is running and its DNS is set.');
+    }
+  };
+  const accepted = async (response) =>
+    check(response.ok, 'The website server answered: ' + (await response.text()).slice(0, 200));
+  const activate = () =>
+    call(
+      'POST',
+      JSON.stringify({ site: t.site, aliases: t.aliases ?? [] }),
+      { 'content-type': 'application/json' },
+      30000
+    );
+  const known = await activate();
+  if (known.status !== 404) return accepted(known);
+  const files = {};
+  for (const [name, data] of publicFiles(release)) files[name] = Buffer.from(data).toString('base64');
+  const body = await compress(JSON.stringify({ files }));
+  const headers = {
+    'content-type': 'application/gzip',
+    'x-contentera-sha256': createHash('sha256').update(body).digest('hex')
+  };
+  await accepted(await call('PUT', body, headers, 300000));
+  await accepted(await activate());
 }
 export async function push(
   t,
@@ -177,6 +224,7 @@ export async function push(
   }
   const token = (await secret('/run/secrets/' + t.name, 'utf8')).trim();
   check(token.length > 0);
+  if (t.provider === 'remote') return sendRemote(t, release, token, request);
   if (t.provider === 'custom') {
     const response = await request(t.endpoint, {
       method: 'POST',
@@ -226,6 +274,16 @@ export async function verify(t, digest, request = fetch) {
     cache: 'no-store'
   });
   check(r.ok && (await r.text()).trim() === digest, 'HTTPS release marker does not match.');
+}
+/** The first visit to a new address requests its certificate, which can take a few seconds. */
+async function verifyRemote(t, digest) {
+  for (let left = 5; ; left--)
+    try {
+      return await verify(t, digest);
+    } catch (e) {
+      if (left <= 1) throw e;
+      await new Promise((ok) => setTimeout(ok, 4000));
+    }
 }
 export class Hosting {
   locks = new Set();
@@ -285,13 +343,13 @@ export class Hosting {
         await record('Deploying');
         try {
           await push(t, release);
-        } catch {
+        } catch (e) {
           await record('Upload failed');
-          check(false, 'Deployment failed. Check provider configuration and credentials.');
+          check(false, e.status ? e.message : 'Deployment failed. Check provider configuration and credentials.');
         }
       }
       try {
-        await verify(t, release.digest);
+        await (t.provider === 'remote' ? verifyRemote : verify)(t, release.digest);
         await record('Verified');
       } catch {
         await record('HTTPS unverified');
