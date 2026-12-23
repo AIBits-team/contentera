@@ -52,7 +52,6 @@ use std::{
     sync::Arc,
 };
 
-use contentera_db::idempotency::{self, Claim};
 use contentera_flex::FlexStore;
 use contentera_query::{
     CreateOp, DeleteOp, FieldSelector, Filter, Operation, Output, QueryError, ReadOp, Record,
@@ -184,6 +183,11 @@ impl Split {
         Ok(g)
     }
 
+    /// Open the side transaction of a request before its main one.
+    pub async fn open(&self) -> Result<(), QueryError> {
+        self.side().await.map(drop)
+    }
+
     /// A read outside any transaction.
     pub async fn run(
         &self,
@@ -199,12 +203,12 @@ impl Split {
             return self.flex.execute(Operation::Read(r), scope, vars).await;
         }
         let def = hybrid_def(snapshot, &r.collection)?;
-        let mut main = self.main.acquire().await?;
         let mut fc = self.flex.pool().acquire().await.inspect_err(|e| {
             if contentera_db::is_unavailable(e) {
                 self.flex.set_available(false);
             }
         })?;
+        let mut main = self.main.acquire().await?;
         let mut out = read(
             &mut main, &mut fc, &self.flex, snapshot, def, r, scope, vars,
         )
@@ -351,11 +355,7 @@ impl Split {
     }
 
     /// End the request: see the module documentation for the order.
-    pub async fn commit(
-        &self,
-        main: Transaction<'static, Postgres>,
-        claim: Option<&Claim>,
-    ) -> Result<(), SaveError> {
+    pub async fn commit(&self, main: Transaction<'static, Postgres>) -> Result<(), SaveError> {
         if !self.redo {
             let mut g = self.side.lock().await;
             let side = g.tx.take();
@@ -366,9 +366,6 @@ impl Split {
             // The flex data commit first; drafts and the log follow (as
             // for flex writes: only a crash between the two can lose a log
             // entry or leave an applied draft pending).
-            if let Some(claim) = claim {
-                idempotency::mark_possible_for(&self.main, claim).await?;
-            }
             side.commit().await.inspect_err(|e| {
                 if contentera_db::is_unavailable(e) {
                     self.flex.set_available(false);
@@ -388,7 +385,7 @@ impl Split {
 /// by every flex and hybrid collection it writes: one transaction on the
 /// flex database, committed after the change set's main transaction, with
 /// the redo rows recorded in it (ADR-023).
-pub struct ChangeSetSide {
+pub(crate) struct ChangeSetSide {
     main: PgPool,
     flex: FlexStore,
     side: Arc<Mutex<Side>>,
@@ -1437,6 +1434,7 @@ async fn replay(
     collection: &str,
     id: Uuid,
 ) -> Result<bool, QueryError> {
+    let mut f = store.pool().begin().await?;
     let mut m = main.begin().await?;
     let Some(def) = snapshot
         .collection(collection)
@@ -1453,7 +1451,6 @@ async fn replay(
         return Ok(true);
     };
     let hybrid = def.is_hybrid();
-    let mut f = store.pool().begin().await?;
     let mut exists = None;
     if hybrid {
         let lock = format!(

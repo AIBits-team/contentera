@@ -806,6 +806,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "contentera-auth",
+ "contentera-connect",
  "contentera-core",
  "contentera-plugin",
  "contentera-query",

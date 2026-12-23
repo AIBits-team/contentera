@@ -10,8 +10,9 @@ use contentera_auth::{
 };
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, ItemGate, OpHandler, PermissionVerdict,
-    ext_payload, invalid_ext, read_typed_row,
+    ext_payload, invalid_ext,
 };
+use contentera_connect::Session;
 use contentera_query::{Target, WorkflowOp};
 use contentera_schema::{
     OpClass,
@@ -19,7 +20,6 @@ use contentera_schema::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{enforce::Enforcer, error::ApiError};
@@ -198,14 +198,14 @@ impl OpHandler for RolesOps {
 
     async fn apply(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         _cx: &ExtCx<'_>,
         op: &str,
         payload: &Value,
     ) -> Result<ExtApplied, GateError> {
         match role_op(op, payload)? {
             RoleOp::Create(c) => {
-                let role = contentera_auth::create_role_in(conn, c.id, c.role)
+                let role = contentera_auth::create_role_in(session.conn(), c.id, c.role)
                     .await
                     .map_err(auth_error)?;
                 Ok(ExtApplied {
@@ -215,7 +215,7 @@ impl OpHandler for RolesOps {
                 })
             }
             RoleOp::Update(u) => {
-                let before = contentera_auth::role_for_update_in(conn, u.id)
+                let before = contentera_auth::role_for_update_in(session.conn(), u.id)
                     .await
                     .map_err(auth_error)?
                     .ok_or_else(|| auth_error(contentera_auth::AuthError::NotFound("role")))?;
@@ -240,7 +240,7 @@ impl OpHandler for RolesOps {
                         json!(before.approve_change_sets),
                     );
                 }
-                contentera_auth::update_role_in(conn, u.id, u.update)
+                contentera_auth::update_role_in(session.conn(), u.id, u.update)
                     .await
                     .map_err(auth_error)?;
                 Ok(ExtApplied {
@@ -250,15 +250,15 @@ impl OpHandler for RolesOps {
                 })
             }
             RoleOp::Delete(d) => {
-                let before = contentera_auth::role_for_update_in(conn, d.id)
+                let before = contentera_auth::role_for_update_in(session.conn(), d.id)
                     .await
                     .map_err(auth_error)?
                     .ok_or_else(|| auth_error(contentera_auth::AuthError::NotFound("role")))?;
                 let permissions: Vec<PermissionInput> =
-                    contentera_auth::permission_inputs_in(conn, Some(d.id))
+                    contentera_auth::permission_inputs_in(session.conn(), Some(d.id))
                         .await
                         .map_err(auth_error)?;
-                contentera_auth::delete_role_in(conn, d.id)
+                contentera_auth::delete_role_in(session.conn(), d.id)
                     .await
                     .map_err(auth_error)?;
                 let mut inverse = vec![ext(
@@ -401,7 +401,7 @@ impl OpHandler for ItemsOps {
 
     async fn apply(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         cx: &ExtCx<'_>,
         op: &str,
         payload: &Value,
@@ -409,28 +409,12 @@ impl OpHandler for ItemsOps {
         match item_op(op, payload)? {
             ItemOp::Schedule(s) => {
                 let fields = [PUBLISH_AT.to_string(), UNPUBLISH_AT.to_string()];
-                let typed = cx
-                    .snapshot
-                    .collection(&s.collection)
-                    .is_some_and(|c| !c.has_flex_part());
-                let before = if typed {
-                    read_typed_row(conn, &cx.snapshot, &s.collection, s.key, Some(&fields)).await?
-                } else {
-                    match self
-                        .enforcer
-                        .read_item_in(
-                            conn,
-                            cx.stores,
-                            cx.snapshot.clone(),
-                            &s.collection,
-                            s.key,
-                            Some(&fields),
-                        )
-                        .await
-                    {
-                        Ok(r) => r,
-                        Err(e) => return Err(gate_error(e).await),
-                    }
+                let read = session
+                    .read_item(&cx.snapshot, &s.collection, s.key, Some(&fields))
+                    .await;
+                let before = match read {
+                    Ok(r) => r,
+                    Err(e) => return Err(gate_error(e.into()).await),
                 };
                 let Some(before) = before else {
                     return Err(GateError {
@@ -442,8 +426,7 @@ impl OpHandler for ItemsOps {
                 let rows = match self
                     .enforcer
                     .workflow_in(
-                        conn,
-                        cx.stores,
+                        session,
                         cx.snapshot.clone(),
                         cx.who,
                         &s.collection,
@@ -503,8 +486,7 @@ impl OpHandler for ItemsOps {
                 let out = self
                     .enforcer
                     .discard_draft_in(
-                        conn,
-                        cx.stores,
+                        session,
                         cx.snapshot.clone(),
                         cx.who,
                         &d.collection,

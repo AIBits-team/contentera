@@ -192,11 +192,15 @@ impl Db {
 
     /// The claim of a request with an idempotency key.
     async fn claim(&self) -> Claim {
+        self.claim_key("k").await
+    }
+
+    async fn claim_key(&self, key: &str) -> Claim {
         let req = Keyed {
             principal: "user:1",
             method: "POST",
             path: "/items/post",
-            key: "k",
+            key,
             fingerprint: vec![1],
         };
         let begun = idempotency::begin(&self.pool, &req, Settings::default(), Effect::None).await;
@@ -204,6 +208,14 @@ impl Db {
             panic!("a new key is claimed")
         };
         claim
+    }
+
+    /// What the store knows of the one keyed request.
+    async fn effect(&self) -> String {
+        sqlx::query_scalar("SELECT effect FROM ochna_idempotency")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
     }
 
     /// A retry takes every claim over.
@@ -659,6 +671,155 @@ async fn a_flex_save_marks_its_claim_before_it_commits() {
         "only the save that happened is logged"
     );
     db.drop().await;
+}
+
+/// More of them than the pool has connections: one that needed a second
+/// connection would wait for those that wait for its item.
+#[tokio::test]
+async fn many_keyed_saves_of_one_item_do_not_block_each_other() {
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
+        let mut saves = Vec::new();
+        for n in 0..12 {
+            let mut p = edit(id, json!({ "title": n.to_string() }), None);
+            p.claim = Some(db.claim_key(&n.to_string()).await);
+            let (connect, schema) = (db.connect.clone(), db.schema.clone());
+            saves.push(tokio::spawn(async move {
+                connect.save(&schema, p).await.map(drop)
+            }));
+        }
+        let all = async {
+            for s in saves {
+                s.await.unwrap().unwrap();
+            }
+        };
+        let done = tokio::time::timeout(std::time::Duration::from_secs(20), all).await;
+        assert!(done.is_ok(), "{mode:?}: the saves wait for each other");
+        db.drop().await;
+    }
+}
+
+/// Both kinds of flex saves need a connection of each database. If they took
+/// them in different orders, each kind could hold all of one pool.
+#[tokio::test(flavor = "multi_thread")]
+async fn flex_saves_with_and_without_drafts_do_not_block_each_other() {
+    let db = Db::with_pages(CollectionMode::Flex).await;
+    let mut plain = SchemaSnapshot::clone(&db.schema);
+    plain.collections.get_mut("page").unwrap().workflow = WorkflowMode::None;
+    let schemas = [db.schema.clone(), Arc::new(plain)];
+    let mut saves = Vec::new();
+    for n in 0..200 {
+        let make = json!({"op": "create", "collection": "page", "items": [{"title": "x"}]});
+        let (connect, schema) = (db.connect.clone(), schemas[n % 2].clone());
+        saves.push(tokio::spawn(async move {
+            connect.save(&schema, package(make)).await.map(drop)
+        }));
+    }
+    let all = async {
+        for s in saves {
+            s.await.unwrap().unwrap();
+        }
+    };
+    let done = tokio::time::timeout(std::time::Duration::from_secs(20), all).await;
+    assert!(done.is_ok(), "the saves wait for each other");
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_refused_save_gives_its_key_back() {
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
+        let title = json!({"title": "two"});
+        db.save(edit(id, title, None)).await.unwrap();
+        let claim = db.claim().await;
+        let with = |mut p: SavePackage| {
+            p.claim = Some(claim.clone());
+            p
+        };
+        let stale = db.save(with(publish(id, Some(99)))).await;
+        assert!(matches!(stale, Err(SaveError::VersionConflict { .. })));
+        assert_eq!(db.effect().await, "none", "{mode:?}");
+
+        // Not when an earlier save of the same request did something.
+        let make = json!({"op": "create", "collection": "page", "items": [{"title": "a"}]});
+        db.save(with(package(make))).await.unwrap();
+        let stale = db.save(with(publish(id, Some(99)))).await;
+        assert!(matches!(stale, Err(SaveError::VersionConflict { .. })));
+        assert_eq!(db.effect().await, "committed", "{mode:?}");
+        db.drop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_session_commits_all_of_its_writes_or_none() {
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let main = PostgresConnector::new(db.pool.clone()).with_flex(db.flex.clone());
+        let id = db.page("one").await;
+        let logged = db.log_size().await;
+        let delete =
+            || package(json!({"op": "delete", "collection": "page", "target": {"id": id}}));
+        let make = |title: &str| {
+            package(json!({"op": "create", "collection": "page", "items": [{"title": title}]}))
+        };
+        let pages = async || {
+            let out = db.read(ReadOp::new("page"), Scope::default()).await;
+            let mut titles: Vec<String> = Vec::new();
+            for row in out.unwrap().rows {
+                titles.push(row["title"].as_str().unwrap().to_string());
+            }
+            titles.sort();
+            titles
+        };
+
+        // Dropped: nothing happened.
+        let mut session = main.session().await.unwrap();
+        session.save(&db.schema, &make("two")).await.unwrap();
+        session.save(&db.schema, &delete()).await.unwrap();
+        drop(session);
+        assert_eq!(pages().await, ["one"], "{mode:?}");
+
+        // What a trial and a taken back step wrote is gone, the rest is there.
+        let mut session = main.session().await.unwrap();
+        session.lock_schema().await.unwrap();
+        session.begin_trial().await.unwrap();
+        session.save(&db.schema, &make("trial")).await.unwrap();
+        session.end_trial().await.unwrap();
+        session.savepoint("SAVEPOINT", "step").await.unwrap();
+        session.save(&db.schema, &make("step")).await.unwrap();
+        session
+            .savepoint("ROLLBACK TO SAVEPOINT", "step")
+            .await
+            .unwrap();
+        session.save(&db.schema, &make("two")).await.unwrap();
+        let before = session.read_item(&db.schema, "page", id, None).await;
+        let before = before.unwrap().unwrap();
+        assert_eq!(before["title"], "one");
+        session.save(&db.schema, &delete()).await.unwrap();
+        session.prepare().await.unwrap();
+        session.commit().await.unwrap();
+        assert_eq!(pages().await, ["two"], "{mode:?}");
+        assert_eq!(db.log_size().await, logged + 2, "{mode:?}");
+
+        // The deleted item comes back as it was.
+        let by = make("x").by;
+        let mut session = main.session().await.unwrap();
+        session
+            .restore(&db.schema, "page", &before, by, None)
+            .await
+            .unwrap();
+        session.prepare().await.unwrap();
+        session.commit().await.unwrap();
+        assert_eq!(db.live(id).await, before, "{mode:?}");
+        let redo: i64 = sqlx::query_scalar("SELECT count(*) FROM ochna_hybrid_redo")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(redo, 0, "{mode:?}: nothing is left to repeat");
+        db.drop().await;
+    }
 }
 
 /// A database that declares almost nothing and must never be asked for more.

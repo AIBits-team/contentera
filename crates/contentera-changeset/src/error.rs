@@ -115,3 +115,12 @@ impl From<contentera_auth::AuthError> for ChangeSetError {
         }
     }
 }
+
+impl From<contentera_query::QueryError> for ChangeSetError {
+    fn from(e: contentera_query::QueryError) -> Self {
+        match e {
+            contentera_query::QueryError::Database(d) => ChangeSetError::Database(d),
+            other => ChangeSetError::Internal(other.to_string()),
+        }
+    }
+}

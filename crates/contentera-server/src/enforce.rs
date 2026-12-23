@@ -18,10 +18,9 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use contentera_audit::{Actor, AuditService};
 use contentera_auth::{Accountability, Action, AuthService, PolicySnapshot, ResolvedPermission};
-use contentera_changeset::{NoStores, Stores};
 use contentera_connect::{
-    Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved, VisibleItems,
-    Write,
+    Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved, Session,
+    VisibleItems, Write,
 };
 use contentera_flex::FlexStore;
 use contentera_query::{
@@ -30,10 +29,9 @@ use contentera_query::{
 };
 use contentera_schema::{SchemaService, SchemaSnapshot};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{changesets::FlexSide, error::ApiError};
+use crate::error::ApiError;
 
 mod versions;
 mod workflow;
@@ -394,36 +392,29 @@ impl Enforcer {
             .map_err(|e| save_error(who, &collection, e))
     }
 
-    /// Run a package on a change set's transaction. Nothing is committed
-    /// here.
+    /// Run a package in a change set's session. Nothing is committed here.
     async fn save_in(
         &self,
-        conn: &mut PgConnection,
-        stores: &dyn Stores,
+        session: &mut Session,
         cx: &Ctx,
         who: &Accountability,
         p: SavePackage,
     ) -> Result<Saved, ApiError> {
-        self.main
-            .save_in(conn, FlexSide::of(stores), &cx.snapshot, &p)
+        session
+            .save(&cx.snapshot, &p)
             .await
             .map_err(|e| save_error(who, &p.collection, e))
     }
 
-    /// Run a write and its post-write checks on a transaction owned by the
-    /// caller, compiled against `snapshot`. Nothing is committed here. Used by
-    /// change sets, whose writes share one transaction (on the main pool) with
-    /// schema changes, so `snapshot` may hold uncommitted collections and
-    /// fields. Items of flex and hybrid collections are written on the flex
-    /// side of `stores` (the run's [`FlexSide`]), which commits after the
-    /// change set's transaction (ADR-023). The caller's system-column check
+    /// Run a write and its post-write checks in a change set's session,
+    /// compiled against `snapshot`, which may hold uncommitted collections
+    /// and fields. Nothing is committed here. The caller's system-column check
     /// ([`reject_reserved`]) is its own business. `change_set` is recorded
     /// with the write in the activity log.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_in(
         &self,
-        conn: &mut PgConnection,
-        stores: &dyn Stores,
+        session: &mut Session,
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
@@ -434,95 +425,31 @@ impl Enforcer {
         let mut cx = self.prepare_with(snapshot, who, collection, action)?;
         self.relate(who, &mut cx, collection, target_filter(&op))?;
         let package = self.items(&cx, who, op, None, change_set)?;
-        self.save_in(conn, stores, &cx, who, package).await
-    }
-
-    /// The stores a change set run writes besides its transaction: the flex
-    /// side when this server has a flex database.
-    pub fn change_set_stores(&self) -> Arc<dyn Stores> {
-        match self.main.change_set_side() {
-            Some(side) => Arc::new(FlexSide(side)),
-            None => Arc::new(NoStores),
-        }
-    }
-
-    /// The whole item `key` of a flex or hybrid collection for a change
-    /// set's before-state: read on the run's transactions without any
-    /// scope, after locking it (its typed row, or its flex entity). Fields
-    /// of the flex part that `fields` asks for and the item lacks are
-    /// `null`.
-    pub async fn read_item_in(
-        &self,
-        conn: &mut PgConnection,
-        stores: &dyn Stores,
-        snapshot: Arc<SchemaSnapshot>,
-        collection: &str,
-        key: Uuid,
-        fields: Option<&[String]>,
-    ) -> Result<Option<Record>, ApiError> {
-        let side = FlexSide::of(stores);
-        Ok(self
-            .main
-            .read_item_in(conn, side, &snapshot, collection, key, fields)
-            .await?)
+        self.save_in(session, &cx, who, package).await
     }
 
     /// Put back an item a change set deleted (its inverse), with its system
-    /// columns: for a flex or hybrid collection the item itself (the table
-    /// part through [`contentera_changeset::insert_row`], the flex part on
-    /// the run's flex side); a typed row is already inserted (`inserted`).
-    /// Either way the restore is recorded as a create in the activity log.
-    #[allow(clippy::too_many_arguments)]
+    /// columns, recorded as a create in the activity log.
     pub async fn restore_in(
         &self,
-        conn: &mut PgConnection,
-        stores: &dyn Stores,
+        session: &mut Session,
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
         data: &Record,
-        inserted: bool,
         change_set: Option<Uuid>,
     ) -> Result<(), ApiError> {
-        let Some(def) = snapshot.collection(collection).cloned() else {
-            return Err(ApiError::Query(QueryError::UnknownCollection(
-                collection.to_string(),
-            )));
-        };
-        let id = data
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .ok_or_else(|| ApiError::invalid_value("id", "a restored row needs its 'id'"))?;
-        if !inserted && def.is_hybrid() {
-            let mut typed = data.clone();
-            typed.retain(|k, _| !def.stores_in_flex(k));
-            contentera_changeset::insert_row(&mut *conn, &snapshot, collection, &typed)
-                .await
-                .map_err(|e| {
-                    ApiError::http(
-                        StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                        static_code(&e.code),
-                        e.message,
-                    )
-                })?;
-        }
         let by = author(who, change_set);
         let claim = contentera_db::idempotency::current();
-        let side = FlexSide::of(stores);
-        self.main
-            .restore_in(
-                conn,
-                side,
-                &snapshot,
-                collection,
-                id,
-                data,
-                by,
-                claim.as_ref(),
-            )
+        session
+            .restore(&snapshot, collection, data, by, claim.as_ref())
             .await
             .map_err(|e| save_error(who, collection, e))
+    }
+
+    /// The database that holds change sets, with the items they write.
+    pub fn main(&self) -> &PostgresConnector {
+        &self.main
     }
 
     /// Whether `who` may perform `action` on `collection` writing `fields`:
@@ -907,17 +834,6 @@ fn map_query(who: &Accountability, e: QueryError) -> ApiError {
         // A permission that needs `$CURRENT_USER` cannot apply to nobody.
         QueryError::UnresolvedVariable(_) if who.is_anonymous() => ApiError::Unauthenticated,
         other => ApiError::Query(other),
-    }
-}
-
-/// The machine codes a restore can fail with, as `'static` strings.
-fn static_code(code: &str) -> &'static str {
-    match code {
-        "conflict" => "conflict",
-        "unknown_collection" => "unknown_collection",
-        "unknown_field" => "unknown_field",
-        "invalid_value" => "invalid_value",
-        _ => "internal_error",
     }
 }
 

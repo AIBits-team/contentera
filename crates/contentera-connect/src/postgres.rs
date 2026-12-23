@@ -11,13 +11,16 @@ use contentera_db::idempotency;
 use contentera_flex::FlexStore;
 use contentera_query::{Output, QueryError};
 use contentera_schema::SchemaSnapshot;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
+use tracing::warn;
 use uuid::Uuid;
 
 use crate::{
     Abilities, Connector, Health, ReadRequest, SaveError, SavePackage, Saved, backend::Backend,
     hybrid, save,
 };
+
+type Tx = Transaction<'static, Postgres>;
 
 /// Our own collections: the typed tables of the main database, and the flex
 /// database when there is one.
@@ -97,28 +100,56 @@ impl Connector for PostgresConnector {
     /// everything back.
     async fn save(&self, schema: &SchemaSnapshot, p: SavePackage) -> Result<Saved, SaveError> {
         let backend = self.backend(schema, &p.collection)?;
-        let claim = p.claim.as_ref();
-        let mut tx = backend.begin(&self.pool, schema, &p.collection).await?;
-        let (saved, entries) = save::apply(&backend, &mut tx, schema, &p).await?;
-        if matches!(backend, Backend::Flex(_)) && !entries.is_empty() {
-            // The items are in another database than the log. The log rows are
-            // written (uncommitted) first, the flex write commits, then the
-            // log: a failed write leaves no log; only a lost connection
-            // between the two commits can lose a log entry. The flex commit
-            // cannot carry a keyed request's marker, so that is set
-            // (committed) before (ADR-021).
-            if let Some(claim) = claim {
-                idempotency::mark_possible_for(&self.pool, claim).await?;
+        // The flex commit comes first and cannot carry the mark of a keyed
+        // request, so that is set before (ADR-021). It is also set before
+        // this save holds a connection: saves that wait for the same item
+        // would otherwise use up the pool the mark needs.
+        let early = match &p.claim {
+            Some(claim) if backend.commits_flex_first() => idempotency::announce(&self.pool, claim)
+                .await?
+                .then_some(claim),
+            _ => None,
+        };
+        match self.write(&backend, schema, &p).await {
+            Ok((tx, log, saved)) => {
+                backend.commit(tx).await?;
+                if let Some(log) = log {
+                    log.commit().await?;
+                }
+                Ok(saved)
             }
-            let mut log = self.pool.begin().await?;
-            save::record(&self.audit, &mut log, claim, entries).await?;
-            tx.commit().await?;
-            log.commit().await?;
-        } else {
-            // The main part commits with the log, in one transaction.
-            save::record(&self.audit, &mut tx, claim, entries).await?;
-            backend.commit(tx, claim).await?;
+            Err(e) => {
+                // Rolled back: a retry may run the request again.
+                if let Some(claim) = early
+                    && let Err(e) = idempotency::withdraw(&self.pool, claim).await
+                {
+                    warn!(error = %e, "a refused save still counts as possibly done");
+                }
+                Err(e)
+            }
         }
-        Ok(saved)
+    }
+}
+
+impl PostgresConnector {
+    /// Everything of a save but its commit. The second transaction is the
+    /// log's, when the items are in another database: a failed write then
+    /// leaves no log, and only a connection lost between the two commits can
+    /// lose a log entry.
+    async fn write(
+        &self,
+        backend: &Backend,
+        schema: &SchemaSnapshot,
+        p: &SavePackage,
+    ) -> Result<(Tx, Option<Tx>, Saved), SaveError> {
+        let mut tx = backend.begin(&self.pool, schema, &p.collection).await?;
+        let (saved, entries) = save::apply(backend, &mut tx, schema, p).await?;
+        let mut log = match backend {
+            Backend::Flex(_) if !entries.is_empty() => Some(self.pool.begin().await?),
+            _ => None,
+        };
+        let on = log.as_mut().unwrap_or(&mut tx);
+        save::record(&self.audit, on, p.claim.as_ref(), entries).await?;
+        Ok((tx, log, saved))
     }
 }

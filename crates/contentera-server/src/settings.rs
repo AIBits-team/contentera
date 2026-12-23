@@ -20,6 +20,7 @@ use contentera_auth::Accountability;
 use contentera_changeset::{
     ChangeOp, ExtApplied, ExtCx, ExtPlan, GateError, OpHandler, ext_payload, invalid_ext,
 };
+use contentera_connect::Session;
 use contentera_core::settings::{self, SettingClass, SettingDef};
 use contentera_schema::OpClass;
 use serde::Deserialize;
@@ -279,19 +280,19 @@ impl OpHandler for SettingsOps {
 
     async fn apply(
         &self,
-        conn: &mut PgConnection,
+        session: &mut Session,
         cx: &ExtCx<'_>,
         op: &str,
         payload: &Value,
     ) -> Result<ExtApplied, GateError> {
         let (def, value) = Self::parse(op, payload)?;
-        let before = store_in(conn, def.key, value.as_ref(), changed_by(cx.who))
+        let before = store_in(session.conn(), def.key, value.as_ref(), changed_by(cx.who))
             .await
             .map_err(db_error)?;
         if cx.change_set.is_some() {
             record_set(
                 &self.audit,
-                conn,
+                session.conn(),
                 cx.who,
                 def.key,
                 before.as_ref(),

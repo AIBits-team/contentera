@@ -180,8 +180,7 @@ impl Enforcer {
     #[allow(clippy::too_many_arguments)]
     pub async fn workflow_in(
         &self,
-        conn: &mut PgConnection,
-        stores: &dyn Stores,
+        session: &mut Session,
         snapshot: Arc<SchemaSnapshot>,
         who: &Accountability,
         collection: &str,
@@ -194,7 +193,7 @@ impl Enforcer {
             self.relate(who, &mut cx, collection, Some(f))?;
         }
         let package = package(&cx, who, collection, step(target, op)?, change_set);
-        Ok(self.save_in(conn, stores, &cx, who, package).await?.rows)
+        Ok(self.save_in(session, &cx, who, package).await?.rows)
     }
 
     /// The item as the caller may see it, for an idempotent no-op.

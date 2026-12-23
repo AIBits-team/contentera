@@ -456,11 +456,6 @@ pub async fn mark_committed(conn: &mut sqlx::PgConnection) -> std::result::Resul
     store::mark_committed(conn).await.map_err(mark_error)
 }
 
-/// Before a write outside the main database (flex): it may take effect.
-pub async fn mark_possible(pool: &sqlx::PgPool) -> std::result::Result<(), ApiError> {
-    store::mark_possible(pool).await.map_err(mark_error)
-}
-
 /// [`mark_committed`] for the schema layer's error type.
 pub async fn mark_committed_core(conn: &mut sqlx::PgConnection) -> Result<()> {
     store::mark_committed(conn).await.map_err(|e| match e {

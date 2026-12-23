@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use contentera_auth::{Accountability, ApprovalLevel, AuthService, AutonomyLevel, UserStatus};
-use contentera_schema::{OpClass, SchemaService, service::DDL_LOCK_KEY, store};
+use contentera_connect::PostgresConnector;
+use contentera_schema::{OpClass, SchemaService, store};
 use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -14,7 +15,7 @@ use crate::{
     error::{ChangeSetError, Result},
     exec::{Executor, Mode, is_human_admin, static_class},
     ext::OpHandlers,
-    gate::{Event, ItemGate, Stores},
+    gate::{Event, ItemGate},
     model::{Author, AuthorKind, ChangeSet, Proposal, Proposed, Status, StoredOp},
     op::{ChangeOp, OpKind},
     plan::{Decision, PlanReport, decide},
@@ -51,6 +52,8 @@ pub struct ListFilter {
 #[derive(Clone)]
 pub struct ChangeSetService {
     pool: PgPool,
+    /// The database that holds the change sets.
+    main: PostgresConnector,
     schema: SchemaService,
     auth: AuthService,
     gate: Arc<dyn ItemGate>,
@@ -62,10 +65,16 @@ const SET_COLUMNS: &str = "id, title, reason, status, risk, author_kind, author_
      applied_at, undo_of, error";
 
 impl ChangeSetService {
-    /// `gate` is the enforcement point item writes go through (in the server:
-    /// its `Enforcer`).
-    pub fn new(schema: SchemaService, auth: AuthService, gate: Arc<dyn ItemGate>) -> Self {
+    /// `main` runs the change sets; `gate` is the enforcement point item
+    /// writes go through (in the server: its `Enforcer`).
+    pub fn new(
+        main: PostgresConnector,
+        schema: SchemaService,
+        auth: AuthService,
+        gate: Arc<dyn ItemGate>,
+    ) -> Self {
         ChangeSetService {
+            main,
             pool: schema.pool().clone(),
             schema,
             auth,
@@ -261,7 +270,7 @@ impl ChangeSetService {
             _ => (Status::Proposed, None),
         };
 
-        let mut tx = self.pool.begin().await?;
+        let mut session = self.main.session().await?;
         sqlx::query(
             "INSERT INTO ochna_change_sets (id, title, reason, status, risk, author_kind, \
              author_id, on_behalf_of, autonomy, base_schema_version, plan, decision, undo_of, \
@@ -283,7 +292,7 @@ impl ChangeSetService {
         .bind(serde_json::to_value(&decision)?)
         .bind(undo_of)
         .bind(&error)
-        .execute(&mut *tx)
+        .execute(session.conn())
         .await?;
         for (seq, op) in ops.iter().enumerate() {
             sqlx::query(
@@ -295,7 +304,7 @@ impl ChangeSetService {
             .bind(op.kind().as_str())
             .bind(serde_json::to_value(op)?)
             .bind(plan.ops[seq].class.as_str())
-            .execute(&mut *tx)
+            .execute(session.conn())
             .await?;
         }
         let summary = serde_json::json!({
@@ -306,9 +315,9 @@ impl ChangeSetService {
             "ops": ops.len(),
             "undo_of": undo_of,
         });
-        self.event(&mut tx, &who, id, Event::Propose, summary)
+        self.event(session.conn(), &who, id, Event::Propose, summary)
             .await?;
-        tx.commit().await?;
+        session.commit().await?;
         info!(change_set = %id, status = %status, risk = plan.risk.as_str(), ops = ops.len(), "change set proposed");
         let set = self.get(id).await?;
         Ok((set, plan, decision))
@@ -343,28 +352,17 @@ impl ChangeSetService {
         ops: &[ChangeOp],
         is_undo: bool,
     ) -> Result<(PlanReport, Vec<Option<Vec<ChangeOp>>>)> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("SET LOCAL lock_timeout = '2s'")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("SET LOCAL statement_timeout = '30s'")
-            .execute(&mut *tx)
-            .await?;
-        // Hold the DDL lock so the base version cannot move during the run.
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(DDL_LOCK_KEY)
-            .execute(&mut *tx)
-            .await?;
-        let base = store::current_version_conn(&mut tx).await?;
-        let stores = self.gate.stores();
+        let mut session = self.main.session().await?;
+        session.limit_statements(30).await?;
+        // The base version cannot move during the run.
+        session.lock_schema().await?;
+        let base = store::current_version_conn(session.conn()).await?;
         let outcomes = self
-            .executor(who, None, None, is_undo, stores.as_ref())
-            .run(&mut tx, ops, Mode::Trial)
+            .executor(who, None, None, is_undo)
+            .run(&mut session, ops, Mode::Trial)
             .await;
-        // Never keep anything from a dry run (dropping the stores rolls the
-        // flex side back).
-        tx.rollback().await?;
-        drop(stores);
+        // Never keep anything from a dry run.
+        session.rollback().await?;
         let outcomes = outcomes?;
         let inverses = outcomes.iter().map(|o| o.inverse.clone()).collect();
         let plan = PlanReport::from_ops(base, outcomes.into_iter().map(|o| o.plan).collect());
@@ -377,13 +375,11 @@ impl ChangeSetService {
         approver: Option<&'a Accountability>,
         change_set: Option<Uuid>,
         is_undo: bool,
-        stores: &'a dyn Stores,
     ) -> Executor<'a> {
         Executor {
             schema: &self.schema,
             gate: self.gate.as_ref(),
             handlers: &self.handlers,
-            stores,
             who,
             approver,
             change_set,
@@ -413,7 +409,7 @@ impl ChangeSetService {
         decision: &Decision,
         error: Option<&str>,
     ) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut session = self.main.session().await?;
         sqlx::query(
             "UPDATE ochna_change_sets SET plan = $2, decision = $3, risk = $4, \
              base_schema_version = $5, error = $6 WHERE id = $1",
@@ -424,7 +420,7 @@ impl ChangeSetService {
         .bind(plan.risk.as_str())
         .bind(plan.base_schema_version)
         .bind(error)
-        .execute(&mut *tx)
+        .execute(session.conn())
         .await?;
         for o in &plan.ops {
             sqlx::query(
@@ -433,10 +429,10 @@ impl ChangeSetService {
             .bind(id)
             .bind(seq_i32(o.seq)?)
             .bind(o.class.as_str())
-            .execute(&mut *tx)
+            .execute(session.conn())
             .await?;
         }
-        tx.commit().await?;
+        session.commit().await?;
         Ok(())
     }
 
@@ -524,7 +520,7 @@ impl ChangeSetService {
                     .into(),
             ));
         }
-        let mut tx = self.pool.begin().await?;
+        let mut session = self.main.session().await?;
         let n = sqlx::query(
             "UPDATE ochna_change_sets SET status = 'rejected', decided_by = $2, \
              decided_at = now(), error = $3 WHERE id = $1 AND status = 'proposed'",
@@ -532,7 +528,7 @@ impl ChangeSetService {
         .bind(id)
         .bind(by.user_id)
         .bind(note.as_ref().map(|n| truncate(n, MAX_REASON_CHARS)))
-        .execute(&mut *tx)
+        .execute(session.conn())
         .await?
         .rows_affected();
         if n == 0 {
@@ -544,8 +540,9 @@ impl ChangeSetService {
         let summary = serde_json::json!({
             "note": note.map(|n| truncate(&n, MAX_REASON_CHARS)),
         });
-        self.event(&mut tx, by, id, Event::Reject, summary).await?;
-        tx.commit().await?;
+        self.event(session.conn(), by, id, Event::Reject, summary)
+            .await?;
+        session.commit().await?;
         info!(change_set = %id, by = %by.user_id, "change set rejected");
         self.get(id).await
     }
@@ -571,8 +568,8 @@ impl ChangeSetService {
     ) -> Result<ChangeSet> {
         let approver = approval.map(|(a, _)| a);
         let decided_by = approver.map(|a| a.user_id);
-        let mut tx = self.pool.begin().await?;
-        let set = load_set(&mut tx, id, true)
+        let mut session = self.main.session().await?;
+        let set = load_set(session.conn(), id, true)
             .await?
             .ok_or_else(|| not_found(id))?;
         if set.status != Status::Proposed {
@@ -595,48 +592,29 @@ impl ChangeSetService {
             }
         }
 
-        sqlx::query("SET LOCAL lock_timeout = '2s'")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(DDL_LOCK_KEY)
-            .execute(&mut *tx)
-            .await?;
+        session.lock_schema().await?;
 
         let who = match self.accountability(&set.author).await {
             Ok(w) => w,
             Err(e) => {
-                drop(tx);
+                drop(session);
                 return Err(self.fail(id, decided_by, e).await);
             }
         };
         let ops: Vec<ChangeOp> = set.ops.iter().map(|o| o.payload.clone()).collect();
-        let current = store::current_version_conn(&mut tx).await?;
+        let current = store::current_version_conn(session.conn()).await?;
 
         if current != stored_plan.base_schema_version {
-            sqlx::query("SAVEPOINT contentera_change_replan")
-                .execute(&mut *tx)
-                .await?;
-            // Its own stores, rolled back with the savepoint.
-            let replan_stores = self.gate.stores();
+            session.begin_trial().await?;
             let outcomes = self
-                .executor(
-                    &who,
-                    approver,
-                    None,
-                    set.undo_of.is_some(),
-                    replan_stores.as_ref(),
-                )
-                .run(&mut tx, &ops, Mode::Trial)
+                .executor(&who, approver, None, set.undo_of.is_some())
+                .run(&mut session, &ops, Mode::Trial)
                 .await?;
-            drop(replan_stores);
-            sqlx::query("ROLLBACK TO SAVEPOINT contentera_change_replan")
-                .execute(&mut *tx)
-                .await?;
+            session.end_trial().await?;
             let replan =
                 PlanReport::from_ops(current, outcomes.into_iter().map(|o| o.plan).collect());
             if replan.signature() != stored_plan.signature() {
-                tx.rollback().await?;
+                session.rollback().await?;
                 let decision = decide(&replan, set.author.autonomy);
                 let message = format!(
                     "the schema changed since this change set was planned (version {} -> {current}) \
@@ -653,21 +631,14 @@ impl ChangeSetService {
             }
         }
 
-        let stores = self.gate.stores();
         let outcomes = match self
-            .executor(
-                &who,
-                approver,
-                Some(id),
-                set.undo_of.is_some(),
-                stores.as_ref(),
-            )
-            .run(&mut tx, &ops, Mode::Apply)
+            .executor(&who, approver, Some(id), set.undo_of.is_some())
+            .run(&mut session, &ops, Mode::Apply)
             .await
         {
             Ok(o) => o,
             Err(e) => {
-                drop(tx); // rolls everything back
+                drop(session); // rolls everything back
                 return Err(self.fail(id, decided_by, e).await);
             }
         };
@@ -683,7 +654,7 @@ impl ChangeSetService {
             && !is_human_admin(a)
             && (risk >= OpClass::Security || !level.covers(level_of(risk)))
         {
-            drop(tx); // rolls everything back; the set stays proposed
+            drop(session); // rolls everything back; the set stays proposed
             return Err(ChangeSetError::ApprovalDenied {
                 code: "approval_level_too_low",
                 message: format!(
@@ -704,7 +675,7 @@ impl ChangeSetService {
                 .bind(seq_i32(o.plan.seq)?)
                 .bind(o.inverse.as_ref().map(serde_json::to_value).transpose()?)
                 .bind(o.plan.class.as_str())
-                .execute(&mut *tx)
+                .execute(session.conn())
                 .await?;
             }
             sqlx::query(
@@ -716,7 +687,7 @@ impl ChangeSetService {
             .bind(decided_by)
             .bind(current)
             .bind(risk.as_str())
-            .execute(&mut *tx)
+            .execute(session.conn())
             .await?;
             if let Some(original) = set.undo_of {
                 let n = sqlx::query(
@@ -724,7 +695,7 @@ impl ChangeSetService {
                      WHERE id = $1 AND status = 'applied'",
                 )
                 .bind(original)
-                .execute(&mut *tx)
+                .execute(session.conn())
                 .await?
                 .rows_affected();
                 if n == 0 {
@@ -735,7 +706,8 @@ impl ChangeSetService {
             }
             if let Some(a) = approver {
                 let summary = serde_json::json!({ "title": set.title, "risk": risk.as_str() });
-                self.event(&mut tx, a, id, Event::Approve, summary).await?;
+                self.event(session.conn(), a, id, Event::Approve, summary)
+                    .await?;
             }
             let summary = serde_json::json!({
                 "title": set.title,
@@ -745,26 +717,24 @@ impl ChangeSetService {
                 "approved_by": decided_by,
                 "undo_of": set.undo_of,
             });
-            self.event(&mut tx, &who, id, Event::Apply, summary).await?;
+            self.event(session.conn(), &who, id, Event::Apply, summary)
+                .await?;
             // What the flex side must become, in this transaction (ADR-023).
-            stores
-                .prepare(&mut tx)
+            session
+                .prepare()
                 .await
                 .map_err(|e| ChangeSetError::ApplyFailed {
                     seq: None,
-                    code: e.code,
-                    message: e.message,
+                    code: e.code().into(),
+                    message: e.to_string(),
                 })?;
             Ok::<_, ChangeSetError>(())
         };
         if let Err(e) = finish.await {
-            drop(tx);
+            drop(session);
             return Err(self.fail(id, decided_by, e).await);
         }
-        // The main commit is the commit point; the flex side follows and is
-        // replayed from the redo rows if its commit is lost.
-        tx.commit().await?;
-        stores.finish().await;
+        session.commit().await?;
         info!(change_set = %id, decided_by = ?decided_by, "change set applied");
         if set.ops.iter().any(|o| o.kind == OpKind::Schema)
             && let Err(e) = self.schema.refresh_if_stale().await
@@ -862,10 +832,11 @@ impl ChangeSetService {
         let (set, plan, decision) = self
             .create(None, title, reason, ops, requester, Some(id))
             .await?;
-        let mut tx = self.pool.begin().await?;
+        let mut session = self.main.session().await?;
         let summary = serde_json::json!({ "undo_set": set.id, "status": set.status.as_str() });
-        self.event(&mut tx, by, id, Event::Undo, summary).await?;
-        tx.commit().await?;
+        self.event(session.conn(), by, id, Event::Undo, summary)
+            .await?;
+        session.commit().await?;
         // Clicking undo is the approval for a person who could approve the
         // undo set: an administrator, or a designated approver whose ability
         // covers its risk class (dropping what the set added is destructive).

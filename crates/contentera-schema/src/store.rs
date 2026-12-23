@@ -115,7 +115,12 @@ pub async fn current_version(pool: &PgPool) -> Result<i64> {
 /// transaction so the version, collections and fields are one consistent view
 /// even if a schema change commits halfway through.
 pub async fn load_snapshot(pool: &PgPool) -> Result<SchemaSnapshot> {
-    let mut tx = pool.begin().await?;
+    load_snapshot_on(&mut *pool.acquire().await?).await
+}
+
+/// [`load_snapshot`] on a connection that has no open transaction.
+pub async fn load_snapshot_on(conn: &mut PgConnection) -> Result<SchemaSnapshot> {
+    let mut tx = sqlx::Connection::begin(conn).await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;

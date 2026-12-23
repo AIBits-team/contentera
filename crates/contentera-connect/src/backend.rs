@@ -1,9 +1,12 @@
 //! Where the items of a collection of our own live, by its mode: typed
 //! tables, the flex database, or both.
+//!
+//! What needs a connection of each database takes the flex one first.
+//! Requests that took them in different orders would wait for each other
+//! once both pools are used up.
 
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
-use contentera_db::idempotency::Claim;
 use contentera_flex::FlexStore;
 use contentera_query::{
     FieldSelector, Filter, Operation, Output, QueryError, ReadOp, Scope, SortSpec, VarContext,
@@ -24,7 +27,9 @@ use crate::{
 
 pub(crate) enum Backend {
     Typed,
-    /// A flex collection without drafts: its items need no main transaction.
+    /// A flex collection without drafts. A save runs on the flex database and
+    /// needs the main one only for the log, at the end: saves that wait while
+    /// the collection moves into a table do not use up the main pool.
     Flex(FlexStore),
     /// A main transaction plus a flex side transaction: hybrid collections,
     /// flex collections with content versions, and every collection with a
@@ -146,17 +151,27 @@ impl Backend {
         }
         match self {
             Backend::Flex(flex) => self.noted(flex.pool().begin().await.map_err(Into::into)),
-            _ => Ok(main.begin().await?),
+            Backend::Split(s) => {
+                self.noted(s.open().await)?;
+                Ok(main.begin().await?)
+            }
+            Backend::Typed => Ok(main.begin().await?),
         }
     }
 
-    pub async fn commit(
-        &self,
-        tx: Transaction<'static, Postgres>,
-        claim: Option<&Claim>,
-    ) -> Result<(), SaveError> {
+    /// Whether a save commits its flex part before the main one, which holds
+    /// the mark of its idempotency key.
+    pub fn commits_flex_first(&self) -> bool {
         match self {
-            Backend::Split(s) => s.commit(tx, claim).await,
+            Backend::Typed => false,
+            Backend::Flex(_) => true,
+            Backend::Split(s) => !s.hybrid,
+        }
+    }
+
+    pub async fn commit(&self, tx: Transaction<'static, Postgres>) -> Result<(), SaveError> {
+        match self {
+            Backend::Split(s) => s.commit(tx).await,
             _ => Ok(tx.commit().await?),
         }
     }
