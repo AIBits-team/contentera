@@ -19,6 +19,6 @@ pub fn schema_note(who: &Accountability, change_set: Option<Uuid>) -> SchemaNote
         actor: who.into(),
         ip: who.ip.clone(),
         change_set,
-        claim: contentera_db::idempotency::current(),
+        claim: contentera_connect::idempotency::current(),
     }
 }

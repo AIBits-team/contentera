@@ -855,11 +855,12 @@ async fn a_session_keeps_its_schema_changes_to_itself_until_it_commits() {
     assert!(!table_exists(&pool, "c_kv").await);
     assert_eq!(common::counter(&pool).await, version);
 
-    // Committed, then made live with refresh_if_stale.
+    // Committed, then live, whether this call or the server's own listener
+    // loads it first.
     let mut session = main.session().await.unwrap();
     session.change_schema(svc, &change, opts).await.unwrap();
     session.commit().await.unwrap();
-    assert!(svc.refresh_if_stale().await.unwrap());
+    svc.refresh_if_stale().await.unwrap();
     assert!(svc.snapshot().collection("kv").is_some());
     assert!(table_exists(&pool, "c_kv").await);
     env.cleanup().await;

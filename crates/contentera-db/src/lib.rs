@@ -1,6 +1,5 @@
 //! Database access: pool creation and the embedded registry migrations.
 
-pub mod idempotency;
 pub mod pool;
 
 pub use pool::{

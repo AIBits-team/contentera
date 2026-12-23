@@ -7,10 +7,10 @@
 
 use std::collections::HashMap;
 
+use crate::idempotency;
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use contentera_audit::{actions, versions::DraftVersion};
-use contentera_db::idempotency;
 use contentera_query::{
     FieldSelector, Filter, ItemKey, MAX_BATCH, MAX_LIMIT, Operation, Output, QueryError, ReadOp,
     Record, Scope, Target, UpdateOp, VarContext, execute_in,

@@ -440,7 +440,7 @@ impl Enforcer {
         change_set: Option<Uuid>,
     ) -> Result<(), ApiError> {
         let by = author(who, change_set);
-        let claim = contentera_db::idempotency::current();
+        let claim = contentera_connect::idempotency::current();
         session
             .restore(&snapshot, collection, data, by, claim.as_ref())
             .await
@@ -665,7 +665,7 @@ fn package(
         references: Vec::new(),
         validation: None,
         by: author(who, change_set),
-        claim: contentera_db::idempotency::current(),
+        claim: contentera_connect::idempotency::current(),
     }
 }
 

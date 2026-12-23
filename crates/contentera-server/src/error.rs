@@ -179,7 +179,7 @@ impl IntoResponse for ApiError {
 /// `503 database_unavailable` with `Retry-After`: the database cannot be
 /// reached right now (a lost connection, a pool that timed out, a server that
 /// is restarting). Clients and load balancers can tell it from a bug (500).
-pub(crate) fn unavailable_response(cause: &sqlx::Error) -> Response {
+pub(crate) fn unavailable_response(cause: impl std::fmt::Display) -> Response {
     error!(error = %cause, "database unavailable");
     let mut resp = respond(
         StatusCode::SERVICE_UNAVAILABLE,

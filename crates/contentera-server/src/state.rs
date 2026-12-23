@@ -229,7 +229,7 @@ impl AppState {
     /// bodies up to `body_limit`.
     pub fn with_idempotency(
         mut self,
-        settings: contentera_db::idempotency::Settings,
+        settings: contentera_connect::idempotency::Settings,
         body_limit: usize,
     ) -> Self {
         self.idempotency = crate::idempotency::Runtime {
