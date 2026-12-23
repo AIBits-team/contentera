@@ -243,7 +243,7 @@
           <div class="flex flex-wrap gap-2" role="group" aria-label="Levels">
             {#each LEVELS as l (l.id)}
               <button class="inline-flex min-h-9 items-center gap-2 rounded-pill border border-line-soft bg-transparent px-3.5 py-0 text-sm text-muted aria-pressed:bg-page aria-pressed:text-fg" type="button" aria-pressed={levels.includes(l.id)} onclick={() => toggle(l.id)}>
-                <i class="size-2.5 rounded-[3px] [.levels_button[aria-pressed=false]_&]:opacity-35" style:background="var(--chart-{l.id})"></i>{l.label}
+                <i class="size-2.5 rounded-[3px] [.levels_button[aria-pressed=false]_&]:opacity-35" style:background="var(--color-chart-{l.id})"></i>{l.label}
                 {#if levels.includes(l.id)}<b>{counts[l.id].toLocaleString('en')}</b>{/if}
               </button>
             {/each}
@@ -254,7 +254,7 @@
             {#each volume.bars as b, i (i)}
               <div class="flex h-full flex-1 flex-col items-center justify-end gap-px" title="{label(i)}: {b.error} errors, {b.warn} warnings, {b.info} info">
                 {#each LEVELS as l (l.id)}
-                  {#if b[l.id]}<span class="w-full max-w-6 flex-none first:rounded-tl-[3px] first:rounded-tr-[3px] first:rounded-br-none first:rounded-bl-none" style:height="{Math.max(3, (b[l.id] / highest) * 100)}%" style:background="var(--chart-{l.id})"></span>{/if}
+                  {#if b[l.id]}<span class="w-full max-w-6 flex-none first:rounded-tl-[3px] first:rounded-tr-[3px] first:rounded-br-none first:rounded-bl-none" style:height="{Math.max(3, (b[l.id] / highest) * 100)}%" style:background="var(--color-chart-{l.id})"></span>{/if}
                 {/each}
               </div>
             {/each}

@@ -45,7 +45,7 @@
 {/snippet}
 
 {#if editLink}
-  <p class="site:m-0 site:px-3 site:py-1.5 site:font-[system-ui] site:text-[13px]/[1.4] site:text-center site:bg-(--selected) site:text-(--link)">Visitors see this popup after {o.wait ?? 8} seconds. It takes no space on the page.</p>
+  <p class="site:m-0 site:px-3 site:py-1.5 site:font-[system-ui] site:text-[13px]/[1.4] site:text-center site:bg-(--color-selected) site:text-(--color-link)">Visitors see this popup after {o.wait ?? 8} seconds. It takes no space on the page.</p>
   <div class={box + 'site:relative site:max-w-[480px] site:mx-auto site:my-4'}>{@render message()}</div>
 {:else}{#key key + JSON.stringify(o)}
     <dialog
