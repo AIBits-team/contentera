@@ -74,6 +74,8 @@
       await api.deleteCollection(collection.name, { confirm: requiresConfirmation(plan ?? []) });
       finish(`Collection ${title} deleted.`);
     });
+
+  const noteClass = 'mx-0 mt-[calc(-1_*_12px)] mb-0 text-sm text-muted';
 </script>
 
 <Dialog
@@ -87,29 +89,29 @@
     <p>This deletes <strong>{title}</strong> (<code>{collection.name}</code>) with all of its fields and items. This cannot be undone.</p>
     <PlanView {plan} />
   {:else}
-    <form id="collection-form" onsubmit={submit}>
+    <form class="grid gap-4" id="collection-form" onsubmit={submit}>
       <Field label="Display name" hint={`The name people see. Leave it empty to use "${generated}".`}>
         {#snippet control(a)}
           <input {...a} type="text" maxlength={MAX_DISPLAY_NAME} placeholder={generated} autocomplete="off"
             bind:value={draft.display_name} disabled={busy} />
         {/snippet}
       </Field>
-      <p class="note">
+      <p class={noteClass}>
         System name <code>{collection.name}</code>. Websites, APIs and integrations use it, so it stays the same.
       </p>
-      <label class="menu">
+      <label class="flex items-center gap-2 font-label">
         <input type="checkbox" bind:checked={draft.show_in_menu} disabled={busy} aria-describedby="menu-note" />
         <span>Show in the Content menu</span>
       </label>
-      <p class="note" id="menu-note">Turning this off only hides the link. It does not change who can open the content.</p>
+      <p class={noteClass} id="menu-note">Turning this off only hides the link. It does not change who can open the content.</p>
       <Field label="Description" hint="What this collection holds, for editors and AI agents">
         {#snippet control(a)}
-          <textarea {...a} rows="3" maxlength={MAX_ANNOTATION} bind:value={draft.description} disabled={busy}></textarea>
+          <textarea class="w-full" {...a} rows="3" maxlength={MAX_ANNOTATION} bind:value={draft.description} disabled={busy}></textarea>
         {/snippet}
       </Field>
       <Field label="Agent hint" hint="Guidance for AI agents, such as how items are written or reviewed">
         {#snippet control(a)}
-          <textarea {...a} rows="3" maxlength={MAX_ANNOTATION} bind:value={draft.agent_hint} disabled={busy}></textarea>
+          <textarea class="w-full" {...a} rows="3" maxlength={MAX_ANNOTATION} bind:value={draft.agent_hint} disabled={busy}></textarea>
         {/snippet}
       </Field>
     </form>
@@ -119,33 +121,9 @@
       <Button onclick={() => (plan = null)} disabled={busy}>Back to edit</Button>
       <Button variant="danger" onclick={remove} {busy}>Delete collection</Button>
     {:else}
-      <Button class="start" variant="danger" onclick={askDelete} disabled={busy}>Delete collection</Button>
+      <Button class="mr-auto" variant="danger" onclick={askDelete} disabled={busy}>Delete collection</Button>
       <Button onclick={close} disabled={busy}>Cancel</Button>
       <Button variant="primary" type="submit" form="collection-form" {busy} disabled={unchanged}>Save changes</Button>
     {/if}
   {/snippet}
 </Dialog>
-
-<style>
-  form {
-    display: grid;
-    gap: var(--space-4);
-  }
-  .note {
-    margin: calc(-1 * var(--space-3)) 0 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .menu {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    font-weight: var(--weight-medium);
-  }
-  textarea {
-    width: 100%;
-  }
-  :global(.footer > .start) {
-    margin-right: auto;
-  }
-</style>

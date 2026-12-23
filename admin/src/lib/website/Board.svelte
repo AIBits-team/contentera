@@ -121,6 +121,8 @@
       })
     )
   );
+
+  const buttonClass = 'border-0 bg-panel px-2 py-1.5 text-sm hover:not-disabled:bg-line-soft';
 </script>
 
 <svelte:window
@@ -133,10 +135,10 @@
   onpointerup={finish}
   onpointercancel={() => (drag = null)}
 />
-<div class="board" bind:this={host}>
-  <button class="pan" aria-label="Pan map" onpointerdown={(e) => start(e, -1, 'pan')}></button>
+<div class="board absolute inset-0 overflow-hidden [background:radial-gradient(var(--color-line)_1px,transparent_1px)_0_0/20px_20px] max-[950px]:top-13.5 min-[950px]:top-14 min-[950px]:right-70.5 min-[950px]:bottom-0 min-[950px]:left-0" bind:this={host}>
+  <button class="absolute inset-0 size-full cursor-grab touch-none overflow-hidden border-0 bg-transparent px-2 py-1.5 text-sm hover:not-disabled:bg-line-soft" aria-label="Pan map" onpointerdown={(e) => start(e, -1, 'pan')}></button>
   <div
-    class="world"
+    class="absolute [transform-origin:0_0]"
     style:transform={'translate(' +
       (left + (drag?.type === 'pan' ? drag.dx : 0)) +
       'px,' +
@@ -145,15 +147,15 @@
       zoom +
       ')'}
   >
-    <svg width="1" height="1" aria-hidden="true">
+    <svg class="pointer-events-none absolute overflow-visible" width="1" height="1" aria-hidden="true">
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-          <path d="M0 0L8 4L0 8" fill="var(--link)" />
+          <path d="M0 0L8 4L0 8" fill="var(--color-link)" />
         </marker>
       </defs>
       {#each wires as w, k (k)}
-        <path class="strand" class:lit={w.i === current} d={w.path} marker-end="url(#arrow)" />
-        <path class="hit" d={w.path} role="presentation" onclick={() => connect(w.i, w.j)} />
+        <path class="fill-none stroke-link stroke-2 opacity-45 [&.lit]:opacity-100" class:lit={w.i === current} d={w.path} marker-end="url(#arrow)" />
+        <path class="hit [pointer-events:stroke] cursor-pointer fill-none stroke-transparent stroke-20 opacity-45 [vector-effect:non-scaling-stroke] hover:stroke-link hover:opacity-15" d={w.path} role="presentation" onclick={() => connect(w.i, w.j)} />
       {/each}
       {#if drag?.type === 'wire' && pages[drag.i]}<path
           d={'M' +
@@ -170,7 +172,7 @@
     </svg>
     {#each wires as w, k (k)}
       <button
-        class="edge"
+        class="absolute z-1 flex min-h-8 max-w-25 -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-xl border border-line bg-panel px-2 py-1 text-[11px] whitespace-nowrap text-link active:not-disabled:scale-[0.98] motion-reduce:active:not-disabled:transform-none [&:is(:hover,:focus-visible)]:outline-2 [&:is(:hover,:focus-visible)]:outline-link"
         title={w.title}
         aria-label={w.title}
         style:left={w.x + 'px'}
@@ -178,43 +180,43 @@
         onclick={() => connect(w.i, w.j)}
       >
         <Icon name="edit" size={12} />
-        <span>{w.label}</span>
+        <span class="overflow-hidden text-ellipsis">{w.label}</span>
       </button>
     {/each}
     {#each pages as p, i (p.id)}
       <div
         data-node={p.id}
-        class="node"
+        class="node absolute h-55.5 w-64.5 rounded-[17px] border border-line bg-panel p-2 shadow-card [&.active]:outline-2 [&.active]:-outline-offset-1 [&.active]:outline-link"
         class:active={current === i}
         style:left={p.x + 'px'}
         style:top={p.y + 'px'}
       >
-        <div class="row">
+        <div class="flex items-center justify-between">
           <button
-            class="grip"
+            class="grip flex w-48.75 cursor-grab touch-none items-center justify-start gap-2.5 border-0 bg-panel px-2 py-1.5 text-left text-sm hover:not-disabled:bg-line-soft [.active_&]:text-link"
             aria-label={'Select ' + p.name}
             onpointerdown={(e) => start(e, i, 'card')}
             onclick={() => pick(i)}
           >
-            <Icon name={i ? 'articles' : 'home'} size={18} /><strong>{p.name}<small>{p.path}</small></strong>
+            <Icon name={i ? 'articles' : 'home'} size={18} /><strong class="block max-w-36.25 truncate">{p.name}<small class="block max-w-36.25 truncate text-[11px] font-normal text-muted">{p.path}</small></strong>
           </button>
-          <button aria-label={'Settings for ' + p.name} onclick={() => settings(i)}><Icon name="more" size={18} /></button>
+          <button class={buttonClass} aria-label={'Settings for ' + p.name} onclick={() => settings(i)}><Icon name="more" size={18} /></button>
         </div>
-        <div class="thumb">
+        <div class="relative mt-0.75 mb-1.5 h-30 overflow-hidden rounded-sm bg-white">
           <!-- shortcut: each card renders live widgets (fetches and timers); use static previews if large boards get slow -->
-          <div inert class="miniature"><Page page={site.pages[i]} index={i} theme={site.theme} /></div>
-          <button aria-label={'Open ' + p.name} onclick={() => open(i)}></button>
+          <div inert class="pointer-events-none w-250 [transform-origin:0_0] scale-[0.24]"><Page page={site.pages[i]} index={i} theme={site.theme} /></div>
+          <button class="absolute inset-0 size-full border-0 bg-transparent px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-link" aria-label={'Open ' + p.name} onclick={() => open(i)}></button>
         </div>
-        <div class="row">
-          <button onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} links</button><button
-            class="accent"
+        <div class="flex items-center justify-between">
+          <button class={buttonClass} onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} links</button><button
+            class="border-0 bg-panel px-2 py-1.5 text-sm text-link hover:not-disabled:bg-line-soft"
             onclick={() => open(i)}
           >
             Edit page<Icon name="chevron-right" size={16} />
           </button>
         </div>
         <button
-          class="port"
+          class="absolute top-25 -right-2.75 size-6 min-h-6 cursor-crosshair touch-none rounded-full border-0 bg-accent p-0 text-sm text-on-accent"
           aria-label={'Connect from ' + p.name}
           onpointerdown={(e) => start(e, i, 'wire')}
           onclick={(e) => {
@@ -226,20 +228,20 @@
       </div>
     {/each}
   </div>
-  <details class="connections">
-    <summary>{pages[current].name} · {pages[current].links.length} links</summary>
+  <details class="absolute bottom-4.75 left-4 max-h-[45%] max-w-[min(260px,85%)] overflow-auto rounded-[16px] border border-line bg-panel p-3 max-[950px]:bottom-16.5 min-[950px]:hidden">
+    <summary class="cursor-pointer text-control font-semibold wrap-anywhere">{pages[current].name} · {pages[current].links.length} links</summary>
     {#each pages[current].links as l, j (j)}
-      <button onclick={() => connect(current, j)}>
+      <button class="mt-1.5 block w-full bg-panel px-2 py-1.5 text-left text-sm wrap-anywhere whitespace-normal hover:not-disabled:bg-line-soft" onclick={() => connect(current, j)}>
         {l.label} → {pages.find((q) => q.id === l.to)?.name}
       </button>
     {/each}
-    <button class="accent" onclick={() => connect(current)}><Icon name="add" size={16} />Add connection</button>
+    <button class="mt-1.5 block w-full bg-panel px-2 py-1.5 text-left text-sm wrap-anywhere whitespace-normal text-link hover:not-disabled:bg-line-soft" onclick={() => connect(current)}><Icon name="add" size={16} />Add connection</button>
   </details>
-  <div class="hint">{pages.length} pages · Drag background to pan</div>
-  <div class="zoom">
-    <button aria-label="Zoom out" onclick={() => scale(0.8)}>−</button><button onclick={fit}>
+  <div class="pointer-events-none absolute top-4.5 left-5.25 text-sm text-muted max-[950px]:hidden">{pages.length} pages · Drag background to pan</div>
+  <div class="absolute right-auto bottom-4 left-1/2 flex -translate-x-1/2 items-center justify-between rounded-[36px] border border-line-soft bg-panel p-1.25 whitespace-nowrap shadow-card max-[950px]:bottom-2">
+    <button class={buttonClass} aria-label="Zoom out" onclick={() => scale(0.8)}>−</button><button class={buttonClass} onclick={fit}>
       Fit · {Math.round(zoom * 100)}%
-    </button><button aria-label="Zoom in" onclick={() => scale(1.25)}>+</button><button
+    </button><button class={buttonClass} aria-label="Zoom in" onclick={() => scale(1.25)}>+</button><button class={buttonClass}
       onclick={() => {
         arrange();
         requestAnimationFrame(fit);
@@ -249,280 +251,3 @@
     </button>
   </div>
 </div>
-
-<style>
-  .board,
-  .pan {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-  }
-  .pan {
-    width: 100%;
-    height: 100%;
-    cursor: grab;
-    touch-action: none;
-    background: transparent;
-    border: 0;
-  }
-  .world {
-    position: absolute;
-    transform-origin: 0 0;
-  }
-  .node,
-  svg,
-  .edge {
-    position: absolute;
-  }
-  svg {
-    overflow: visible;
-    pointer-events: none;
-  }
-  .node,
-  .zoom {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 15px;
-    box-shadow: var(--shadow);
-  }
-  .node {
-    width: 258px;
-    height: 222px;
-    padding: 8px;
-  }
-  .active {
-    outline: 2px solid var(--focus);
-    outline-offset: 3px;
-  }
-  .row,
-  .zoom {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  button {
-    font-size: 13px;
-    padding: 6px 8px;
-    background: var(--surface);
-  }
-  .node button,
-  .zoom button {
-    border: 0;
-  }
-  .node .grip {
-    display: flex;
-    text-align: left;
-    gap: 10px;
-    align-items: center;
-    justify-content: start;
-    width: 195px;
-    cursor: grab;
-    touch-action: none;
-  }
-  .grip strong,
-  small {
-    display: block;
-    max-width: 145px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  small {
-    font-weight: 400;
-    color: var(--text-muted);
-    font-size: 11px;
-  }
-  .board {
-    background: radial-gradient(var(--border) 1px, transparent 1px) 0 0/20px 20px;
-  }
-  .thumb {
-    position: relative;
-    height: 120px;
-    overflow: hidden;
-    margin: 3px 0 6px;
-    border-radius: 8px;
-    background: white;
-  }
-  .miniature {
-    width: 1000px;
-    transform: scale(0.24);
-    transform-origin: 0 0;
-    pointer-events: none;
-  }
-  .thumb button {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    background: transparent;
-    border: none;
-  }
-  .thumb button:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: -3px;
-  }
-  .strand,
-  .hit {
-    fill: none;
-    stroke: var(--link);
-    stroke-width: 2;
-    opacity: 0.45;
-  }
-  .lit {
-    opacity: 1;
-  }
-  .hit {
-    pointer-events: stroke;
-    stroke: transparent;
-    stroke-width: 20;
-    vector-effect: non-scaling-stroke;
-    cursor: pointer;
-  }
-  .hit:hover {
-    stroke: var(--link);
-    opacity: 0.15;
-  }
-  .world .edge {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    min-height: 32px;
-    max-width: 100px;
-    z-index: 1;
-  }
-  .world .edge:is(:hover, :focus-visible) {
-    outline: 2px solid var(--focus);
-  }
-  .connections {
-    position: absolute;
-    left: 16px;
-    bottom: 19px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 12px;
-    border-radius: 16px;
-    max-width: min(260px, 85%);
-    max-height: 45%;
-    overflow: auto;
-  }
-  .connections summary {
-    cursor: pointer;
-    font-size: 14px;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .connections button {
-    display: block;
-    width: 100%;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    margin-top: 6px;
-  }
-  .node .port {
-    position: absolute;
-    top: 100px;
-    right: -11px;
-    background: var(--accent);
-    color: var(--accent-on);
-    padding: 0;
-    width: 24px;
-    min-height: 24px;
-    height: 24px;
-    border-radius: 50%;
-    cursor: crosshair;
-    touch-action: none;
-  }
-  .accent,
-  .edge {
-    color: var(--link);
-  }
-  .edge {
-    transform: translate(-50%, -50%);
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    max-width: 138px;
-    min-height: 28px;
-    white-space: nowrap;
-    font-size: 11px;
-    padding: 4px 8px;
-  }
-  .edge span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .zoom {
-    position: absolute;
-    right: 16px;
-    bottom: 19px;
-    padding: 5px;
-  }
-  @media (max-width: 950px) {
-    .zoom,
-    .connections {
-      bottom: 144px;
-    }
-  }
-  .hint {
-    position: absolute;
-    top: 18px;
-    left: 21px;
-    font-size: 13px;
-    color: var(--text-muted);
-    pointer-events: none;
-  }
-  .zoom {
-    bottom: 16px;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    box-shadow: var(--shadow);
-  }
-  .node {
-    box-shadow: var(--shadow);
-    border-radius: 18px;
-  }
-  .active {
-    outline-offset: -1px;
-  }
-  .active .grip {
-    color: var(--link);
-  }
-  @media (min-width: 951px) {
-    .board {
-      inset: 56px 282px 0 0;
-    }
-    .connections {
-      display: none;
-    }
-  }
-  @media (max-width: 950px) {
-    .board {
-      top: 54px;
-    }
-    .hint {
-      display: none;
-    }
-    .connections {
-      bottom: 66px;
-    }
-    .zoom {
-      bottom: 8px;
-    }
-  }
-  .board .node {
-    border-radius: 17px;
-    box-shadow: var(--shadow);
-  }
-  .board .zoom {
-    border-radius: 36px;
-    background: var(--surface);
-    border: 1px solid var(--border-soft);
-  }
-  .board .port {
-    background: var(--accent);
-    color: var(--accent-on);
-  }
-</style>

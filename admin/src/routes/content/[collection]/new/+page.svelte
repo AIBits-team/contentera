@@ -17,10 +17,10 @@
   <title>New {label} item · Contentera admin</title>
 </svelte:head>
 
-<nav class="crumbs" aria-label="Breadcrumb">
-  <a class="back" href="/content/{name}"><Icon name="chevron-left" size={16} />{label}</a>
+<nav class="mb-2 flex flex-wrap items-center justify-between gap-3 text-sm text-muted" aria-label="Breadcrumb">
+  <a class="back first:font-semibold" href="/content/{name}"><Icon name="chevron-left" size={16} />{label}</a>
 </nav>
-<h1>New entry</h1>
+<h1 class="absolute size-px overflow-hidden [clip-path:inset(50%)]">New entry</h1>
 
 {#if collection}
   <ItemForm
@@ -34,21 +34,5 @@
 {:else if live.schema}
   <Alert tone="danger">There is no collection called <code>{name}</code>.</Alert>
 {:else}
-  <p class="muted" role="status">Loading…</p>
+  <p class="text-muted" role="status">Loading…</p>
 {/if}
-
-<style>
-  .crumbs a:first-child { font-weight:600 }
-  h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-  .crumbs {
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    gap:12px;
-    flex-wrap:wrap;
-
-    font-size: var(--text-sm);
-    margin-bottom: var(--space-2);
-    color: var(--text-muted);
-  }
-</style>

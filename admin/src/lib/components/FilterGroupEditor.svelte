@@ -59,20 +59,20 @@
   }
 </script>
 
-<div class="group" class:nested={depth > 0} role="group" aria-label={depth === 0 ? 'Filter conditions' : `Condition group, level ${depth + 1}`}>
-  <div class="head">
-    <label class="inline">
-      <span class="visually-hidden">Combine the conditions of this group with</span>
+<div class="grid gap-2 rounded-md border border-line bg-panel p-3 [&.nested]:bg-page" class:nested={depth > 0} role="group" aria-label={depth === 0 ? 'Filter conditions' : `Condition group, level ${depth + 1}`}>
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="inline-flex items-center gap-2">
+      <span class="sr-only">Combine the conditions of this group with</span>
       <select bind:value={node.combinator} data-testid="combinator">
         <option value="and">All of these (AND)</option>
         <option value="or">Any of these (OR)</option>
       </select>
     </label>
-    <label class="inline check" title="Match rows for which this group is NOT true">
+    <label class="inline-flex items-center gap-2" title="Match rows for which this group is NOT true">
       <input type="checkbox" bind:checked={node.negate} data-testid="negate" />
-      <span>NOT</span>
+      <span class="font-semibold">NOT</span>
     </label>
-    <span class="spacer"></span>
+    <span class="flex-1"></span>
     <button type="button" class="small" onclick={addCondition} data-testid="add-condition">Add condition</button>
     <button type="button" class="small" onclick={addGroup} disabled={depth >= MAX_UI_DEPTH} data-testid="add-group">Add group</button>
     {#if onremove}
@@ -81,10 +81,10 @@
   </div>
 
   {#if node.children.length === 0}
-    <p class="muted empty">No conditions: matches everything.</p>
+    <p class="m-0 text-sm text-muted">No conditions: matches everything.</p>
   {/if}
 
-  <ul>
+  <ul class="m-0 grid list-none gap-2 p-0">
     {#each node.children as child, i (child.key)}
       <li>
         {#if child.kind === 'group'}
@@ -101,8 +101,8 @@
           {@const c = child}
           {@const type = typeOf(c.field)}
           {@const meta = OPERATOR_META[c.op]}
-          <div class="row" data-testid="condition">
-            <select
+          <div class="grid grid-cols-[minmax(7rem,1fr)_minmax(8rem,1fr)_minmax(10rem,2fr)_auto] items-start gap-2 max-[704px]:grid-cols-[1fr_1fr]" data-testid="condition">
+            <select class="min-w-0"
               aria-label="Field of condition {i + 1}"
               bind:value={c.field}
               onchange={() => fieldChanged(c)}
@@ -114,17 +114,17 @@
               {/each}
             </select>
 
-            <select aria-label="Operator of condition {i + 1}" bind:value={c.op} onchange={() => opChanged(c)}>
+            <select class="min-w-0" aria-label="Operator of condition {i + 1}" bind:value={c.op} onchange={() => opChanged(c)}>
               {#each type ? operatorsFor(type) : [c.op] as op (op)}
                 <option value={op}>{OPERATOR_META[op].label}</option>
               {/each}
             </select>
 
-            <div class="values">
+            <div class="flex min-w-0 gap-2 max-[704px]:col-span-full [&_input]:w-full [&_input]:flex-1 [&_select]:w-full [&_select]:flex-1">
               {#if meta.arity === 0}
-                <span class="muted">no value needed</span>
+                <span class="py-2 text-sm text-muted">no value needed</span>
               {:else if type === 'boolean' && meta.arity === 1}
-                <select aria-label="Value of condition {i + 1}" bind:value={c.value}>
+                <select class="min-w-0" aria-label="Value of condition {i + 1}" bind:value={c.value}>
                   <option value="true">true</option>
                   <option value="false">false</option>
                 </select>
@@ -179,77 +179,3 @@
     </datalist>
   {/if}
 </div>
-
-<style>
-  .group {
-    display: grid;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    background: var(--surface);
-  }
-  .group.nested {
-    background: var(--surface-2);
-  }
-  .head {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .spacer {
-    flex: 1;
-  }
-  .inline {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .check span {
-    font-weight: 600;
-  }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: var(--space-2);
-  }
-  .empty {
-    margin: 0;
-    font-size: var(--text-sm);
-  }
-  .row {
-    display: grid;
-    grid-template-columns: minmax(7rem, 1fr) minmax(8rem, 1fr) minmax(10rem, 2fr) auto;
-    gap: var(--space-2);
-    align-items: start;
-  }
-  .values {
-    display: flex;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-  .values :global(input),
-  .values :global(select) {
-    flex: 1;
-    width: 100%;
-  }
-  .values .muted {
-    padding: var(--space-2) 0;
-    font-size: var(--text-sm);
-  }
-  .row select,
-  .row input {
-    min-width: 0;
-  }
-  @media (max-width: 44rem) {
-    .row {
-      grid-template-columns: 1fr 1fr;
-    }
-    .values {
-      grid-column: 1 / -1;
-    }
-  }
-</style>

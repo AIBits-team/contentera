@@ -200,28 +200,34 @@
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  const entryClass =
+    'flex h-auto min-h-14.5 w-full items-center gap-3.5 rounded-none border-x-0 border-t-0 border-b border-b-line-soft bg-transparent px-3 py-2.5 text-left whitespace-normal text-fg hover:bg-row aria-pressed:rounded-md aria-pressed:border-transparent aria-pressed:bg-selected max-[700px]:flex-wrap max-[700px]:gap-x-2.5 max-[700px]:gap-y-1.5';
+  const timeClass =
+    'flex-none font-mono text-sm leading-[normal] font-normal text-muted normal-nums [.entry[aria-pressed=true]_&]:text-fg-2';
+  const noteClass = 'text-sm font-normal text-muted [.entry[aria-pressed=true]_&]:text-fg-2';
 </script>
 
 <svelte:head><title>Logs · Contentera</title></svelte:head>
 <AdminOnly>
   <PageHeader title="Logs">
     {#snippet actions()}
-      <Button aria-pressed={live} onclick={() => (live = !live)}><i class="live" class:on={live}></i>{live ? 'Live' : 'Paused'}</Button>
+      <Button aria-pressed={live} onclick={() => (live = !live)}><i class="live mr-2 inline-block size-2 rounded-full bg-chart-quiet [&.on]:bg-ok" class:on={live}></i>{live ? 'Live' : 'Paused'}</Button>
       <Button disabled={!(kind === 'activity' ? changes : lines)?.length} onclick={download}>Download</Button>
     {/snippet}
   </PageHeader>
-  <div class="stack">
-    <div class="filters">
+  <div class="grid gap-5 tabular-nums">
+    <div class="flex min-w-0 flex-wrap items-center gap-3">
       <Segmented label="Kind of log" options={[{ id: 'service', label: 'Service logs' }, { id: 'activity', label: 'Who did what' }]} value={kind} onpick={pick} />
       <Segmented label="Period" options={RANGES} value={range} onpick={(r) => (range = r)} />
       {#if kind === 'service'}
-        <input type="search" aria-label="Search the log" placeholder="Search messages, addresses, codes" bind:value={text} />
-        <select aria-label="Service" bind:value={service}>
+        <input class="flex-[1_1_14rem]" type="search" aria-label="Search the log" placeholder="Search messages, addresses, codes" bind:value={text} />
+        <select class="min-h-11 rounded-pill" aria-label="Service" bind:value={service}>
           <option value="">All services</option>
           {#each SERVICES as s (s)}<option value={s}>{roleName(s)}</option>{/each}
         </select>
       {:else}
-        <select aria-label="Who" bind:value={who}>
+        <select class="min-h-11 rounded-pill" aria-label="Who" bind:value={who}>
           <option value="">Everyone</option>
           {#each Object.entries(KINDS) as [k, name] (k)}<option value={k}>{name}</option>{/each}
         </select>
@@ -231,85 +237,85 @@
     {#if kind === 'service' && !stored}<Alert tone="warn">Monitoring is turned off on this server, so new lines are not stored.</Alert>{/if}
 
     {#if kind === 'service'}
-      <section class="panel">
-        <div class="head">
-          <h2>{total.toLocaleString('en')} {total === 1 ? 'line' : 'lines'}</h2>
-          <div class="levels" role="group" aria-label="Levels">
+      <section class="min-w-0 rounded-lg bg-panel p-6 shadow-card max-[700px]:p-4.5">
+        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+          <h2 class="m-0 text-lg wrap-anywhere">{total.toLocaleString('en')} {total === 1 ? 'line' : 'lines'}</h2>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Levels">
             {#each LEVELS as l (l.id)}
-              <button type="button" aria-pressed={levels.includes(l.id)} onclick={() => toggle(l.id)}>
-                <i style:background="var(--chart-{l.id})"></i>{l.label}
+              <button class="inline-flex min-h-9 items-center gap-2 rounded-pill border border-line-soft bg-transparent px-3.5 py-0 text-sm text-muted aria-pressed:bg-page aria-pressed:text-fg" type="button" aria-pressed={levels.includes(l.id)} onclick={() => toggle(l.id)}>
+                <i class="size-2.5 rounded-[3px] [.levels_button[aria-pressed=false]_&]:opacity-35" style:background="var(--chart-{l.id})"></i>{l.label}
                 {#if levels.includes(l.id)}<b>{counts[l.id].toLocaleString('en')}</b>{/if}
               </button>
             {/each}
           </div>
         </div>
         {#if volume}
-          <div class="bars" role="img" aria-label="Lines over time: {counts.error} errors, {counts.warn} warnings, {counts.info} info">
+          <div class="flex h-23 items-end gap-0.5 border-b border-line" role="img" aria-label="Lines over time: {counts.error} errors, {counts.warn} warnings, {counts.info} info">
             {#each volume.bars as b, i (i)}
-              <div class="bar" title="{label(i)}: {b.error} errors, {b.warn} warnings, {b.info} info">
+              <div class="flex h-full flex-1 flex-col items-center justify-end gap-px" title="{label(i)}: {b.error} errors, {b.warn} warnings, {b.info} info">
                 {#each LEVELS as l (l.id)}
-                  {#if b[l.id]}<span style:height="{Math.max(3, (b[l.id] / highest) * 100)}%" style:background="var(--chart-{l.id})"></span>{/if}
+                  {#if b[l.id]}<span class="w-full max-w-6 flex-none first:rounded-tl-[3px] first:rounded-tr-[3px] first:rounded-br-none first:rounded-bl-none" style:height="{Math.max(3, (b[l.id] / highest) * 100)}%" style:background="var(--chart-{l.id})"></span>{/if}
                 {/each}
               </div>
             {/each}
           </div>
-          <div class="times" aria-hidden="true">{#each [0, 12, 24, 36, 48] as i (i)}<span>{label(i)}</span>{/each}</div>
+          <div class="mt-2 flex justify-between text-xs text-muted" aria-hidden="true">{#each [0, 12, 24, 36, 48] as i (i)}<span class="max-[700px]:even:hidden">{label(i)}</span>{/each}</div>
         {/if}
       </section>
       {#if trace}
-        <div class="trace"><span>Only the request <code>{trace}</code></span><Button size="sm" onclick={() => (trace = '')}>Show all lines</Button></div>
+        <div class="flex min-w-0 flex-wrap items-center gap-3 wrap-anywhere"><span>Only the request <code>{trace}</code></span><Button size="sm" onclick={() => (trace = '')}>Show all lines</Button></div>
       {/if}
     {/if}
 
-    <div class="split" class:open={line || done}>
-      <section class="panel list" aria-busy={loading} data-testid="log-list">
+    <div class="grid min-w-0 grid-cols-1 items-start gap-5 [&.open]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] max-lg:[&.open]:grid-cols-1" class:open={line || done}>
+      <section class="rounded-lg bg-panel p-3 shadow-card max-[700px]:p-2" aria-busy={loading} data-testid="log-list">
         {#if kind === 'service'}
           {#each lines ?? [] as l (l.id)}
-            <button type="button" class="entry" aria-pressed={l.id === openId} onclick={() => (openId = l.id === openId ? null : l.id)}>
-              <time datetime={l.at}>{time(l.at)}</time>
-              <span class="level"><Badge tone={TONES[l.level]}>{LEVELS.find((x) => x.id === l.level)?.label}</Badge></span>
-              <span class="what"><b>{headline(l)}</b><small>{roleName(l.service)} · {l.node_id}</small></span>
+            <button type="button" class={['entry', entryClass]} aria-pressed={l.id === openId} onclick={() => (openId = l.id === openId ? null : l.id)}>
+              <time class={timeClass} datetime={l.at}>{time(l.at)}</time>
+              <span class="flex-[0_0_5.25rem]"><Badge tone={TONES[l.level]}>{LEVELS.find((x) => x.id === l.level)?.label}</Badge></span>
+              <span class="min-w-0 flex-1 max-[700px]:basis-full"><b class="block font-medium wrap-anywhere">{headline(l)}</b><small class={noteClass}>{roleName(l.service)} · {l.node_id}</small></span>
             </button>
           {/each}
         {:else}
           {#each changes ?? [] as a (a.id)}
-            <button type="button" class="entry" aria-pressed={a.id === openId} onclick={() => (openId = a.id === openId ? null : a.id)}>
-              <time datetime={a.at}>{time(a.at)}</time>
-              <span class="level"><Badge tone={a.actor.kind === 'agent' ? 'info' : 'neutral'}>{KINDS[a.actor.kind] ?? a.actor.kind}</Badge></span>
-              <span class="what"><b>{activityText(a)}</b><small>{a.action}</small></span>
+            <button type="button" class={['entry', entryClass]} aria-pressed={a.id === openId} onclick={() => (openId = a.id === openId ? null : a.id)}>
+              <time class={timeClass} datetime={a.at}>{time(a.at)}</time>
+              <span class="flex-[0_0_5.25rem]"><Badge tone={a.actor.kind === 'agent' ? 'info' : 'neutral'}>{KINDS[a.actor.kind] ?? a.actor.kind}</Badge></span>
+              <span class="min-w-0 flex-1 max-[700px]:basis-full"><b class="block font-medium wrap-anywhere">{activityText(a)}</b><small class={noteClass}>{a.action}</small></span>
             </button>
           {/each}
         {/if}
         {#if (kind === 'service' ? lines : changes)?.length === 0}
-          <p class="muted nothing">Nothing matches. Try a longer period{kind === 'service' ? ', clear the search or turn a level back on' : ''}.</p>
+          <p class="m-0 px-0 py-7 text-center text-muted">Nothing matches. Try a longer period{kind === 'service' ? ', clear the search or turn a level back on' : ''}.</p>
         {:else if !(kind === 'service' ? lines : changes)}
           {#if !failed}<Spinner label="Loading the log" />{/if}
         {:else}
-          <div class="foot">
-            <small>Showing {(kind === 'service' ? lines : changes)?.length}{kind === 'service' && total ? ` of ${total.toLocaleString('en')}` : ''}{extra ? '. Live is paused while you read older lines' : ''}</small>
+          <div class="flex items-center justify-between gap-3 px-3 pt-3.5 pb-1.5">
+            <small class="text-sm font-normal text-muted">Showing {(kind === 'service' ? lines : changes)?.length}{kind === 'service' && total ? ` of ${total.toLocaleString('en')}` : ''}{extra ? '. Live is paused while you read older lines' : ''}</small>
             {#if more}<Button size="sm" busy={loading && !live} onclick={older}>Show older</Button>{/if}
           </div>
         {/if}
       </section>
 
       {#if line || done}
-        <aside class="panel detail" aria-label="Details" data-testid="log-detail">
-          <div class="head">
-            <h2>{line ? headline(line) : done ? activityText(done) : ''}</h2>
+        <aside class="sticky top-4 grid gap-4 rounded-lg bg-panel p-6 shadow-card max-lg:static max-lg:-order-1 max-[700px]:p-4.5" aria-label="Details" data-testid="log-detail">
+          <div class="flex min-w-0 flex-nowrap items-start justify-between gap-x-5 gap-y-2">
+            <h2 class="m-0 text-lg wrap-anywhere">{line ? headline(line) : done ? activityText(done) : ''}</h2>
             <Button size="sm" onclick={() => (openId = null)}>Close</Button>
           </div>
-          {#if line && explain(line)}<p class="muted">{explain(line)}</p>{/if}
-          <dl>{#each fields as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+          {#if line && explain(line)}<p class="m-0 min-w-0 text-muted">{explain(line)}</p>{/if}
+          <dl class="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4.5 gap-y-2 text-control">{#each fields as [k, v] (k)}<dt class="text-muted">{k}</dt><dd class="m-0 font-mono text-sm leading-[normal] font-normal wrap-anywhere normal-nums">{v}</dd>{/each}</dl>
           {#if parts.length}
-            <div>
-              <h3>Where the time went</h3>
+            <div class="min-w-0">
+              <h3 class="mx-0 mt-0 mb-2.5">Where the time went</h3>
               {#each parts as p (p.name)}
-                <div class="part"><span>{p.name}</span><strong>{show(p.ms, 'ms')}</strong></div>
-                <div class="track"><span style:margin-left="{Math.min(p.start, 98.5)}%" style:width="{Math.max(1.5, p.share)}%"></span></div>
+                <div class="mt-2 flex justify-between text-sm"><span>{p.name}</span><strong>{show(p.ms, 'ms')}</strong></div>
+                <div class="mt-0.75 h-2 overflow-hidden rounded-[4px] bg-page"><span class="block h-2 rounded-[4px] bg-chart-1" style:margin-left="{Math.min(p.start, 98.5)}%" style:width="{Math.max(1.5, p.share)}%"></span></div>
               {/each}
             </div>
           {/if}
-          <div class="actions">
+          <div class="actions flex min-w-0 flex-wrap gap-2.5">
             {#if line}
               <Button variant="primary" onclick={() => ask(line)}>Ask the assistant</Button>
               {#if line.trace_id && line.trace_id !== trace}<Button onclick={() => follow(line.trace_id ?? '')}>Show this request</Button>{/if}
@@ -322,55 +328,3 @@
     </div>
   </div>
 </AdminOnly>
-
-<style>
-  .stack { display:grid; gap:20px; font-variant-numeric:tabular-nums; }
-  .stack > * { min-width:0; }
-  .live { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; background:var(--chart-quiet); }
-  .live.on { background:var(--ok); }
-  .filters { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
-  .filters input { flex:1 1 14rem; min-height:44px; border-radius:var(--radius-pill); padding-inline:18px; }
-  .filters select { min-height:44px; border-radius:var(--radius-pill); }
-  .panel { background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow); padding:24px; }
-  .panel h2 { margin:0; font-size:var(--text-lg); overflow-wrap:anywhere; }
-  .head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 20px; margin-bottom:14px; }
-  .levels { display:flex; flex-wrap:wrap; gap:8px; }
-  .levels button { display:inline-flex; align-items:center; gap:8px; min-height:36px; border:1px solid var(--border-soft); border-radius:var(--radius-pill); background:transparent; color:var(--text-muted); font-size:var(--text-sm); padding:0 14px; }
-  .levels button[aria-pressed='true'] { background:var(--surface-2); color:var(--text); }
-  .levels i { width:10px; height:10px; border-radius:3px; }
-  .levels button[aria-pressed='false'] i { opacity:.35; }
-  .bars { display:flex; align-items:flex-end; gap:2px; height:92px; border-bottom:1px solid var(--border); }
-  .bar { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:1px; }
-  .bar span { width:100%; max-width:24px; flex:none; }
-  .bar span:first-child { border-radius:3px 3px 0 0; }
-  .times { display:flex; justify-content:space-between; margin-top:8px; font-size:.75rem; color:var(--text-muted); }
-  .trace { display:flex; flex-wrap:wrap; align-items:center; gap:12px; overflow-wrap:anywhere; }
-  .split { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; align-items:start; }
-  .split.open { grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); }
-  .list { padding:12px; }
-  .entry { width:100%; min-height:58px; height:auto; display:flex; align-items:center; gap:14px; padding:10px 12px; border:0; border-bottom:1px solid var(--border-soft); border-radius:0; background:transparent; color:var(--text); text-align:left; white-space:normal; }
-  .entry:hover { background:var(--surface-warm); }
-  .entry[aria-pressed='true'] { background:var(--selected); border-radius:12px; border-color:transparent; }
-  .entry time { flex:none; font:var(--text-sm) var(--font-mono); color:var(--text-muted); }
-  .entry[aria-pressed='true'] :is(time, small) { color:var(--text-2); }
-  .entry .level { flex:0 0 5.25rem; }
-  .what { flex:1; min-width:0; }
-  .what b { display:block; font-weight:500; overflow-wrap:anywhere; }
-  small { font-size:var(--text-sm); color:var(--text-muted); font-weight:400; }
-  .nothing { text-align:center; padding:28px 0; margin:0; }
-  .foot { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 12px 6px; }
-  .detail { display:grid; gap:16px; position:sticky; top:16px; }
-  .detail > * { min-width:0; }
-  .detail .head { margin:0; flex-wrap:nowrap; align-items:flex-start; }
-  .detail p { margin:0; }
-  .detail h3 { margin:0 0 10px; }
-  dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 18px; margin:0; font-size:.875rem; }
-  dt { color:var(--text-muted); }
-  dd { margin:0; font:var(--text-sm) var(--font-mono); overflow-wrap:anywhere; }
-  .part { display:flex; justify-content:space-between; font-size:var(--text-sm); margin-top:8px; }
-  .track { height:8px; margin-top:3px; border-radius:4px; background:var(--surface-2); overflow:hidden; }
-  .track span { display:block; height:8px; border-radius:4px; background:var(--chart-1); }
-  .actions { display:flex; flex-wrap:wrap; gap:10px; }
-  @media (max-width:1000px) { .split.open { grid-template-columns:minmax(0,1fr); } .detail { order:-1; position:static; } }
-  @media (max-width:700px) { .panel { padding:18px; } .list { padding:8px; } .entry { flex-wrap:wrap; gap:6px 10px; } .what { flex-basis:100%; } .times span:nth-child(even) { display:none; } }
-</style>

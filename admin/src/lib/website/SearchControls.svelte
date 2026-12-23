@@ -22,8 +22,8 @@
 </script>
 
 {#snippet picture(name: string, chosen: string | undefined, choose: () => void, remove: () => void)}
-  <div class="picture">
-    <span>{name}<small>{chosen ? 'Chosen from the library' : 'Automatic'}</small></span>
+  <div class="mt-4 flex items-center gap-2">
+    <span class="flex-1">{name}<small class="mt-1 block text-muted">{chosen ? 'Chosen from the library' : 'Automatic'}</small></span>
     <button aria-label={(chosen ? 'Change ' : 'Choose ') + name.toLowerCase()} onclick={choose}>
       {chosen ? 'Change' : 'Choose'}
     </button>
@@ -31,27 +31,27 @@
   </div>
 {/snippet}
 
-<div class="search">
-  <section aria-labelledby={id + '-page'}>
-    <h3 id={id + '-page'}>{page.name} page</h3>
-    <div class="result" role="group" aria-label="Search result preview">
-      {#if page.seo?.hidden}<p>Search engines are asked not to list this page.</p>{:else}
-        <small>{result.url ?? 'Your web address'}</small>
-        <strong>{result.title}</strong>
-        <p>{result.description}</p>
+<div class="mb-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-7">
+  <section class="min-w-0" aria-labelledby={id + '-page'}>
+    <h3 class="mx-0 mt-0 mb-3" id={id + '-page'}>{page.name} page</h3>
+    <div class="rounded-lg bg-page px-4 py-3.5 wrap-anywhere" role="group" aria-label="Search result preview">
+      {#if page.seo?.hidden}<p class="m-0!">Search engines are asked not to list this page.</p>{:else}
+        <small class="mt-1 block text-muted">{result.url ?? 'Your web address'}</small>
+        <strong class="my-0.5 block text-link">{result.title}</strong>
+        <p class="m-0!">{result.description}</p>
       {/if}
     </div>
-    <label>
-      Search title<input
+    <label class="mt-3.5 block">
+      Search title<input class="mt-1.5 box-border block w-full"
         maxlength="120"
         placeholder={automatic.title}
         value={page.seo?.title ?? ''}
         onchange={(e) => own({ title: e.currentTarget.value })}
       />
     </label>
-    <small>{result.title.length} characters. Up to 60 usually fits in search results.</small>
-    <label>
-      Description<textarea
+    <small class="mt-1 block text-muted">{result.title.length} characters. Up to 60 usually fits in search results.</small>
+    <label class="mt-3.5 block">
+      Description<textarea class="mt-1.5 box-border block w-full"
         rows="3"
         maxlength="320"
         placeholder={automatic.description}
@@ -59,41 +59,41 @@
         onchange={(e) => own({ description: e.currentTarget.value })}
       ></textarea>
     </label>
-    <small>{result.description.length} characters. Up to 160 usually fits in search results.</small>
+    <small class="mt-1 block text-muted">{result.description.length} characters. Up to 160 usually fits in search results.</small>
     {@render picture(
       'Page sharing image',
       page.seo?.image,
       () => image('pageShare'),
       () => own({ image: undefined })
     )}
-    <label class="check">
-      <input
+    <label class="mt-3.5 flex items-center gap-2">
+      <input class="m-0 w-auto"
         type="checkbox"
         checked={!!page.seo?.hidden}
         onchange={(e) => own({ hidden: e.currentTarget.checked || undefined })}
       />Hide this page from search engines
     </label>
   </section>
-  <section aria-labelledby={id + '-site'}>
-    <h3 id={id + '-site'}>Whole website</h3>
-    <label>
-      Website name<input
+  <section class="min-w-0" aria-labelledby={id + '-site'}>
+    <h3 class="mx-0 mt-0 mb-3" id={id + '-site'}>Whole website</h3>
+    <label class="mt-3.5 block">
+      Website name<input class="mt-1.5 box-border block w-full"
         maxlength="64"
         value={site.seo?.name ?? ''}
         onchange={(e) => all({ name: e.currentTarget.value })}
       />
     </label>
-    <label>
-      Web address<input
+    <label class="mt-3.5 block">
+      Web address<input class="mt-1.5 box-border block w-full"
         type="url"
         placeholder="https://example.com"
         value={site.seo?.url ?? ''}
         onchange={(e) => all({ url: e.currentTarget.value })}
       />
     </label>
-    <small>Turns on the sitemap, canonical links and images in social posts.</small>
-    <label>
-      Language<select
+    <small class="mt-1 block text-muted">Turns on the sitemap, canonical links and images in social posts.</small>
+    <label class="mt-3.5 block">
+      Language<select class="mt-1.5 box-border block w-full"
         value={site.seo?.lang ?? 'en'}
         onchange={(e) => all({ lang: e.currentTarget.value })}
       >
@@ -114,67 +114,3 @@
     )}
   </section>
 </div>
-
-<style>
-  .search {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-    gap: 28px;
-    margin-bottom: 20px;
-  }
-  section {
-    min-width: 0;
-  }
-  h3 {
-    margin: 0 0 12px;
-  }
-  label,
-  small {
-    display: block;
-  }
-  label {
-    margin-top: 14px;
-  }
-  small {
-    margin-top: 4px;
-    color: var(--text-muted);
-  }
-  .result {
-    padding: 14px 16px;
-    background: var(--bg);
-    border-radius: var(--radius-card);
-    overflow-wrap: anywhere;
-  }
-  .result strong {
-    display: block;
-    margin: 2px 0;
-    color: var(--link);
-  }
-  .result p {
-    margin: 0;
-  }
-  .picture {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 16px;
-  }
-  .picture span {
-    flex: 1;
-  }
-  label:not(.check) :is(input, select, textarea) {
-    display: block;
-    box-sizing: border-box;
-    width: 100%;
-    margin-top: 6px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .check input {
-    width: auto;
-    margin: 0;
-  }
-</style>

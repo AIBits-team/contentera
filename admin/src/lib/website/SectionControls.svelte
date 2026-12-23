@@ -39,17 +39,17 @@
 </script>
 
 <strong>Section</strong>
-<small>The full-width area behind the selected column.</small>
-<div class="swatches" role="group" aria-label="Section background">
+<small class="my-2 block">The full-width area behind the selected column.</small>
+<div class="my-2.5 grid grid-cols-3 gap-1.5" role="group" aria-label="Section background">
   {#each tones as tone (tone)}
     {@const look = palette(theme, { tone, color: grid.band?.color ?? theme.accent })}
-    <button aria-pressed={!style.image && style.tone === tone} onclick={() => paint(tone)}>
-      <span aria-hidden="true" style:background={look.bg} style:color={look.text}>Aa</span>{names[tone]}
+    <button class="grid justify-items-center gap-1 rounded-md px-0.5 py-1.25 text-xs aria-pressed:outline-2 aria-pressed:outline-accent" aria-pressed={!style.image && style.tone === tone} onclick={() => paint(tone)}>
+      <span class="grid h-8 w-full place-items-center rounded-sm border border-line font-semibold" aria-hidden="true" style:background={look.bg} style:color={look.text}>Aa</span>{names[tone]}
     </button>
   {/each}
 </div>
 {#if style.tone === 'custom' && !style.image}
-  <label>
+  <label class="mx-0 my-2 block">
     Section color<input
       type="color"
       value={style.color ?? theme.accent}
@@ -58,14 +58,14 @@
   </label>
 {/if}
 {#if !style.image}
-  <label class="check">
-    <input
+  <label class="mx-0 my-2 flex items-center gap-2">
+    <input class="m-0 w-auto"
       type="checkbox"
       checked={!!style.to}
       onchange={(e) => patch({ to: e.currentTarget.checked ? theme.ink : undefined })}
     />Gradient
   </label>
-  {#if style.to}<label>
+  {#if style.to}<label class="mx-0 my-2 block">
       Gradient end<input
         type="color"
         value={style.to}
@@ -76,7 +76,7 @@
 <button onclick={image}>{style.image ? 'Change background image' : 'Choose background image'}</button>
 {#if style.image}
   <button onclick={() => patch({ image: undefined, shade: undefined })}>Remove background image</button>
-  <label>
+  <label class="mx-0 my-2 block">
     Image shade · {style.shade ?? 55}%<input
       type="range"
       min="55"
@@ -86,7 +86,7 @@
     />
   </label>
 {/if}
-<label>
+<label class="mx-0 my-2 block">
   Section spacing<select
     value={style.space}
     onchange={(e) => patch({ space: e.currentTarget.value as Band['space'] })}
@@ -94,61 +94,18 @@
     {#each spaces as space (space)}<option value={space}>{gaps[space]}</option>{/each}
   </select>
 </label>
-<label class="check">
-  <input
+<label class="mx-0 my-2 flex items-center gap-2">
+  <input class="m-0 w-auto"
     type="checkbox"
     checked={!!style.full}
     onchange={(e) => patch({ full: e.currentTarget.checked || undefined })}
   />Content touches both page edges
 </label>
-<label class="check">
-  <input
+<label class="mx-0 my-2 flex items-center gap-2">
+  <input class="m-0 w-auto"
     type="checkbox"
     checked={!!style.tall}
     onchange={(e) => patch({ tall: e.currentTarget.checked || undefined })}
   />Fill the screen height
 </label>
 {#if grid.band}<button onclick={() => save()}>Reset section style</button>{/if}
-
-<style>
-  .swatches {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-    margin: 10px 0;
-  }
-  .swatches button {
-    display: grid;
-    gap: 4px;
-    justify-items: center;
-    padding: 5px 2px;
-    font-size: 12px;
-    border-radius: var(--radius-2);
-  }
-  .swatches button[aria-pressed='true'] {
-    outline: 2px solid var(--accent);
-  }
-  .swatches span {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-1);
-    font-weight: 600;
-  }
-  small,
-  label {
-    display: block;
-    margin: 8px 0;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .check input {
-    width: auto;
-    margin: 0;
-  }
-</style>

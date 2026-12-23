@@ -124,21 +124,21 @@
   );
 </script>
 
-<select aria-label="Widget category" bind:value={category}>
+<select class="mx-0 my-1.5 w-full" aria-label="Widget category" bind:value={category}>
   {#each ['All', 'Favorites', ...Object.keys(groups)] as name (name)}<option>{name}</option>{/each}
 </select>
-<div class="actions">
-  <button onclick={() => open('AI')}><Icon name="spark" size={16} />AI</button><button onclick={() => open('JSON')}>JSON</button><button
+<div class="actions flex gap-1">
+  <button class="flex-1 px-0.75 py-1.5 text-xs" onclick={() => open('AI')}><Icon name="spark" size={16} />AI</button><button class="flex-1 px-0.75 py-1.5 text-xs" onclick={() => open('JSON')}>JSON</button><button class="flex-1 px-0.75 py-1.5 text-xs"
     onclick={() => open('Starters')}
   >
     Starters
   </button>
 </div>
-<div class="library">
+<div class="my-2.5 grid max-h-[42vh] grid-cols-2 gap-1.5 overflow-auto">
   {#each visible as kind (kind)}
-    <div class="tile">
+    <div class="relative">
       <button
-        class="add"
+        class="add size-full cursor-grab px-0.75 py-2.5 text-xs whitespace-normal"
         draggable="true"
         ondragstart={(e) => beginDrag(e, kind)}
         onclick={() => insert(kind)}
@@ -146,7 +146,7 @@
         <Thumbnail {kind} />{kind}
       </button>
       <button
-        class="star"
+        class="absolute top-px right-px border-0 bg-transparent px-0.75 py-0 text-control hover:not-disabled:bg-line-soft aria-pressed:text-link aria-pressed:[&_svg]:fill-current"
         aria-label={'Favorite ' + kind}
         aria-pressed={favorites.includes(kind)}
         onclick={() => star(kind)}
@@ -176,13 +176,13 @@
         <p>{preset.kinds.join(' · ')}</p>{/each}
     {:else}
       {#if dialog === 'AI'}<label>
-          Describe the widget<textarea
+          Describe the widget<textarea class="mx-0 my-1.5 w-full"
             bind:value={prompt}
             oninput={() => (candidate = null)}
             placeholder="A pricing table with three plans"></textarea>
         </label>{/if}
       {#if dialog === 'JSON' || candidate}<label>
-          Widget JSON<textarea
+          Widget JSON<textarea class="mx-0 my-1.5 w-full"
             rows="9"
             bind:value={code}
             oninput={() => {
@@ -195,7 +195,7 @@
         {busy ? 'Working…' : dialog === 'AI' ? 'Generate preview' : 'Preview widget'}
       </button>
       {#if candidate}
-        <div class="preview" style:background={candidate.color}>
+        <div class="preview my-4 p-5 text-[#183c33] [--brand:#194b40] [--display:Georgia] [--onbrand:white] [--round:12px] [--space:16px]" style:background={candidate.color}>
           {#if legacy.includes(candidate.kind)}<strong>{candidate.heading}</strong>
             <p>{candidate.text}</p>{:else}<Widget block={candidate} {page} phone={false} />{/if}
         </div>
@@ -212,64 +212,3 @@
     {/if}
   </Dialog>
 {/if}
-
-<style>
-  select,
-  textarea {
-    width: 100%;
-    margin: 6px 0;
-  }
-  .library {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    max-height: 42vh;
-    overflow: auto;
-    margin: 10px 0;
-  }
-  .tile {
-    position: relative;
-  }
-  .add {
-    width: 100%;
-    font-size: 12px;
-    padding: 10px 3px;
-    height: 100%;
-    cursor: grab;
-    white-space: normal;
-  }
-  .star {
-    position: absolute;
-    right: 1px;
-    top: 1px;
-    font-size: 14px;
-    padding: 0 3px;
-    background: transparent;
-    border: none;
-  }
-  .star[aria-pressed='true'] {
-    color: var(--link);
-  }
-  .star[aria-pressed='true'] :global(svg) {
-    fill: currentColor;
-  }
-  .actions {
-    display: flex;
-    gap: 4px;
-  }
-  .actions button {
-    flex: 1;
-    font-size: 12px;
-    padding: 6px 3px;
-  }
-  .preview {
-    --brand: #194b40;
-    --onbrand: white;
-    --round: 12px;
-    --space: 16px;
-    --display: Georgia;
-    color: #183c33;
-    padding: 20px;
-    margin: 16px 0;
-  }
-</style>

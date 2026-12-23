@@ -110,33 +110,36 @@
     if (unpublishAt !== local(liveItem?.unpublish_at)) dates.unpublish_at = unpublishAt ? localInputToIso(unpublishAt) : null;
     return mutate(() => api.scheduleItem(collection.name, item.id, dates), 'Schedule saved.');
   }
+
+  const labelClass =
+    'cursor-pointer rounded-md border border-line px-4 py-2.5 has-[:checked]:border-accent has-[:checked]:bg-selected';
 </script>
 
 {#snippet scheduleForm()}
-          <form onsubmit={(e) => { e.preventDefault(); if (draft) reviewSchedule = true; else void schedule(); }}>
-            <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
-            <label>Publish at <input type="datetime-local" step="1" bind:value={publishAt} disabled={locked || (liveItem?.status === 'published' && !draft && !publishAt)} /></label>
-            <label>Unpublish at <input type="datetime-local" step="1" bind:value={unpublishAt} disabled={locked} /></label>
+          <form class="grid min-w-0 justify-items-start gap-2 pt-3" onsubmit={(e) => { e.preventDefault(); if (draft) reviewSchedule = true; else void schedule(); }}>
+            <p class="m-0">Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+            <label class="w-full max-w-full min-w-0">Publish at <input class="mt-1 w-full max-w-full" type="datetime-local" step="1" bind:value={publishAt} disabled={locked || (liveItem?.status === 'published' && !draft && !publishAt)} /></label>
+            <label class="w-full max-w-full min-w-0">Unpublish at <input class="mt-1 w-full max-w-full" type="datetime-local" step="1" bind:value={unpublishAt} disabled={locked} /></label>
             <button disabled={locked || (publishAt === local(liveItem?.publish_at) && unpublishAt === local(liveItem?.unpublish_at))}>{draft ? 'Review schedule' : 'Save schedule'}</button>
           </form>
 {/snippet}
 
 {#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if conflict || (!busy && !editable)}
-  {#if conflict}<p role="alert">The draft changed in another session. Reload the item to review the current version before continuing.</p>{/if}
+  {#if conflict}<p class="m-0" role="alert">The draft changed in another session. Reload the item to review the current version before continuing.</p>{/if}
   <button type="button" disabled={busy} onclick={() => refresh()}>Reload item</button>
 {/if}
 {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 {#if liveItem && editable}
   {#if draft}
-    <div class="line shortcut">
+    <div class="mb-3.5 flex flex-wrap items-center justify-end gap-2">
       <Badge tone="warn">{t('Pending changes')}</Badge>
-      <button type="button" onclick={() => { reviewPanel?.focus({preventScroll:true}); reviewPanel?.scrollIntoView({block:"start"}) }}>Compare versions ↓</button>
+      <button class="font-semibold text-link" type="button" onclick={() => { reviewPanel?.focus({preventScroll:true}); reviewPanel?.scrollIntoView({block:"start"}) }}>Compare versions ↓</button>
     </div>
   {/if}
-  <div class="workspace" class:comparing={!!draft}>
+  <div class="workspace grid grid-cols-[minmax(0,1fr)_minmax(270px,30%)] items-start gap-6 has-[.writing]:grid-cols-1 max-[1152px]:grid-cols-1 [&.comparing]:grid-cols-1" class:comparing={!!draft}>
   {#key generation}
-    <fieldset disabled={busy || conflict}>
+    <fieldset class="m-0 min-w-0 border-0 p-0" disabled={busy || conflict}>
       <ItemForm {collection} locked={busy || conflict} item={editable} expectedVersion={typed ? draft?.version ?? 0 : undefined}
         onsaved={() => { notice = 'Changes saved.'; void refresh(); }}
         onediting={(value) => { editing = value; }}
@@ -144,35 +147,35 @@
         oncancel={onback} ondeleted={onback} />
     </fieldset>
   {/key}
-  <aside>
-  <section class="card" aria-label="Publishing" tabindex="-1" bind:this={reviewPanel}>
-    <h2>{draft ? 'Compare versions' : 'Publishing'}</h2>
-    {#if typeof liveItem.status === 'string'}<p class="status">Status <strong class="tag">{liveItem.status}</strong></p>{/if}
-    {#if editing}<p class="muted">Save your edits before publishing.</p>
-    {:else if liveItem.status === 'draft'}<p class="muted">This draft hasn’t been published yet.</p>{/if}
+  <aside class="grid min-w-0 gap-4 pt-2.5 wrap-anywhere [.workspace:has(.writing)_&]:-mt-2">
+  <section class="card grid grid-cols-1 justify-items-stretch gap-4 p-6 focus:[scroll-margin-block:90px] focus:outline-2 focus:outline-link [&>button]:w-full [.comparing_&]:flex [.comparing_&]:flex-wrap [.comparing_&]:items-center [.comparing_&]:[&>button]:w-auto [.comparing_&]:[&>button]:text-sm [.workspace:has(.writing)_&]:flex [.workspace:has(.writing)_&]:flex-wrap [.workspace:has(.writing)_&]:items-center [.workspace:has(.writing)_&]:[&>button]:w-auto" aria-label="Publishing" tabindex="-1" bind:this={reviewPanel}>
+    <h2 class="m-0 text-card">{draft ? 'Compare versions' : 'Publishing'}</h2>
+    {#if typeof liveItem.status === 'string'}<p class="status m-0 flex items-center justify-between [.comparing_&]:ml-auto [.comparing_&]:gap-2 [.workspace:has(.writing)_&]:gap-2">Status <strong class="tag rounded-[24px] border-0 bg-selected px-2.5 py-1.25 text-xs font-label text-link capitalize before:mr-1.5 before:text-[10px] before:content-['●']">{liveItem.status}</strong></p>{/if}
+    {#if editing}<p class="m-0 text-sm text-muted">Save your edits before publishing.</p>
+    {:else if liveItem.status === 'draft'}<p class="m-0 text-sm text-muted">This draft hasn’t been published yet.</p>{/if}
     {#if draft}
-      <div class="review">
-        <div class="line" role="status">
+      <div class="grid w-full min-w-0 gap-3 wrap-anywhere">
+        <div class="flex flex-wrap items-center gap-2" role="status">
           <Badge tone="warn">Saved draft</Badge>
           <strong>{t('Version')} {draft.version}</strong>
-          {#if draft.updated_at}<span class="muted">{t('Saved')} {formatTimestamp(draft.updated_at)}</span>{/if}
+          {#if draft.updated_at}<span class="text-sm text-muted">{t('Saved')} {formatTimestamp(draft.updated_at)}</span>{/if}
         </div>
-        {#if draft.updated_by}<details><summary>Revision details</summary><p class="muted">{t('Last edited by')} {draft.updated_by}</p></details>{/if}
-        <p>{canPublish ? 'Readers still see the published version.' : t('A publisher can review and publish these changes.')}
+        {#if draft.updated_by}<details class="min-w-0 text-sm"><summary class="cursor-pointer font-semibold">Revision details</summary><p class="m-0 text-sm text-muted">{t('Last edited by')} {draft.updated_by}</p></details>{/if}
+        <p class="m-0">{canPublish ? 'Readers still see the published version.' : t('A publisher can review and publish these changes.')}
           {t('Only fields you can read are shown.')}</p>
-        <div class="versions">
+        <div class="my-2 min-w-0">
           <VersionDiff published={liveItem} pending={editable} fields={draft.changed_fields} />
         </div>
-        {#if editing}<p role="status">{t('Save your edits to update the comparison.')}</p>{/if}
+        {#if editing}<p class="m-0" role="status">{t('Save your edits to update the comparison.')}</p>{/if}
         {#if canPublish && typed}
-          <fieldset class="timing" disabled={locked}>
-            <legend>When should it go live?</legend>
-            <label><input type="radio" bind:group={timing} value="now" /> Publish now</label>
-            <label><input type="radio" bind:group={timing} value="later" /> Schedule for later</label>
+          <fieldset class="m-0 flex min-w-0 flex-wrap gap-3 rounded-md border-0 bg-page p-4" disabled={locked}>
+            <legend class="mb-2.5 font-semibold">When should it go live?</legend>
+            <label class={labelClass}><input class="w-auto accent-accent" type="radio" bind:group={timing} value="now" /> Publish now</label>
+            <label class={labelClass}><input class="w-auto accent-accent" type="radio" bind:group={timing} value="later" /> Schedule for later</label>
           </fieldset>
           {#if timing === 'later'}{@render scheduleForm()}{/if}
         {/if}
-        <div class="line">
+        <div class="flex flex-wrap items-center gap-2">
           {#if canPublish && timing === 'now'}
             <Button variant="primary" disabled={locked} onclick={() => confirm = 'publish'}>{t('Approve and publish')}</Button>
           {/if}
@@ -189,15 +192,15 @@
         <button type="button" disabled={locked} onclick={() => confirm = 'archive'}>Archive</button>
       {/if}
       {#if typed && !draft}
-        <details><summary>Schedule</summary>
+        <details class="min-w-0 border-t border-line-soft pt-3.5 text-sm"><summary class="cursor-pointer font-semibold">Schedule</summary>
           {@render scheduleForm()}
         </details>
       {/if}
     {/if}
   </section>
-  {#if historyError}<p role="status">Revision history unavailable. {historyError}</p>{/if}
+  {#if historyError}<p class="m-0" role="status">Revision history unavailable. {historyError}</p>{/if}
   {#if revisions.length}
-    <details><summary>Recent revisions</summary>
+    <details class="min-w-0 text-sm"><summary class="cursor-pointer font-semibold">Recent revisions</summary>
       <ol>{#each revisions as revision (revision.id)}
         <li>{revision.action} · {formatTimestamp(revision.at)}</li>
       {/each}</ol>
@@ -206,16 +209,16 @@
   </aside>
   </div>
 {:else if busy}
-  <p role="status">Loading item workflow…</p>
+  <p class="m-0" role="status">Loading item workflow…</p>
 {/if}
 
 {#if reviewSchedule}
   <ConfirmDialog open title="Review schedule" confirmLabel="Save schedule" {busy}
     oncancel={() => { if (!busy) reviewSchedule = false; }}
     onconfirm={() => { if (!locked) void schedule(); }}>
-    <p>{publishAt ? 'Publish on ' + new Date(publishAt).toLocaleString() : 'No publication scheduled'}</p>
-    <p>{unpublishAt ? 'Unpublish on ' + new Date(unpublishAt).toLocaleString() : 'No automatic removal'}</p>
-    <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}. The schedule applies to this item, including later edits.</p>
+    <p class="m-0">{publishAt ? 'Publish on ' + new Date(publishAt).toLocaleString() : 'No publication scheduled'}</p>
+    <p class="m-0">{unpublishAt ? 'Unpublish on ' + new Date(unpublishAt).toLocaleString() : 'No automatic removal'}</p>
+    <p class="m-0">Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}. The schedule applies to this item, including later edits.</p>
   </ConfirmDialog>
 {/if}
 
@@ -225,59 +228,9 @@
     danger={confirm !== 'publish'} {busy} oncancel={() => { if (!busy) confirm = null; }}
     onconfirm={() => { if (confirm && !busy) void transition(confirm); }}>
     {#if draft && liveItem && editable && (confirm === 'publish' || confirm === 'discard')}
-      <p>{confirm === 'publish' ? t('All saved changes will go live immediately.') : t('The published item will stay live. This removes the shared draft.')}
+      <p class="m-0">{confirm === 'publish' ? t('All saved changes will go live immediately.') : t('The published item will stay live. This removes the shared draft.')}
         {t('Only fields you can read are shown.')}</p>
       <VersionDiff published={liveItem} pending={editable} fields={draft.changed_fields} />
     {/if}
   </ConfirmDialog>
 {/if}
-
-<style>
-  .workspace:has(:global(.writing)) { grid-template-columns:minmax(0,1fr) }
-  .workspace:has(:global(.writing)) aside { margin-top:-8px }
-  .workspace:has(:global(.writing)) section { display:flex; align-items:center; flex-wrap:wrap }
-  .workspace:has(:global(.writing)) section > :global(button) { width:auto }
-  .workspace:has(:global(.writing)) .status { gap:8px }
-
-  .workspace { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) minmax(270px,30%); align-items:start }
-  aside { min-width:0; display:grid; gap:16px; overflow-wrap:anywhere }
-  .workspace section { gap:16px; padding:var(--space-5); justify-items:stretch }
-  .workspace section > :global(button) { width:100% }
-  h2 { margin:0; font-size:var(--text-card) }
-  .status { display:flex; justify-content:space-between; align-items:center }
-  .tag { color:var(--link); text-transform:capitalize; background:var(--selected) }
-  .tag::before { content:'●'; font-size:10px; margin-right:6px }
-  .muted { font-size:var(--text-sm) }
-  .workspace aside { padding-top:10px }
-  .workspace section > details { border-top:1px solid var(--border-soft); padding-top:14px }
-
-  p { margin:0 }
-  details { min-width:0; font-size:var(--text-sm) }
-  summary { cursor:pointer; font-weight:600 }
-  form { padding-top:12px; min-width:0 }
-  form label,form input { max-width:100%; min-width:0; width:100% }
-  form input { margin-top:4px }
-  @media(max-width:72rem) { .workspace { grid-template-columns:minmax(0,1fr) } }
-
-  section, form { display: grid; gap: var(--space-2); justify-items: start; }
-  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  section { grid-template-columns: minmax(0, 1fr); }
-  .review { width: 100%; overflow-wrap: anywhere; }
-  .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  .timing { display:flex; gap:12px; flex-wrap:wrap }
-  .timing legend { font-weight:600; margin-bottom:10px }
-  .timing label { padding:10px 16px; border:1px solid var(--border); border-radius:var(--radius-2); cursor:pointer }
-  .timing label:has(:checked) { border-color:var(--accent); background:var(--selected) }
-  .timing input { width:auto; accent-color:var(--accent) }
-  .comparing { grid-template-columns:minmax(0,1fr) }
-  .comparing section { display:flex; flex-wrap:wrap; align-items:center }
-  .comparing .status { margin-left:auto; gap:8px }
-  .comparing section > :global(button) { width:auto; font-size:var(--text-sm) }
-  .shortcut { margin-bottom:14px; justify-content:flex-end }
-  .shortcut button { color:var(--link); font-weight:600 }
-  .review { display:grid; gap:12px; min-width:0 }
-  .versions { margin-block:8px; min-width:0 }
-  section:focus { scroll-margin-block:90px; outline:2px solid var(--focus) }
-.workspace .status strong {background:var(--selected);color:var(--link);border:0;border-radius:24px;text-transform:capitalize;padding:5px 10px;font-size:var(--text-xs);font-weight:var(--weight-medium)}
-.workspace .timing {padding:16px;background:var(--surface-2);border-radius:var(--radius-2)}
-</style>

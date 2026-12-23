@@ -102,7 +102,7 @@
   </Alert>{/if}
 {#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if access}
-  <div class="actions" role="group" aria-label={t('Publishing views')}>
+  <div class="actions mb-5 flex w-fit flex-wrap gap-1 rounded-md bg-panel p-0.75 [&_button[aria-pressed=false]]:bg-transparent [&_button[aria-pressed=true]]:bg-selected [&_button[aria-pressed=true]]:font-semibold [&_button[aria-pressed=true]]:text-link [&_button[aria-pressed]]:min-h-9.5 [&_button[aria-pressed]]:rounded-[9px] [&_button[aria-pressed]]:border-0" role="group" aria-label={t('Publishing views')}>
     {#each [['compose', t('Compose'), (access.create_posts || !!editing) && access.channels], ['posts', t('Posts and results'), access.posts], ['schedule', t('Schedule'), access.posts], ['analytics', t('Analytics'), access.posts], ['approval', t('Approvals'), access.posts && access.publish], ['channels', t('Channels'), access.channels || access.create_channels]] as [key, label, visible] (key)}
       {#if visible}
         <Button
@@ -143,31 +143,3 @@
     {/key}
   {/if}
 {/if}
-
-<style>
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-  }
-  .actions[role='group'] {
-    background: var(--surface);
-    width: fit-content;
-    gap: 4px;
-    padding: 3px;
-    border-radius: var(--radius-2);
-    margin-bottom: var(--panel-gap);
-  }
-  .actions :global(button[aria-pressed]) {
-    min-height: 38px;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-  }
-  .actions :global(button[aria-pressed='true']) {
-    background: var(--selected);
-    color: var(--link);
-    font-weight: 600;
-  }
-</style>

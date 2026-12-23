@@ -21,6 +21,12 @@
 
   let { open, title, onclose, size = 'md', hideClose = false, children, footer, testid }: Props = $props();
 
+  const WIDTH = {
+    sm: 'max-w-[min(24rem,calc(100vw_-_2rem))]',
+    md: 'max-w-[min(32.5rem,calc(100vw_-_2rem))]',
+    lg: 'max-w-[min(48rem,calc(100vw_-_2rem))]'
+  };
+
   const uid = $props.id();
   let dialog = $state<HTMLDialogElement>();
 
@@ -39,92 +45,23 @@
 
 <dialog
   bind:this={dialog}
-  class={size}
+  class={['max-h-[90dvh] w-full overflow-auto rounded-xl border-0 bg-panel p-0 text-md text-fg shadow-raised backdrop:bg-scrim backdrop:[backdrop-filter:blur(5px)]', WIDTH[size]]}
   aria-labelledby="{uid}-title"
   data-testid={testid}
   onclose={() => {
     if (open) onclose();
   }}
 >
-  <div class="head">
-    <h2 id="{uid}-title">{title}</h2>
+  <div class="mb-4 flex items-center gap-3 px-6 pt-6">
+    <h2 class="m-0 flex-1" id="{uid}-title">{title}</h2>
     {#if !hideClose}
-      <button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>
+      <button type="button" class="-my-2 -mr-2 ml-0 grid size-11 flex-none place-items-center rounded-full border-0 bg-transparent p-0 hover:not-disabled:bg-line-soft" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>
     {/if}
   </div>
-  <div class="body">
+  <div class="px-6 pb-3 [&_input]:max-w-full [&_p]:mx-0 [&_p]:mt-0 [&_p]:mb-3 [&_select]:max-w-full [&_textarea]:max-w-full">
     {@render children?.()}
   </div>
   {#if footer}
-    <div class="footer">{@render footer()}</div>
+    <div class="footer flex flex-wrap justify-end gap-2 px-6 pt-3 pb-6">{@render footer()}</div>
   {/if}
 </dialog>
-
-<style>
-  dialog {
-    width: 100%;
-    max-height: 90dvh;
-    overflow: auto;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-dialog);
-    background: var(--surface);
-    color: var(--text);
-    font-size: var(--text-md);
-    box-shadow: var(--shadow-raised);
-  }
-  dialog.sm {
-    max-width: min(24rem, calc(100vw - 2rem));
-  }
-  dialog.md {
-    max-width: min(32.5rem, calc(100vw - 2rem));
-  }
-  dialog.lg {
-    max-width: min(48rem, calc(100vw - 2rem));
-  }
-  dialog::backdrop {
-    background: var(--backdrop);
-    backdrop-filter: blur(5px);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-5) var(--space-5) 0;
-    margin-bottom: var(--space-4);
-  }
-  .head h2 {
-    flex: 1;
-    margin: 0;
-  }
-  .close {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: var(--hit-min);
-    height: var(--hit-min);
-    margin: -8px -8px -8px 0;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-  }
-  .body {
-    padding: 0 var(--space-5) var(--space-3);
-  }
-  .body :global(p) {
-    margin: 0 0 var(--space-3);
-  }
-  .body :global(input),
-  .body :global(select),
-  .body :global(textarea) {
-    max-width: 100%;
-  }
-  .footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-5) var(--space-5);
-  }
-</style>

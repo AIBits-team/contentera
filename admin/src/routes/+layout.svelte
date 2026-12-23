@@ -108,6 +108,17 @@
     searching = true;
     menuOpen = false;
   }
+
+  const navTitleClass =
+    'mx-4 mt-5 mb-2 font-sans text-sm leading-[normal] font-semibold tracking-normal text-muted';
+  const linkClass =
+    'mb-1 flex min-h-11 items-center gap-3 rounded-[10px] px-3.5 py-2 text-md leading-[1.25] font-nav tracking-[-0.015em] wrap-anywhere text-fg no-underline hover:bg-line-soft aria-[current=page]:bg-selected aria-[current=page]:font-semibold aria-[current=page]:text-link [&_svg]:text-link';
+  const guidedClass = 'm-0 w-full max-w-none min-w-0 p-0 focus:outline-none';
+  const bareClass = 'mx-auto my-0 w-full max-w-120 min-w-0 px-page pt-8 pb-12 focus:outline-none max-sm:px-4';
+  const linkClass2 =
+    'grid min-h-9.5 flex-1 place-items-center rounded-[9px] text-control font-medium text-fg no-underline aria-[current=true]:bg-panel aria-[current=true]:text-link aria-[current=true]:shadow-tab';
+  const avatarClass =
+    'grid size-10 flex-none place-items-center rounded-full bg-selected text-control font-semibold text-link';
 </script>
 
 <svelte:head>
@@ -131,11 +142,11 @@
 />
 
 {#snippet links(title: string, items: { href: string; label: string; icon: IconName }[])}
-  <h2 class="nav-title">{title || 'Workspace'}</h2>
-  <ul>
+  <h2 class={navTitleClass}>{title || 'Workspace'}</h2>
+  <ul class="m-0 list-none p-0">
     {#each items as item (item.href)}
       <li>
-        <a href={item.href} aria-current={active(item.href) ? 'page' : undefined}>
+        <a class={linkClass} href={item.href} aria-current={active(item.href) ? 'page' : undefined}>
           <Icon name={item.icon} active={active(item.href)} />{item.label}
         </a>
       </li>
@@ -143,18 +154,18 @@
   </ul>
 {/snippet}
 
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="absolute -top-16 left-3 z-100 rounded-sm border border-line bg-panel px-3 py-2 focus:top-3" href="#main">Skip to content</a>
 
 {#if isMock}
-  <div class="mock-bar" data-testid="mock-bar" role="region" aria-label="Mock mode">
+  <div class="bg-info-bg px-6 py-2 text-sm text-info-fg" data-testid="mock-bar" role="region" aria-label="Mock mode">
     <span>Mock mode: in-memory fake backend, nothing is persisted.</span>
     {#if signedIn}
-      <button type="button" onclick={() => simulateRemoteChange()}>Simulate remote change</button>
-      <button type="button" onclick={() => expireMockAccessTokens()}>Expire access token</button>
+      <button class="ml-3 min-h-0 px-3 py-0.5 text-sm" type="button" onclick={() => simulateRemoteChange()}>Simulate remote change</button>
+      <button class="ml-3 min-h-0 px-3 py-0.5 text-sm" type="button" onclick={() => expireMockAccessTokens()}>Expire access token</button>
     {/if}
   </div>
 {:else if live.connection === 'offline'}
-  <div class="offline-bar" role="alert">
+  <div class="bg-danger-bg px-6 py-2 text-sm text-danger-fg" role="alert">
     Cannot reach the backend at <code>{baseUrl}</code>. Retrying every few seconds.
   </div>
 {/if}
@@ -162,67 +173,67 @@
 {#if publicSite}
   <div id="main" tabindex="-1">{@render children()}</div>
 {:else if path === '/website' && signedIn && auth.hasAppAccess}
-  <main id="main" class="guided" tabindex="-1">{@render children()}</main>
+  <main id="main" class={guidedClass} tabindex="-1">{@render children()}</main>
 {:else if onLogin}
-  <main id="main" class="guided" tabindex="-1">
+  <main id="main" class={guidedClass} tabindex="-1">
     {@render children()}
   </main>
 {:else if auth.status === 'loading'}
-  <main id="main" class="bare" tabindex="-1">
-    <p class="muted" role="status">Loading…</p>
+  <main id="main" class={bareClass} tabindex="-1">
+    <p class="text-muted" role="status">Loading…</p>
   </main>
 {:else if auth.status === 'anonymous'}
-  <main id="main" class="bare" tabindex="-1">
-    <p class="muted" role="status">Redirecting to sign in…</p>
+  <main id="main" class={bareClass} tabindex="-1">
+    <p class="text-muted" role="status">Redirecting to sign in…</p>
   </main>
 {:else if auth.hasAppAccess && auth.isAdmin && path === '/collections/new' && !page.url.searchParams.has('advanced')}
-  <main id="main" class="guided" tabindex="-1">
+  <main id="main" class={guidedClass} tabindex="-1">
     <ContentSetup />
   </main>
 {:else}
-  <div class="app" data-portal={portal}>
-    <nav id="sidebar" class:open={menuOpen} aria-label="Main">
-      <a class="brand" href={HOME_PATH}>
+  <div class="app grid min-h-dvh grid-cols-[15rem_minmax(0,1fr)] has-[.writing.focus]:grid-cols-1 has-[.writing.live]:grid-cols-1 max-lg:grid-cols-1" data-portal={portal}>
+    <nav class="sticky top-0 flex h-dvh flex-col self-start overflow-y-auto border-r border-line-soft bg-panel px-4 pb-4 max-lg:fixed max-lg:inset-y-0 max-lg:right-auto max-lg:left-0 max-lg:z-20 max-lg:hidden max-lg:w-60 max-lg:pt-19 max-lg:[&.open]:flex [.app:has(.writing.focus)_&]:hidden [.app:has(.writing.live)_&]:hidden" id="sidebar" class:open={menuOpen} aria-label="Main">
+      <a class="flex items-center gap-2 px-2 pt-5.5 pb-5 font-display text-[22px] leading-[normal] font-bold tracking-[-0.04em] text-fg no-underline" href={HOME_PATH}>
         <Logo />
         Contentera
       </a>
 
       {#if auth.isAdmin}
-        <div class="switch" role="group" aria-label="Portal">
-          <a href={USER_HOME} aria-current={portal === 'user' ? 'true' : undefined}>User</a>
-          <a href={DEVELOPER_HOME} aria-current={portal === 'developer' ? 'true' : undefined}>Developer</a>
+        <div class="flex flex-none gap-1 rounded-md bg-page p-0.75" role="group" aria-label="Portal">
+          <a class={linkClass2} href={USER_HOME} aria-current={portal === 'user' ? 'true' : undefined}>User</a>
+          <a class={linkClass2} href={DEVELOPER_HOME} aria-current={portal === 'developer' ? 'true' : undefined}>Developer</a>
         </div>
       {/if}
 
       {#if !auth.hasAppAccess}
-        <p class="muted small">No access to the admin app.</p>
+        <p class="mx-4 my-0 text-sm text-muted">No access to the admin app.</p>
       {:else if portal === 'user'}
         {#each USER_GROUPS.before as group (group.title)}
           {@render links(group.title, auth.isAdmin ? [...group.links, DATA_MODEL_LINK] : group.links)}
         {/each}
 
-        <h2 class="nav-title">Content</h2>
+        <h2 class={navTitleClass}>Content</h2>
         {#if live.schema}
           {#if menuCollections.length === 0}
-            <p class="muted small">
+            <p class="mx-4 my-0 text-sm text-muted">
               {live.schema.collections.length ? 'All collections are hidden.' : 'No collections yet.'}
             </p>
           {:else}
-            <ul data-testid="collection-list">
+            <ul class="m-0 list-none p-0" data-testid="collection-list">
               {#each menuCollections as c (c.name)}
                 {@const href = `/content/${c.name}`}
                 <li>
-                  <a {href} aria-current={isActivePath(href, path) ? 'page' : undefined}>
-                    <Icon name="articles" active={isActivePath(href, path)} /><span class="name">{displayName(c)}</span>
+                  <a class={linkClass} {href} aria-current={isActivePath(href, path) ? 'page' : undefined}>
+                    <Icon name="articles" active={isActivePath(href, path)} /><span class="inline-block">{displayName(c)}</span>
                   </a>
                 </li>
               {/each}
             </ul>
           {/if}
         {:else if live.schemaError}
-          <p class="muted small" role="alert">Schema unavailable.</p>
+          <p class="mx-4 my-0 text-sm text-muted" role="alert">Schema unavailable.</p>
         {:else}
-          <p class="muted small">Loading…</p>
+          <p class="mx-4 my-0 text-sm text-muted">Loading…</p>
         {/if}
 
         {#each USER_GROUPS.after as group (group.title)}
@@ -233,38 +244,38 @@
           {@render links(group.title, group.links)}
         {/each}
       {/if}
-      <div class="profile">
-        <span class="avatar">
+      <div class="mt-auto flex items-center gap-3 border-t border-line-soft px-2 pt-4 text-control wrap-anywhere">
+        <span class={avatarClass}>
           {(auth.user?.first_name || auth.user?.email || 'C').slice(0, 1).toUpperCase()}
         </span>
-        <div>{auth.user?.first_name || auth.user?.email}<small>{auth.user?.role?.name}</small></div>
+        <div>{auth.user?.first_name || auth.user?.email}<small class="block text-sm text-muted">{auth.user?.role?.name}</small></div>
       </div>
     </nav>
 
     {#if menuOpen}
-      <button type="button" class="scrim" aria-label="Close navigation" onclick={() => (menuOpen = false)}></button>
+      <button type="button" class="hover:not-disabled:bg-line-soft max-lg:fixed max-lg:inset-0 max-lg:z-19 max-lg:w-full max-lg:rounded-none max-lg:border-0 max-lg:bg-scrim max-lg:hover:not-disabled:transform-none max-lg:hover:not-disabled:bg-scrim max-lg:active:not-disabled:transform-none max-lg:active:not-disabled:bg-scrim lg:hidden" aria-label="Close navigation" onclick={() => (menuOpen = false)}></button>
     {/if}
-    <div class="content">
-      <header>
+    <div class="content flex min-w-0 flex-col">
+      <header class="sticky top-0 z-10 flex min-h-17 items-center gap-3 border-b border-line-soft bg-page/82 px-page py-3 text-control [backdrop-filter:saturate(180%)_blur(20px)] max-sm:gap-1 max-sm:px-4 [.app:has(.writing.focus)_&]:hidden [.app:has(.writing.live)_&]:hidden max-lg:[nav.open~.content_&]:z-21">
         <button
           type="button"
-          class="menu-toggle"
+          class="hidden max-lg:block"
           aria-expanded={menuOpen}
           aria-controls="sidebar"
           onclick={() => (menuOpen = !menuOpen)}
         >
           Menu
         </button>
-        <div class="crumb">
-          <span>{portal === 'user' ? 'Workspace' : 'Developer'}</span><Icon name="chevron-right" size={16} /><strong>
+        <div class="flex min-w-0 items-center gap-2 text-muted max-sm:hidden">
+          <span>{portal === 'user' ? 'Workspace' : 'Developer'}</span><Icon name="chevron-right" size={16} /><strong class="font-semibold text-fg">
             {activeLabel}
           </strong>
         </div>
-        <div class="meta">
-          <button class="find" aria-keyshortcuts="Control+K Meta+K" onclick={search}>
-            <Icon name="search" size={18} /><span>Search</span><kbd aria-hidden="true">⌘ K</kbd>
+        <div class="ml-auto flex items-center gap-2 max-sm:gap-0 [&_.status.online]:gap-0 [&_.status.online]:border-0 [&_.status.online]:bg-transparent [&_.status.online]:px-2 [&_.status.online]:py-0 [&_.status.online]:text-[length:0]">
+          <button class="relative mr-2 flex items-center gap-2.5 rounded-pill text-muted hover:not-disabled:bg-line-soft max-sm:m-0 max-sm:border-transparent max-sm:bg-transparent max-sm:px-3 max-sm:py-0 max-sm:text-fg" aria-keyshortcuts="Control+K Meta+K" onclick={search}>
+            <Icon name="search" size={18} /><span class="max-sm:absolute max-sm:size-px max-sm:overflow-hidden max-sm:[clip-path:inset(50%)]">Search</span><kbd class="rounded-xs border border-line px-1.25 py-px font-mono text-xs leading-[normal] font-normal max-sm:hidden" aria-hidden="true">⌘ K</kbd>
           </button>
-          <span class="muted schema-meta" data-testid="schema-meta">
+          <span class="absolute size-px overflow-hidden text-muted [clip-path:inset(50%)]" data-testid="schema-meta">
             {#if live.schema}
               schema v<strong data-testid="schema-version">{live.schema.version}</strong>
               &middot; node <code data-testid="node-id">{live.schema.node_id}</code>
@@ -274,22 +285,22 @@
           </span>
           <ConnectionStatus />
           <ThemeToggle />
-          <a class="bell" href="/change-sets" aria-label="Review notifications">
+          <a class="grid size-11 place-items-center rounded-full text-fg hover:bg-line-soft" href="/change-sets" aria-label="Review notifications">
             <Icon name="bell" />
           </a>
-          <span class="user" data-testid="current-user">
-            <span class="avatar" aria-hidden="true">
+          <span class="max-sm:hidden" data-testid="current-user">
+            <span class={avatarClass} aria-hidden="true">
               {(auth.user?.first_name || auth.user?.email || 'C').slice(0, 1).toUpperCase()}
-            </span><span class="who">{auth.user?.first_name ?? auth.user?.email}</span>
-            {#if auth.user?.role}<span class="tag">{auth.user.role.name}</span>{/if}
+            </span><span class="hidden">{auth.user?.first_name ?? auth.user?.email}</span>
+            {#if auth.user?.role}<span class="tag hidden">{auth.user.role.name}</span>{/if}
           </span>
-          <button type="button" onclick={signOut} disabled={signingOut} data-testid="sign-out">
+          <button class="border-transparent bg-transparent whitespace-nowrap hover:bg-line-soft" type="button" onclick={signOut} disabled={signingOut} data-testid="sign-out">
             Sign out
           </button>
         </div>
       </header>
 
-      <main id="main" tabindex="-1">
+      <main class="mx-auto w-full max-w-[calc(1280px_+_2_*_var(--spacing-page))] min-w-0 px-page pt-6 pb-12 focus:outline-none max-sm:px-4" id="main" tabindex="-1">
         {#if !auth.hasAppAccess}
           <Alert tone="warn">
             <p>Your role has no access to the admin app. Ask an administrator to grant it.</p>
@@ -307,393 +318,14 @@
 
 {#if searching && signedIn}
   <Dialog open title="Search workspace" onclose={() => (searching = false)}>
-    <label class="finder">
-      Pages and collections<input type="search" placeholder="Find a workspace page…" bind:value={query} />
+    <label class="grid gap-2">
+      Pages and collections<input class="w-full" type="search" placeholder="Find a workspace page…" bind:value={query} />
     </label>
-    <div class="results">
+    <div class="mt-3 grid max-h-[48vh] overflow-auto">
       {#each routes.filter((r) => r.label
           .toLowerCase()
           .includes(query.trim().toLowerCase())) as item (item.href)}
-        <a href={item.href} onclick={() => (searching = false)}><Icon name={item.icon} />{item.label}</a>
+        <a class="flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-0 text-fg no-underline hover:bg-selected [&_svg]:text-link" href={item.href} onclick={() => (searching = false)}><Icon name={item.icon} />{item.label}</a>
       {:else}<p>No matching pages or collections.</p>{/each}
     </div>
   </Dialog>{/if}
-
-<style>
-  .app {
-    display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr);
-    min-height: 100dvh;
-  }
-  .content {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  /* The writing studio takes the whole window in its focus and live modes. */
-  .app:has(:global(.writing.focus)),
-  .app:has(:global(.writing.live)) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .app:has(:global(.writing.focus)) nav,
-  .app:has(:global(.writing.live)) nav,
-  .app:has(:global(.writing.focus)) header,
-  .app:has(:global(.writing.live)) header {
-    display: none;
-  }
-
-  /* Sidebar */
-  nav {
-    position: sticky;
-    top: 0;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    overflow-y: auto;
-    padding: 0 var(--space-4) var(--space-4);
-    background: var(--surface);
-    border-right: 1px solid var(--border-soft);
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 22px var(--space-2) 20px;
-    font: var(--weight-bold) 22px var(--display-font);
-    letter-spacing: -0.04em;
-    color: var(--text);
-    text-decoration: none;
-  }
-  .switch {
-    display: flex;
-    flex: none;
-    gap: 4px;
-    padding: 3px;
-    border-radius: var(--radius-2);
-    background: var(--surface-2);
-  }
-  .switch a {
-    flex: 1;
-    display: grid;
-    place-items: center;
-    min-height: 38px;
-    border-radius: 9px;
-    color: var(--text);
-    font-size: var(--text-control);
-    font-weight: 500;
-    text-decoration: none;
-  }
-  .switch a[aria-current='true'] {
-    background: var(--surface);
-    color: var(--link);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.13);
-  }
-  .nav-title {
-    margin: 20px var(--space-4) var(--space-2);
-    font: 600 var(--text-sm) var(--font-sans);
-    letter-spacing: 0;
-    color: var(--text-muted);
-  }
-  nav ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  nav li a {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: var(--hit-min);
-    margin-bottom: 4px;
-    padding: var(--space-2) 14px;
-    border-radius: 10px;
-    color: var(--text);
-    font-size: var(--text-md);
-    font-weight: 450;
-    line-height: 1.25;
-    letter-spacing: -0.015em;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-  }
-  nav li a :global(svg) {
-    color: var(--link);
-  }
-  nav li a:hover {
-    background: var(--border-soft);
-  }
-  nav li a[aria-current='page'] {
-    background: var(--selected);
-    color: var(--link);
-    font-weight: var(--weight-strong);
-  }
-  .name {
-    display: inline-block;
-  }
-  .small {
-    margin: 0 var(--space-4);
-    font-size: var(--text-sm);
-  }
-  .avatar {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: var(--selected);
-    color: var(--link);
-    font-size: var(--text-control);
-    font-weight: var(--weight-strong);
-  }
-  .profile {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-top: auto;
-    padding: var(--space-4) var(--space-2) 0;
-    border-top: 1px solid var(--border-soft);
-    font-size: var(--text-control);
-    overflow-wrap: anywhere;
-  }
-  .profile small {
-    display: block;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-
-  /* Header: the one translucent surface */
-  header {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-sticky);
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 68px;
-    padding: var(--space-3) var(--page-pad);
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
-    backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 1px solid var(--border-soft);
-    font-size: var(--text-control);
-  }
-  .menu-toggle {
-    display: none;
-  }
-  .crumb {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    color: var(--text-muted);
-  }
-  .crumb strong {
-    color: var(--text);
-    font-weight: var(--weight-strong);
-  }
-  .meta {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-left: auto;
-  }
-  .find {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-right: var(--space-2);
-    color: var(--text-muted);
-    border-radius: var(--radius-pill);
-  }
-  kbd {
-    padding: 1px 5px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    font: var(--text-xs) var(--font-mono);
-  }
-  .bell {
-    display: grid;
-    place-items: center;
-    width: var(--hit-min);
-    height: var(--hit-min);
-    border-radius: 50%;
-    color: var(--text);
-  }
-  .bell:hover {
-    background: var(--border-soft);
-  }
-  .meta .user .who,
-  .meta .user .tag {
-    display: none;
-  }
-  .meta [data-testid='sign-out'] {
-    border-color: transparent;
-    background: transparent;
-    white-space: nowrap;
-  }
-  .meta [data-testid='sign-out']:hover {
-    background: var(--border-soft);
-  }
-  /* A dot is enough while the server answers; trouble is written out. */
-  .meta :global(.status.online) {
-    gap: 0;
-    padding: 0 var(--space-2);
-    border: 0;
-    background: none;
-    font-size: 0;
-  }
-  .meta .schema-meta {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  main {
-    width: 100%;
-    min-width: 0;
-    max-width: calc(1280px + 2 * var(--page-pad));
-    margin: 0 auto;
-    padding: var(--space-5) var(--page-pad) 48px;
-  }
-  main:focus {
-    outline: none;
-  }
-  main.bare {
-    max-width: 30rem;
-    padding-top: var(--space-6);
-  }
-  main.guided {
-    max-width: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .mock-bar,
-  .offline-bar {
-    padding: var(--space-2) var(--space-5);
-    font-size: var(--text-sm);
-  }
-  .mock-bar {
-    background: var(--info-bg);
-    color: var(--info-fg);
-  }
-  .mock-bar button {
-    min-height: 0;
-    margin-left: var(--space-3);
-    padding: 2px var(--space-3);
-    font-size: var(--text-sm);
-  }
-  .offline-bar {
-    background: var(--danger-bg);
-    color: var(--danger-fg);
-  }
-
-  .finder {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .finder input {
-    width: 100%;
-  }
-  .results {
-    display: grid;
-    max-height: 48vh;
-    margin-top: var(--space-3);
-    overflow: auto;
-  }
-  .results a {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: var(--hit-min);
-    padding: 0 var(--space-3);
-    border-radius: 10px;
-    color: var(--text);
-    text-decoration: none;
-  }
-  .results a :global(svg) {
-    color: var(--link);
-  }
-  .results a:hover {
-    background: var(--selected);
-  }
-
-  @media (max-width: 1000px) {
-    .app {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .menu-toggle {
-      display: block;
-    }
-    nav {
-      display: none;
-      position: fixed;
-      inset: 0 auto 0 0;
-      z-index: var(--z-drawer);
-      width: 15rem;
-      padding-top: 76px;
-    }
-    nav.open {
-      display: flex;
-    }
-    /* The header, with the button that closes the menu, stays above the open menu. */
-    nav.open ~ .content header {
-      z-index: calc(var(--z-drawer) + 1);
-    }
-    .scrim {
-      position: fixed;
-      inset: 0;
-      z-index: calc(var(--z-drawer) - 1);
-      width: 100%;
-      border: 0;
-      border-radius: 0;
-      background: var(--backdrop);
-    }
-    .scrim:hover:not(:disabled),
-    .scrim:active:not(:disabled) {
-      background: var(--backdrop);
-      transform: none;
-    }
-  }
-  @media (min-width: 1000.01px) {
-    .scrim {
-      display: none;
-    }
-  }
-  @media (max-width: 640px) {
-    .crumb,
-    .user,
-    .find kbd {
-      display: none;
-    }
-    /* Out of sight, still the button's name */
-    .find span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    header {
-      gap: var(--space-1);
-      padding-inline: var(--space-4);
-    }
-    .meta {
-      gap: 0;
-    }
-    .find {
-      margin: 0;
-      padding: 0 12px;
-      border-color: transparent;
-      background: transparent;
-      color: var(--text);
-    }
-    main {
-      padding-inline: var(--space-4);
-    }
-  }
-</style>

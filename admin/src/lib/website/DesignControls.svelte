@@ -34,8 +34,8 @@
   }
 </script>
 
-{#if !inline}<label>
-    Width · {value.width ?? 100}%<input
+{#if !inline}<label class="mx-0 my-2.5 block">
+    Width · {value.width ?? 100}%<input class="box-border w-full"
       type="range"
       min="10"
       max="100"
@@ -43,10 +43,10 @@
       onchange={(e) => save({ width: +e.currentTarget.value })}
     />
   </label>
-  <label><input type="checkbox" bind:checked={linked} /> Link padding</label>
-  <div class="pads">
-    {#each ['Top', 'Right', 'Bottom', 'Left'] as side, i (side)}<label>
-        {side}<input
+  <label class="mx-0 my-2.5 block"><input type="checkbox" bind:checked={linked} /> Link padding</label>
+  <div class="grid grid-cols-2 gap-1.5">
+    {#each ['Top', 'Right', 'Bottom', 'Left'] as side, i (side)}<label class="mx-0 my-0.5 block text-xs">
+        {side}<input class="box-border w-full"
           type="number"
           min="0"
           max="160"
@@ -59,36 +59,36 @@
   <small>Drag purple handles to resize. Hold Alt to skip snapping.</small>{/if}
 {#if legacy.includes(block.kind) && !['Image', 'Button'].includes(block.kind)}
   <h4>Text · all devices</h4>
-  <div class="line">
-    <select aria-label="Format field" bind:value={field}>
+  <div class="flex flex-wrap gap-1">
+    <select class="w-auto min-w-9 flex-[1_1_44%] p-1.25" aria-label="Format field" bind:value={field}>
       <option value="heading">Heading</option>{#if block.kind !== 'Heading'}<option value="text">
           Body
         </option>{/if}
     </select>
-    <select
+    <select class="w-auto min-w-9 flex-[1_1_44%] p-1.25"
       aria-label="Typeface"
       value={face.font ?? ''}
       onchange={(e) => format({ font: e.currentTarget.value || undefined })}
     >
       <option value="">Theme</option>{#each fonts as f (f)}<option>{f}</option>{/each}
     </select>
-    {#each ['bold', 'italic', 'underline'] as key, i (key)}<button
+    {#each ['bold', 'italic', 'underline'] as key, i (key)}<button class="w-auto min-w-9 flex-1 p-1.25 aria-pressed:bg-accent aria-pressed:text-white"
         aria-label={key}
         aria-pressed={!!face[key as keyof Face]}
         onclick={() => format({ [key]: !face[key as keyof Face] })}
       >
         {['𝐁', '𝐼', 'U̲'][i]}
       </button>{/each}
-    <input
+    <input class="box-border w-full flex-1"
       type="color"
       aria-label="Field color"
       value={face.color ?? '#19372e'}
       onchange={(e) => format({ color: e.currentTarget.value })}
     />
-    {#if field === 'text'}<button onclick={list}>• List</button>{/if}
+    {#if field === 'text'}<button class="w-auto min-w-9 flex-1 p-1.25" onclick={list}>• List</button>{/if}
   </div>
-  <label>
-    Link<input
+  <label class="mx-0 my-2.5 block">
+    Link<input class="box-border w-full"
       type="url"
       placeholder="https://"
       value={face.href ?? ''}
@@ -99,41 +99,3 @@
     Clear formatting
   </button>
 {/if}
-
-<style>
-  label {
-    display: block;
-    margin: 10px 0;
-  }
-  .pads {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .pads label {
-    margin: 2px 0;
-    font-size: 12px;
-  }
-  input:not([type='checkbox']) {
-    width: 100%;
-    box-sizing: border-box;
-  }
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .line > * {
-    flex: 1;
-    width: auto;
-    min-width: 36px;
-    padding: 5px;
-  }
-  .line select {
-    flex-basis: 44%;
-  }
-  .line button[aria-pressed='true'] {
-    background: var(--accent);
-    color: white;
-  }
-</style>

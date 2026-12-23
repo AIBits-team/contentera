@@ -3,71 +3,17 @@
   import Icon from '../Icon.svelte';
   import { toasts } from '#lib/stores/toasts.svelte.ts';
   const GLYPH = { info: 'info', ok: 'check-circle', warn: 'warning', danger: 'x-circle' } as const;
+  const TEXT = { info: 'text-link', ok: 'text-ok-fg', warn: 'text-warn-fg', danger: 'text-danger-fg' } as const;
 </script>
 
-<div class="toaster" aria-live="polite" aria-relevant="additions" data-testid="toaster">
+<div class="pointer-events-none fixed right-4 bottom-[calc(16px_+_var(--bottom-bar,0px))] z-1000 grid w-[min(24rem,calc(100vw_-_2_*_16px))] gap-2" aria-live="polite" aria-relevant="additions" data-testid="toaster">
   {#each toasts.items as t (t.id)}
-    <div class="toast {t.tone}" role={t.tone === 'danger' ? 'alert' : undefined} data-testid="toast" data-tone={t.tone}>
-      <span class="glyph"><Icon name={GLYPH[t.tone]} /></span>
-      <span class="message">{t.message}</span>
-      <button type="button" class="close" aria-label="Dismiss notification" onclick={() => toasts.dismiss(t.id)}
+    <div class="pointer-events-auto flex items-start gap-3 rounded-md border border-line-soft bg-panel px-4 py-3 text-md text-fg shadow-raised" role={t.tone === 'danger' ? 'alert' : undefined} data-testid="toast" data-tone={t.tone}>
+      <span class="pt-px {TEXT[t.tone]}"><Icon name={GLYPH[t.tone]} /></span>
+      <span class="min-w-0 flex-1 wrap-anywhere">{t.message}</span>
+      <button type="button" class="-my-1 -mr-2 ml-0 grid min-h-8 w-8 place-items-center border-0 bg-transparent p-0 text-muted hover:not-disabled:bg-line-soft" aria-label="Dismiss notification" onclick={() => toasts.dismiss(t.id)}
         ><Icon name="close" size={16} /></button
       >
     </div>
   {/each}
 </div>
-
-<style>
-  .toaster {
-    position: fixed;
-    right: var(--space-4);
-    bottom: calc(var(--space-4) + var(--bottom-bar, 0px));
-    z-index: var(--z-toast);
-    display: grid;
-    gap: var(--space-2);
-    width: min(24rem, calc(100vw - 2 * var(--space-4)));
-    pointer-events: none;
-  }
-  .toast {
-    pointer-events: auto;
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-2);
-    border: 1px solid var(--border-soft);
-    background: var(--surface);
-    color: var(--text);
-    font-size: var(--text-md);
-    box-shadow: var(--shadow-raised);
-  }
-  .glyph {
-    padding-top: 1px;
-    color: var(--link);
-  }
-  .ok .glyph {
-    color: var(--ok-fg);
-  }
-  .warn .glyph {
-    color: var(--warn-fg);
-  }
-  .danger .glyph {
-    color: var(--danger-fg);
-  }
-  .message {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .close {
-    border: 0;
-    background: none;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    min-height: 32px;
-    margin: -4px -8px -4px 0;
-    padding: 0;
-    color: var(--text-muted);
-  }
-</style>

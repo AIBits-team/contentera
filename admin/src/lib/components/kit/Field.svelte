@@ -42,27 +42,9 @@
   });
 </script>
 
-<div class="field">
-  <label for={controlId}>{label}{#if required}<span class="req" aria-hidden="true"> *</span>{/if}</label>
+<div class="grid gap-2 [&_.field-error]:m-0">
+  <label for={controlId}>{label}{#if required}<span class="text-danger-fg" aria-hidden="true"> *</span>{/if}</label>
   {@render control(attrs)}
-  {#if hint}<p class="hint" id={hintId}>{hint}</p>{/if}
+  {#if hint}<p class="m-0 text-sm text-muted" id={hintId}>{hint}</p>{/if}
   {#if error}<p class="field-error" id={errorId}>{error}</p>{/if}
 </div>
-
-<style>
-  .field {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .req {
-    color: var(--danger-fg);
-  }
-  .hint {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .field :global(.field-error) {
-    margin: 0;
-  }
-</style>

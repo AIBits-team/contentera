@@ -69,74 +69,25 @@
       patch = null;
     };
   }
+
+  const FLAT = 'left-1/2 h-2.5 w-5 cursor-ns-resize';
+  const TALL = 'top-1/2 h-5 w-2.5 cursor-ew-resize';
+  const PLACE: Record<string, string> = {
+    width: `${TALL} left-full`,
+    margin: `${FLAT} top-0`,
+    top: `${FLAT} top-4`,
+    bottom: `${FLAT} top-[calc(100%_-_16px)]`,
+    left: `${TALL} left-4`,
+    right: `${TALL} left-[calc(100%_-_16px)]`
+  };
 </script>
 
-{#each ['width', 'margin', 'top', 'bottom', 'left', 'right'] as key (key)}
+{#each Object.keys(PLACE) as key (key)}
   <button
-    class={'handle ' + key}
+    class={['absolute z-6 min-h-0 -translate-1/2 touch-none border-2 border-white bg-accent p-0 shadow-[0_0_0_1px_var(--color-accent-active)]', PLACE[key]]}
     aria-label={'Drag ' + key + (key === 'width' || key === 'margin' ? '' : ' padding')}
     title="Drag to adjust · Alt for free movement"
     onpointerdown={(e) => start(e, key)}
   ></button>
 {/each}
-{#if hint}<div class="guide"><output>{hint}</output></div>{/if}
-
-<style>
-  button.handle {
-    position: absolute;
-    z-index: 6;
-    background: var(--editor-accent);
-    border: 2px solid white;
-    box-shadow: 0 0 0 1px var(--accent-active);
-    width: 20px;
-    height: 10px;
-    padding: 0;
-    min-height: 0;
-    touch-action: none;
-    cursor: ns-resize;
-    left: 50%;
-    transform: translate(-50%, -50%);
-  }
-  .margin {
-    top: 0;
-  }
-  .top {
-    top: 16px;
-  }
-  .bottom {
-    top: calc(100% - 16px);
-  }
-  button.left,
-  button.right,
-  button.width {
-    top: 50%;
-    width: 10px;
-    height: 20px;
-    cursor: ew-resize;
-  }
-  button.left {
-    left: 16px;
-  }
-  button.right {
-    left: calc(100% - 16px);
-  }
-  button.width {
-    left: 100%;
-  }
-  .guide {
-    position: absolute;
-    inset: 0 0 0 50%;
-    border-left: 1px dashed var(--editor-accent);
-    pointer-events: none;
-    z-index: 7;
-  }
-  output {
-    position: absolute;
-    top: 42%;
-    background: var(--editor-accent);
-    color: white;
-    padding: 6px;
-    white-space: nowrap;
-    border-radius: 6px;
-  }
-</style>
+{#if hint}<div class="pointer-events-none absolute inset-y-0 right-0 left-1/2 z-7 border-l border-dashed border-l-accent"><output class="absolute top-[42%] rounded-[6px] bg-accent p-1.5 whitespace-nowrap text-white">{hint}</output></div>{/if}

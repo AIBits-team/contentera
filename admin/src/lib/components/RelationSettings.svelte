@@ -213,16 +213,16 @@
   }
 </script>
 
-<section class="relations" aria-label="Relations of {collection.name}" data-testid="relations">
-  <div class="head">
-    <h3>Relations</h3>
+<section class="mt-4 grid gap-3" aria-label="Relations of {collection.name}" data-testid="relations">
+  <div class="flex items-center justify-between gap-3">
+    <h3 class="m-0">Relations</h3>
     <button type="button" onclick={() => openAdd()} disabled={busy || !canRelate} data-testid="add-relation">Add relation</button>
   </div>
 
   {#if !canRelate}
-    <p class="muted">Relations need a typed collection.</p>
+    <p class="text-muted">Relations need a typed collection.</p>
   {:else if relations.length === 0}
-    <p class="muted">No relations yet.</p>
+    <p class="text-muted">No relations yet.</p>
   {:else}
     <DataTable
       caption="Relations of {collection.name}"
@@ -239,7 +239,7 @@
         {:else if c.key === 'required'}{r.kind === 'many_to_one' ? (r.required ? 'yes' : 'no') : '–'}
         {:else if c.key === 'inverse'}{r.inverse ?? '–'}
         {:else}
-          <span class="row-actions">
+          <span class="inline-flex gap-2">
             <button type="button" onclick={() => openEdit(r)} aria-label="Edit {r.name}" disabled={busy}>Edit</button>
             <button type="button" onclick={() => previewDrop(r)} aria-label="Drop {r.name}" disabled={busy}>Drop</button>
           </span>
@@ -248,7 +248,7 @@
     </DataTable>
   {/if}
 
-  {#if notice}<p class="notice" role="status" data-testid="relation-saved">{notice}</p>{/if}
+  {#if notice}<p class="m-0 text-ok-fg" role="status" data-testid="relation-saved">{notice}</p>{/if}
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
 </section>
 
@@ -259,9 +259,9 @@
     onclose={closeForm}
     testid="relation-dialog"
   >
-    <div class="form">
+    <div class="grid gap-3">
       <strong>Each item in {collection.name} can link to {row.kind === 'many_to_many' ? 'multiple items' : 'one item'} in {row.target || 'another collection'}.</strong>
-      <div class="field">
+      <div class="grid gap-1">
         <label for="rel-name">Relation name</label>
         <input
           id="rel-name"
@@ -273,13 +273,13 @@
           aria-invalid={showErrors && rowError ? 'true' : undefined}
         />
       </div>
-      <div class="field">
+      <div class="grid gap-1">
         <label for="rel-kind">Kind</label>
         <select id="rel-kind" bind:value={row.kind} onchange={kindChanged} disabled={saved !== null || busy}>
           {#each RELATION_KINDS as kind (kind)}<option value={kind}>{kind === "many_to_one" ? "Just one" : "Multiple"} · {relationKindLabel(kind)}</option>{/each}
         </select>
       </div>
-      <div class="field">
+      <div class="grid gap-1">
         <label for="rel-target">Target collection</label>
         <select id="rel-target" bind:value={row.target} disabled={saved !== null || busy}>
           <option value="">Choose a collection</option>
@@ -288,32 +288,32 @@
       </div>
       <details open>
         <summary>Advanced settings</summary>
-      <div class="field">
+      <div class="grid gap-1">
         <label for="rel-on-delete">On delete</label>
         <select id="rel-on-delete" bind:value={row.on_delete} disabled={busy}>
           {#each onDeleteOptions as rule (rule)}<option value={rule}>{rule}</option>{/each}
         </select>
       </div>
       {#if row.kind === 'many_to_one'}
-        <label class="check">
+        <label class="flex items-center gap-2">
           <input type="checkbox" bind:checked={row.required} disabled={busy} />
           <span>Required: every item must have one</span>
         </label>
       {/if}
-      <div class="field">
-        <label for="rel-inverse">Inverse name <span class="optional">(optional)</span></label>
+      <div class="grid gap-1">
+        <label for="rel-inverse">Inverse name <span class="text-sm [font-weight:normal] text-muted">(optional)</span></label>
         <input id="rel-inverse" type="text" bind:value={row.inverse} disabled={busy} autocomplete="off" spellcheck="false" />
       </div>
-      <div class="field">
-        <label for="rel-description">Description <span class="optional">(optional)</span></label>
-        <textarea id="rel-description" rows="2" maxlength={MAX_ANNOTATION} bind:value={row.description} disabled={busy}></textarea>
+      <div class="grid gap-1">
+        <label for="rel-description">Description <span class="text-sm [font-weight:normal] text-muted">(optional)</span></label>
+        <textarea class="w-full resize-y [font:inherit]" id="rel-description" rows="2" maxlength={MAX_ANNOTATION} bind:value={row.description} disabled={busy}></textarea>
       </div>
-      <div class="field">
-        <label for="rel-agent-hint">Agent hint <span class="optional">(optional)</span></label>
-        <textarea id="rel-agent-hint" rows="2" maxlength={MAX_ANNOTATION} bind:value={row.agent_hint} disabled={busy}></textarea>
+      <div class="grid gap-1">
+        <label for="rel-agent-hint">Agent hint <span class="text-sm [font-weight:normal] text-muted">(optional)</span></label>
+        <textarea class="w-full resize-y [font:inherit]" id="rel-agent-hint" rows="2" maxlength={MAX_ANNOTATION} bind:value={row.agent_hint} disabled={busy}></textarea>
       </div>
       </details>
-      {#if showErrors && rowError}<p class="err" role="alert">{rowError}</p>{/if}
+      {#if showErrors && rowError}<p class="m-0 text-sm text-danger-fg" role="alert">{rowError}</p>{/if}
       {#if error}<Alert tone="danger">{error}</Alert>{/if}
     </div>
     {#snippet footer()}
@@ -356,56 +356,3 @@
     <PlanView {plan} />
   </ConfirmDialog>
 {/if}
-
-<style>
-  .relations {
-    display: grid;
-    gap: var(--space-3);
-    margin-top: var(--space-4);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  .head h3 {
-    margin: 0;
-  }
-  .notice {
-    margin: 0;
-    color: var(--ok-fg);
-  }
-  .row-actions {
-    display: inline-flex;
-    gap: var(--space-2);
-  }
-  .form {
-    display: grid;
-    gap: var(--space-3);
-  }
-  .form .field {
-    display: grid;
-    gap: var(--space-1);
-  }
-  .form textarea {
-    width: 100%;
-    resize: vertical;
-    font: inherit;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .optional {
-    color: var(--text-muted);
-    font-weight: normal;
-    font-size: var(--text-sm);
-  }
-  .err {
-    margin: 0;
-    color: var(--danger-fg);
-    font-size: var(--text-sm);
-  }
-</style>
