@@ -1,7 +1,14 @@
 <script lang="ts">
   import { art } from './art';
   import Page from './Page.svelte';
-  import { sections, pageTemplates, templatePage } from './templates';
+  import {
+    insertSection,
+    pageTemplates,
+    sections,
+    templatePage,
+    type PageTemplate,
+    type Section
+  } from './templates';
   import type { Site } from './site';
   let {
     site,
@@ -13,8 +20,8 @@
     site: Site;
     index: number;
     brand: string;
-    insert: (item: (typeof sections)[number]) => void;
-    create: (item: (typeof pageTemplates)[number], name: string, path: string) => void;
+    insert: (item: Section) => void;
+    create: (item: PageTemplate, name: string, path: string) => void;
   } = $props();
   let full = $state(false),
     choice = $state(0),
@@ -26,9 +33,9 @@
     const page = templatePage(example, title || example.name, path, site.pages.length, brand);
     if (full) page.links = [{ label: site.pages[index].name, to: site.pages[index].id }];
     if (!full) {
-      const item = sections[choice];
-      page.blocks = item.blocks;
-      page.grids = [{ spans: item.spans, counts: item.spans.map(() => 1), gap: 16 }];
+      page.blocks = [];
+      page.grids = [];
+      insertSection(page, sections[choice], 0, 0);
     }
     return page;
   });

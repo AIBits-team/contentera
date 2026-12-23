@@ -66,6 +66,7 @@ export async function websiteFlow(page, shot) {
   await click('Undo');
   await click('Templates');
   await page.getByRole('dialog').getByRole('button',{name:'Pages',exact:true}).click();
+  await shot('website-templates');
   await click('Create connected page');
   await page.locator('.canvas').getByText('Walk the river before breakfast.').waitFor();
   await click('Undo');
@@ -402,8 +403,8 @@ export async function generatorFlow(page, origin) {
     const context = JSON.parse(input.messages[0].content[0].text);
     requests++;
     const data = context.page ? {
-      headline: 'Welcome to '+context.page.name, intro: context.page.goal, width: 8,
-      rows:[{spans:[6,6],widgets:['City','Forest'].map(heading=>({kind:'Card',heading,text:'A local guide'}))}]
+      headline: 'Welcome to '+context.page.name, intro: context.page.goal, style: 'reverse',
+      rows:[{background:'surface',spans:[6,6],widgets:['City','Forest'].map(heading=>({kind:'Card',heading,text:'A local guide'}))}]
     } : {name:'Cedar Trails',pages:['Home','Guides','About'].map(name=>({name,goal:'Explore '+name}))};
     const frames = [{type:'content_block_delta',delta:{type:'text_delta',text:JSON.stringify(data)}},{type:'message_stop'}];
     await route.fulfill({headers,contentType:'text/event-stream',body:frames.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});
