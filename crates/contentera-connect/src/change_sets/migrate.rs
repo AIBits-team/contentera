@@ -1,6 +1,6 @@
-//! Migrations owned by this crate, following the pattern of `contentera-auth`:
+//! Migrations of the change set tables, following the pattern of `contentera-auth`:
 //! idempotent SQL steps embedded in the binary, recorded with a checksum in
-//! this crate's own table `ochna_changeset_migrations`, applied in ONE
+//! their own table `ochna_changeset_migrations`, applied in ONE
 //! transaction under a transaction-level advisory lock (with a key of its
 //! own), so concurrent node start-ups serialise and a failing step leaves no
 //! partial state.
@@ -8,7 +8,7 @@
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
-use crate::error::{ChangeSetError, Result};
+use contentera_core::{Error, Result};
 
 /// 'ochnachg' in ASCII; the key of the advisory lock.
 const ADVISORY_LOCK_KEY: i64 = 0x6f63_686e_6163_6867;
@@ -24,23 +24,23 @@ pub struct Step {
 pub const STEPS: &[Step] = &[
     Step {
         name: "0001_change_sets",
-        sql: include_str!("../migrations/0001_change_sets.sql"),
+        sql: include_str!("../../migrations/0001_change_sets.sql"),
     },
     Step {
         name: "0002_plugins",
-        sql: include_str!("../migrations/0002_plugins.sql"),
+        sql: include_str!("../../migrations/0002_plugins.sql"),
     },
     Step {
         name: "0003_review_events",
-        sql: include_str!("../migrations/0003_review_events.sql"),
+        sql: include_str!("../../migrations/0003_review_events.sql"),
     },
     Step {
         name: "0004_ext_ops",
-        sql: include_str!("../migrations/0004_ext_ops.sql"),
+        sql: include_str!("../../migrations/0004_ext_ops.sql"),
     },
     Step {
         name: "0005_jobs",
-        sql: include_str!("../migrations/0005_jobs.sql"),
+        sql: include_str!("../../migrations/0005_jobs.sql"),
     },
 ];
 
@@ -77,7 +77,7 @@ pub async fn migrate(pool: &PgPool) -> Result<Vec<&'static str>> {
         let sum = checksum(step.sql);
         if let Some((_, recorded)) = applied.iter().find(|(n, _)| n == step.name) {
             if *recorded != sum {
-                return Err(ChangeSetError::Internal(format!(
+                return Err(Error::Internal(format!(
                     "change set migration {} was modified after being applied (checksum mismatch)",
                     step.name
                 )));
@@ -88,7 +88,7 @@ pub async fn migrate(pool: &PgPool) -> Result<Vec<&'static str>> {
             .execute(&mut *tx)
             .await
             .map_err(|e| {
-                ChangeSetError::Internal(format!("change set migration {} failed: {e}", step.name))
+                Error::Internal(format!("change set migration {} failed: {e}", step.name))
             })?;
         sqlx::query("INSERT INTO ochna_changeset_migrations (name, checksum) VALUES ($1, $2)")
             .bind(step.name)
@@ -104,7 +104,7 @@ pub async fn migrate(pool: &PgPool) -> Result<Vec<&'static str>> {
     }
     tx.commit().await?;
     if !newly.is_empty() {
-        tracing::info!(steps = ?newly, "applied contentera-changeset migrations");
+        tracing::info!(steps = ?newly, "applied change set migrations");
     }
     Ok(newly)
 }
@@ -127,6 +127,6 @@ mod tests {
     fn lock_key_differs_from_the_other_crates() {
         // contentera-auth uses 'ochnauth', the schema service 'ochnaDL1'.
         assert_ne!(ADVISORY_LOCK_KEY, 0x6f63_686e_6175_7468);
-        assert_ne!(ADVISORY_LOCK_KEY, contentera_connect::schema::DDL_LOCK_KEY);
+        assert_ne!(ADVISORY_LOCK_KEY, crate::schema::DDL_LOCK_KEY);
     }
 }

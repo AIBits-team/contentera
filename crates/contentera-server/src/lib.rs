@@ -107,7 +107,7 @@ pub async fn migrate(pool: &PgPool) -> Result<()> {
         other => Error::Config(other.to_string()),
     })?;
     contentera_auth::migrate(pool).await.map_err(auth_err)?;
-    contentera_changeset::migrate(pool)
+    contentera_connect::change_sets::migrate(pool)
         .await
         .map_err(|e| Error::Config(format!("change set migrations: {e}")))?;
     Ok(())

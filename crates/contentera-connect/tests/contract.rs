@@ -9,6 +9,7 @@ use contentera_audit::{Actor, AuditError, AuditService, Page, actions, versions:
 use contentera_connect::{
     Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
     SavePackage, Saved, SchemaService, VisibleItems, Write,
+    change_sets::{AppliedOp, ChangeSetQuery, NewChangeSet, PlanRow},
 };
 use contentera_db::idempotency::{self, Begin, Claim, Effect, Keyed, Settings};
 use contentera_flex::{AttributeSpec, CollectionOptions, FlexStore};
@@ -867,4 +868,84 @@ async fn a_connector_is_never_asked_for_more_than_it_declared() {
     assert_eq!(e.code(), "not_supported");
     let e = connect.save(&schema, create(json!([{}]))).await;
     assert!(matches!(e, Err(SaveError::Query(e)) if e.code() == "not_supported"));
+}
+
+/// A set is decided once, whoever comes first, and its id is used once.
+#[tokio::test]
+async fn a_stored_change_set_is_decided_once() {
+    let db = Db::create().await;
+    contentera_connect::change_sets::migrate(&db.pool)
+        .await
+        .unwrap();
+    let main = PostgresConnector::new(db.pool.clone());
+    let (id, by) = (Uuid::new_v4(), Uuid::new_v4());
+    let set = || NewChangeSet {
+        id,
+        title: "one",
+        reason: "",
+        status: "proposed",
+        author_kind: "user",
+        author_id: by,
+        on_behalf_of: None,
+        autonomy: None,
+        undo_of: None,
+        plan: PlanRow {
+            base_schema_version: 1,
+            risk: "instant",
+            plan: json!({"ops": 2}),
+            decision: json!({}),
+            error: None,
+            classes: vec!["instant", "rewrite"],
+        },
+        ops: vec![
+            ("item_create", json!({"n": 1})),
+            ("schema", json!({"n": 2})),
+        ],
+    };
+    let mut session = main.session().await.unwrap();
+    assert!(session.add_change_set(set()).await.unwrap());
+    session.commit().await.unwrap();
+    let mut session = main.session().await.unwrap();
+    assert!(!session.add_change_set(set()).await.unwrap());
+    session.rollback().await.unwrap();
+
+    let stored = main.change_set(id).await.unwrap().unwrap();
+    let ops: Vec<_> = stored.ops.iter().map(|o| (o.seq, &*o.class)).collect();
+    assert_eq!(ops, [(0, "instant"), (1, "rewrite")]);
+
+    let mut session = main.session().await.unwrap();
+    let locked = session.lock_change_set(id).await.unwrap().unwrap();
+    assert_eq!(locked.status, "proposed");
+    let done = vec![AppliedOp {
+        seq: 0,
+        class: "instant",
+        inverse: Some(json!([])),
+    }];
+    session
+        .change_set_applied(id, Some(by), 2, "rewrite", done)
+        .await
+        .unwrap();
+    session.commit().await.unwrap();
+
+    // Too late to reject it or to call it failed; undone only once.
+    main.change_set_failed(id, "late", None).await.unwrap();
+    let mut session = main.session().await.unwrap();
+    assert!(!session.reject_change_set(id, by, None).await.unwrap());
+    let stored = main.change_set(id).await.unwrap().unwrap();
+    assert_eq!((&*stored.status, stored.error), ("applied", None));
+    assert_eq!(stored.ops[0].inverse, Some(json!([])));
+    assert!(session.change_set_undone(id).await.unwrap());
+    assert!(!session.change_set_undone(id).await.unwrap());
+    session.commit().await.unwrap();
+
+    // The agents of a person count as theirs.
+    let mine = |people| ChangeSetQuery {
+        people,
+        limit: 10,
+        ..ChangeSetQuery::default()
+    };
+    let count = async |q| main.change_sets(q).await.unwrap().len();
+    assert_eq!(count(mine([Some(by), None])).await, 1);
+    assert_eq!(count(mine([None, Some(Uuid::new_v4())])).await, 0);
+    db.drop().await;
 }
