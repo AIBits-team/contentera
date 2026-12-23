@@ -39,11 +39,9 @@ use std::{
 };
 
 use async_nats::jetstream;
+use contentera_connect::PostgresConnector;
 use contentera_core::{Error, Result};
-use sqlx::{PgPool, Row};
 
-/// Advisory lock key of the relay ('ochnarly').
-pub const RELAY_LOCK_KEY: i64 = 0x6f63_686e_6172_6c79;
 /// Default stream name (`CONTENTERA_NATS_STREAM`).
 pub const DEFAULT_STREAM: &str = "CONTENTERA_EVENTS";
 /// Default subject prefix (`CONTENTERA_NATS_SUBJECT_PREFIX`).
@@ -291,60 +289,42 @@ impl Events {
     /// Publish the outbox, oldest first, until it is empty (or a batch
     /// fails, which leaves its rows for the next pass). Answers how many
     /// events were published.
-    pub async fn relay(&self, pool: &PgPool) -> std::result::Result<u64, String> {
+    pub async fn relay(&self, db: &PostgresConnector) -> std::result::Result<u64, String> {
         self.ensure_stream().await?;
         let mut total = 0u64;
         loop {
-            let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
-            // `FOR UPDATE` without `SKIP LOCKED`: a pass that overlaps with the
-            // previous leader's waits instead of overtaking its rows.
-            let rows = sqlx::query(
-                "SELECT id, subject, payload FROM ochna_event_outbox \
-                 ORDER BY id LIMIT $1 FOR UPDATE",
-            )
-            .bind(RELAY_BATCH)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-            if rows.is_empty() {
+            let batch = db
+                .waiting_events(RELAY_BATCH)
+                .await
+                .map_err(|e| e.to_string())?;
+            let count = batch.events.len();
+            if count == 0 {
                 return Ok(total);
             }
-            let mut ids = Vec::with_capacity(rows.len());
-            let mut acks = Vec::with_capacity(rows.len());
-            for row in &rows {
-                let id: i64 = row.try_get("id").map_err(|e| e.to_string())?;
-                let subject: String = row.try_get("subject").map_err(|e| e.to_string())?;
-                let payload: serde_json::Value =
-                    row.try_get("payload").map_err(|e| e.to_string())?;
-                let msg_id = payload["id"].to_string();
-                let body = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+            let mut acks = Vec::with_capacity(count);
+            for event in &batch.events {
+                let body = serde_json::to_vec(&event.payload).map_err(|e| e.to_string())?;
                 let ack = self
                     .js
                     .send_publish(
-                        format!("{}.{subject}", self.settings.subject_prefix),
+                        format!("{}.{}", self.settings.subject_prefix, event.subject),
                         jetstream::message::PublishMessage::build()
                             .payload(body.into())
-                            .message_id(msg_id),
+                            .message_id(event.payload["id"].to_string()),
                     )
                     .await
-                    .map_err(|e| format!("publishing event {id}: {e}"))?;
-                ids.push(id);
+                    .map_err(|e| format!("publishing event {}: {e}", event.id))?;
                 acks.push(ack);
             }
             for ack in acks {
                 ack.await
                     .map_err(|e| format!("event not acknowledged: {e}"))?;
             }
-            sqlx::query("DELETE FROM ochna_event_outbox WHERE id = ANY($1)")
-                .bind(&ids)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| e.to_string())?;
-            tx.commit().await.map_err(|e| e.to_string())?;
-            let n = ids.len() as u64;
+            batch.published().await.map_err(|e| e.to_string())?;
+            let n = count as u64;
             self.relayed.fetch_add(n, Ordering::Relaxed);
             total += n;
-            if (ids.len() as i64) < RELAY_BATCH {
+            if (count as i64) < RELAY_BATCH {
                 return Ok(total);
             }
         }
@@ -376,29 +356,6 @@ impl Events {
             }
         })
     }
-}
-
-/// Turn the outbox trigger on (a node with NATS does it at start). It stays
-/// on until an operator turns it off (`UPDATE ochna_event_settings SET
-/// enabled = false`); rows nobody relays are dropped after the retention.
-pub async fn enable(pool: &PgPool) -> Result<()> {
-    sqlx::query("UPDATE ochna_event_settings SET enabled = true WHERE NOT enabled")
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Drop outbox rows older than `retention` (events that could not be relayed
-/// for that long, or that nobody relays because NATS was turned off).
-pub async fn purge_outbox(pool: &PgPool, retention: Duration) -> Result<u64> {
-    let secs = i64::try_from(retention.as_secs()).unwrap_or(i64::MAX);
-    Ok(sqlx::query(
-        "DELETE FROM ochna_event_outbox WHERE created_at < now() - make_interval(secs => $1)",
-    )
-    .bind(secs as f64)
-    .execute(pool)
-    .await?
-    .rows_affected())
 }
 
 #[cfg(test)]

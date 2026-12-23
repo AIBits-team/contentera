@@ -36,7 +36,7 @@ use std::time::Duration;
 use axum::Router;
 use contentera_auth::{AuthService, ListenerHandle};
 use contentera_connect::{
-    FlexRuntime, SchemaService,
+    Duty, FlexRuntime, SchemaService,
     schema::sync::{self, SyncConfig, SyncTasks},
 };
 use contentera_core::{Config, Error, Result};
@@ -315,7 +315,7 @@ impl Node {
                     if let Err(e) = auth.purge_expired_tokens().await {
                         tracing::warn!(error = %e, "purging expired tokens failed");
                     }
-                    match events::purge_outbox(auth.db().pool(), outbox_retention).await {
+                    match auth.db().purge_events(outbox_retention).await {
                         Ok(0) => {}
                         Ok(n) => tracing::warn!(
                             dropped = n,
@@ -345,7 +345,10 @@ impl Node {
         // nodes compete for the relay.
         let events = match &opts.nats {
             Some(settings) => {
-                events::enable(service.pool()).await?;
+                auth.db()
+                    .collect_events()
+                    .await
+                    .map_err(|e| auth_err(e.into()))?;
                 let e = events::Events::connect(settings, service.node_id()).await?;
                 tracing::info!(settings = ?settings, "change events are published to NATS");
                 Some(e)
@@ -389,7 +392,7 @@ impl Node {
             )
             .with_role(role)
             .with_jobs(std::sync::Arc::new(jobs::Jobs::new(
-                service.pool().clone(),
+                auth.db().clone(),
                 opts.jobs.clone(),
                 service.node_id().to_string(),
                 events.as_deref(),
@@ -419,8 +422,8 @@ impl Node {
                     let (enforcer, batch) = (enforcer.clone(), opts.scheduler.batch);
                     let metrics = state.metrics.clone();
                     leader::spawn(
-                        service.pool().clone(),
-                        leader::SCHEDULER_LOCK_KEY,
+                        auth.db().clone(),
+                        Duty::Scheduler,
                         "scheduler",
                         every,
                         opts.scheduler.leader_retry,
@@ -493,18 +496,18 @@ impl Node {
             })
         }));
         let relay = Task(events.clone().filter(|_| maintenance).map(|e| {
-            let pool = service.pool().clone();
+            let db = auth.db().clone();
             leader::spawn(
-                service.pool().clone(),
-                events::RELAY_LOCK_KEY,
+                db.clone(),
+                Duty::EventRelay,
                 "event relay",
                 e.settings().relay_interval,
                 opts.scheduler.leader_retry,
                 state.metrics.relay_leader.clone(),
                 move || {
-                    let (e, pool) = (e.clone(), pool.clone());
+                    let (e, db) = (e.clone(), db.clone());
                     async move {
-                        match e.relay(&pool).await {
+                        match e.relay(&db).await {
                             Ok(0) => {}
                             Ok(n) => tracing::debug!(published = n, "change events relayed"),
                             Err(err) => {
