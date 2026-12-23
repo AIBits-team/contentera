@@ -191,7 +191,7 @@ impl Omni {
     }
 
     /// Add what `caller` did to the activity log, in the same transaction.
-    async fn log(
+    pub(crate) async fn log(
         &self,
         session: &mut Session,
         caller: &Caller,
