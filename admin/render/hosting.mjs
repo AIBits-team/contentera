@@ -1,4 +1,5 @@
 import { assetName } from './images.mjs';
+import { publish as sendNetlify } from './netlify.mjs';
 import { zipSync } from '../build-render/compiler.js';
 import { readFile, writeFile, mkdir, rename, symlink, appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -25,7 +26,7 @@ export const robots = 'User-agent: *\nAllow: /\n';
 // Names contain a digest of the content, so browsers can keep these files.
 const forever = 'public, max-age=31536000, immutable';
 const listed = ['robots.txt', 'sitemap.xml', '404.html'];
-/** `flat` names pages the way Cloudflare Pages serves without a redirect: about.html answers /about. */
+/** `flat` names pages the way Cloudflare Pages and Netlify serve without a redirect: about.html answers /about. */
 export function publicFiles(release, flat = false) {
   const out = new Map();
   for (const [path, html] of Object.entries(release.files)) {
@@ -70,9 +71,9 @@ function worker(project, domain) {
     2
   );
 }
-// Cloudflare reads this file for both Workers and Pages.
+// Cloudflare reads this file for both Workers and Pages, and Netlify reads it too.
 // Endings are listed because a page can have an address such as /site-map.
-const headers = Object.entries({
+export const headers = Object.entries({
   img: ['webp', 'png', 'jpg', 'svg'],
   icon: ['png', 'svg'],
   font: ['woff2'],
@@ -140,12 +141,14 @@ export function configured(targets) {
         slug.test(t.name) &&
         !seen.has(t.name) &&
         typeof t.site === 'string' &&
-        ['workers', 'pages', 'vps', 'remote', 'custom'].includes(t.provider)
+        ['workers', 'pages', 'netlify', 'vps', 'remote', 'custom'].includes(t.provider)
     );
     seen.add(t.name);
     validateDomain(t.domain);
     if (['workers', 'pages'].includes(t.provider))
       check(typeof t.project === 'string' && slug.test(t.project) && /^[a-f0-9]{32}$/.test(t.account));
+    if (t.provider === 'netlify')
+      check(typeof t.siteId === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(t.siteId));
     if (t.provider === 'pages' && t.branch !== undefined)
       check(typeof t.branch === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,60}$/.test(t.branch));
     if (t.provider === 'custom') {
@@ -225,6 +228,7 @@ export async function push(
   const token = (await secret('/run/secrets/' + t.name, 'utf8')).trim();
   check(token.length > 0);
   if (t.provider === 'remote') return sendRemote(t, release, token, request);
+  if (t.provider === 'netlify') return sendNetlify(request, token, t, release);
   if (t.provider === 'custom') {
     const response = await request(t.endpoint, {
       method: 'POST',
@@ -359,12 +363,12 @@ export class Hosting {
         } catch (e) {
           await record('Upload failed');
           // Says that the key was refused, when that is the reason.
-          if (!e.status && store) await store.check(site, t.name);
+          if ((!e.status || e.refused) && store) await store.check(site, t.name);
           check(false, e.status ? e.message : 'Deployment failed. Check provider configuration and credentials.');
         }
       }
       try {
-        // A new Pages address needs up to a minute before it answers everywhere.
+        // A new address at a hosting service needs up to a minute before it answers everywhere.
         const tries = !this.store(t.name) && t.provider !== 'remote' ? 1 : t.provider === 'remote' || request.verifyOnly ? 5 : 15;
         await verifySoon(t, release.digest, tries);
         await record('Verified');

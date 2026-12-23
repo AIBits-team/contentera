@@ -106,6 +106,9 @@ export const cleanAddress = (text: string) =>
     .toLowerCase()
     .replace(/^https?:\/\//, '')
     .replace(/\/$/, '');
+/** What Netlify charges, checked in December 2026. */
+export const credits =
+  'Each new version uses 15 Netlify credits. A free Netlify plan has 300 a month, and Netlify pauses your websites when they run out.';
 /** The address to show visitors: the owner's own one as soon as it works. */
 export const addressOf = (t: Target) => (t.address?.live ? t.address.domain : t.domain);
 /** The suggested name of a project at a hosting service. */

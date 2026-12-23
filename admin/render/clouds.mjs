@@ -2,10 +2,11 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import * as cloudflare from './cloudflare.mjs';
+import * as netlify from './netlify.mjs';
 import { check, validateDomain } from './hosting.mjs';
 import { Store } from './store.mjs';
 
-const providers = { pages: cloudflare };
+const providers = { pages: cloudflare, netlify };
 const clean = (key) => {
   check(typeof key === 'string' && /^[\x21-\x7e]{10,500}$/.test(key.trim()), 'Paste the whole key.');
   return key.trim();
@@ -41,7 +42,7 @@ export class Clouds extends Store {
   async add(site, { provider, key, owner, account, project, create } = {}, fixed = []) {
     const service = this.provider(provider);
     key = clean(key);
-    check(/^[a-f0-9]{32}$/.test(account), 'Choose an account.');
+    check(typeof account === 'string' && service.accountId.test(account), 'Choose an account.');
     check(
       typeof project === 'string' && /^[a-z][a-z0-9-]{0,54}[a-z0-9]$/.test(project),
       'Use small letters, numbers and dashes for the name. Start with a letter.'
