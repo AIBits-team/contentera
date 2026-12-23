@@ -16,7 +16,7 @@
 </script>
 
 <h3>Site theme</h3>
-<p>Applies to all pages.</p>
+<p class="text-sm">Applies to all pages.</p>
 {#each Object.entries(themes) as [name, preset] (name)}<button
     style:background={preset.paper}
     style:color={preset.ink}
@@ -26,24 +26,24 @@
     {name}
   </button>{/each}
 {#each colors as key (key)}
-  <label>
-    {{ accent: 'Accent', paper: 'Background', ink: 'Text' }[key]}<input
+  <label class="mx-0 my-4 block">
+    {{ accent: 'Accent', paper: 'Background', ink: 'Text' }[key]}<input class="mt-1.5 block h-9 w-full"
       type="color"
       value={t[key]}
       onchange={(e) => save({ ...t, [key]: e.currentTarget.value })}
     />
   </label>
 {/each}
-{#if contrast(t.paper, t.ink) < 4.5}<p role="alert">
+{#if contrast(t.paper, t.ink) < 4.5}<p class="text-sm" role="alert">
     Low contrast. Choose more distinct text and background colors.
   </p>{/if}
-<label>
-  Heading font<select value={t.font} onchange={(e) => save({ ...t, font: e.currentTarget.value })}>
+<label class="mx-0 my-4 block">
+  Heading font<select class="mt-1.5 block w-full" value={t.font} onchange={(e) => save({ ...t, font: e.currentTarget.value })}>
     {#each fonts as font (font)}<option>{font}</option>{/each}
   </select>
 </label>
-{#if value?.look}<label>
-    Body font<select
+{#if value?.look}<label class="mx-0 my-4 block">
+    Body font<select class="mt-1.5 block w-full"
       value={t.body ?? 'system-ui'}
       onchange={(e) => save({ ...t, body: e.currentTarget.value })}
     >
@@ -51,8 +51,8 @@
     </select>
   </label>{/if}
 {#each keys as key (key)}
-  <label>
-    {labels[key]} · {t[key]}<input
+  <label class="mx-0 my-4 block">
+    {labels[key]} · {t[key]}<input class="mt-1.5 block w-full"
       type="range"
       min={ranges[key][0]}
       max={ranges[key][1]}
@@ -62,22 +62,3 @@
   </label>
 {/each}
 <button onclick={() => save(value?.look ? { ...defaults, ...look } : undefined)}>Reset site theme</button>
-
-<style>
-  label {
-    display: block;
-    margin: 16px 0;
-  }
-  input,
-  select {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-  }
-  input[type='color'] {
-    height: 36px;
-  }
-  p {
-    font-size: 13px;
-  }
-</style>

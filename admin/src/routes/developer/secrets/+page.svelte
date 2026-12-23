@@ -126,6 +126,9 @@
   }
 
   onMount(() => { void run(refresh); });
+
+  const formClass = 'mx-0 my-4 grid max-w-128 gap-3 [&_button]:justify-self-start';
+  const entryClass = 'flex flex-wrap items-center gap-3 border-b border-line px-0 py-3';
 </script>
 
 <svelte:head><title>{t('Secrets')} · Contentera</title></svelte:head>
@@ -135,9 +138,9 @@
   {#if !locked}<Button disabled={busy} onclick={() => run(refresh)}>{t('Refresh')}</Button>{/if}
   <p role="status">{message}</p>
   {#if locked}
-    <form onsubmit={unlock}>
+    <form class={formClass} onsubmit={unlock}>
       <input type="hidden" name="username" autocomplete="username" value={auth.user?.email} />
-      <label>{t('Password for')} {auth.user?.email}
+      <label class="grid gap-2">{t('Password for')} {auth.user?.email}
         <input name="password" type="password" required autocomplete="current-password" />
       </label>
       <Button variant="primary" type="submit" disabled={busy}>{t('Open secrets')}</Button>
@@ -145,8 +148,8 @@
   {/if}
   {#if ready}
     {#each rows as row (row.path)}
-      <div class="entry">
-        <strong>{row.path}</strong>
+      <div class={['entry', entryClass]}>
+        <strong class="mr-auto wrap-anywhere">{row.path}</strong>
         <span>v{row.revision} · {row.enabled ? t('Active') : t('Disabled')}</span>
         <Button size="sm" disabled={busy} onclick={() => run(async () => {
           const versions = await request<Version[]>({ action: 'history', path: row.path });
@@ -164,8 +167,8 @@
         <Button disabled={busy} onclick={() => { selected = null; history = []; bindings = []; }}>{t('Back to create')}</Button>
         <h3>{t('Stored versions')}</h3>
         {#each history as version (version.revision)}
-          <div class="entry">
-            <strong>v{version.revision} · {new Date(version.created_at).toLocaleString()}</strong>
+          <div class={['entry', entryClass]}>
+            <strong class="mr-auto wrap-anywhere">v{version.revision} · {new Date(version.created_at).toLocaleString()}</strong>
             {#if selected.editable && version.revision < selected.revision}
               <Button size="sm" disabled={busy} onclick={() => {
                 const row = selected;
@@ -181,8 +184,8 @@
         <h3>{t('Allowed uses')}</h3>
         <p>{t('Only these channels can use the secret, and only for this destination.')}</p>
         {#each bindings as use (use.consumer + ' ' + use.destination)}
-          <div class="entry">
-            <strong>{consumers.find((c) => c.id === use.consumer)?.name ?? use.consumer} · {use.destination}</strong>
+          <div class={['entry', entryClass]}>
+            <strong class="mr-auto wrap-anywhere">{consumers.find((c) => c.id === use.consumer)?.name ?? use.consumer} · {use.destination}</strong>
             {#if selected.bindable}
               <Button size="sm" disabled={busy} onclick={() => {
                 const row = selected;
@@ -197,23 +200,23 @@
           <p>{t('Nothing can use this secret yet.')}</p>
         {/each}
         {#if selected.bindable}
-          <form onsubmit={allow}>
-            <label>{t('Channel type')}
+          <form class={formClass} onsubmit={allow}>
+            <label class="grid gap-2">{t('Channel type')}
               <select bind:value={consumer}>
                 {#each consumers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
               </select>
             </label>
-            {#if target}<label>{target}<input name="destination" required /></label>{/if}
+            {#if target}<label class="grid gap-2">{target}<input name="destination" required /></label>{/if}
             <Button type="submit" disabled={busy}>{t('Allow use')}</Button>
           </form>
         {/if}
       {/if}
       {#if !selected || selected.editable}
-        <form onsubmit={submit} autocomplete="off">
+        <form class={formClass} onsubmit={submit} autocomplete="off">
           {#if !selected}
-            <label>{t('Namespace/name')}<input name="path" required placeholder="integrations/mail" /></label>
+            <label class="grid gap-2">{t('Namespace/name')}<input name="path" required placeholder="integrations/mail" /></label>
           {/if}
-          <label>{t('New value')}<input name="value" required type="password" autocomplete="new-password" /></label>
+          <label class="grid gap-2">{t('New value')}<input name="value" required type="password" autocomplete="new-password" /></label>
           <Button variant="primary" type="submit" disabled={busy}>{selected ? t('Replace value') : t('Create secret')}</Button>
         </form>
         {#if selected?.enabled}
@@ -230,11 +233,3 @@
     {/key}
   {/if}
 </AdminOnly>
-
-<style>
-  .entry { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); padding:var(--space-3) 0; border-bottom:1px solid var(--border); }
-  strong { overflow-wrap:anywhere; margin-right:auto; }
-  form, label { display:grid; gap:var(--space-2); }
-  form { max-width:32rem; margin:var(--space-4) 0; gap:var(--space-3); }
-  form :global(button) { justify-self:start; }
-</style>

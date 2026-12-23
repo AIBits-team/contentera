@@ -149,23 +149,25 @@
       closePicker();
     }
   }
+
+  const itemClass = 'flex items-center justify-between gap-3 rounded-md border border-line bg-page px-3 py-2';
 </script>
 
-<div class="field" role="group" aria-labelledby={labelId} data-field={relation.name} data-testid="relation-{relation.name}">
-  <span class="label" id={labelId}>
-    <span class="name">{relation.name}</span>
-    {#if !preview}<span class="type">{many ? 'Choose multiple' : 'Choose one'} from {relation.target}</span>
+<div class="grid min-w-0 gap-1" role="group" aria-labelledby={labelId} data-field={relation.name} data-testid="relation-{relation.name}">
+  <span class="flex flex-wrap items-baseline gap-2" id={labelId}>
+    <span class="text-md font-semibold text-fg">{relation.name}</span>
+    {#if !preview}<span class="font-mono text-sm">{many ? 'Choose multiple' : 'Choose one'} from {relation.target}</span>
     {/if}
-    {#if !preview && relation.required}<span class="req" title="Required">required</span>{/if}
+    {#if !preview && relation.required}<span class="rounded-[999px] border border-line bg-page px-2 text-sm" title="Required">required</span>{/if}
   </span>
 
   {#if ids.length === 0}
-    <p class="empty">Nothing linked.</p>
+    <p class="m-0 text-sm text-muted">Nothing linked.</p>
   {:else}
-    <ul class="links">
+    <ul class="links m-0 grid list-none gap-2 p-0">
       {#each ids as linked (linked)}
-        <li>
-          <span class="linked">{nameOf(linked)}</span>
+        <li class={itemClass}>
+          <span class="linked wrap-anywhere">{nameOf(linked)}</span>
           {#if !preview}<Button
             variant="link"
             size="sm"
@@ -179,7 +181,7 @@
   {/if}
 
   {#if !preview}
-  <div class="actions">
+  <div class="actions flex flex-wrap gap-2">
     <Button
       {id}
       size="sm"
@@ -200,9 +202,9 @@
   {/if}
   {#if labelError}<Alert tone="warn">{labelError}</Alert>{/if}
   {#if error}
-    <p class="field-error" id={errorId}>{error}</p>
+    <p class="field-error m-0 text-sm text-danger-fg" id={errorId}>{error}</p>
   {:else if relation.description}
-    <p class="hint">{relation.description}</p>
+    <p class="m-0 text-sm text-muted">{relation.description}</p>
   {/if}
 </div>
 
@@ -216,9 +218,9 @@
   {#if creating && target}
     <ItemForm collection={target} onsaved={created} oncancel={() => (creating = false)} />
   {:else}
-    <div class="search">
-      <label for="{id}-search">Search {relation.target}</label>
-      <input
+    <div class="mb-3 grid gap-1">
+      <label class="flex flex-wrap items-baseline gap-2" for="{id}-search">Search {relation.target}</label>
+      <input class="w-full"
         id="{id}-search"
         type="search"
         value={term}
@@ -232,14 +234,14 @@
     {:else if loading && candidates.length === 0}
       <Spinner label="Loading items" />
     {:else if candidates.length === 0}
-      <p class="muted">No items found.</p>
+      <p class="text-muted">No items found.</p>
     {:else}
-      <ul class="candidates">
+      <ul class="m-0 grid list-none gap-2 p-0">
         {#each candidates as row (row.id)}
           {@const itemId = String(row.id)}
           {@const linked = ids.includes(itemId)}
-          <li>
-            <span class="linked">{itemLabel(row, labelField)}</span>
+          <li class={itemClass}>
+            <span class="linked wrap-anywhere">{itemLabel(row, labelField)}</span>
             <Button
               size="sm"
               variant={linked ? 'default' : 'primary'}
@@ -264,80 +266,3 @@
     {/if}
   {/snippet}
 </Dialog>
-
-<style>
-  .field {
-    display: grid;
-    gap: var(--space-1);
-    min-width: 0;
-  }
-  .label,
-  .search label {
-    display: flex;
-    gap: var(--space-2);
-    align-items: baseline;
-    flex-wrap: wrap;
-  }
-  .name {
-    color: var(--text);
-    font-weight: 600;
-    font-size: var(--text-md);
-  }
-  .type {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-  }
-  .req {
-    font-size: var(--text-sm);
-    padding: 0 var(--space-2);
-    border-radius: 999px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-  }
-  .empty,
-  .hint {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .field-error {
-    margin: 0;
-    color: var(--danger-fg);
-    font-size: var(--text-sm);
-  }
-  .links,
-  .candidates {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: var(--space-2);
-  }
-  .links li,
-  .candidates li {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    background: var(--surface-2);
-  }
-  .linked {
-    overflow-wrap: anywhere;
-  }
-  .actions {
-    display: flex;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-  .search {
-    display: grid;
-    gap: var(--space-1);
-    margin-bottom: var(--space-3);
-  }
-  .search input {
-    width: 100%;
-  }
-</style>

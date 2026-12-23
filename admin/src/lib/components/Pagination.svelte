@@ -12,15 +12,15 @@
 </script>
 
 {#if pages > 1}
-  <nav class="pager" aria-label="Pagination">
+  <nav class="flex flex-wrap items-center gap-2" aria-label="Pagination">
     <button type="button" onclick={() => onpage(page - 1)} disabled={page <= 1}>Previous</button>
-    <ul>
+    <ul class="m-0 flex list-none gap-1 p-0">
       {#each items as it, i (i)}
         <li>
           {#if it === '…'}
-            <span aria-hidden="true">…</span>
+            <span class="px-2 text-muted" aria-hidden="true">…</span>
           {:else}
-            <button
+            <button class="min-w-11 px-2 py-1 [&.current]:border-accent [&.current]:bg-accent [&.current]:font-semibold [&.current]:text-on-accent"
               type="button"
               class:current={it === page}
               aria-current={it === page ? 'page' : undefined}
@@ -34,33 +34,3 @@
     <button type="button" onclick={() => onpage(page + 1)} disabled={page >= pages}>Next</button>
   </nav>
 {/if}
-
-<style>
-  .pager {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-  ul {
-    display: flex;
-    gap: var(--space-1);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  li button {
-    min-width: var(--hit-min);
-    padding: var(--space-1) var(--space-2);
-  }
-  button.current {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-on);
-    font-weight: 600;
-  }
-  li span {
-    padding: 0 var(--space-2);
-    color: var(--text-muted);
-  }
-</style>

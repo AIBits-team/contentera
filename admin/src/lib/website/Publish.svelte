@@ -377,19 +377,33 @@
   }
   const when = (at: string) =>
     new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+  const rowClass = 'flex flex-wrap items-start gap-3.5 border-t border-line-soft pt-4';
+  const growClass =
+    'min-w-0 flex-[1_1_0] wrap-anywhere [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start';
+  const buttonsClass = 'mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5';
+  const rowClass2 =
+    'm-0 flex flex-wrap items-start gap-3.5 border-t border-line-soft pt-4 text-sm text-muted';
+  const titleClass = 'flex flex-wrap items-center gap-x-2.5 gap-y-1.5';
+  const panelClass =
+    'flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start';
+  const titleClass2 = 'flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5';
+  const columnClass = 'flex min-w-0 flex-col gap-5 @max-[900px]:contents';
+  const buttonClass =
+    'min-h-9.5 border-transparent bg-transparent px-3.5 py-0 aria-pressed:bg-panel aria-pressed:shadow-[0_1px_4px_rgb(0_0_0_/_0.14)]';
 </script>
 
 {#snippet versionList()}
-  <section class="panel versions" aria-label="Versions">
-    <h2>Published versions</h2>
+  <section class="flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:order-2 @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start" aria-label="Versions">
+    <h2 class="m-0 text-lg">Published versions</h2>
     {#each rows as v (v.number)}
-      <div class="row">
-        <div class="grow">
-          <b>Version {v.number}</b>
-          <p class="note">{when(v.at)}{v.by ? ' by ' + v.by : ''}</p>
+      <div class={rowClass}>
+        <div class={growClass}>
+          <b class="font-label">Version {v.number}</b>
+          <p class="m-0 text-sm text-muted">{when(v.at)}{v.by ? ' by ' + v.by : ''}</p>
         </div>
-        {#if live?.number === v.number}<span class="tag ok">Live</span>
-        {:else if asking !== v.number}<button
+        {#if live?.number === v.number}<span class="tag ok self-center">Live</span>
+        {:else if asking !== v.number}<button class="self-center"
             disabled={busy || !canGoLive}
             aria-label={'Restore version ' + v.number}
             onclick={() => (asking = v.number)}
@@ -397,15 +411,15 @@
             Restore
           </button>{/if}
         {#if asking === v.number}
-          <div class="ask">
-            <p>
+          <div class="flex-[1_1_100%] rounded-md bg-page px-4 py-3.5">
+            <p class="m-0">
               Visitors see version {v.number} right away{target ? ' at ' + target.domain : ''}. The other versions
               and your draft are kept.
             </p>
-            {#if !target && status?.other !== null}<p>
+            {#if !target && status?.other !== null}<p class="m-0">
                 {status?.other || 'Another website'} is live here now and gets replaced.
               </p>{/if}
-            <div class="buttons">
+            <div class={buttonsClass}>
               <Button variant="primary" {busy} onclick={() => restore(v)}>Restore this version</Button>
               <Button variant="link" disabled={busy} onclick={() => (asking = 0)}>Cancel</Button>
             </div>
@@ -413,7 +427,7 @@
         {/if}
       </div>
     {:else}
-      <p class="row note">
+      <p class={rowClass2}>
         Nothing published yet. Each time you publish, a version is kept here so you can go back to it.
       </p>
     {/each}
@@ -421,20 +435,20 @@
 {/snippet}
 
 {#snippet checked(ok: boolean, title: string, text: string)}
-  <div class="row">
-    <span class={ok ? 'good' : 'bad'}><Icon name={ok ? 'check-circle' : 'warning'} size={22} /></span>
-    <div class="grow"><b>{title}</b><p class="note">{text}</p></div>
+  <div class={rowClass}>
+    <span class={['[&.bad]:text-warn-fg! [&.good]:text-ok-fg', ok ? 'good' : 'bad']}><Icon name={ok ? 'check-circle' : 'warning'} size={22} /></span>
+    <div class={growClass}><b class="font-label">{title}</b><p class="m-0 text-sm text-muted">{text}</p></div>
   </div>
 {/snippet}
 
 {#snippet problemRows()}
   {#each problems ?? [] as p (p.key)}
-    <div class="row">
-      <span class="bad"><Icon name="warning" size={22} /></span>
-      <div class="grow">
-        <div class="title"><b>{titleOf(p)}</b><span class="tag warn">Needs a fix</span></div>
-        <p class="note">{reasonOf(p)}</p>
-        <div class="buttons">
+    <div class={rowClass}>
+      <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
+      <div class={growClass}>
+        <div class={titleClass}><b class="font-label">{titleOf(p)}</b><span class="tag warn">Needs a fix</span></div>
+        <p class="m-0 text-sm text-muted">{reasonOf(p)}</p>
+        <div class={buttonsClass}>
           {#if p.reason === 'private' && admin}<button disabled={busy} onclick={() => allow(p)}>
               {p.source === library ? 'Let visitors see pictures' : 'Let visitors read ' + p.source}
             </button>{/if}
@@ -443,7 +457,7 @@
             </Button>{/if}
         </div>
         {#if p.reason === 'private'}
-          <p class="note">
+          <p class="m-0 text-sm text-muted">
             {admin ? privacyOf(p) : 'An administrator can allow this on the Public role.'}
           </p>
         {/if}
@@ -451,11 +465,11 @@
     </div>
   {/each}
   {#each fixes.filter((f) => !problems?.some((p) => p.key === f.key)) as f (f.key)}
-    <div class="row">
-      <span class="good"><Icon name="check-circle" size={22} /></span>
-      <div class="grow">
-        <b>{f.title}</b>
-        <p class="note">{f.text}</p>
+    <div class={rowClass}>
+      <span class="good text-ok-fg"><Icon name="check-circle" size={22} /></span>
+      <div class={growClass}>
+        <b class="font-label">{f.title}</b>
+        <p class="m-0 text-sm text-muted">{f.text}</p>
         {#if !f.after || f.after === key}<Button
             variant="link"
             disabled={busy}
@@ -469,15 +483,15 @@
 {/snippet}
 
 {#snippet whereCard()}
-  <section class="panel" aria-label="Where it goes">
-    <div class="title spread">
-      <h2>Where it goes</h2>
+  <section class={panelClass} aria-label="Where it goes">
+    <div class={titleClass2}>
+      <h2 class="m-0 text-lg">Where it goes</h2>
       {#if canGoLive}<Button variant="link" disabled={busy} onclick={() => (choosing = 'place')}>Change</Button>{/if}
     </div>
     {#if canGoLive}
-      <div class="spot">
+      <div class="flex items-center gap-3.5 text-link">
         <Icon name="globe" size={24} />
-        <div><b>{spot.label}</b><p class="note">{spot.address}</p></div>
+        <div><b class="font-label text-fg">{spot.label}</b><p class="m-0 text-sm text-muted">{spot.address}</p></div>
       </div>
       {#if !target && status?.other !== null}
         <Alert tone="warn" flush>
@@ -486,11 +500,11 @@
         </Alert>
       {/if}
       {#if lists && !target}
-        <label class="choice">
-          <input type="checkbox" bind:checked={keepLists} />
+        <label class="flex gap-3 text-control text-fg">
+          <input class="size-5 flex-none" type="checkbox" bind:checked={keepLists} />
           <span>
             Keep article lists up to date
-            <small>New articles appear within a minute, without publishing again.</small>
+            <small class="block text-sm font-normal text-muted">New articles appear within a minute, without publishing again.</small>
           </span>
         </label>
       {/if}
@@ -499,15 +513,15 @@
       {#if statusError}<Alert tone="warn" flush>{statusError}</Alert>
         <button disabled={busy} onclick={() => void refresh()}>Try again</button>
       {:else if !local}
-        <p class="note">
+        <p class="m-0 text-sm text-muted">
           Websites go live from the computer that serves them, with the admin open at localhost:8081. Here you can
           approve the changes.
         </p>
-      {:else if !id}<p class="note">Save the website first. Then choose where it goes.</p>
-      {:else if user && !admin}<p class="note">
+      {:else if !id}<p class="m-0 text-sm text-muted">Save the website first. Then choose where it goes.</p>
+      {:else if user && !admin}<p class="m-0 text-sm text-muted">
           You can approve the changes. An administrator then puts the website live.
         </p>
-      {:else}<p class="note" role="status">Looking for the live website…</p>{/if}
+      {:else}<p class="m-0 text-sm text-muted" role="status">Looking for the live website…</p>{/if}
       {#if local && id && !statusError && (admin || !user)}
         <!-- Nothing to press until the service has answered. -->
       {:else if !id}
@@ -517,7 +531,7 @@
         })}>Save website</Button>
       {:else if waiting && loaded?.canPublish}
         <Button {busy} onclick={approveOnly}>Approve changes</Button>
-      {:else if waiting}<p class="note">A publisher can approve this website.</p>
+      {:else if waiting}<p class="m-0 text-sm text-muted">A publisher can approve this website.</p>
       {:else}<a class="button" href={'/sites/' + id} target="_blank" rel="noreferrer">
           <Icon name="external" size={18} />Public site
         </a>{/if}
@@ -528,22 +542,22 @@
 {#snippet publishButton(label: string)}
   {@const count = problems?.length ?? 0}
   {#if count || checkError || !problems}
-    <button class="primary wide" disabled>
+    <button class="primary w-full" disabled>
       {count ? 'Fix ' + (count === 1 ? '1 item' : count + ' items') + ' to publish' : label}
     </button>
   {:else if waiting && !loaded?.canPublish}
-    <button class="primary wide" disabled>{label}</button>
-    <p class="note">A publisher must approve these changes first.</p>
+    <button class="primary w-full" disabled>{label}</button>
+    <p class="m-0 text-sm text-muted">A publisher must approve these changes first.</p>
   {:else}
-    <button class="primary wide" disabled={busy} onclick={publish}>{label}</button>
+    <button class="primary w-full" disabled={busy} onclick={publish}>{label}</button>
   {/if}
 {/snippet}
 
-<div class="publish">
-  <div class="inner">
+<div class="@container h-full overflow-auto bg-page text-md [--button-radius:980px] [--control-min:44px]">
+  <div class="mx-auto flex max-w-shell flex-col gap-6 px-11 pt-9 pb-14 @max-[900px]:px-4 @max-[900px]:pt-6 @max-[900px]:pb-10">
     <div>
-      <h1>{live ? name + ' is live' : 'Publish ' + name}</h1>
-      <p class="lead">
+      <h1 class="m-0 text-xl wrap-anywhere">{live ? name + ' is live' : 'Publish ' + name}</h1>
+      <p class="mx-0 mt-2 mb-0 text-body text-fg-2">
         {#if mode === 'publishing'}This takes a few seconds.
         {:else if mode === 'live'}Visitors can see it now at {spot.address}.
         {:else if mode === 'changed'}Visitors see version {live?.number}. Your latest changes are not live yet.
@@ -555,37 +569,37 @@
       </p>
     </div>
     {#if error && !choosing}<Alert tone="danger" flush>{error}</Alert>{/if}
-    {#if notice}<p class="done" role="status"><Icon name="check-circle" size={20} />{notice}</p>{/if}
-    <div class="columns">
-      <div class="column">
-        <section class="panel preview" aria-label="Preview">
-          <div class="title spread">
-            <h2>{mode === 'live' ? 'What visitors see' : 'What visitors will see'}</h2>
-            <div class="buttons tight">
+    {#if notice}<p class="m-0 flex items-center gap-2 text-ok-fg" role="status"><Icon name="check-circle" size={20} />{notice}</p>{/if}
+    <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-5 @max-[900px]:grid-cols-1">
+      <div class={columnClass}>
+        <section class="preview flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:order-1 @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start" aria-label="Preview">
+          <div class={titleClass2}>
+            <h2 class="m-0 text-lg">{mode === 'live' ? 'What visitors see' : 'What visitors will see'}</h2>
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
               <select aria-label="Page to preview" bind:value={path}>
                 {#each site.pages as p (p.id)}<option value={p.path}>{p.name}</option>{/each}
               </select>
-              <div class="segments" role="group" aria-label="Screen size">
-                <button aria-pressed={!phone} onclick={() => (phone = false)}>Computer</button>
-                <button aria-pressed={phone} onclick={() => (phone = true)}>Phone</button>
+              <div class="inline-flex rounded-pill bg-page p-0.75" role="group" aria-label="Screen size">
+                <button class={buttonClass} aria-pressed={!phone} onclick={() => (phone = false)}>Computer</button>
+                <button class={buttonClass} aria-pressed={phone} onclick={() => (phone = true)}>Phone</button>
               </div>
             </div>
           </div>
-          <div class="frame">
-            <div class="fit" style:max-width={phone ? '390px' : null} bind:clientWidth={space}>
+          <div class="rounded-md bg-page p-4">
+            <div class="mx-auto h-140 overflow-hidden rounded-[10px] shadow-[0_0_0_1px_var(--color-line-soft)]" style:max-width={phone ? '390px' : null} bind:clientWidth={space}>
               <div
-                class="paper"
+                class="[transform-origin:0_0] bg-white [font-family:system-ui] text-field leading-[normal] font-normal text-[#172125] [color-scheme:light]"
                 style:width={width + 'px'}
                 style:height={560 / scale + 'px'}
                 style:transform={'scale(' + scale + ')'}
               >
-                {#if build?.files[visible.path]}<iframe
+                {#if build?.files[visible.path]}<iframe class="block size-full border-0"
                     sandbox=""
                     referrerpolicy="no-referrer"
                     title={visible.name + ' as visitors get it'}
                     srcdoc={framed(build, visible.path)}
                   ></iframe>
-                {:else}<div class="canvas" inert>
+                {:else}<div class="canvas h-full overflow-hidden" inert>
                     {#key visible.id}<Page
                         theme={site.theme}
                         page={visible}
@@ -596,7 +610,7 @@
               </div>
             </div>
           </div>
-          <p class="note">
+          <p class="m-0 text-sm text-muted">
             {#if problems?.length}Items that need a fix are missing or empty here.
             {:else if build}These are the pages visitors get. Animations and videos do not play in this preview.
             {:else}Preview of your draft.{/if}
@@ -604,65 +618,65 @@
         </section>
         {#if mode === 'before' || mode === 'publishing'}{@render versionList()}{/if}
         {#if canGoLive}
-          <section class="panel places" aria-label="Other places">
-            <h2>Other places</h2>
-            <div class="row">
-              <div class="grow"><b>Your own web address</b><p class="note">Your own server or Cloudflare.</p></div>
-              <button disabled={busy} onclick={() => (choosing = 'server')}>Connect</button>
+          <section class="flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:order-3 @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start" aria-label="Other places">
+            <h2 class="m-0 text-lg">Other places</h2>
+            <div class={rowClass}>
+              <div class={growClass}><b class="font-label">Your own web address</b><p class="m-0 text-sm text-muted">Your own server or Cloudflare.</p></div>
+              <button class="self-center" disabled={busy} onclick={() => (choosing = 'server')}>Connect</button>
             </div>
-            <div class="row">
-              <div class="grow">
-                <b>Website files</b>
-                <p class="note">
+            <div class={rowClass}>
+              <div class={growClass}>
+                <b class="font-label">Website files</b>
+                <p class="m-0 text-sm text-muted">
                   {rows.length
                     ? 'Version ' + rows[0].number + ' in one ZIP file.'
                     : 'One ZIP file. This saves version 1 without putting it live.'}
                 </p>
               </div>
-              <button disabled={busy || (!rows.length && !!problems?.length)} onclick={() => download()}>
+              <button class="self-center" disabled={busy || (!rows.length && !!problems?.length)} onclick={() => download()}>
                 Download
               </button>
             </div>
           </section>
         {/if}
       </div>
-      <div class="column">
+      <div class={columnClass}>
         {#if mode === 'publishing'}
-          <section class="panel first" aria-label="Publishing">
-            <h2>Publishing {name}</h2>
-            <p class="note">Visitors keep seeing the current website until the last step.</p>
-            <progress max={steps.length} value={step} aria-label="Progress"></progress>
-            <div class="steps" aria-live="polite">
+          <section class={['first', panelClass]} aria-label="Publishing">
+            <h2 class="m-0 text-lg">Publishing {name}</h2>
+            <p class="m-0 text-sm text-muted">Visitors keep seeing the current website until the last step.</p>
+            <progress class="h-2 w-full accent-accent" max={steps.length} value={step} aria-label="Progress"></progress>
+            <div class="flex flex-col gap-3.5" aria-live="polite">
               {#each steps as text, i (i)}
-                <div class="row">
-                  <span class={i < step ? 'good' : i === step ? 'now' : 'later'}>
+                <div class={rowClass}>
+                  <span class={['[&.good]:text-ok-fg [&.later]:text-muted! [&.now]:text-link', i < step ? 'good' : i === step ? 'now' : 'later']}>
                     <Icon name={i < step ? 'check-circle' : i === step ? 'loading' : 'clock'} size={22} />
                   </span>
-                  <b class="grow">{text}</b>
-                  <span class="note">{i < step ? 'Done' : i === step ? 'Working' : 'Next'}</span>
+                  <b class="min-w-0 flex-[1_1_0] font-label wrap-anywhere [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start">{text}</b>
+                  <span class="text-sm text-muted">{i < step ? 'Done' : i === step ? 'Working' : 'Next'}</span>
                 </div>
               {/each}
             </div>
           </section>
         {:else}
           {#if mode === 'before'}
-            <section class="panel first" aria-label="Checks">
-              <div class="title spread">
-                <h2>Before you publish</h2>
+            <section class={['first', panelClass]} aria-label="Checks">
+              <div class={titleClass2}>
+                <h2 class="m-0 text-lg">Before you publish</h2>
                 {#if problems?.length}<span class="tag warn">{problems.length} to fix</span>
                 {:else if problems && !checkError}<span class="tag ok">Ready</span>{/if}
               </div>
               {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
                 <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
-              {#if !problems && !checkError}<p class="row note" role="status">Checking as a visitor…</p>{/if}
+              {#if !problems && !checkError}<p class={rowClass2} role="status">Checking as a visitor…</p>{/if}
               {@render problemRows()}
               {@render checked(pages.ok, 'Pages and links', pages.text)}
               {#if problems && !pictures}{@render checked(true, 'Pictures', 'All pictures are ready for visitors.')}{/if}
-              <div class="row">
-                <span class="later"><Icon name="globe" size={22} /></span>
-                <div class="grow">
-                  <div class="title"><b>Search and sharing</b><span class="tag">Optional</span></div>
-                  <p class="note">
+              <div class={rowClass}>
+                <span class="later text-muted"><Icon name="globe" size={22} /></span>
+                <div class={growClass}>
+                  <div class={titleClass}><b class="font-label">Search and sharing</b><span class="tag">Optional</span></div>
+                  <p class="m-0 text-sm text-muted">
                     {site.seo?.url
                       ? 'Search engines and shared links use ' + site.seo.url + '.'
                       : 'Add a web address so search engines and shared links work.'}
@@ -671,13 +685,13 @@
                 </div>
               </div>
               {#if others}
-                <div class="row">
-                  <span class="later"><Icon name="info" size={22} /></span>
-                  <div class="grow">
-                    <div class="title">
-                      <b>{others === 1 ? '1 suggestion' : others + ' suggestions'}</b><span class="tag">Optional</span>
+                <div class={rowClass}>
+                  <span class="later text-muted"><Icon name="info" size={22} /></span>
+                  <div class={growClass}>
+                    <div class={titleClass}>
+                      <b class="font-label">{others === 1 ? '1 suggestion' : others + ' suggestions'}</b><span class="tag">Optional</span>
                     </div>
-                    <p class="note">Small things that make the website easier to read and use.</p>
+                    <p class="m-0 text-sm text-muted">Small things that make the website easier to read and use.</p>
                     <Button variant="link" onclick={openChecks}>Show suggestions</Button>
                   </div>
                 </div>
@@ -686,9 +700,9 @@
             {@render whereCard()}
           {:else}
             {#if mode === 'changed'}
-              <section class="panel first" aria-label="Changes">
-                <div class="title spread">
-                  <h2>{diff.length === 1 ? '1 change' : diff.length + ' changes'} to publish</h2>
+              <section class={['first', panelClass]} aria-label="Changes">
+                <div class={titleClass2}>
+                  <h2 class="m-0 text-lg">{diff.length === 1 ? '1 change' : diff.length + ' changes'} to publish</h2>
                   {#if problems?.length}<span class="tag warn">{problems.length} to fix</span>
                   {:else if problems && !checkError}<span class="tag ok">Checks passed</span>{/if}
                 </div>
@@ -696,26 +710,26 @@
                   <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
                 {@render problemRows()}
                 {#each diff as c, i (i)}
-                  <div class="row">
-                    <div class="grow"><b>{c.title}</b><p class="note">{c.note}</p></div>
-                    <span class="tag">{c.tag}</span>
+                  <div class={rowClass}>
+                    <div class={growClass}><b class="font-label">{c.title}</b><p class="m-0 text-sm text-muted">{c.note}</p></div>
+                    <span class="tag self-center">{c.tag}</span>
                   </div>
                 {/each}
                 {@render publishButton('Publish changes')}
-                <p class="note">
+                <p class="m-0 text-sm text-muted">
                   Goes to {spot.label === 'This computer' ? 'this computer' : spot.label}, {spot.address}. Visitors
                   see version {live?.number} until then.
                 </p>
               </section>
             {/if}
-            <section class="panel" class:first={mode === 'live'} aria-label="Live website">
-              <div class="title spread"><h2>Live website</h2><span class="tag ok">Live</span></div>
-              <div class="address">
-                <span>{spot.address}</span>
+            <section class={panelClass} class:first={mode === 'live'} aria-label="Live website">
+              <div class={titleClass2}><h2 class="m-0 text-lg">Live website</h2><span class="tag ok">Live</span></div>
+              <div class="flex items-center gap-3 rounded-md bg-page py-1.5 pr-1.5 pl-4">
+                <span class="min-w-0 flex-1 wrap-anywhere">{spot.address}</span>
                 <Button variant="link" onclick={() => void copy()}>{copied ? 'Copied' : 'Copy link'}</Button>
               </div>
               <a
-                class="button wide"
+                class="button w-full"
                 class:primary={mode === 'live'}
                 href={spot.url}
                 target="_blank"
@@ -740,11 +754,11 @@
                   'Version ' + live.number + ', live since ' + when(live.at) + '.'
                 )}
                 {#if lists}
-                  <div class="row">
-                    <span class="later"><Icon name="clock" size={22} /></span>
-                    <div class="grow">
-                      <b>Article lists</b>
-                      <p class="note">
+                  <div class={rowClass}>
+                    <span class="later text-muted"><Icon name="clock" size={22} /></span>
+                    <div class={growClass}>
+                      <b class="font-label">Article lists</b>
+                      <p class="m-0 text-sm text-muted">
                         {live.refresh
                           ? 'Refresh within a minute of publishing an article.'
                           : 'Stay as they are until you publish again.'}
@@ -757,11 +771,11 @@
                 {/if}
               {/if}
               {#if !target}
-                <div class="row">
-                  <span class="later"><Icon name="globe" size={22} /></span>
-                  <div class="grow">
-                    <b>This computer only</b>
-                    <p class="note">
+                <div class={rowClass}>
+                  <span class="later text-muted"><Icon name="globe" size={22} /></span>
+                  <div class={growClass}>
+                    <b class="font-label">This computer only</b>
+                    <p class="m-0 text-sm text-muted">
                       Other people cannot open localhost. Connect your own web address to share it.
                     </p>
                   </div>
@@ -794,251 +808,3 @@
       error = '';
     }}
   />{/if}
-
-<style>
-  .publish {
-    height: 100%;
-    overflow: auto;
-    background: var(--bg);
-    container-type: inline-size;
-    font-size: var(--text-md);
-    --control-min: var(--hit-min);
-    --button-radius: var(--radius-pill);
-  }
-  .inner {
-    max-width: 1280px;
-    margin: 0 auto;
-    padding: 36px 44px 56px;
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-  }
-  h1,
-  h2,
-  p {
-    margin: 0;
-  }
-  h1 {
-    font-size: var(--text-xl);
-    overflow-wrap: anywhere;
-  }
-  h2 {
-    font-size: var(--text-lg);
-  }
-  b {
-    font-weight: var(--weight-medium);
-  }
-  .lead {
-    margin-top: 8px;
-    font-size: var(--text-body);
-    color: var(--text-2);
-  }
-  .columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: var(--panel-gap);
-    align-items: start;
-  }
-  .column {
-    display: flex;
-    flex-direction: column;
-    gap: var(--panel-gap);
-    min-width: 0;
-  }
-  .panel {
-    background: var(--surface);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow);
-    padding: 24px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    align-items: stretch;
-  }
-  .panel > :global(button.link),
-  .grow > :global(button.link) {
-    align-self: flex-start;
-    margin-left: calc(-1 * var(--space-3));
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 14px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border-soft);
-  }
-  .row > :is(button, .tag) {
-    align-self: center;
-  }
-  .grow {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .note,
-  small {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-  small {
-    display: block;
-    font-weight: var(--weight-normal);
-  }
-  .title,
-  .buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 10px;
-  }
-  .buttons {
-    margin-top: 10px;
-  }
-  .buttons.tight {
-    margin: 0;
-  }
-  .spread {
-    justify-content: space-between;
-  }
-  .good {
-    color: var(--ok-fg);
-  }
-  .bad {
-    color: var(--warn-fg);
-  }
-  .now {
-    color: var(--link);
-  }
-  .later {
-    color: var(--text-muted);
-  }
-  .done {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ok-fg);
-  }
-  .segments {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: var(--radius-pill);
-    background: var(--bg);
-  }
-  .segments button {
-    min-height: 38px;
-    border-color: transparent;
-    background: transparent;
-    padding: 0 14px;
-  }
-  .segments button[aria-pressed='true'] {
-    background: var(--surface);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
-  }
-  .frame {
-    background: var(--bg);
-    border-radius: var(--radius-2);
-    padding: 16px;
-  }
-  .fit {
-    margin: 0 auto;
-    height: 560px;
-    overflow: hidden;
-    border-radius: 10px;
-    box-shadow: 0 0 0 1px var(--border-soft);
-  }
-  .paper {
-    transform-origin: 0 0;
-    background: white;
-    color: #172125;
-    font: 16px system-ui;
-    color-scheme: light;
-  }
-  iframe {
-    display: block;
-    border: 0;
-    width: 100%;
-    height: 100%;
-  }
-  .canvas {
-    height: 100%;
-    overflow: hidden;
-  }
-  .spot {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    color: var(--link);
-  }
-  .spot b {
-    color: var(--text);
-  }
-  .steps {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .choice {
-    display: flex;
-    gap: 12px;
-    font-size: var(--text-control);
-    color: var(--text);
-  }
-  .choice input {
-    width: 20px;
-    height: 20px;
-    flex: none;
-  }
-  .wide {
-    width: 100%;
-  }
-  .address {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    background: var(--bg);
-    border-radius: var(--radius-2);
-    padding: 6px 6px 6px 16px;
-  }
-  .address span {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .ask {
-    flex: 1 1 100%;
-    background: var(--bg);
-    border-radius: var(--radius-2);
-    padding: 14px 16px;
-  }
-  progress {
-    width: 100%;
-    height: 8px;
-    accent-color: var(--accent);
-  }
-  @container (max-width: 900px) {
-    .inner {
-      padding: 24px 16px 40px;
-    }
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    /* One list: what to do first, then the preview, then versions and other places. */
-    .column {
-      display: contents;
-    }
-    .panel {
-      padding: 16px;
-    }
-    .preview {
-      order: 1;
-    }
-    .versions {
-      order: 2;
-    }
-    .places {
-      order: 3;
-    }
-  }
-</style>

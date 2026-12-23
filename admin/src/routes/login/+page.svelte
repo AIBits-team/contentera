@@ -93,19 +93,23 @@
     email = demo[who].email;
     password = demo[who].password;
   }
+
+  const labelClass = 'mx-0 mt-5 mb-2 block text-control font-label text-fg';
+  const controlClass =
+    'relative text-muted [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:top-3.75 [&>svg]:left-3.75';
 </script>
 
 <svelte:head>
   <title>Sign in · Contentera admin</title>
 </svelte:head>
 
-<div class="login">
-  <div class="brand">
+<div class="relative grid min-h-dvh grid-cols-[50%_50%] bg-panel p-4 text-md text-fg max-[850px]:block max-[850px]:p-0">
+  <div class="absolute top-12.25 left-14 z-1 flex items-center gap-2.5 text-[23px] font-semibold tracking-heading text-ink-text max-[850px]:top-6.5 max-[850px]:left-6 max-[850px]:text-lg max-[850px]:text-fg">
     <Logo size={32} />Contentera
   </div>
   <Showcase />
-  <div class="panel">
-    <button
+  <div class="relative grid min-h-145 place-items-center px-8 py-19.5 max-[850px]:min-h-dvh max-[850px]:px-6 max-[850px]:pt-27.5 max-[850px]:pb-20">
+    <button class="absolute top-5.5 right-6.5 inline-flex size-11 items-center justify-center gap-2.5 rounded-full border border-line-soft p-0 max-[850px]:right-5.5"
       id="theme"
       type="button"
       aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
@@ -113,9 +117,9 @@
     >
       {#if dark}<Icon name="sun" size={18} />{:else}<Icon name="moon" size={18} />{/if}
     </button>
-    <section>
-      <h1>Welcome back</h1>
-      <p class="intro">Sign in to your Contentera dashboard.</p>
+    <section class="w-[min(100%,394px)] min-w-0">
+      <h1 class="m-0">Welcome back</h1>
+      <p class="mx-0 mt-2.5 mb-8 text-muted">Sign in to your Contentera dashboard.</p>
 
       {#if auth.notice}
         <Alert tone="warn" testid="login-notice">{auth.notice}</Alert>
@@ -129,9 +133,9 @@
 
       <form onsubmit={submit}>
         <div class="field">
-          <label for="login-email">Email</label>
-          <div class="control">
-            <Icon name="user" size={18} /><input
+          <label class={labelClass} for="login-email">Email</label>
+          <div class={controlClass}>
+            <Icon name="user" size={18} /><input class="h-12.5 w-full rounded-md bg-page px-11.5 py-0 text-fg placeholder:text-muted"
               placeholder="you@example.com"
               id="login-email"
               type="email"
@@ -144,9 +148,9 @@
           </div>
         </div>
         <div class="field">
-          <label for="login-password">Password</label>
-          <div class="control">
-            <Icon name="lock" size={18} /><input
+          <label class={labelClass} for="login-password">Password</label>
+          <div class={controlClass}>
+            <Icon name="lock" size={18} /><input class="placeholder:text-muted [&[type]]:h-12.5 [&[type]]:w-full [&[type]]:rounded-md [&[type]]:bg-page [&[type]]:px-11.5 [&[type]]:py-0 [&[type]]:text-fg"
               placeholder="Enter your password"
               id="login-password"
               type={reveal ? 'text' : 'password'}
@@ -156,13 +160,13 @@
               bind:value={password}
               aria-describedby={error ? 'login-error' : undefined}
             />
-            <button id="eye" type="button" onclick={() => (reveal = !reveal)}>
-              <span class="sr">{reveal ? 'Hide password' : 'Show password'}</span><Icon name="eye" size={20} />
+            <button class="absolute top-1 right-1 inline-flex size-10.5 items-center justify-center gap-2.5 border-0 bg-transparent p-0 text-muted hover:bg-page" id="eye" type="button" onclick={() => (reveal = !reveal)}>
+              <span class="absolute size-px overflow-hidden [clip-path:inset(50%)]">{reveal ? 'Hide password' : 'Show password'}</span><Icon name="eye" size={20} />
             </button>
           </div>
         </div>
 
-        <div aria-live="polite" id="login-error">
+        <div class="[&:not(:empty)]:mt-3.5" aria-live="polite" id="login-error">
           {#if error}
             <Alert tone="danger" testid="login-error">
               {error}
@@ -173,32 +177,32 @@
           {/if}
         </div>
 
-        <button type="submit" class="primary" disabled={busy || locked} data-testid="login-submit">
+        <button type="submit" class="primary mx-0 mt-6.5 mb-5 inline-flex h-12.5 w-full items-center justify-center gap-2.5 p-0" disabled={busy || locked} data-testid="login-submit">
           {busy ? 'Signing in…' : locked ? `Wait ${wait} s` : 'Sign in'}{#if !busy && !locked}<Icon name="chevron-right" size={18} />{/if}
         </button>
       </form>
-      <details>
-        <summary>Need help signing in?</summary>
-        <div>
+      <details class="text-center text-control text-muted">
+        <summary class="cursor-pointer list-none font-label text-link [&::-webkit-details-marker]:hidden">Need help signing in?</summary>
+        <div class="mt-3 rounded-md bg-page p-3">
           Use the email your team invited you with. If you forgot your password, contact your workspace
           administrator.
         </div>
       </details>
 
       {#if demo}
-        <div class="demo" data-testid="mock-credentials">
-          <p class="muted">Mock mode demo accounts:</p>
-          <ul>
+        <div class="mt-6 text-sm wrap-anywhere" data-testid="mock-credentials">
+          <p class="text-muted">Mock mode demo accounts:</p>
+          <ul class="mx-0 mt-2 mb-0 list-none p-0">
             <li>
-              <button type="button" class="link" onclick={() => fill('admin')}>Administrator</button>
+              <button type="button" class="link inline min-h-6 p-0 [font-size:inherit]" onclick={() => fill('admin')}>Administrator</button>
               <code>{demo.admin.email}</code> / <code>{demo.admin.password}</code>
             </li>
             <li>
-              <button type="button" class="link" onclick={() => fill('editor')}>Editor</button>
+              <button type="button" class="link inline min-h-6 p-0 [font-size:inherit]" onclick={() => fill('editor')}>Editor</button>
               <code>{demo.editor.email}</code> / <code>{demo.editor.password}</code>
             </li>
             <li>
-              <button type="button" class="link" onclick={() => fill('reviewer')}>Reviewer</button>
+              <button type="button" class="link inline min-h-6 p-0 [font-size:inherit]" onclick={() => fill('reviewer')}>Reviewer</button>
               <code>{demo.reviewer.email}</code> / <code>{demo.reviewer.password}</code>
             </li>
           </ul>
@@ -207,183 +211,3 @@
     </section>
   </div>
 </div>
-
-<style>
-  .login {
-    margin: 0;
-    background: var(--surface);
-    color: var(--text);
-    font-size: var(--text-md);
-    position: relative;
-    min-height: 100dvh;
-    display: grid;
-    grid-template-columns: 50% 50%;
-    padding: 16px;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    position: absolute;
-    left: 56px;
-    top: 49px;
-    font-size: 23px;
-    font-weight: var(--weight-strong);
-    letter-spacing: var(--tracking-heading);
-    color: var(--ink-text);
-    z-index: 1;
-  }
-  .panel {
-    display: grid;
-    place-items: center;
-    position: relative;
-    min-height: 580px;
-    padding: 78px 32px;
-  }
-  section {
-    width: min(100%, 394px);
-  }
-  h1 {
-    margin: 0;
-  }
-  .intro {
-    color: var(--text-muted);
-    margin: 10px 0 32px;
-  }
-  .control {
-    position: relative;
-    color: var(--text-muted);
-  }
-  .control > :global(svg) {
-    position: absolute;
-    left: 15px;
-    top: 15px;
-    pointer-events: none;
-  }
-  .control input[type][id] {
-    background: var(--bg);
-    color: var(--text);
-    width: 100%;
-    height: 50px;
-    padding: 0 46px;
-    border-radius: var(--radius-2);
-  }
-  input::placeholder {
-    color: var(--text-muted);
-  }
-  #eye,
-  #theme,
-  .primary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 0;
-  }
-  #eye {
-    background: transparent;
-    border: 0;
-    color: var(--text-muted);
-  }
-  #eye:hover {
-    background: var(--surface-2);
-  }
-  .sr {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  #theme {
-    position: absolute;
-    top: 22px;
-    right: 26px;
-    width: var(--hit-min);
-    height: var(--hit-min);
-    border: 1px solid var(--border-soft);
-    border-radius: 50%;
-  }
-  label {
-    color: var(--text);
-    font-size: 14px;
-    font-weight: var(--weight-medium);
-    display: block;
-    margin: 20px 0 8px;
-  }
-  #eye {
-    position: absolute;
-    right: 4px;
-    top: 4px;
-    width: 42px;
-    height: 42px;
-  }
-  .primary {
-    width: 100%;
-    height: 50px;
-    margin: 26px 0 20px;
-  }
-  details {
-    text-align: center;
-    font-size: 14px;
-    color: var(--text-muted);
-  }
-  summary {
-    color: var(--link);
-    cursor: pointer;
-    list-style: none;
-    font-weight: var(--weight-medium);
-  }
-  summary::-webkit-details-marker {
-    display: none;
-  }
-  details div {
-    padding: 12px;
-    background: var(--bg);
-    border-radius: var(--radius-2);
-    margin-top: 12px;
-  }
-
-  #login-error:not(:empty) {
-    margin-top: 14px;
-  }
-  .demo {
-    margin-top: 24px;
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-  .demo ul {
-    list-style: none;
-    margin: 8px 0 0;
-    padding: 0;
-  }
-  .demo .link {
-    display: inline;
-    min-height: 24px;
-    padding: 0;
-    font-size: inherit;
-  }
-  section {
-    min-width: 0;
-  }
-  @media (max-width: 850px) {
-    .login {
-      display: block;
-      padding: 0;
-    }
-    .brand {
-      color: var(--text);
-      left: 24px;
-      top: 26px;
-      font-size: 21px;
-    }
-    .panel {
-      min-height: 100dvh;
-      padding: 110px 24px 80px;
-    }
-    #theme {
-      right: 22px;
-    }
-  }
-</style>

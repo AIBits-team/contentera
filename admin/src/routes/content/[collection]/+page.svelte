@@ -282,6 +282,11 @@
     if (table) params.set('table','1');
     return '/content/' + name + '/' + id + (params.size ? '?' + params : '');
   }
+
+  const buttonClass =
+    'aria-pressed:border-transparent aria-pressed:bg-selected aria-pressed:font-semibold aria-pressed:text-link';
+  const buttonClass2 =
+    'min-h-9.5 rounded-[9px] border-0 bg-transparent px-3.5 py-0 aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-tab';
 </script>
 
 <svelte:head>
@@ -299,23 +304,23 @@
 {#if live.schema && !collection}
   <Alert tone="danger">There is no collection called <code>{name}</code>.</Alert>
 {:else if !collection}
-  <p class="muted" role="status">Loading…</p>
+  <p class="text-muted" role="status">Loading…</p>
 {:else}
   {#if hasWorkflow}
-    <div class="statuses" role="group" aria-label="Workflow status">
-      <button aria-pressed={!statusActive} onclick={()=>go({status:null})}>All</button>
+    <div class="mb-4 flex flex-wrap items-center gap-1.25" role="group" aria-label="Workflow status">
+      <button class={buttonClass} aria-pressed={!statusActive} onclick={()=>go({status:null})}>All</button>
       {#each STATUS_FILTERS as status (status)}
-        <button aria-pressed={query.status===status} onclick={()=>go({status})}>
+        <button class={buttonClass} aria-pressed={query.status===status} onclick={()=>go({status})}>
           {status[0].toUpperCase()+status.slice(1)}
         </button>
       {/each}
     </div>
   {/if}
-  <div class="toolbar" role="search">
-    <label class="search">
-      <span class="visually-hidden">Search text fields</span>
+  <div class="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-panel p-4 shadow-card" role="search">
+    <label class="relative flex-[1_1_14rem] max-[1216px]:basis-full [&_svg]:pointer-events-none [&_svg]:absolute [&_svg]:top-1/2 [&_svg]:left-3.5 [&_svg]:-translate-y-1/2 [&_svg]:text-muted">
+      <span class="sr-only">Search text fields</span>
       <Icon name="search" />
-      <input
+      <input class="w-full border-line-soft bg-page py-0 pr-3.5 pl-11"
         type="search"
         placeholder={articles ? 'Search articles…' : 'Search '+colLabel(name)+'…'}
         value={searchText}
@@ -334,29 +339,29 @@
       More filters{filterActive ? ' (active)' : ''}
     </button>
 
-    <select aria-label="Date created" value={String(query.days ?? '')} onchange={e=>go({days:parseDays(e.currentTarget.value)})}>
+    <select class="max-[1216px]:max-w-[52%] max-[1216px]:min-w-0 max-[1216px]:flex-[1_1_8rem]" aria-label="Date created" value={String(query.days ?? '')} onchange={e=>go({days:parseDays(e.currentTarget.value)})}>
       <option value="">Any date</option>
       <option value="7">Created in last 7 days</option>
       <option value="30">Created in last 30 days</option>
     </select>
-    <select aria-label="Sort by" value={sort} onchange={e=>go({sort:parseSort(e.currentTarget.value)})}>
+    <select class="max-[1216px]:max-w-[52%] max-[1216px]:min-w-0 max-[1216px]:flex-[1_1_8rem]" aria-label="Sort by" value={sort} onchange={e=>go({sort:parseSort(e.currentTarget.value)})}>
       {#if !sorts.some(([key])=>key===sort)}<option value={sort}>Custom order</option>{/if}
       {#each sorts as [key,label] (key)}<option value={key}>{label}</option>{/each}
     </select>
     {#if articles && shownColumns.includes('title')}
-      <div class="views" role="group" aria-label="Layout">
-        <button aria-pressed={!table} onclick={()=>{table=false;void go({page:query.page})}}>List</button>
-        <button aria-pressed={table} onclick={()=>{table=true;void go({page:query.page})}}>Table</button>
+      <div class="flex flex-wrap items-center gap-1.25 rounded-md bg-page p-0.75 max-[1216px]:ml-auto" role="group" aria-label="Layout">
+        <button class={buttonClass2} aria-pressed={!table} onclick={()=>{table=false;void go({page:query.page})}}>List</button>
+        <button class={buttonClass2} aria-pressed={table} onclick={()=>{table=true;void go({page:query.page})}}>Table</button>
       </div>
     {/if}
     {#if !browse}
-    <details class="columns">
-      <summary>Columns</summary>
-      <div class="menu">
-        <ul>
+    <details class="relative">
+      <summary class="min-h-11 cursor-pointer list-none rounded-[30px] border border-line-soft bg-panel px-4 py-2.75 text-control font-medium [&::-webkit-details-marker]:hidden">Columns</summary>
+      <div class="absolute right-0 z-5 mt-1 max-h-80 min-w-48 overflow-auto rounded-md border border-line-soft bg-panel p-3 shadow-raised">
+        <ul class="mx-0 mt-0 mb-2 grid list-none gap-1 p-0">
           {#each columnDefs as c (c.name)}
             <li>
-              <label>
+              <label class="flex items-center gap-2 text-fg">
                 <input
                   type="checkbox"
                   checked={chosen.includes(c.name)}
@@ -375,7 +380,7 @@
   </div>
 
   {#if filterOpen}
-    <section id="filter-panel" class="card filter-panel" aria-label="Filter">
+    <section id="filter-panel" class="card mb-3 grid gap-3" aria-label="Filter">
       {#key filterKey}
         <FilterBuilder {fields} initial={query.filter} uid="list-filter" onchange={(s) => (draft = s)} />
       {/key}
@@ -388,21 +393,21 @@
       </div>
     </section>
   {:else if filterActive}
-    <p class="active-filter muted">
+    <p class="mx-0 mt-0 mb-3 text-sm wrap-anywhere text-muted">
       <button class="link" data-testid="active-filter" onclick={()=>filterOpen=true}>Review active filter</button>
       <button type="button" class="link" onclick={() => go({ filter: null })}>remove</button>
     </p>
   {/if}
 
   {#if query.q || filterActive || statusActive || query.days}
-    <div class="results"><span>{total ?? '…'} {total === 1 ? 'result' : 'results'}{query.q ? ' for “'+query.q+'”' : ''}</span>
+    <div class="my-3 flex flex-wrap items-center gap-4 text-sm wrap-anywhere"><span>{total ?? '…'} {total === 1 ? 'result' : 'results'}{query.q ? ' for “'+query.q+'”' : ''}</span>
       <button class="link" onclick={resetSearch}>Reset filters</button>
     </div>
   {/if}
   {#if selected.length > 0}
-    <div class="bulk" role="status">
+    <div class="mb-3 flex items-center gap-3 rounded-md bg-info-bg px-3 py-2 text-info-fg" role="status">
       <span>{selected.length} selected</span>
-      <button type="button" class="danger-outline" onclick={() => (confirmOpen = true)} data-testid="delete-selected">Delete selected</button>
+      <button type="button" class="border-line text-danger-fg" onclick={() => (confirmOpen = true)} data-testid="delete-selected">Delete selected</button>
       <button type="button" class="small" onclick={() => (selected = [])}>Clear selection</button>
     </div>
   {/if}
@@ -419,15 +424,15 @@
   {/if}
 
   {#if hiddenByRole}
-    <p class="muted small-note">Some columns are hidden because your role may not read those fields.</p>
+    <p class="mx-0 mt-0 mb-2 text-sm text-muted">Some columns are hidden because your role may not read those fields.</p>
   {/if}
 
   <div class="table-wrap" class:browse aria-busy={loading}>
-    <table class="data" data-testid="items-table">
-      <caption class="visually-hidden">{displayName} items, {total ?? 0} in total</caption>
-      <thead>
+    <table class="data max-[1216px]:[.browse_&]:block" data-testid="items-table">
+      <caption class="sr-only">{displayName} items, {total ?? 0} in total</caption>
+      <thead class="max-[1216px]:[.browse_&]:hidden">
         <tr>
-          <th class="select"><input type="checkbox" aria-label="Select all items on this page" checked={allSelected} onchange={(e) => toggleAll(e.currentTarget.checked)} disabled={rows.length === 0} /></th>
+          <th class="w-10"><input type="checkbox" aria-label="Select all items on this page" checked={allSelected} onchange={(e) => toggleAll(e.currentTarget.checked)} disabled={rows.length === 0} /></th>
           {#each columns as c (c)}
             {@const dir = sortDirection(query.sort, c)}
             <th data-col={c} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
@@ -436,7 +441,7 @@
               {:else}
                 <button
                   type="button"
-                  class="th"
+                  class="min-h-0 cursor-pointer border-0 bg-transparent p-0 [font-family:inherit] [font-size:inherit] [line-height:inherit] font-semibold text-inherit [font-style:inherit] hover:not-disabled:bg-transparent hover:not-disabled:text-fg hover:not-disabled:underline [.browse_th_&]:first-letter:uppercase"
                   onclick={(e) => sortBy(c, e.shiftKey)}
                   title="Sort by {c} (shift-click adds a sort key)"
                 >
@@ -445,27 +450,27 @@
               {/if}
             </th>
           {/each}
-          <th><span class="visually-hidden">Actions</span></th>
+          <th><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
-      <tbody>
+      <tbody class="max-[1216px]:[.browse_&]:block">
         {#each rows as row, i (row.id)}
-          <tr class:checked={selected.includes(row.id)} data-testid="item-row">
-            <td class="select"><input type="checkbox" aria-label="Select item {row.id}" checked={selected.includes(row.id)} onchange={(e) => toggleRow(row.id, e.currentTarget.checked)} /></td>
+          <tr class="hover:bg-row! [&.checked]:bg-info-bg max-[1216px]:[.browse_tbody_&]:flex max-[1216px]:[.browse_tbody_&]:flex-wrap max-[1216px]:[.browse_tbody_&]:items-center max-[1216px]:[.browse_tbody_&]:border-b max-[1216px]:[.browse_tbody_&]:border-b-line-soft max-[1216px]:[.browse_tbody_&]:p-3" class:checked={selected.includes(row.id)} data-testid="item-row">
+            <td class="w-10 max-w-88 overflow-hidden text-ellipsis [.browse_table.data_&]:py-3.5 max-[1216px]:[.browse_table.data_&]:max-w-full max-[1216px]:[.browse_table.data_&]:border-0 max-[1216px]:[.browse_table.data_&]:p-1.5"><input type="checkbox" aria-label="Select item {row.id}" checked={selected.includes(row.id)} onchange={(e) => toggleRow(row.id, e.currentTarget.checked)} /></td>
             {#each columns as c, ci (c)}
-              <td data-col={c} class:mono={typeOf.get(c) === 'uuid'} class:nowrap={typeOf.get(c) === 'timestamp'}>
+              <td class="max-w-88 overflow-hidden text-ellipsis [&.mono]:font-mono [&.mono]:text-sm [&.nowrap]:whitespace-nowrap [.browse_&]:data-[col=title]:w-[55%] [.browse_&]:data-[col=title]:min-w-56 max-[1216px]:[.browse_&]:data-[col=title]:min-w-0 max-[1216px]:[.browse_&]:data-[col=title]:flex-[1_1_calc(100%_-_44px)] max-[1216px]:[.browse_&]:data-[col=views]:after:content-['_views'] [.browse_table.data_&]:py-3.5 max-[1216px]:[.browse_table.data_&]:max-w-full max-[1216px]:[.browse_table.data_&]:border-0 max-[1216px]:[.browse_table.data_&]:p-1.5" data-col={c} class:mono={typeOf.get(c) === 'uuid'} class:nowrap={typeOf.get(c) === 'timestamp'}>
                 {#if browse && c==='title'}
-                  <div class="story">
-                    <span class="avatar"><Icon name="articles" size={18} /></span>
-                    <div>
-                      <a href={editLink(row.id)}>{row.title || 'Untitled article'}</a>
-                      {#if excerpt(row)}<small>{excerpt(row)}</small>{/if}
+                  <div class="flex items-center gap-3.75">
+                    <span class="grid size-10 flex-none place-items-center rounded-full bg-selected text-link max-[1216px]:hidden"><Icon name="articles" size={18} /></span>
+                    <div class="min-w-0">
+                      <a class="font-label wrap-anywhere text-fg no-underline hover:text-link" href={editLink(row.id)}>{row.title || 'Untitled article'}</a>
+                      {#if excerpt(row)}<small class="mt-1 block truncate text-sm text-muted">{excerpt(row)}</small>{/if}
                     </div>
                   </div>
                 {:else if c==='status' && hasWorkflow && row.status}
-                  <span class="badge" data-status={row.status}>{row.status}</span>
+                  <span class="inline-block rounded-[24px] bg-page px-2.5 py-1.25 text-xs leading-[1.2] font-label first-letter:uppercase data-[status=published]:bg-ok-bg data-[status=published]:text-ok-fg" data-status={row.status}>{row.status}</span>
                 {:else if browse && c==='created_at' && typeof row.created_at==='string'}
-                  <time datetime={row.created_at} title={formatCell(row.created_at,'timestamp')}>{new Date(row.created_at).toLocaleDateString(undefined,{dateStyle:'medium'})}</time>
+                  <time class="text-sm text-muted" datetime={row.created_at} title={formatCell(row.created_at,'timestamp')}>{new Date(row.created_at).toLocaleDateString(undefined,{dateStyle:'medium'})}</time>
                 {:else if ci === 0}
                   <a href={editLink(row.id)}>{formatCell(row[c], typeOf.get(c) ?? '') || row.id}</a>
                 {:else}
@@ -473,13 +478,13 @@
                 {/if}
               </td>
             {/each}
-            <td class="row-actions">
-              {#if browse}<button class="peek" onclick={()=>preview=row.id}>Quick view</button>{/if}
-              <a class="small" href={editLink(row.id)} aria-label="Edit item {i + 1}">Edit</a></td>
+            <td class="row-actions max-w-88 truncate text-right max-[1216px]:[.browse_&]:ml-auto [.browse_table.data_&]:py-3.5 max-[1216px]:[.browse_table.data_&]:max-w-full max-[1216px]:[.browse_table.data_&]:border-0 max-[1216px]:[.browse_table.data_&]:p-1.5">
+              {#if browse}<button class="min-h-9 border-transparent bg-transparent px-3 py-0 text-sm text-muted hover:not-disabled:bg-line-soft" onclick={()=>preview=row.id}>Quick view</button>{/if}
+              <a class="small [.browse_.row-actions_&]:ml-1.5 [.browse_.row-actions_&]:inline-flex [.browse_.row-actions_&]:min-h-9 [.browse_.row-actions_&]:items-center [.browse_.row-actions_&]:rounded-[30px] [.browse_.row-actions_&]:bg-selected [.browse_.row-actions_&]:px-3.5 [.browse_.row-actions_&]:py-0 [.browse_.row-actions_&]:text-sm [.browse_.row-actions_&]:font-medium [.browse_.row-actions_&]:text-link [.browse_.row-actions_&]:no-underline" href={editLink(row.id)} aria-label="Edit item {i + 1}">Edit</a></td>
           </tr>
         {:else}
-          <tr>
-            <td colspan={columns.length + 2} class="empty">
+          <tr class="max-[1216px]:[.browse_tbody_&]:flex max-[1216px]:[.browse_tbody_&]:flex-wrap max-[1216px]:[.browse_tbody_&]:items-center max-[1216px]:[.browse_tbody_&]:border-b max-[1216px]:[.browse_tbody_&]:border-b-line-soft max-[1216px]:[.browse_tbody_&]:p-3">
+            <td colspan={columns.length + 2} class="max-w-88 overflow-hidden p-6 text-center text-ellipsis text-muted [.browse_table.data_&]:py-3.5 max-[1216px]:[.browse_table.data_&]:max-w-full max-[1216px]:[.browse_table.data_&]:border-0 max-[1216px]:[.browse_table.data_&]:p-1.5">
               {#if loading}
                 Loading…
               {:else if error}
@@ -496,11 +501,11 @@
     </table>
   </div>
 
-  <div class="footer">
-    <span class="muted" data-testid="range" aria-live="polite">
+  <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+    <span class="text-muted" data-testid="range" aria-live="polite">
       {#if total !== null}{rangeLabel(query.page, query.size, total, rows.length)}{/if}
     </span>
-    <label class="size">
+    <label class="inline-flex items-center gap-2">
       <span>Per page</span>
       <select value={query.size} onchange={(e) => go({ size: Number(e.currentTarget.value) })}>
         {#each PAGE_SIZES as s (s)}<option value={s}>{s}</option>{/each}
@@ -528,187 +533,3 @@
     {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 {/if}
-
-<style>
-  .statuses,.views,.results { display:flex; gap:5px; align-items:center; flex-wrap:wrap }
-  .statuses { margin:0 0 var(--space-4) }
-  .statuses button[aria-pressed=true] { background:var(--selected); border-color:transparent; color:var(--link); font-weight:600 }
-  .views { background:var(--surface-2); padding:3px; border-radius:var(--radius-2) }
-  .views button { border:0; background:transparent; min-height:38px; padding:0 14px; border-radius:9px }
-  .views button[aria-pressed=true] { background:var(--surface); color:var(--link); box-shadow:0 1px 4px rgb(0 0 0 / 0.13) }
-  .results { margin:12px 0; gap:16px; overflow-wrap:anywhere; font-size:var(--text-sm) }
-  .search { position:relative }
-  .search :global(svg) { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none }
-  .toolbar .search input[type=search][data-testid] { padding:0 14px 0 44px; border-color:var(--border-soft) }
-  .browse table.data td { padding-block:14px }
-  .browse th button::first-letter { text-transform:uppercase }
-  .browse td[data-col=title] { width:55%; min-width:14rem }
-  .story { display:flex; align-items:center; gap:15px }
-  .avatar { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:50%; background:var(--selected); color:var(--link) }
-  .story div { min-width:0 }
-  .story a { text-decoration:none; color:var(--text); font-weight:var(--weight-medium); overflow-wrap:anywhere }
-  .story a:hover { color:var(--link) }
-  .story small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px }
-  .story small,time,.peek { color:var(--text-muted); font-size:var(--text-sm) }
-  .peek { border-color:transparent; background:transparent; min-height:36px; padding:0 12px }
-  .browse .row-actions a { display:inline-flex; align-items:center; min-height:36px; margin-left:6px; padding:0 14px; border-radius:30px; background:var(--selected); color:var(--link); font-size:var(--text-sm); font-weight:500; text-decoration:none }
-  .badge { display:inline-block; font-size:var(--text-xs); font-weight:var(--weight-medium); line-height:1.2; padding:5px 10px; border-radius:24px; background:var(--surface-2) }
-  .badge::first-letter { text-transform:uppercase }
-  .badge[data-status=published] { background:var(--ok-bg); color:var(--ok-fg) }
-  
-  .checked { background:var(--info-bg) }
-  @media(max-width:76rem) {
-    .browse table,.browse tbody { display:block }
-    .browse thead { display:none }
-    .browse tbody tr { display:flex; flex-wrap:wrap; align-items:center; padding:12px; border-bottom:1px solid var(--border-soft) }
-    .browse table.data td { border:0; padding:6px; max-width:100% }
-    .browse td[data-col=title] { flex:1 1 calc(100% - 44px); min-width:0 }
-    .browse td[data-col=views]::after { content:' views' }
-    .browse td.row-actions { margin-left:auto }
-    .avatar { display:none }
-    .toolbar .search { flex-basis:100% }
-    .toolbar > select { min-width:0; max-width:52%; flex:1 1 8rem }
-    .toolbar .views { margin-left:auto }
-  }
-
-  .toolbar {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    flex-wrap: wrap;
-    margin-bottom: var(--space-3);
-  }
-  .search {
-    flex: 1 1 14rem;
-  }
-  .search input {
-    width: 100%;
-  }
-  .size {
-    display: inline-flex;
-    gap: var(--space-2);
-    align-items: center;
-  }
-  .columns {
-    position: relative;
-  }
-  .columns summary {
-    cursor: pointer;
-    list-style: none;
-    min-height: var(--hit-min);
-    padding: 11px var(--space-4);
-    border: 1px solid var(--border-soft);
-    border-radius: 30px;
-    background: var(--surface);
-    font-size: var(--text-control);
-    font-weight: 500;
-  }
-  .columns summary::-webkit-details-marker {
-    display: none;
-  }
-  .menu {
-    position: absolute;
-    z-index: 5;
-    right: 0;
-    margin-top: var(--space-1);
-    padding: var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-2);
-    box-shadow: var(--shadow-raised);
-    min-width: 12rem;
-    max-height: 20rem;
-    overflow: auto;
-  }
-  .menu ul {
-    list-style: none;
-    margin: 0 0 var(--space-2);
-    padding: 0;
-    display: grid;
-    gap: var(--space-1);
-  }
-  .menu label {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    color: var(--text);
-  }
-  .filter-panel {
-    display: grid;
-    gap: var(--space-3);
-    margin-bottom: var(--space-3);
-  }
-  .active-filter {
-    margin: 0 0 var(--space-3);
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
-  }
-  .bulk {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    padding: var(--space-2) var(--space-3);
-    margin-bottom: var(--space-3);
-    background: var(--info-bg);
-    color: var(--info-fg);
-    border-radius: var(--radius-2);
-  }
-  .danger-outline {
-    color: var(--danger-fg);
-    border-color: var(--border);
-  }
-  .small-note {
-    font-size: var(--text-sm);
-    margin: 0 0 var(--space-2);
-  }
-  th.select,
-  td.select {
-    width: 2.5rem;
-  }
-  button.th {
-    background: none;
-    border: 0;
-    min-height: 0;
-    padding: 0;
-    font: inherit;
-    font-weight: 600;
-    color: inherit;
-    cursor: pointer;
-  }
-  button.th:hover:not(:disabled) {
-    background: none;
-    color: var(--text);
-    text-decoration: underline;
-  }
-  td {
-    max-width: 22rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  td.nowrap {
-    white-space: nowrap;
-  }
-  td.mono {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-  }
-  td.empty {
-    text-align: center;
-    color: var(--text-muted);
-    padding: var(--space-5);
-  }
-  .row-actions {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-    margin-top: var(--space-3);
-  }
-  .toolbar[role=search] { padding:var(--space-4); border-radius:var(--radius-card); background:var(--surface); box-shadow:var(--shadow) }
-  .toolbar[role=search] .search input[type=search] { background:var(--surface-2) }
-</style>

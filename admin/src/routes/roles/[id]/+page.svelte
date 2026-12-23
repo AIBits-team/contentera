@@ -221,6 +221,8 @@
 
   const describe = (p: Permission) => `${ACTION_LABEL[p.action].toLowerCase()} on ${p.collection}`;
   const showValue = (v: string) => (v.length > 90 ? v.slice(0, 89) + '…' : v);
+
+  const allowClass = 'inline-flex items-center gap-2 text-md text-fg';
 </script>
 
 <svelte:head>
@@ -234,14 +236,14 @@
 />
 
 <AdminOnly>
-  <nav class="crumbs" aria-label="Breadcrumb">
+  <nav class="mb-2 text-sm text-muted" aria-label="Breadcrumb">
     <a href="/roles">Roles</a> <span aria-hidden="true">/</span> <span aria-current="page">{role?.name ?? roleId}</span>
   </nav>
 
   {#if loadError}
     <Alert flush tone="danger">{loadError}</Alert>
   {:else if loading || !role}
-    <p class="muted" role="status">Loading role…</p>
+    <p class="text-muted" role="status">Loading role…</p>
   {:else}
     <div class="page-title">
       <h1>{role.name}</h1>
@@ -249,28 +251,28 @@
     </div>
 
     {#if isPublic}
-      <p class="muted">
+      <p class="text-muted">
         The Public role applies to anonymous requests and to users without a role. Whatever you grant here is reachable
         without signing in, so grant it carefully.
       </p>
     {:else}
-      <form class="card details" onsubmit={saveDetail} aria-label="Role details" novalidate>
-        <div class="field">
+      <form class="card mb-4 grid max-w-144 gap-3" onsubmit={saveDetail} aria-label="Role details" novalidate>
+        <div class="grid gap-1">
           <label for="d-name">Name</label>
-          <input id="d-name" type="text" bind:value={detail.name} disabled={role.is_system} />
+          <input class="w-full" id="d-name" type="text" bind:value={detail.name} disabled={role.is_system} />
         </div>
-        <div class="field">
+        <div class="grid gap-1">
           <label for="d-desc">Description</label>
-          <input id="d-desc" type="text" bind:value={detail.description} />
+          <input class="w-full" id="d-desc" type="text" bind:value={detail.description} />
         </div>
-        <label class="check"><input type="checkbox" bind:checked={detail.app_access} disabled={detail.admin_access || role.is_system} /> May use the admin app</label>
-        <label class="check"><input type="checkbox" bind:checked={detail.admin_access} disabled={role.is_system} /> Administrator</label>
-        <div class="field">
+        <label class="flex items-center gap-2 text-md text-fg"><input type="checkbox" bind:checked={detail.app_access} disabled={detail.admin_access || role.is_system} /> May use the admin app</label>
+        <label class="flex items-center gap-2 text-md text-fg"><input type="checkbox" bind:checked={detail.admin_access} disabled={role.is_system} /> Administrator</label>
+        <div class="grid gap-1">
           <label for="d-approve">May approve change sets</label>
           <select id="d-approve" bind:value={detail.approve_change_sets} disabled={role.is_system || detail.admin_access} data-testid="role-approve-level">
             {#each APPROVAL_LEVELS as level (level)}<option value={level}>{APPROVAL_HELP[level]}</option>{/each}
           </select>
-          <p class="muted small">
+          <p class="small text-muted">
             Reviewers decide the change sets that agents and people propose. Nobody approves their own, and permission changes always need an administrator.
           </p>
         </div>
@@ -294,7 +296,7 @@
       <fieldset class="card">
         <legend>Omnichannel publishing</legend>
         {#each publishing as grant (permKey(grant.collection, grant.action))}
-          <label class="allow">
+          <label class={allowClass}>
             <input type="checkbox" disabled={isAdminRole}
               checked={isAdminRole || !!findPermission(draft, grant.collection, grant.action)}
               onchange={e => draft = setAllowed(draft, grant.collection, grant.action, e.currentTarget.checked)} />
@@ -306,18 +308,18 @@
     {#if live.schemaError && !live.schema}
       <Alert flush tone="danger">The schema could not be loaded: {live.schemaError}</Alert>
     {:else if !live.schema}
-      <p class="muted" role="status">Loading schema…</p>
+      <p class="text-muted" role="status">Loading schema…</p>
     {:else if rows.length === 0}
-      <p class="card muted">There are no collections to set permissions for.</p>
+      <p class="card text-muted">There are no collections to set permissions for.</p>
     {:else}
       <div class="table-wrap">
-        <table class="data matrix" aria-labelledby="matrix-h" data-testid="permission-matrix">
+        <table class="data" aria-labelledby="matrix-h" data-testid="permission-matrix">
           <thead>
             <tr>
               <th scope="col">Collection</th>
               {#each actions as action (action)}
-                <th scope="col" class="cell-head">
-                  <label class="allow">
+                <th scope="col">
+                  <label class="inline-flex items-center gap-2 text-sm font-semibold text-muted">
                     <input
                       type="checkbox"
                       checked={columnState(action)}
@@ -334,7 +336,7 @@
           <tbody>
             {#each rows as row (row.name)}
               <tr data-testid="matrix-row" data-collection={row.name}>
-                <th scope="row">
+                <th class="text-md font-normal text-fg" scope="row">
                   <code>{row.name}</code>
                   {#if row.orphan}<span class="tag warn" title="Not in the schema any more">gone</span>{/if}
                 </th>
@@ -342,10 +344,10 @@
                   {@const perm = findPermission(draft, row.name, action)}
                   {@const key = permKey(row.name, action)}
                   {#if action === 'publish' && !workflowNames.has(row.name)}
-                    <td><span aria-label="Not applicable">—</span></td>
+                    <td class="min-w-34 align-top"><span aria-label="Not applicable">—</span></td>
                   {:else}
-                    <td class:active={selected !== null && selectedKey === key} data-cell={key}>
-                      <label class="allow">
+                    <td class="min-w-34 align-top [&.active]:bg-info-bg" class:active={selected !== null && selectedKey === key} data-cell={key}>
+                      <label class={allowClass}>
                         <input
                           type="checkbox"
                           checked={perm !== undefined}
@@ -353,10 +355,10 @@
                           onchange={(e) => toggleCell(row.name, action, e.currentTarget.checked)}
                           aria-label="Allow {action} on {row.name}"
                         />
-                        <span class="visually-hidden">{ACTION_LABEL[action]}</span>
+                        <span class="sr-only">{ACTION_LABEL[action]}</span>
                       </label>
                       {#if perm}
-                        <div class="tags">
+                        <div class="my-1 flex flex-wrap gap-1">
                           {#each cellTags(perm) as t (t)}<span class="tag" class:warn={t === 'row filter' || t === 'validation'}>{t}</span>{/each}
                         </div>
                         <button
@@ -370,7 +372,7 @@
                           {selected !== null && selectedKey === key ? 'Close' : 'Configure'}
                         </button>
                       {:else}
-                        <span class="muted denied">no access</span>
+                        <span class="ml-2 text-sm text-muted">no access</span>
                       {/if}
                     </td>
                   {/if}
@@ -382,7 +384,7 @@
       </div>
 
       {#if selected && selectedPerm && editable(selectedPerm)}
-        <div class="card editor-card">
+        <div class="card editor-card mt-4">
           {#key selectedKey}
             <PermissionEditor
               value={selectedPerm}
@@ -397,10 +399,10 @@
       {/if}
     {/if}
 
-    <div class="savebar" role="region" aria-label="Save permissions">
+    <div class="sticky bottom-0 z-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-panel px-4 py-3 shadow-card" role="region" aria-label="Save permissions">
       <div class="summary" aria-live="polite" data-testid="diff-summary">
         {#if diff.isEmpty}
-          <span class="muted">No unsaved changes.</span>
+          <span class="text-muted">No unsaved changes.</span>
         {:else}
           <strong>Unsaved:</strong>
           {diff.added.length} added, {diff.changed.length} changed, {diff.removed.length} removed
@@ -420,15 +422,15 @@
     {#if justSaved && diff.isEmpty}<Alert flush tone="ok" testid="permissions-saved">Permissions saved. They apply immediately.</Alert>{/if}
 
     {#if !diff.isEmpty}
-      <details class="diff">
+      <details class="mt-3 text-sm">
         <summary>Review changes</summary>
-        <ul>
+        <ul class="mx-0 mt-2 mb-0 grid gap-1 pl-4">
           {#each diff.added as p (permKey(p.collection, p.action))}<li><span class="tag ok">added</span> {describe(p)}</li>{/each}
           {#each diff.removed as p (permKey(p.collection, p.action))}<li><span class="tag danger">removed</span> {describe(p)}</li>{/each}
           {#each diff.changed as c (permKey(c.collection, c.action))}
             <li>
               <span class="tag warn">changed</span> {c.action} on {c.collection}
-              <ul>
+              <ul class="mx-0 mt-2 mb-0 grid gap-1 pl-4">
                 {#each c.changes as ch (ch.what)}<li><strong>{ch.what}</strong>: <code>{showValue(ch.from)}</code> to <code>{showValue(ch.to)}</code></li>{/each}
               </ul>
             </li>
@@ -438,94 +440,3 @@
     {/if}
   {/if}
 </AdminOnly>
-
-<style>
-  .crumbs {
-    font-size: var(--text-sm);
-    margin-bottom: var(--space-2);
-    color: var(--text-muted);
-  }
-  .details {
-    display: grid;
-    gap: var(--space-3);
-    max-width: 36rem;
-    margin-bottom: var(--space-4);
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-  }
-  .field input {
-    width: 100%;
-  }
-  .check {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    color: var(--text);
-    font-size: var(--text-md);
-  }
-  .matrix th[scope='row'] {
-    font-weight: 400;
-    color: var(--text);
-    font-size: var(--text-md);
-  }
-  .matrix td {
-    vertical-align: top;
-    min-width: 8.5rem;
-  }
-  .matrix td.active {
-    background: var(--info-bg);
-  }
-  .allow {
-    display: inline-flex;
-    gap: var(--space-2);
-    align-items: center;
-    color: var(--text);
-    font-size: var(--text-md);
-  }
-  .cell-head .allow {
-    font-weight: 600;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    margin: var(--space-1) 0;
-  }
-  .denied {
-    font-size: var(--text-sm);
-    margin-left: var(--space-2);
-  }
-  .editor-card {
-    margin-top: var(--space-4);
-  }
-  .savebar {
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-    margin-top: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    box-shadow: var(--shadow);
-  }
-  .diff {
-    margin-top: var(--space-3);
-    font-size: var(--text-sm);
-  }
-  .diff ul {
-    margin: var(--space-2) 0 0;
-    padding-left: var(--space-4);
-    display: grid;
-    gap: var(--space-1);
-  }
-</style>

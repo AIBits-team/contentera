@@ -24,63 +24,72 @@
       media.removeEventListener('change', update);
     };
   });
+
+  const iClass =
+    'absolute top-[-1.1cqw] left-[-1.1cqw] size-[2cqw] border-[1.5px] border-accent bg-white even:right-[-1.1cqw] even:left-auto [&:nth-child(n_+_3)]:top-auto [&:nth-child(n_+_3)]:bottom-[-1.1cqw]';
+  const graphicClass =
+    'size-4.75 fill-none stroke-current stroke-[1.8] align-middle [stroke-linecap:round] [stroke-linejoin:round]';
+  const windowClass =
+    'overflow-hidden rounded-[3.5cqw] bg-white p-[6cqw] text-[length:3cqw] text-[#1d1d1f] shadow-[0_28px_65px_rgb(0_0_0_/_0.5),0_0_0_1px_rgb(255_255_255_/_0.2)]';
+  const buttonClass =
+    'grid size-9 place-items-center border-0 bg-transparent p-0 text-white hover:bg-[#ffffff22] focus-visible:outline-white';
 </script>
 
-<aside aria-label="Contentera features">
+<aside class="relative grid min-h-162.5 place-items-center overflow-hidden rounded-2xl bg-ink text-ink-text max-[850px]:hidden" aria-label="Contentera features">
   {#key index}
-    <div class="scene" aria-hidden="true">
+    <div class="@container relative -mt-12 w-[73%] max-w-[clamp(370px,58dvh,550px)] motion-safe:animate-appear" aria-hidden="true">
       {#if index === 0}
-        <div class="window">
-          <nav><strong>Cedar Trails</strong>Home <span>Tours</span> About</nav>
-          <img src={art[0]} alt="" />
-          <div class="copy">
-            <span>Discover Kyoto<i></i><i></i><i></i><i></i></span><small>
+        <div class="overflow-hidden rounded-[3.5cqw] bg-white text-[#1d1d1f] shadow-[0_28px_65px_rgb(0_0_0_/_0.5),0_0_0_1px_rgb(255_255_255_/_0.2)]">
+          <nav class="flex items-center gap-[3cqw] px-[5cqw] py-[3.6cqw] text-[length:2.45cqw] font-label"><strong class="mr-auto font-display text-[length:4cqw] leading-[normal] font-[700] tracking-[-0.18cqw]">Cedar Trails</strong>Home <span>Tours</span> About</nav>
+          <img class="block h-[44cqw] w-full object-cover" src={art[0]} alt="" />
+          <div class="px-[7cqw] pt-[6cqw] pb-[7cqw] font-display text-[length:8.7cqw] leading-[normal] font-[700] tracking-[-0.4cqw]">
+            <span class="relative ml-[-1.5cqw] inline-block px-[1.5cqw] py-[0.6cqw] outline-2 outline-accent">Discover Kyoto<i class={iClass}></i><i class={iClass}></i><i class={iClass}></i><i class={iClass}></i></span><small class="mt-[3cqw] block font-sans text-[length:3cqw] leading-[1.5] font-normal tracking-normal">
               Walking tours through Japan’s ancient capital.
             </small>
           </div>
         </div>
-        <div class="float format">
-          <b>Heading</b><strong>B</strong><em>I</em><svg viewBox="0 0 24 24">
+        <div class="absolute bottom-[31cqw] left-[-7%] flex items-center gap-[3.3cqw] rounded-[2.6cqw] bg-white px-[3.6cqw] py-[2.7cqw] text-[length:3.6cqw] font-semibold text-[#1d1d1f] shadow-[0_12px_32px_rgb(0_0_0_/_0.25)] [&_svg]:size-[4cqw]">
+          <b class="border-r border-r-[#e8e8ed] pr-[3cqw] text-[length:3cqw]">Heading</b><strong>B</strong><em>I</em><svg class={graphicClass} viewBox="0 0 24 24">
             <path d="M3 5H21M3 10H14M3 15H21M3 20H14" />
           </svg>
         </div>
-        <div class="float ai">
+        <div class="absolute top-[21%] right-[-7%] flex items-center gap-[1.7cqw] rounded-[2.6cqw] bg-white px-[3.6cqw] py-[2.7cqw] text-[length:3cqw] font-semibold text-[#1d1d1f] shadow-[0_12px_32px_rgb(0_0_0_/_0.25)] [&_svg]:size-[4cqw] [&_svg]:text-accent">
           <Icon name="spark" />Ask AI
         </div>
-        <svg class="pointer" viewBox="0 0 32 32"><path d="M3 2L28 17L17 19L12 29Z" /></svg>
+        <svg class="absolute bottom-[11cqw] left-[73%] size-[8cqw] fill-accent stroke-white stroke-[1.8] align-middle [filter:drop-shadow(0_2px_3px_rgb(0_0_0_/_0.25))] [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 32 32"><path d="M3 2L28 17L17 19L12 29Z" /></svg>
       {:else if index === 1}
-        <div class="window sample">
-          <strong>AI Assistant</strong>
-          <div class="bubble">Write an introduction to Kyoto’s gardens.</div>
-          <div class="reply">
-            <img src={art[1]} alt="" /><b>A quieter Kyoto</b>Follow mossy paths to hidden gardens, where
+        <div class={windowClass}>
+          <strong class="text-[length:5cqw]">AI Assistant</strong>
+          <div class="mt-[5cqw] mb-[4cqw] ml-auto w-[85%] rounded-[3cqw] bg-[#e5f0ff] p-[3cqw]">Write an introduction to Kyoto’s gardens.</div>
+          <div>
+            <img class="block h-[24cqw] w-full rounded-[2cqw] object-cover" src={art[1]} alt="" /><b class="mt-[3cqw] mb-[1cqw] block font-display text-[length:5cqw] leading-[normal] font-[700]">A quieter Kyoto</b>Follow mossy paths to hidden gardens, where
             the city slows to the sound of water.
           </div>
         </div>
       {:else}
-        <div class="window sample">
-          <strong>Articles</strong>
+        <div class={windowClass}>
+          <strong class="text-[length:5cqw]">Articles</strong>
           {#each ['A weekend in Kyoto', 'Hidden gardens', 'The lake at dusk'] as article, i (article)}
-            <div class="row">
-              <img src={art[i]} alt="" />{article}<span>{['Published', 'In review', 'Draft'][i]}</span>
+            <div class="row flex items-center gap-[3cqw] border-t border-t-[#e8e8ed] py-[4cqw] font-semibold first-of-type:mt-[4cqw]">
+              <img class="block h-[13cqw] w-[20cqw] rounded-[2cqw] object-cover" src={art[i]} alt="" />{article}<span class="ml-auto rounded-[6cqw] bg-[#e5f0ff] px-[2cqw] py-[1cqw] text-[length:2.4cqw] [.row:first-of-type_&]:bg-[#e5f7ec] [.row:first-of-type_&]:text-[#146438]">{['Published', 'In review', 'Draft'][i]}</span>
             </div>
           {/each}
         </div>
       {/if}
     </div>
   {/key}
-  <div class="caption">
-    <strong>{slides[index][0]}</strong>{slides[index][1]}
-    <div class="controls">
-      <button
+  <div class="absolute bottom-[3%] text-center text-control text-ink-muted">
+    <strong class="mb-1.25 block text-[20px] tracking-[-0.5px] text-white">{slides[index][0]}</strong>{slides[index][1]}
+    <div class="mt-2 flex items-center justify-center">
+      <button class="group {buttonClass}"
         aria-label={paused ? 'Play illustrations' : 'Pause illustrations'}
         onclick={() => (paused = !paused)}
       >
-        <svg viewBox="0 0 24 24">
+        <svg class={graphicClass} viewBox="0 0 24 24">
           {#if paused}<path d="M7 4L20 12L7 20Z" />{:else}<path d="M8 5V19M16 5V19" />{/if}
         </svg>
       </button>
-      {#each slides as slide, i (slide[0])}<button
+      {#each slides as slide, i (slide[0])}<button class="group {buttonClass}"
           aria-label={'Show ' + slide[0]}
           aria-pressed={index === i}
           onclick={() => {
@@ -88,268 +97,8 @@
             index = i;
           }}
         >
-          <span></span>
+          <span class="size-2 rounded-xs bg-[#ffffff99] group-aria-pressed:w-5.5 group-aria-pressed:bg-white"></span>
         </button>{/each}
     </div>
   </div>
 </aside>
-
-<style>
-  aside {
-    position: relative;
-    overflow: hidden;
-    border-radius: var(--radius-hero);
-    background: var(--ink);
-    color: var(--ink-text);
-    display: grid;
-    place-items: center;
-    min-height: 650px;
-  }
-  svg {
-    width: 19px;
-    height: 19px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    vertical-align: middle;
-  }
-  .scene {
-    width: 73%;
-    max-width: 550px;
-    position: relative;
-    container-type: inline-size;
-    margin-top: -2rem;
-  }
-  .window {
-    box-shadow:
-      0 28px 65px rgb(0 0 0 / 0.5),
-      0 0 0 1px rgb(255 255 255 / 0.2);
-    border-radius: 3.5cqw;
-    background: #ffffff;
-    color: #1d1d1f;
-    overflow: hidden;
-  }
-  nav {
-    display: flex;
-    align-items: center;
-    gap: 3cqw;
-    padding: 3.6cqw 5cqw;
-    font-size: 2.45cqw;
-    font-weight: 550;
-  }
-  nav strong {
-    margin-right: auto;
-    font: bold 4cqw var(--display-font);
-    letter-spacing: -0.18cqw;
-  }
-  img {
-    width: 100%;
-    display: block;
-    height: 44cqw;
-    object-fit: cover;
-  }
-  .copy {
-    padding: 6cqw 7cqw 7cqw;
-    font: bold 8.7cqw var(--display-font);
-    letter-spacing: -0.4cqw;
-  }
-  .copy span {
-    position: relative;
-    display: inline-block;
-    outline: 2px solid var(--accent);
-    padding: 0.6cqw 1.5cqw;
-    margin-left: -1.5cqw;
-  }
-  i {
-    position: absolute;
-    width: 2cqw;
-    height: 2cqw;
-    background: white;
-    border: 1.5px solid var(--accent);
-    left: -1.1cqw;
-    top: -1.1cqw;
-  }
-  i:nth-child(even) {
-    left: auto;
-    right: -1.1cqw;
-  }
-  i:nth-child(n + 3) {
-    top: auto;
-    bottom: -1.1cqw;
-  }
-  .copy small {
-    font: 3cqw/1.5 var(--font-sans);
-    display: block;
-    letter-spacing: 0;
-    margin-top: 3cqw;
-  }
-  .pointer {
-    position: absolute;
-    bottom: 11cqw;
-    left: 73%;
-    width: 8cqw;
-    height: 8cqw;
-    fill: var(--accent);
-    stroke: white;
-    filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.25));
-  }
-  .float {
-    display: flex;
-    align-items: center;
-    gap: 3.3cqw;
-    background: white;
-    color: #1d1d1f;
-    position: absolute;
-    border-radius: 2.6cqw;
-    box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
-    padding: 2.7cqw 3.6cqw;
-    font-size: 3cqw;
-    font-weight: 600;
-  }
-  .float :global(svg) {
-    width: 4cqw;
-    height: 4cqw;
-  }
-  .format {
-    bottom: 31cqw;
-    left: -7%;
-    font-size: 3.6cqw;
-  }
-  .format b {
-    font-size: 3cqw;
-    border-right: 1px solid #e8e8ed;
-    padding-right: 3cqw;
-  }
-  .ai {
-    right: -7%;
-    top: 21%;
-    gap: 1.7cqw;
-  }
-  .ai :global(svg) {
-    color: var(--accent);
-  }
-  .caption {
-    position: absolute;
-    bottom: 6%;
-    text-align: center;
-    font-size: 14px;
-    color: var(--ink-muted);
-  }
-  .caption strong {
-    display: block;
-    color: white;
-    font-size: 20px;
-    letter-spacing: -0.5px;
-    margin-bottom: 5px;
-  }
-
-  .caption {
-    bottom: 3%;
-  }
-  .controls {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    margin-top: 8px;
-  }
-  .controls button {
-    background: transparent;
-    color: white;
-    border: none;
-    padding: 0;
-    width: 36px;
-    height: 36px;
-    display: grid;
-    place-items: center;
-  }
-  .controls button:hover {
-    background: #ffffff22;
-  }
-  .controls button:focus-visible {
-    outline-color: white;
-  }
-  .controls span {
-    background: #ffffff99;
-    width: 8px;
-    height: 8px;
-    border-radius: 5px;
-  }
-  .controls [aria-pressed='true'] span {
-    background: white;
-    width: 22px;
-  }
-  .sample {
-    padding: 6cqw;
-    font-size: 3cqw;
-    background: white;
-    color: #1d1d1f;
-  }
-  .sample strong {
-    font-size: 5cqw;
-  }
-  .bubble {
-    margin: 5cqw 0 4cqw auto;
-    background: #e5f0ff;
-    padding: 3cqw;
-    border-radius: 3cqw;
-    width: 85%;
-  }
-  .reply img {
-    border-radius: 2cqw;
-    height: 24cqw;
-  }
-  .reply b {
-    display: block;
-    font: bold 5cqw var(--display-font);
-    margin: 3cqw 0 1cqw;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 3cqw;
-    border-top: 1px solid #e8e8ed;
-    padding: 4cqw 0;
-    font-weight: 600;
-  }
-  .row:first-of-type {
-    margin-top: 4cqw;
-  }
-  .row img {
-    width: 20cqw;
-    height: 13cqw;
-    border-radius: 2cqw;
-  }
-  .row span {
-    margin-left: auto;
-    border-radius: 6cqw;
-    background: #e5f0ff;
-    padding: 1cqw 2cqw;
-    font-size: 2.4cqw;
-  }
-  .row:first-of-type span {
-    background: #e5f7ec;
-    color: #146438;
-  }
-  .scene {
-    max-width: clamp(370px, 58dvh, 550px);
-    margin-top: -3rem;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .scene {
-      animation: appear 0.4s ease-out;
-    }
-  }
-  @keyframes appear {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-  @media (max-width: 850px) {
-    aside {
-      display: none;
-    }
-  }
-</style>

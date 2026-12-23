@@ -18,19 +18,22 @@
     box.querySelector('button')?.focus({ preventScroll: true });
     box.scrollIntoView({ block: 'center' });
   }
+
+  const plainClass =
+    'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-pill border border-line bg-panel px-5 py-0 font-sans text-control leading-[1.2] font-medium text-fg hover:bg-page';
 </script>
 
-<div class="add" bind:this={box}>
+<div class="add m-5 grid [zoom:var(--inverse,1)] justify-items-center gap-2.5 rounded-lg border-[1.5px] border-dashed border-line bg-panel px-4 py-6 text-center font-sans text-control leading-[1.4] font-normal text-fg [--brand:var(--color-accent)] hover:border-accent" bind:this={box}>
   {#if open}
     <strong>Choose a layout for the new row</strong>
     <button
-      class="freeform"
+      class="box-border inline-flex min-h-11 w-[min(100%,520px)] cursor-pointer flex-wrap items-center gap-x-5 gap-y-3 rounded-md border border-line bg-panel px-5 py-4 text-left font-sans text-control leading-[1.2] font-medium text-fg hover:border-accent hover:bg-selected"
       onclick={() => {
         open = false;
         add();
       }}
     >
-      <svg aria-hidden="true" width="120" height="61" viewBox="0 0 150 76">
+      <svg class="text-accent" aria-hidden="true" width="120" height="61" viewBox="0 0 150 76">
         <g fill="currentColor" opacity=".38">
           <rect y="8" width="62" height="16" rx="4" /><rect y="30" width="48" height="9" rx="4" />
           <rect y="52" width="32" height="14" rx="7" /><rect x="74" width="76" height="48" rx="6" />
@@ -38,21 +41,26 @@
         </g>
         <rect x="62" y="36" width="34" height="18" rx="9" fill="currentColor" />
       </svg>
-      <b>Freeform<small>Drag elements anywhere and resize them. The row adapts to every screen.</small></b>
+      <span class="grid flex-[1_1_200px] gap-1 font-semibold">
+        Freeform
+        <small class="text-sm leading-[1.4] font-normal text-muted">
+          Drag elements anywhere and resize them. The row adapts to every screen.
+        </small>
+      </span>
     </button>
-    <div class="layouts">
-      {#each layouts as [name, widths] (name)}<button
+    <div class="grid w-[min(100%,520px)] grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2.5">
+      {#each layouts as [name, widths] (name)}<button class="grid min-h-11 cursor-pointer place-items-center justify-center gap-2.5 rounded-md border border-line bg-panel p-3 font-sans text-sm leading-[1.2] font-medium text-fg hover:border-accent hover:bg-selected"
           onclick={() => {
             open = false;
             add(widths);
           }}
         >
-          <span>{#each widths as width, i (i)}<i style:flex={width}></i>{/each}</span>{name}
+          <span class="flex gap-1 justify-self-stretch">{#each widths as width, i (i)}<i class="h-7.5 rounded-xs bg-accent/35" style:flex={width}></i>{/each}</span>{name}
         </button>{/each}
     </div>
-    <div class="line">
+    <div class="flex flex-wrap justify-center gap-2">
       <button
-        class="plain"
+        class={plainClass}
         onclick={() => {
           open = false;
           templates();
@@ -60,118 +68,10 @@
       >
         <Icon name="template" size={16} />Use a template
       </button>
-      <button class="plain" onclick={() => (open = false)}>Cancel</button>
+      <button class={plainClass} onclick={() => (open = false)}>Cancel</button>
     </div>
   {:else}
-    <button class="main" onclick={show}><Icon name="add" size={18} />Add content</button>
-    <small>Add a new row to this page</small>
+    <button class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-pill border border-accent bg-accent px-5 py-0 font-sans text-control leading-[1.2] font-medium text-on-accent hover:not-disabled:bg-line-soft" onclick={show}><Icon name="add" size={18} />Add content</button>
+    <small class="text-sm text-muted">Add a new row to this page</small>
   {/if}
 </div>
-
-<style>
-  .add {
-    zoom: var(--inverse, 1);
-    display: grid;
-    justify-items: center;
-    gap: 10px;
-    margin: 20px;
-    padding: 24px 16px;
-    border: 1.5px dashed var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--text);
-    font: var(--text-control) / 1.4 var(--font-sans);
-    text-align: center;
-    --brand: var(--editor-accent);
-  }
-  .add:hover {
-    border-color: var(--editor-accent);
-  }
-  small {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-  button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 20px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-    font: 500 var(--text-control) / 1.2 var(--font-sans);
-    cursor: pointer;
-  }
-  .main {
-    border-color: var(--editor-accent);
-    background: var(--editor-accent);
-    color: var(--accent-on);
-  }
-  .freeform {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 12px 20px;
-    width: min(100%, 520px);
-    box-sizing: border-box;
-    padding: 16px 20px;
-    border-radius: var(--radius-2);
-    text-align: left;
-  }
-  .freeform:hover {
-    border-color: var(--editor-accent);
-    background: var(--selected);
-  }
-  .freeform svg {
-    color: var(--editor-accent);
-  }
-  .freeform b {
-    flex: 1 1 200px;
-    display: grid;
-    gap: 4px;
-    font-weight: var(--weight-strong);
-  }
-  .freeform small {
-    font-weight: 400;
-    line-height: 1.4;
-  }
-  .layouts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 10px;
-    width: min(100%, 520px);
-  }
-  .layouts button {
-    display: grid;
-    justify-items: center;
-    gap: 10px;
-    padding: 12px;
-    border-radius: var(--radius-2);
-    font-size: var(--text-sm);
-  }
-  .layouts button:hover {
-    border-color: var(--editor-accent);
-    background: var(--selected);
-  }
-  span {
-    justify-self: stretch;
-    display: flex;
-    gap: 4px;
-  }
-  i {
-    height: 30px;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--editor-accent) 35%, transparent);
-  }
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-  }
-  .plain:hover {
-    background: var(--surface-2);
-  }
-</style>

@@ -50,16 +50,22 @@
       ...(rules ? { rules } : {})
     });
   }
+
+  const buttonClass =
+    'grid min-h-18 justify-items-center gap-2 rounded-md border border-line bg-panel px-1 pt-3 pb-2 text-sm whitespace-nowrap text-fg aria-pressed:border-accent aria-pressed:bg-selected aria-pressed:text-link';
+  const textClass = 'mx-0 mt-3 mb-0 text-sm leading-[1.45] text-muted';
 </script>
 
-<div class="effects" role="group" aria-label="Effect">
-  <button aria-pressed={!first} onclick={() => save({ ...block, motions: undefined })}><i class="none"></i>None</button>
-  {#each choices as effect (effect)}<button aria-pressed={first?.effect === effect} onclick={() => choose(effect)}>
-      <i class={effect}></i>{names[effect]}
+<div class="grid grid-cols-3 gap-2" role="group" aria-label="Effect">
+  <button class={['group', buttonClass]} aria-pressed={!first} onclick={() => save({ ...block, motions: undefined })}><i class="box-border size-5 rounded-xs border-[1.5px] border-current opacity-75"></i>None</button>
+  {#each choices as effect (effect)}<button class={['group', buttonClass]} aria-pressed={first?.effect === effect} onclick={() => choose(effect)}>
+      <i
+        class="size-5 rounded-xs bg-current opacity-75 motion-safe:group-hover:animate-[700ms_var(--ease-standard)_both] motion-safe:group-focus-visible:animate-[700ms_var(--ease-standard)_both]"
+        style:animation-name="try-{effect === 'count' || effect === 'parallax' ? 'slide' : effect}"></i>{names[effect]}
     </button>{/each}
 </div>
 {#if first}
-  <label>
+  <label class="mt-4 block">
     Starts when<select
       value={first.when}
       onchange={(e) => {
@@ -71,8 +77,8 @@
     </select>
   </label>
   {#if first.when !== 'scroll'}
-    <div class="speeds" role="group" aria-label="Speed">
-      {#each Object.entries(speeds) as [name, factor] (name)}<button
+    <div class="mt-3.5 grid grid-cols-[repeat(3,1fr)] gap-1 rounded-pill bg-page p-1" role="group" aria-label="Speed">
+      {#each Object.entries(speeds) as [name, factor] (name)}<button class="min-h-8.5 rounded-pill border-0 bg-transparent px-2 py-0 text-sm text-fg aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-card"
           aria-pressed={(first.time ?? standard(first.effect).time) === (factor === 1 ? standard(first.effect).time : timed(first.effect, factor))}
           onclick={() => store({ ...first, time: factor === 1 ? undefined : timed(first.effect, factor) })}
         >
@@ -80,151 +86,10 @@
         </button>{/each}
     </div>
   {/if}
-  <p>{describe(first, visits)}</p>
-  {#if list.length > 1}<p>This element has {list.length} animations. You are changing the first one.</p>{/if}
-{:else}<p>Choose an effect to see it on the page.</p>{/if}
-<div class="line">
+  <p class={textClass}>{describe(first, visits)}</p>
+  {#if list.length > 1}<p class={textClass}>This element has {list.length} animations. You are changing the first one.</p>{/if}
+{:else}<p class={textClass}>Choose an effect to see it on the page.</p>{/if}
+<div class="mt-3.5 flex gap-2">
   {#if first}<button onclick={() => play(first)}>Play</button>{/if}
   <button onclick={more}>More options</button>
 </div>
-
-<style>
-  .effects {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .effects button {
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-    min-height: 72px;
-    padding: 12px 4px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    background: var(--surface);
-    color: var(--text);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-  }
-  button[aria-pressed='true'] {
-    border-color: var(--editor-accent);
-    background: var(--selected);
-    color: var(--link);
-  }
-  i {
-    width: 20px;
-    height: 20px;
-    border-radius: 5px;
-    background: currentColor;
-    opacity: 0.75;
-  }
-  .none {
-    background: none;
-    border: 1.5px solid;
-    box-sizing: border-box;
-  }
-  label {
-    display: block;
-    margin-top: 16px;
-  }
-  .speeds {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
-    margin-top: 14px;
-    padding: 4px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-  }
-  .speeds button {
-    min-height: 34px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: none;
-    color: var(--text);
-    font-size: var(--text-sm);
-  }
-  .speeds button[aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--link);
-    box-shadow: var(--shadow);
-  }
-  p {
-    margin: 12px 0 0;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    line-height: 1.45;
-  }
-  .line {
-    display: flex;
-    gap: 8px;
-    margin-top: 14px;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .effects button:is(:hover, :focus-visible) i {
-      animation: 0.7s var(--ease) both;
-    }
-    .effects button:is(:hover, :focus-visible) .fade {
-      animation-name: fade;
-    }
-    .effects button:is(:hover, :focus-visible) :is(.slide, .count, .parallax) {
-      animation-name: slide;
-    }
-    .effects button:is(:hover, :focus-visible) .zoom {
-      animation-name: zoom;
-    }
-    .effects button:is(:hover, :focus-visible) .focus {
-      animation-name: focus;
-    }
-    .effects button:is(:hover, :focus-visible) .flip {
-      animation-name: flip;
-    }
-    .effects button:is(:hover, :focus-visible) .reveal {
-      animation-name: reveal;
-    }
-    .effects button:is(:hover, :focus-visible) .float {
-      animation-name: float;
-    }
-  }
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes slide {
-    from {
-      opacity: 0;
-      translate: 0 14px;
-    }
-  }
-  @keyframes zoom {
-    from {
-      opacity: 0;
-      scale: 0.4;
-    }
-  }
-  @keyframes focus {
-    from {
-      opacity: 0;
-      filter: blur(6px);
-    }
-  }
-  @keyframes flip {
-    from {
-      opacity: 0;
-      transform: perspective(80px) rotateX(80deg);
-    }
-  }
-  @keyframes reveal {
-    from {
-      clip-path: inset(0 100% 0 0);
-    }
-  }
-  @keyframes float {
-    50% {
-      translate: 0 -6px;
-    }
-  }
-</style>

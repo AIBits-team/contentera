@@ -2,8 +2,10 @@
  * The admin's stylesheet. Tailwind reads the class names in `src` and writes only those.
  *
  *   theme.css    the design system: colours, type, spacing, shape. Start here.
- *   base.css     plain elements and form controls
- *   aliases.css  old variable names, for styles that have not moved to classes yet
+ *   base.css     plain elements, form controls and the few shared pieces, such as cards and tables
+ *   prose.css    text from the rich text editor
+ *   effects.css  keyframes of the animation picker
+ *   aliases.css  old variable names, for the parts of a website that have not moved to classes yet
  *
  * Tailwind's reset is left out: base.css sets the elements, and a website shown inside Studio keeps
  * the browser defaults that it has once it is published. Websites have their own classes, see
@@ -17,6 +19,8 @@
 @source not inline('outline');
 @import './aliases.css';
 @import './base.css';
+@import './prose.css';
+@import './effects.css';
 
 /* A hover style applies to every pointer, as it did before Tailwind. */
 @custom-variant hover (&:hover);

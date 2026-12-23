@@ -69,12 +69,15 @@
   }
   /* On a narrow screen a button gets wider for its label up to its neighbour, then the label takes two lines. */
   .press {
-    min-width: max(100%, min-content);
-    overflow-wrap: normal;
-  }
-  .press:not(.guest) {
     min-width: 100%;
-    max-width: max(var(--dm), min-content);
+    max-width: var(--dm);
+  }
+  .press > :global(section) {
+    min-width: min-content;
+  }
+  .guest.press {
+    min-width: min-content;
+    max-width: none;
   }
   .hug.end {
     justify-self: end;
@@ -108,7 +111,7 @@
   /* The space around an element is what people drag, so the element brings none of its own. */
   .el.el > :global(section) {
     /* A selected picture does not cover the badge on it. */
-    z-index: auto !important;
+    z-index: auto;
     padding-top: 0;
   }
   .el.el :global(.inside.inside > :last-child),
@@ -138,6 +141,9 @@
   :global(.tablet) .el {
     grid-area: var(--ta, var(--da));
   }
+  :global(.tablet) .press:not(.guest) {
+    max-width: var(--tm, var(--dm));
+  }
   :global(.tablet) .guest {
     left: var(--tx, var(--dx));
     top: var(--ty, var(--dy));
@@ -156,6 +162,9 @@
     }
     :global(.site:not(.simulated)) .el {
       grid-area: var(--ta, var(--da));
+    }
+    :global(.site:not(.simulated)) .press:not(.guest) {
+      max-width: var(--tm, var(--dm));
     }
     :global(.site:not(.simulated)) .guest {
       left: var(--tx, var(--dx));
@@ -177,6 +186,9 @@
   }
   :global(.phone) .arranged .el {
     grid-area: var(--pa);
+  }
+  :global(.phone) .arranged .press:not(.guest) {
+    max-width: var(--pm);
   }
   :global(.phone) .arranged .guest {
     left: var(--px);
@@ -200,6 +212,7 @@
   :global(.phone) .free:not(.arranged) .hug:not(.guest) {
     width: auto;
     min-width: 0;
+    max-width: 100%;
   }
   :global(.phone) .free:not(.arranged) .fill > :global(section) {
     aspect-ratio: var(--sh);
@@ -221,6 +234,9 @@
     }
     :global(.site:not(.simulated)) .arranged .el {
       grid-area: var(--pa);
+    }
+    :global(.site:not(.simulated)) .arranged .press:not(.guest) {
+      max-width: var(--pm);
     }
     :global(.site:not(.simulated)) .arranged .guest {
       left: var(--px);
@@ -244,6 +260,7 @@
     :global(.site:not(.simulated)) .free:not(.arranged) .hug:not(.guest) {
       width: auto;
       min-width: 0;
+      max-width: 100%;
     }
     :global(.site:not(.simulated)) .free:not(.arranged) .fill > :global(section) {
       aspect-ratio: var(--sh);
@@ -259,14 +276,33 @@
     }
   }
 
-  /* While someone drags, FreeHandles.svelte places every element. */
+  /* In the editor, the name of an element stands above it, because many are too small to cover. */
+  .free.free :global(.selector) {
+    top: auto;
+    bottom: 100%;
+    border-radius: 7px 7px 0 0;
+    touch-action: none;
+  }
+  /* While someone drags, arrange.ts places every element. */
+  .free:global([data-live]) {
+    user-select: none;
+    cursor: grabbing;
+  }
   .free:global([data-live]) .el {
     position: absolute;
     /* Else the place counts from its grid lines. */
     grid-area: auto !important;
     translate: none;
-    max-width: none;
+    min-width: 0 !important;
+    max-width: none !important;
     margin: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .free:global([data-live]) .el {
+      transition:
+        left 150ms,
+        top 150ms;
+    }
   }
   .free:global([data-live]) .fill > :global(section) {
     height: 100%;

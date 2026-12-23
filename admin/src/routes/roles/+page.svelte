@@ -90,18 +90,18 @@
   </PageHeader>
 
   {#if showForm}
-    <form id="role-form" class="card form" onsubmit={create} novalidate>
-      <h2>New role</h2>
-      <div class="field">
+    <form id="role-form" class="card mb-4 grid max-w-144 gap-3" onsubmit={create} novalidate>
+      <h2 class="m-0">New role</h2>
+      <div class="grid gap-1">
         <label for="role-name">Name</label>
-        <input id="role-name" type="text" bind:value={name} autocomplete="off" required />
+        <input class="w-full" id="role-name" type="text" bind:value={name} autocomplete="off" required />
       </div>
-      <div class="field">
+      <div class="grid gap-1">
         <label for="role-desc">Description</label>
-        <input id="role-desc" type="text" bind:value={description} autocomplete="off" />
+        <input class="w-full" id="role-desc" type="text" bind:value={description} autocomplete="off" />
       </div>
-      <label class="check"><input type="checkbox" bind:checked={appAccess} disabled={adminAccess} /> May use the admin app</label>
-      <label class="check"><input type="checkbox" bind:checked={adminAccess} /> Administrator (bypasses all permissions, manages roles, users and schema)</label>
+      <label class="flex items-center gap-2 text-md text-fg"><input type="checkbox" bind:checked={appAccess} disabled={adminAccess} /> May use the admin app</label>
+      <label class="flex items-center gap-2 text-md text-fg"><input type="checkbox" bind:checked={adminAccess} /> Administrator (bypasses all permissions, manages roles, users and schema)</label>
       {#if createError}<Alert flush tone="danger">{createError}</Alert>{/if}
       <div class="actions">
         <button type="submit" class="primary" disabled={creating} data-testid="create-role">{creating ? 'Creating…' : 'Create role'}</button>
@@ -113,20 +113,20 @@
   {#if error}
     <Alert flush tone="danger">{error}</Alert>
   {:else if loading}
-    <p class="muted" role="status">Loading roles…</p>
+    <p class="text-muted" role="status">Loading roles…</p>
   {:else}
     <div class="table-wrap">
       <table class="data" data-testid="roles-table">
-        <caption class="visually-hidden">Roles</caption>
+        <caption class="sr-only">Roles</caption>
         <thead>
-          <tr><th>Name</th><th>Description</th><th>Access</th><th><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th>Name</th><th>Description</th><th>Access</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           <tr data-testid="role-public">
             <td><a href="/roles/public">Public</a> <span class="tag">built in</span></td>
             <td>Anonymous requests and users without a role</td>
             <td><span class="tag">no admin app</span></td>
-            <td class="row-actions"><a class="button small" href="/roles/public">Permissions</a></td>
+            <td class="text-right whitespace-nowrap"><a class="button small" href="/roles/public">Permissions</a></td>
           </tr>
           {#each roles as role (role.id)}
             <tr data-testid="role-row">
@@ -138,7 +138,7 @@
                 {:else}<span class="tag">API only</span>{/if}
                 {#if !role.admin_access && role.approve_change_sets && role.approve_change_sets !== 'none'}<span class="tag warn" title="May approve change sets up to this risk class">approves: {role.approve_change_sets}</span>{/if}
               </td>
-              <td class="row-actions">
+              <td class="text-right whitespace-nowrap">
                 <a class="button small" href="/roles/{role.id}">{role.admin_access ? 'Open' : 'Permissions'}</a>
                 <button type="button" class="small" disabled={role.is_system} title={role.is_system ? 'Built-in roles cannot be deleted' : undefined} onclick={() => (toDelete = role)} aria-label="Delete role {role.name}">Delete</button>
               </td>
@@ -165,33 +165,3 @@
     {#if deleteError}<Alert flush tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
-
-<style>
-  .form {
-    display: grid;
-    gap: var(--space-3);
-    max-width: 36rem;
-    margin-bottom: var(--space-4);
-  }
-  .form h2 {
-    margin: 0;
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-  }
-  .field input {
-    width: 100%;
-  }
-  .check {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    color: var(--text);
-    font-size: var(--text-md);
-  }
-  .row-actions {
-    text-align: right;
-    white-space: nowrap;
-  }
-</style>

@@ -275,181 +275,53 @@
   const px = (n: number) => n + 'px';
 </script>
 
-{#snippet box(name: string, r: Guide)}
-  <div class={name} style:left={px(r.x)} style:top={px(r.y)} style:width={px(r.w)} style:height={px(r.h)}></div>
+{#snippet box(look: string, r: Guide)}
+  <div class={['absolute box-border', look]} style:left={px(r.x)} style:top={px(r.y)} style:width={px(r.w)} style:height={px(r.h)}></div>
 {/snippet}
-<div class="layer" data-row={row} class:empty={!blocks.length} bind:this={layer} use:listen>
-  {#if columns || look?.moving}<div class="columns">{#each { length: 12 }, i (i)}<i></i>{/each}</div>{/if}
+<div
+  class={[
+    'layer pointer-events-none z-10 font-sans text-control leading-[1.4] tracking-normal',
+    blocks.length ? 'absolute inset-0' : 'relative col-span-full min-h-50'
+  ]}
+  data-row={row}
+  bind:this={layer}
+  use:listen
+>
+  <div class={['absolute -inset-1.5 border border-dashed border-accent [.free:hover>.layer>&]:opacity-100', (!chosen || !blocks.length) && 'opacity-0']}></div>
+  {#if columns || look?.moving}<div class="absolute inset-0 grid grid-cols-12 gap-3">
+      {#each { length: 12 }, i (i)}<i class="bg-accent/8"></i>{/each}
+    </div>{/if}
   <!-- It only fades while something is held above it: a drop on an element that has gone is lost. -->
-  {#if !blocks.length}<button class="start" class:faded={!!look} onclick={widgets}>
-      <strong>Drag a widget here</strong>
-      <span>Drop it anywhere in the row. The row grows to fit.</span>
+  {#if !blocks.length}<button
+      class={['pointer-events-auto absolute inset-0 grid w-full cursor-pointer place-content-center justify-items-center gap-1.5 rounded-lg border-[1.5px] border-dashed border-accent bg-panel text-control font-normal text-fg', look && 'opacity-0']}
+      onclick={widgets}
+    >
+      <strong class="text-body">Drag a widget here</strong>
+      <span class="text-muted">Drop it anywhere in the row. The row grows to fit.</span>
     </button>{/if}
-  {#if chosen && dragged !== null}<div class="reach"></div>{/if}
-  {#if look?.slot}{@render box('drop', look.slot)}{/if}
-  {#each look?.guides ?? [] as g, i (i)}{@render box('line', g)}{/each}
-  {#if look?.note && look.at}<output style:left={px(look.at.x + look.at.w / 2)} style:top={px(look.at.y + look.at.h)}>
+  <!-- Something dropped just below the row still lands in it. -->
+  {#if chosen && dragged !== null}<div class="pointer-events-auto absolute inset-x-0 top-full h-16"></div>{/if}
+  {#if look?.slot}{@render box('rounded-[10px] border-2 border-dashed border-accent bg-accent/10', look.slot)}{/if}
+  {#each look?.guides ?? [] as g, i (i)}{@render box('outline-[0.75px] outline-accent', g)}{/each}
+  {#if look?.note && look.at}<output
+      class="absolute [translate:-50%_-38px] rounded-sm bg-ink-chip px-2.5 py-1 text-xs whitespace-nowrap text-ink-text"
+      style:left={px(look.at.x + look.at.w / 2)}
+      style:top={px(look.at.y + look.at.h)}
+    >
       {look.note}
     </output>{/if}
-  <button class="name" class:shown={chosen} onclick={pick}>Freeform row</button>
-  {#if chosen}<button class="height" data-edge="row" aria-label="Change the row height" title="Drag or use the arrow keys">
-      <i></i>
+  <button
+    class={['pointer-events-auto absolute bottom-[calc(100%_+_6px)] -left-1.5 min-h-0 cursor-pointer rounded-t-sm rounded-b-none border-0 bg-accent px-2.5 py-1.25 text-xs font-normal text-white [zoom:var(--inverse,1)] focus-visible:opacity-100 [.free:hover>.layer>&]:opacity-100', !chosen && 'opacity-0']}
+    onclick={pick}
+  >
+    Freeform row
+  </button>
+  {#if chosen}<button
+      class="pointer-events-auto absolute top-[calc(100%_+_6px)] left-1/2 grid h-7 min-h-0 w-15 [translate:-50%_-50%] cursor-ns-resize touch-none place-items-center border-0 bg-transparent p-0 [zoom:var(--inverse,1)]"
+      data-edge="row"
+      aria-label="Change the row height"
+      title="Drag or use the arrow keys"
+    >
+      <i class="box-border h-2.5 w-9 rounded-sm border-2 border-accent bg-white"></i>
     </button>{/if}
 </div>
-
-<style>
-  .layer {
-    position: absolute;
-    inset: 0;
-    z-index: 3;
-    pointer-events: none;
-    font: var(--text-control) / 1.4 var(--font-sans);
-    letter-spacing: normal;
-  }
-  .empty {
-    position: relative;
-    grid-column: 1/-1;
-    min-height: 200px;
-  }
-  :global(.free):has(> .layer) {
-    outline: 1px dashed transparent;
-    outline-offset: 6px;
-  }
-  :global(.free):has(> .layer .shown),
-  :global(.free):has(> .layer):hover {
-    outline-color: var(--editor-accent);
-  }
-  :global(.free[data-live]) {
-    user-select: none;
-    cursor: grabbing;
-  }
-  :global(.free[data-live] .floating) {
-    visibility: hidden !important;
-  }
-  /* Above the element, because many are too small to cover. */
-  :global(.free.free .selector) {
-    top: auto;
-    bottom: 100%;
-    border-radius: 7px 7px 0 0;
-    touch-action: none;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    :global(.free[data-live] .el) {
-      transition:
-        left 150ms,
-        top 150ms;
-    }
-  }
-  /* Something dropped just below the row still lands in it. */
-  .reach {
-    position: absolute;
-    inset: 100% 0 auto;
-    height: 64px;
-    pointer-events: auto;
-  }
-  .columns {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .columns i {
-    background: color-mix(in srgb, var(--editor-accent) 8%, transparent);
-  }
-  .drop,
-  .line {
-    position: absolute;
-    box-sizing: border-box;
-  }
-  .drop {
-    border: 2px dashed var(--editor-accent);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--editor-accent) 10%, transparent);
-  }
-  .line {
-    outline: 0.75px solid var(--editor-accent);
-  }
-  .start,
-  .name,
-  .height {
-    pointer-events: auto;
-    font: inherit;
-  }
-  .start {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 6px;
-    width: 100%;
-    border: 1.5px dashed var(--editor-accent);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-  }
-  .faded {
-    opacity: 0;
-  }
-  .start strong {
-    font-size: var(--text-body);
-  }
-  .start span {
-    color: var(--text-muted);
-  }
-  .name {
-    position: absolute;
-    left: -6px;
-    bottom: calc(100% + 6px);
-    zoom: var(--inverse, 1);
-    padding: 5px 10px;
-    border: 0;
-    border-radius: 8px 8px 0 0;
-    background: var(--editor-accent);
-    color: white;
-    font-size: var(--text-xs);
-    cursor: pointer;
-    opacity: 0;
-  }
-  .shown,
-  .name:focus-visible,
-  :global(.free):hover > .layer > .name {
-    opacity: 1;
-  }
-  .height {
-    position: absolute;
-    left: 50%;
-    top: calc(100% + 6px);
-    translate: -50% -50%;
-    zoom: var(--inverse, 1);
-    display: grid;
-    place-items: center;
-    width: 60px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: ns-resize;
-    touch-action: none;
-  }
-  .height i {
-    box-sizing: border-box;
-    width: 36px;
-    height: 10px;
-    border: 2px solid var(--editor-accent);
-    border-radius: 8px;
-    background: white;
-  }
-  output {
-    position: absolute;
-    translate: -50% -38px;
-    padding: 4px 10px;
-    border-radius: 8px;
-    background: var(--ink-chip);
-    color: var(--ink-text);
-    font-size: var(--text-xs);
-    white-space: nowrap;
-  }
-</style>

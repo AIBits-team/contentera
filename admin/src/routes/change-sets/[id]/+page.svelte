@@ -149,7 +149,7 @@
   <title>{set ? set.title : 'Change set'} · Contentera admin</title>
 </svelte:head>
 
-<p class="back"><a href="/change-sets"><Icon name="chevron-left" size={16} />All change sets</a></p>
+<p class="mx-0 mt-0 mb-2"><a href="/change-sets"><Icon name="chevron-left" size={16} />All change sets</a></p>
 
 {#if error}
   <Alert tone="danger" testid="detail-error">
@@ -159,16 +159,16 @@
     <button type="button" onclick={() => load()}>Try again</button>
   </Alert>
 {:else if loading || !set}
-  <p class="muted" role="status">Loading change set…</p>
+  <p class="text-muted" role="status">Loading change set…</p>
 {:else}
   <div class="page-title">
     <h1 data-testid="cs-title">{set.title}</h1>
-    <div class="badges">
+    <div class="flex flex-wrap items-center gap-2">
       <StatusTag {set} />
       <span data-testid="risk-badge"><ClassBadge cls={set.risk} /></span>
     </div>
   </div>
-  <p class="meta muted">
+  <p class="mt-0 text-muted">
     Asked by <strong data-testid="cs-author">{authorLabel(set)}</strong> &middot; {formatTimestamp(set.created_at)}
     {#if set.decided_by_name}&middot; decided by <strong>{set.decided_by_name}</strong>{/if}
     {#if set.undo_of}&middot; <a href="/change-sets/{set.undo_of}">this undoes another change set</a>{/if}
@@ -185,50 +185,50 @@
     <Alert tone={set.status === 'failed' ? 'danger' : 'warn'} testid="set-error">{set.error ?? 'Applying failed; nothing was changed.'}</Alert>
   {/if}
 
-  <section class="card" aria-labelledby="what-h" data-testid="what-changes">
-    <h2 id="what-h">What will change</h2>
-    <ol class="ops">
+  <section class="card mb-4 max-w-224" aria-labelledby="what-h" data-testid="what-changes">
+    <h2 class="mt-0 text-lg" id="what-h">What will change</h2>
+    <ol class="grid [list-style-type:decimal] gap-3 pl-6">
       {#each summaries as s, i (i)}
         <li data-testid="op-summary" data-class={s.class}>
-          <div class="op-head">
+          <div class="flex flex-wrap items-center gap-3">
             <strong data-testid="op-headline">{s.headline}</strong>
             <ClassBadge cls={s.class} />
           </div>
-          {#each s.details as d (d)}<p class="detail">{d}</p>{/each}
+          {#each s.details as d (d)}<p class="mx-0 mt-1 mb-0">{d}</p>{/each}
           {#if s.affectedRows !== null && s.affectedRows > 0}
-            <p class="detail muted">Touches {s.affectedRows} {s.affectedRows === 1 ? 'row' : 'rows'}.</p>
+            <p class="mx-0 mt-1 mb-0 text-muted">Touches {s.affectedRows} {s.affectedRows === 1 ? 'row' : 'rows'}.</p>
           {/if}
-          {#each s.warnings as w (w)}<p class="detail warn-text">Warning: {w}</p>{/each}
-          {#each s.problems as p (p)}<p class="detail err-text" role="alert">Problem: {p}</p>{/each}
-          {#if s.reversible === false}<p class="detail warn-text">This step cannot be undone.</p>{/if}
+          {#each s.warnings as w (w)}<p class="mx-0 mt-1 mb-0 text-warn-fg">Warning: {w}</p>{/each}
+          {#each s.problems as p (p)}<p class="mx-0 mt-1 mb-0 text-danger-fg" role="alert">Problem: {p}</p>{/each}
+          {#if s.reversible === false}<p class="mx-0 mt-1 mb-0 text-warn-fg">This step cannot be undone.</p>{/if}
         </li>
       {/each}
     </ol>
-    <p class="risk-line" data-testid="risk-text"><ClassBadge cls={set.risk} /> {riskText(set.risk)}</p>
+    <p class="flex flex-wrap items-center gap-2" data-testid="risk-text"><ClassBadge cls={set.risk} /> {riskText(set.risk)}</p>
     {#if set.reason}
-      <p class="reason"><span class="muted">Reason given:</span> {set.reason}</p>
+      <p class="reason"><span class="text-muted">Reason given:</span> {set.reason}</p>
     {/if}
     {#if waiting && set.decision?.reasons?.length}
-      <div class="why" data-testid="why-approval">
+      <div data-testid="why-approval">
         <p><strong>Why it waits for a person:</strong></p>
-        <ul>{#each set.decision.reasons as r (r)}<li>{r}</li>{/each}</ul>
+        <ul class="m-0 pl-6">{#each set.decision.reasons as r (r)}<li>{r}</li>{/each}</ul>
       </div>
     {/if}
   </section>
 
   {#if steps.length}
-    <details class="card preview" data-testid="preview">
-      <summary>Preview of the technical steps ({steps.length})</summary>
+    <details class="card preview mb-4 max-w-224" data-testid="preview">
+      <summary class="cursor-pointer font-semibold">Preview of the technical steps ({steps.length})</summary>
       <PlanView plan={steps} />
     </details>
   {/if}
 
-  <section class="card" aria-labelledby="decide-h" data-testid="decision-panel">
-    <h2 id="decide-h">Decision</h2>
+  <section class="card mb-4 max-w-224" aria-labelledby="decide-h" data-testid="decision-panel">
+    <h2 class="mt-0 text-lg" id="decide-h">Decision</h2>
     {#if !abilities}
-      <p class="muted">This server does not report what you may do with a change set.</p>
+      <p class="text-muted">This server does not report what you may do with a change set.</p>
     {:else}
-      <div class="buttons">
+      <div class="flex flex-wrap gap-3">
         {#if waiting}
           <button type="button" class="primary" disabled={!abilities.approve.allowed || busy !== null} onclick={approve} aria-describedby="approve-why" data-testid="approve">
             {busy === 'approve' ? 'Applying…' : 'Approve and apply'}
@@ -242,35 +242,35 @@
         {/if}
       </div>
       {#if waiting && !abilities.approve.allowed}
-        <p class="muted" id="approve-why" data-testid="approve-why">Approving: {whyNot(abilities.approve.code, abilities.approve.reason)}</p>
+        <p class="text-muted" id="approve-why" data-testid="approve-why">Approving: {whyNot(abilities.approve.code, abilities.approve.reason)}</p>
       {/if}
       {#if waiting && !abilities.reject.allowed}
-        <p class="muted" id="reject-why">Rejecting: {whyNot(abilities.reject.code, abilities.reject.reason)}</p>
+        <p class="text-muted" id="reject-why">Rejecting: {whyNot(abilities.reject.code, abilities.reject.reason)}</p>
       {/if}
       {#if set.status === 'applied'}
         {#if !abilities.undo.allowed}
-          <p class="muted" id="undo-why" data-testid="undo-why">Undoing: {whyNot(abilities.undo.code, abilities.undo.reason)}</p>
+          <p class="text-muted" id="undo-why" data-testid="undo-why">Undoing: {whyNot(abilities.undo.code, abilities.undo.reason)}</p>
         {:else if !abilities.undo_applies_now}
-          <p class="muted" id="undo-why">Taking this back is itself a change that needs someone allowed to approve it, so it will wait for them.</p>
+          <p class="text-muted" id="undo-why">Taking this back is itself a change that needs someone allowed to approve it, so it will wait for them.</p>
         {/if}
       {/if}
       {#if !waiting && set.status !== 'applied'}
-        <p class="muted" data-testid="no-actions">Nothing more can be done with a change set that is {set.status}.</p>
+        <p class="text-muted" data-testid="no-actions">Nothing more can be done with a change set that is {set.status}.</p>
       {/if}
     {/if}
   </section>
 
-  <section class="card" aria-labelledby="trail-h" data-testid="activity">
-    <h2 id="trail-h">Activity</h2>
+  <section class="card mb-4 max-w-224" aria-labelledby="trail-h" data-testid="activity">
+    <h2 class="mt-0 text-lg" id="trail-h">Activity</h2>
     {#if trailError}
       <Alert tone="danger">Cannot load the activity trail: {trailError}</Alert>
     {:else if trail.length === 0}
-      <p class="muted">No activity recorded yet.</p>
+      <p class="text-muted">No activity recorded yet.</p>
     {:else}
-      <ol class="trail">
+      <ol class="m-0 grid list-none gap-2 p-0">
         {#each trail as a (a.id)}
-          <li data-testid="activity-row">
-            <time datetime={a.at}>{formatTimestamp(a.at)}</time>
+          <li class="flex flex-wrap gap-3" data-testid="activity-row">
+            <time class="min-w-44 text-muted" datetime={a.at}>{formatTimestamp(a.at)}</time>
             <span>{actorWords(a.actor)} {actionWords(a.action)}</span>
           </li>
         {/each}
@@ -289,7 +289,7 @@
   >
     <p>Nothing will be changed. The author can propose again.</p>
     <label for="reject-note">Note for the author (optional)</label>
-    <textarea id="reject-note" rows="3" bind:value={rejectNote} data-testid="reject-note"></textarea>
+    <textarea class="w-full" id="reject-note" rows="3" bind:value={rejectNote} data-testid="reject-note"></textarea>
   </ConfirmDialog>
 
   <ConfirmDialog
@@ -310,85 +310,3 @@
     </p>
   </ConfirmDialog>
 {/if}
-
-<style>
-  .back {
-    margin: 0 0 var(--space-2);
-  }
-  .badges {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .meta {
-    margin-top: 0;
-  }
-  .card {
-    margin-bottom: var(--space-4);
-    max-width: 56rem;
-  }
-  h2 {
-    margin-top: 0;
-    font-size: var(--text-lg);
-  }
-  .ops {
-    list-style: decimal;
-    padding-left: var(--space-5);
-    display: grid;
-    gap: var(--space-3);
-  }
-  .op-head {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .detail {
-    margin: var(--space-1) 0 0;
-  }
-  .warn-text {
-    color: var(--warn-fg);
-  }
-  .err-text {
-    color: var(--danger-fg);
-  }
-  .risk-line {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .why ul {
-    margin: 0;
-    padding-left: var(--space-5);
-  }
-  .buttons {
-    display: flex;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-  .trail {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: var(--space-2);
-  }
-  .trail li {
-    display: flex;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-  .trail time {
-    color: var(--text-muted);
-    min-width: 11rem;
-  }
-  .preview summary {
-    cursor: pointer;
-    font-weight: 600;
-  }
-  textarea {
-    width: 100%;
-  }
-</style>

@@ -54,20 +54,20 @@
   }
 </script>
 
-<fieldset>
-  <legend>Buttons</legend>
-  {#if !block.buttons && items.length}<small>These come from the page’s links. Edit one to set your own.</small>{/if}
+<fieldset class="mx-0 my-3 min-w-0 border-0 p-0">
+  <legend class="p-0 font-semibold">Buttons</legend>
+  {#if !block.buttons && items.length}<small class="my-2 block">These come from the page’s links. Edit one to set your own.</small>{/if}
   {#each items as a, i (i)}
-    <div class="item">
-      <label>
-        Button {i + 1} label<input
+    <div class="py-2 [border-block-end:1px_solid_var(--color-line-soft)]">
+      <label class="mx-0 my-2 block">
+        Button {i + 1} label<input class="block w-full"
           maxlength="60"
           value={a.label}
           onchange={(e) => patch(i, { label: e.currentTarget.value })}
         />
       </label>
-      <label>
-        Opens<select
+      <label class="mx-0 my-2 block">
+        Opens<select class="block w-full min-w-0"
           value={a.kind}
           onchange={(e) => {
             const kind = e.currentTarget.value as Target;
@@ -78,8 +78,8 @@
         </select>
       </label>
       {#if a.kind === 'page' || a.kind === 'section'}
-        <label>
-          {a.kind === 'page' ? 'Page' : 'Section'}<select
+        <label class="mx-0 my-2 block">
+          {a.kind === 'page' ? 'Page' : 'Section'}<select class="block w-full min-w-0"
             value={a.to}
             onchange={(e) => patch(i, { to: e.currentTarget.value })}
           >
@@ -90,8 +90,8 @@
           </select>
         </label>
       {:else}
-        <label>
-          {a.kind === 'web' ? 'Address' : a.kind === 'email' ? 'Email' : 'Phone'}<input
+        <label class="mx-0 my-2 block">
+          {a.kind === 'web' ? 'Address' : a.kind === 'email' ? 'Email' : 'Phone'}<input class="block w-full min-w-0 [&:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range])]:min-w-0"
             type={a.kind === 'web' ? 'url' : a.kind === 'email' ? 'email' : 'tel'}
             placeholder={hints[a.kind]}
             value={a.to}
@@ -99,19 +99,19 @@
           />
         </label>
       {/if}
-      <label class="check">
-        <input
+      <label class="mx-0 my-2 flex items-center gap-2">
+        <input class="block w-auto min-w-0"
           type="checkbox"
           checked={!!a.outline}
           onchange={(e) => patch(i, { outline: e.currentTarget.checked || undefined })}
         />Outline style
       </label>
-      <button onclick={() => commit(items.filter((_, j) => j !== i))}>Remove button {i + 1}</button>
+      <button class="mt-1.5" onclick={() => commit(items.filter((_, j) => j !== i))}>Remove button {i + 1}</button>
     </div>
   {/each}
-  {#if problem}<p role="alert">{problem} The page keeps the last working version.</p>{/if}
-  <button disabled={items.length >= 3} onclick={add}>Add button</button>
-  {#if block.buttons && block.kind !== 'Button'}<button
+  {#if problem}<p class="mx-0 my-2 text-sm text-danger-fg" role="alert">{problem} The page keeps the last working version.</p>{/if}
+  <button class="mt-1.5" disabled={items.length >= 3} onclick={add}>Add button</button>
+  {#if block.buttons && block.kind !== 'Button'}<button class="mt-1.5"
       onclick={() => {
         problem = '';
         save();
@@ -120,47 +120,3 @@
       Use page links
     </button>{/if}
 </fieldset>
-
-<style>
-  fieldset {
-    border: 0;
-    padding: 0;
-    margin: 12px 0;
-    min-width: 0;
-  }
-  legend {
-    font-weight: 600;
-    padding: 0;
-  }
-  .item {
-    padding: 8px 0;
-    border-block-end: 1px solid var(--border-soft);
-  }
-  label,
-  small {
-    display: block;
-    margin: 8px 0;
-  }
-  input,
-  select {
-    display: block;
-    width: 100%;
-    min-width: 0;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .check input {
-    width: auto;
-  }
-  button {
-    margin-top: 6px;
-  }
-  p {
-    margin: 8px 0;
-    font-size: var(--text-sm);
-    color: var(--danger-fg);
-  }
-</style>

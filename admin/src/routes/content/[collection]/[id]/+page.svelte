@@ -58,14 +58,14 @@
   <title>Edit {label} item · Contentera admin</title>
 </svelte:head>
 
-<nav class="crumbs" aria-label="Breadcrumb">
-  <a class="back" href={listUrl}><Icon name="chevron-left" size={16} />{label}</a>
-  {#if item && collection}<a class="button small" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
+<nav class="mb-2 flex flex-wrap items-center justify-between gap-3 text-sm text-muted" aria-label="Breadcrumb">
+  <a class="back first:font-semibold" href={listUrl}><Icon name="chevron-left" size={16} />{label}</a>
+  {#if item && collection}<a class="button small first:font-semibold" href={`/omni?collection=${encodeURIComponent(name)}&item=${encodeURIComponent(id)}`}>Announce this item</a>{/if}
 </nav>
-<h1>{name==='articles'?'Edit article':'Edit entry'}</h1>
+<h1 class="absolute size-px overflow-hidden [clip-path:inset(50%)]">{name==='articles'?'Edit article':'Edit entry'}</h1>
 
 {#if loading && !item}
-  <p class="muted" role="status">Loading…</p>
+  <p class="text-muted" role="status">Loading…</p>
 {:else if createdUnreadable}
   <Alert tone="ok" testid="created-unreadable">
     The item was created. Your role may not read it back, so it cannot be shown here. <a href={listUrl}>Back to {label}</a>
@@ -99,19 +99,3 @@
 {:else if live.schema && !collection}
   <Alert tone="danger">There is no collection called <code>{name}</code>.</Alert>
 {/if}
-
-<style>
-  .crumbs a:first-child { font-weight:600 }
-  h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-  .crumbs {
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    gap:12px;
-    flex-wrap:wrap;
-
-    font-size: var(--text-sm);
-    margin-bottom: var(--space-2);
-    color: var(--text-muted);
-  }
-</style>

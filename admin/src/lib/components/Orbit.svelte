@@ -2,7 +2,7 @@
   const id = $props.id();
 </script>
 
-<svg aria-hidden="true" viewBox="0 0 480 280" preserveAspectRatio="xMidYMid meet">
+<svg class="block size-full" aria-hidden="true" viewBox="0 0 480 280" preserveAspectRatio="xMidYMid meet">
   <defs>
     <linearGradient {id} x2="95%" y2="60%">
       {#each ['#101827', '#1740a0', '#d7f5ff', '#0071e3', '#101827', '#1740a0', '#d7f5ff'] as color, i (i)}
@@ -22,11 +22,3 @@
     {/each}
   </g>
 </svg>
-
-<style>
-  svg {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-</style>

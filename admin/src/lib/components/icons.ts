@@ -1,38 +1,38 @@
 /*
  * The Contentera icon set: 24 px grid, 1.75 px round strokes in currentColor, at most one detail in
- * --icon-accent. ACTIVE holds the soft-filled drawings for the current navigation item.
+ * --color-icon-accent. ACTIVE holds the soft-filled drawings for the current navigation item.
  * Render them with Icon.svelte; do not draw icons in a screen.
  */
 export const ICONS = {
   home: '<path d="M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5"/><path d="M4 11 12 4l8 7"/><path d="M10 20v-5h4v5"/>',
-  assistant: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="12" cy="11" r="1.7" fill="var(--icon-accent)" stroke="none"/>',
+  assistant: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="12" cy="11" r="1.7" fill="var(--color-icon-accent)" stroke="none"/>',
   reviews: '<path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/><path d="m9.5 14.5 2 2 3.5-4"/>',
   articles: '<rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8.5h8M8 12.5h8M8 16.5h4.5"/>',
   'data-model': '<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5.5c0 1.7 3.1 3 7 3s7-1.3 7-3V6.5"/><path d="M5 12v5.5c0 1.7 3.1 3 7 3s7-1.3 7-3V12"/>',
   compose: '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="m18.5 3.5 2 2L12 14l-3 1 1-3z"/>',
-  schedule: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="var(--icon-accent)" stroke="none"/>',
-  analytics: '<path d="M6 20v-7M18 20v-10"/><path d="M12 20V5" stroke="var(--icon-accent)"/>',
-  overview: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="14.8" y="14.8" width="3.9" height="3.9" rx="1.1" fill="var(--icon-accent)" stroke="none"/>',
-  agents: '<rect x="4.5" y="8.5" width="15" height="11" rx="3.5"/><path d="M12 8.5V5.5"/><circle cx="12" cy="4.2" r="1.5" fill="var(--icon-accent)" stroke="none"/><path d="M9 13.5h.01M15 13.5h.01M9.5 16.5h5"/><path d="M2.5 13v2M21.5 13v2"/>',
-  'website-studio': '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18"/><circle cx="6.4" cy="7" r="0.9" fill="var(--icon-accent)" stroke="none"/><path d="M8 14h8"/>',
+  schedule: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="var(--color-icon-accent)" stroke="none"/>',
+  analytics: '<path d="M6 20v-7M18 20v-10"/><path d="M12 20V5" stroke="var(--color-icon-accent)"/>',
+  overview: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="14.8" y="14.8" width="3.9" height="3.9" rx="1.1" fill="var(--color-icon-accent)" stroke="none"/>',
+  agents: '<rect x="4.5" y="8.5" width="15" height="11" rx="3.5"/><path d="M12 8.5V5.5"/><circle cx="12" cy="4.2" r="1.5" fill="var(--color-icon-accent)" stroke="none"/><path d="M9 13.5h.01M15 13.5h.01M9.5 16.5h5"/><path d="M2.5 13v2M21.5 13v2"/>',
+  'website-studio': '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18"/><circle cx="6.4" cy="7" r="0.9" fill="var(--color-icon-accent)" stroke="none"/><path d="M8 14h8"/>',
   collections: '<path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/>',
   template: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 9.5h16M10 9.5V20"/>',
-  question: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.6"/><circle cx="12" cy="16.8" r="1.1" fill="var(--icon-accent)" stroke="none"/>',
-  alias: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.6" fill="var(--icon-accent)" stroke="none"/>',
-  'relationship-map': '<circle cx="6" cy="6" r="2.5"/><circle cx="10" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5" fill="var(--icon-accent)" stroke="none"/><path d="M8.5 6.3 15.5 7.7M6.8 8.4l2.4 7.2M16.4 10l-4.8 6"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.6"/><circle cx="12" cy="16.8" r="1.1" fill="var(--color-icon-accent)" stroke="none"/>',
+  alias: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.6" fill="var(--color-icon-accent)" stroke="none"/>',
+  'relationship-map': '<circle cx="6" cy="6" r="2.5"/><circle cx="10" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5" fill="var(--color-icon-accent)" stroke="none"/><path d="M8.5 6.3 15.5 7.7M6.8 8.4l2.4 7.2M16.4 10l-4.8 6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   'field-text': '<path d="M5 7V5.5h14V7M12 5.5v13M9 18.5h6"/>',
   'field-number': '<path d="M9.5 4 7.5 20M16.5 4l-2 16M4.5 9h15.5M4 15h15.5"/>',
-  'field-date': '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><rect x="7.5" y="13" width="3.6" height="3.6" rx="1" fill="var(--icon-accent)" stroke="none"/>',
-  'field-location': '<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.1" fill="var(--icon-accent)" stroke="none"/>',
-  'field-image': '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8" fill="var(--icon-accent)" stroke="none"/><path d="m4 17.5 5-4.5 3.5 3 2.5-2.5 5.5 4.5"/>',
-  'field-choice': '<circle cx="5.5" cy="6.5" r="1.5"/><circle cx="5.5" cy="12" r="1.6" fill="var(--icon-accent)" stroke="none"/><circle cx="5.5" cy="17.5" r="1.5"/><path d="M10.5 6.5H20M10.5 12H20M10.5 17.5H20"/>',
+  'field-date': '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><rect x="7.5" y="13" width="3.6" height="3.6" rx="1" fill="var(--color-icon-accent)" stroke="none"/>',
+  'field-location': '<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.1" fill="var(--color-icon-accent)" stroke="none"/>',
+  'field-image': '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8" fill="var(--color-icon-accent)" stroke="none"/><path d="m4 17.5 5-4.5 3.5 3 2.5-2.5 5.5 4.5"/>',
+  'field-choice': '<circle cx="5.5" cy="6.5" r="1.5"/><circle cx="5.5" cy="12" r="1.6" fill="var(--color-icon-accent)" stroke="none"/><circle cx="5.5" cy="17.5" r="1.5"/><path d="M10.5 6.5H20M10.5 12H20M10.5 17.5H20"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="m4 20 1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="m14.5 6.5 3 3"/>',
   delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 17 19L18 7M9 7V4.5h6V7"/>',
   duplicate: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
   reorder: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>',
-  connect: '<circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="12" r="2.5"/><path d="M8 12h8"/><circle cx="12" cy="12" r="1.7" fill="var(--icon-accent)" stroke="none"/>',
+  connect: '<circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="12" r="2.5"/><path d="M8 12h8"/><circle cx="12" cy="12" r="1.7" fill="var(--color-icon-accent)" stroke="none"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   filter: '<path d="M4 6.5h16M7 12h10M10 17.5h4"/>',
   publish: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>',
@@ -46,8 +46,8 @@ export const ICONS = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
   'x-circle': '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
-  warning: '<path d="M12 4 21 19.5H3z"/><path d="M12 10v4"/><circle cx="12" cy="17" r="1.05" fill="var(--icon-accent)" stroke="none"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.9" r="1.15" fill="var(--icon-accent)" stroke="none"/>',
+  warning: '<path d="M12 4 21 19.5H3z"/><path d="M12 10v4"/><circle cx="12" cy="17" r="1.05" fill="var(--color-icon-accent)" stroke="none"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.9" r="1.15" fill="var(--color-icon-accent)" stroke="none"/>',
   'chevron-right': '<path d="m9.5 6 6 6-6 6"/>',
   'chevron-left': '<path d="m14.5 6-6 6 6 6"/>',
   'chevron-down': '<path d="m6 9.5 6 6 6-6"/>',
@@ -56,28 +56,28 @@ export const ICONS = {
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
   loading: '<path d="M12 3a9 9 0 1 0 9 9"/>',
   empty: '<path d="M4 13 6.5 5.5h11L20 13v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/>',
-  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/><circle cx="17.5" cy="6" r="2.2" fill="var(--icon-accent)" stroke="none"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/><circle cx="17.5" cy="6" r="2.2" fill="var(--color-icon-accent)" stroke="none"/>',
   user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.8-5.8 7.5-5.8s6.7 2 7.5 5.8"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
   folder: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
-  spark: '<path d="M11 3.5c.6 4.2 1.8 5.4 6 6-4.2.6-5.4 1.8-6 6-.6-4.2-1.8-5.4-6-6 4.2-.6 5.4-1.8 6-6z"/><path d="M19 15.5v4M17 17.5h4" stroke="var(--icon-accent)"/>',
+  spark: '<path d="M11 3.5c.6 4.2 1.8 5.4 6 6-4.2.6-5.4 1.8-6 6-.6-4.2-1.8-5.4-6-6 4.2-.6 5.4-1.8 6-6z"/><path d="M19 15.5v4M17 17.5h4" stroke="var(--color-icon-accent)"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   star: '<path d="m12 4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
-  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.5" fill="var(--icon-accent)" stroke="none"/>'
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.5" fill="var(--color-icon-accent)" stroke="none"/>'
 } as const;
 
 export type IconName = keyof typeof ICONS;
 
 export const ACTIVE: Partial<Record<IconName, string>> = {
-  agents: '<rect fill="currentColor" fill-opacity=".14" x="4.5" y="8.5" width="15" height="11" rx="3.5"/><path d="M12 8.5V5.5"/><circle cx="12" cy="4.2" r="1.5" fill="var(--icon-accent)" stroke="none"/><path d="M9 13.5h.01M15 13.5h.01M9.5 16.5h5"/><path d="M2.5 13v2M21.5 13v2"/>',
+  agents: '<rect fill="currentColor" fill-opacity=".14" x="4.5" y="8.5" width="15" height="11" rx="3.5"/><path d="M12 8.5V5.5"/><circle cx="12" cy="4.2" r="1.5" fill="var(--color-icon-accent)" stroke="none"/><path d="M9 13.5h.01M15 13.5h.01M9.5 16.5h5"/><path d="M2.5 13v2M21.5 13v2"/>',
   articles: '<rect fill="currentColor" fill-opacity=".14" x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8.5h8M8 12.5h8M8 16.5h4.5"/>',
-  assistant: '<path fill="currentColor" fill-opacity=".14" d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="12" cy="11" r="1.7" fill="var(--icon-accent)" stroke="none"/>',
+  assistant: '<path fill="currentColor" fill-opacity=".14" d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="12" cy="11" r="1.7" fill="var(--color-icon-accent)" stroke="none"/>',
   collections: '<path fill="currentColor" fill-opacity=".14" d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/>',
   compose: '<path fill="currentColor" fill-opacity=".14" d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="m18.5 3.5 2 2L12 14l-3 1 1-3z"/>',
   'data-model': '<ellipse fill="currentColor" fill-opacity=".14" cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5.5c0 1.7 3.1 3 7 3s7-1.3 7-3V6.5"/><path d="M5 12v5.5c0 1.7 3.1 3 7 3s7-1.3 7-3V12"/>',
   home: '<path fill="currentColor" fill-opacity=".14" d="M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5"/><path d="M4 11 12 4l8 7"/><path d="M10 20v-5h4v5"/>',
-  overview: '<rect fill="currentColor" fill-opacity=".14" x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="14.8" y="14.8" width="3.9" height="3.9" rx="1.1" fill="var(--icon-accent)" stroke="none"/>',
+  overview: '<rect fill="currentColor" fill-opacity=".14" x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="14.8" y="14.8" width="3.9" height="3.9" rx="1.1" fill="var(--color-icon-accent)" stroke="none"/>',
   reviews: '<path fill="currentColor" fill-opacity=".14" d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/><path d="m9.5 14.5 2 2 3.5-4"/>',
-  schedule: '<rect fill="currentColor" fill-opacity=".14" x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="var(--icon-accent)" stroke="none"/>',
-  'website-studio': '<rect fill="currentColor" fill-opacity=".14" x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18"/><circle cx="6.4" cy="7" r="0.9" fill="var(--icon-accent)" stroke="none"/><path d="M8 14h8"/>'
+  schedule: '<rect fill="currentColor" fill-opacity=".14" x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="var(--color-icon-accent)" stroke="none"/>',
+  'website-studio': '<rect fill="currentColor" fill-opacity=".14" x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18"/><circle cx="6.4" cy="7" r="0.9" fill="var(--color-icon-accent)" stroke="none"/><path d="M8 14h8"/>'
 };

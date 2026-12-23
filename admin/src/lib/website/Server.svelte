@@ -53,13 +53,19 @@
     const found = await check();
     if (found) astray = found;
   }
+
+  const headCellClass =
+    'border-b border-line-soft py-2 pr-3 pl-0 text-left wrap-anywhere [table.data_&]:border-b [table.data_&]:border-b-line-soft [table.data_&]:px-4 [table.data_&]:py-3 [table.data_&]:text-left';
+  const cellClass =
+    'border-b border-line-soft py-2 pr-3 pl-0 text-left wrap-anywhere [table.data_&]:border-b [table.data_&]:border-b-line-soft [table.data_&]:px-4 [table.data_&]:py-3 [table.data_&]:text-left [table.data_tbody_:last-child_&]:border-b-0';
+  const itemClass = '[&_button]:mx-0 [&_button]:mt-3 [&_button]:mb-2 [li+&]:mt-5.5';
 </script>
 
 {#snippet records(names: string[])}
-  <table>
-    <thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Value</th></tr></thead>
+  <table class="mt-2.5 w-full border-collapse text-sm">
+    <thead><tr><th class={headCellClass} scope="col">Type</th><th class={headCellClass} scope="col">Name</th><th class={headCellClass} scope="col">Value</th></tr></thead>
     <tbody>
-      {#each names as name (name)}<tr><td>A</td><td>{name}</td><td>IP address of your server</td></tr>{/each}
+      {#each names as name (name)}<tr><td class={cellClass}>A</td><td class={cellClass}>{name}</td><td class={cellClass}>IP address of your server</td></tr>{/each}
     </tbody>
   </table>
 {/snippet}
@@ -69,58 +75,58 @@
   title={!target ? 'Connect your own server' : target.connected ? 'Your server is connected' : 'Set up your server'}
   onclose={close}
 >
-  <div class="content">
+  <div class="content flex flex-col items-start gap-4.5">
     {#if !target}
-      <form id="server" onsubmit={submit}>
-        <p>Your website runs on your own server. After this setup you publish to it with one button.</p>
-        <label>
-          Web address<input placeholder="www.example.com" required {pattern} bind:value={domain} />
-          <small>The address that visitors open.</small>
+      <form class="flex w-full flex-col items-start gap-4.5" id="server" onsubmit={submit}>
+        <p class="m-0">Your website runs on your own server. After this setup you publish to it with one button.</p>
+        <label class="w-full">
+          Web address<input class="mt-1.5 block w-full" placeholder="www.example.com" required {pattern} bind:value={domain} />
+          <small class="mt-1.5 block text-sm font-normal text-muted">The address that visitors open.</small>
         </label>
         {#if servers.length}
-          <label>
-            Server<select bind:value={existing}>
+          <label class="w-full">
+            Server<select class="mt-1.5 block w-full" bind:value={existing}>
               {#each servers as host (host)}<option value={host}>{host}</option>{/each}
               <option value="">A new server</option>
             </select>
           </label>
         {/if}
         {#if !existing}
-          <label>
-            Server address<input
+          <label class="w-full">
+            Server address<input class="mt-1.5 block w-full"
               placeholder="deploy.example.com"
               required
               {pattern}
               bind:value={() => typed ?? serverFor(domain), (value) => (typed = value)}
             />
-            <small>Contentera sends new versions here. Visitors never see it.</small>
+            <small class="mt-1.5 block text-sm font-normal text-muted">Contentera sends new versions here. Visitors never see it.</small>
           </label>
-          <p class="note">You need a server with Docker that is not used for other websites.</p>
+          <p class="m-0 block text-sm font-normal text-muted">You need a server with Docker that is not used for other websites.</p>
         {/if}
       </form>
     {:else if !target.connected}
-      <ol>
-        <li>
+      <ol class="m-0 box-border w-full pl-5.5">
+        <li class={itemClass}>
           <b>Point the addresses to your server</b>
-          <p class="note">Add these DNS records where you bought the web address.</p>
+          <p class="m-0 block text-sm font-normal text-muted">Add these DNS records where you bought the web address.</p>
           {@render records([target.server ?? '', ...addresses])}
         </li>
-        <li>
+        <li class={itemClass}>
           <b>Start the package on your server</b>
-          <p class="note">
+          <p class="m-0 block text-sm font-normal text-muted">
             Copy the package to the server and unpack it. Then run <code>docker compose up -d</code> in the folder
             <code>contentera-server</code>. Ports 80 and 443 must be open.
           </p>
           <Button {busy} onclick={download}>Download server package</Button>
-          <p class="note">The package contains the key to your server. Do not share it.</p>
+          <p class="m-0 block text-sm font-normal text-muted">The package contains the key to your server. Do not share it.</p>
         </li>
-        <li>
+        <li class={itemClass}>
           <b>Check the connection</b>
-          <p class="note">Contentera asks {target.server} whether it is ready. Nothing is published yet.</p>
+          <p class="m-0 block text-sm font-normal text-muted">Contentera asks {target.server} whether it is ready. Nothing is published yet.</p>
         </li>
       </ol>
     {:else}
-      <p class="ok"><Icon name="check-circle" size={22} />{target.server} is ready to receive your website.</p>
+      <p class="m-0 flex flex-wrap items-center gap-2.5 [&_svg]:flex-none [&_svg]:text-ok"><Icon name="check-circle" size={22} />{target.server} is ready to receive your website.</p>
       {#if astray?.length}
         <Alert tone="warn" flush>
           {astray.join(' and ')}
@@ -128,23 +134,23 @@
           website there when DNS is updated. If you use a proxy such as Cloudflare, you can ignore this.
         </Alert>
       {/if}
-      <div>
+      <div class="w-full">
         <b>DNS records for this website</b>
         {@render records(addresses)}
       </div>
-      <div class="buttons">
+      <div class="flex w-full flex-wrap items-center gap-2.5">
         <Button {busy} onclick={() => void verify()}>Check again</Button>
         <Button variant="link" disabled={busy} onclick={download}>Download server package</Button>
       </div>
     {/if}
     {#if target}
       {#if removing}
-        <div class="ask">
-          <p>
+        <div class="grid w-full gap-3">
+          <p class="m-0">
             Contentera stops publishing to {target.domain}. The version that is there now stays online until you stop
             the server.
           </p>
-          <div class="buttons">
+          <div class="flex flex-wrap items-center gap-2.5">
             <Button variant="danger" {busy} onclick={remove}>Remove connection</Button>
             <Button variant="link" disabled={busy} onclick={() => (removing = false)}>Keep it</Button>
           </div>
@@ -162,75 +168,3 @@
     {:else}<Button variant="primary" disabled={busy} onclick={use}>Use this address</Button>{/if}
   {/snippet}
 </Dialog>
-
-<style>
-  .content,
-  form {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 18px;
-  }
-  form,
-  .content > div,
-  form label {
-    width: 100%;
-  }
-  form :is(input, select) {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-  }
-  small,
-  .note {
-    display: block;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-normal);
-  }
-  label small {
-    margin-top: 6px;
-  }
-  p {
-    margin: 0;
-  }
-  ol {
-    margin: 0;
-    padding-left: 22px;
-    width: 100%;
-    box-sizing: border-box;
-  }
-  li + li {
-    margin-top: 22px;
-  }
-  li :global(button) {
-    margin: 12px 0 8px;
-  }
-  table {
-    width: 100%;
-    margin-top: 10px;
-    border-collapse: collapse;
-    font-size: var(--text-sm);
-  }
-  :is(th, td) {
-    padding: 8px 12px 8px 0;
-    border-bottom: 1px solid var(--border-soft);
-    text-align: left;
-    overflow-wrap: anywhere;
-  }
-  .ok,
-  .buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-  .ok :global(svg) {
-    color: var(--ok);
-    flex: none;
-  }
-  .ask {
-    display: grid;
-    gap: 12px;
-  }
-</style>

@@ -923,6 +923,37 @@
       dialog = 'history';
     });
   }
+
+  const labelClass =
+    '[.options_&]:mx-0 [.options_&]:mt-0 [.options_&]:mb-4 [.options_&]:block [.options_&]:font-medium [aside_&]:my-3 [aside_&]:block';
+  const fieldClass =
+    '[.options_&]:w-full [.work_.inspector_&]:rounded-[9px] [.work_.inspector_&]:border-line-soft [.work_.inspector_&]:bg-page [.work_.inspector_.shared_&]:max-w-full [aside_&]:w-full';
+  const boxClass =
+    '[&.moves]:min-h-0 [&.moves]:flex-1 [&.moves]:overflow-auto [&.moves]:overscroll-contain [&.moves]:px-5 [&.moves]:py-4 [&.options]:min-h-0 [&.options]:flex-1 [&.options]:overflow-auto [&.options]:overscroll-contain [&.options]:px-5 [&.options]:py-4 [&.options]:[&_:is(details,fieldset)]:m-0 [&.options]:[&_:is(details,fieldset)]:border-x-0 [&.options]:[&_:is(details,fieldset)]:border-t [&.options]:[&_:is(details,fieldset)]:border-b-0 [&.options]:[&_:is(details,fieldset)]:border-t-line-soft [&.options]:[&_:is(details,fieldset)]:p-0 [&.options]:[&_details[open]]:pb-3.5 [&.options]:[&_small]:mx-0 [&.options]:[&_small]:my-2 [&.options]:[&_small]:block [&.options]:[&_small]:text-sm [&.options]:[&_small]:leading-[1.45] [&.options]:[&_small]:text-muted [&.options]:[&_summary]:cursor-pointer [&.options]:[&_summary]:px-0 [&.options]:[&_summary]:py-3.25 [&.options]:[&_summary]:font-label';
+  const buttonClass =
+    'relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent p-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta disabled:opacity-50 [&:is(:hover,:focus-visible)]:after:pointer-events-none [&:is(:hover,:focus-visible)]:after:absolute [&:is(:hover,:focus-visible)]:after:bottom-[calc(100%_+_10px)] [&:is(:hover,:focus-visible)]:after:left-1/2 [&:is(:hover,:focus-visible)]:after:z-1 [&:is(:hover,:focus-visible)]:after:[translate:-50%] [&:is(:hover,:focus-visible)]:after:rounded-sm [&:is(:hover,:focus-visible)]:after:bg-ink-chip [&:is(:hover,:focus-visible)]:after:px-2.5 [&:is(:hover,:focus-visible)]:after:py-1.5 [&:is(:hover,:focus-visible)]:after:font-sans [&:is(:hover,:focus-visible)]:after:text-xs [&:is(:hover,:focus-visible)]:after:leading-[1.3] [&:is(:hover,:focus-visible)]:after:font-medium [&:is(:hover,:focus-visible)]:after:text-ink-text [&:is(:hover,:focus-visible)]:after:content-[attr(data-tip)]';
+  const buttonClass2 = 'rounded-pill px-2.75 py-2.25 text-sm max-[600px]:shrink-0';
+  const buttonClass3 =
+    'pointer-events-auto whitespace-nowrap max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
+  const buttonClass4 = 'mx-0 my-1.25 w-full text-sm wrap-anywhere whitespace-normal';
+  const hrClass = 'mx-0 my-4.5 border-x-0 border-t border-b-0 border-t-line-soft';
+  const buttonClass5 =
+    'min-[920px]:size-9 min-[920px]:border-0 min-[920px]:p-1 min-[920px]:text-card min-[920px]:aria-pressed:bg-accent min-[920px]:aria-pressed:text-white';
+  const mobileClass =
+    'mx-0 my-1.25 hidden w-full text-sm wrap-anywhere whitespace-normal max-[920px]:inline-block [.wideview_&]:inline-block';
+  const hrClass2 = 'mx-0 my-4.5 border-x-0 border-t border-b-0 border-t-line';
+  const buttonClass6 =
+    'border-0 bg-transparent p-1 text-sm first:mr-auto first:min-w-0! first:cursor-grab first:truncate first:text-left first:wrap-anywhere [.actions_&]:px-2.75! [.actions_&]:py-2.25! [.actions_&]:text-sm! max-[600px]:[.actions>&]:shrink-0 [.bar_&]:whitespace-nowrap max-[920px]:[.bar_&]:px-1.5! max-[920px]:[.bar_&]:py-1.75! max-[920px]:[.bar_&]:text-xs! [.bar>&]:pointer-events-auto [.designer_&]:text-sm! [.designer>&]:absolute! [.designer>&]:top-2.5 [.designer>&]:right-2.5 [.designer>&]:px-2.25! [.designer>&]:py-0.75! [.foot_&]:min-h-10 [.foot_&]:rounded-pill! [.guide_&]:text-left [.guide_&]:text-sm [.quick_&]:relative [.quick_&]:inline-flex [.quick_&]:min-h-10 [.quick_&]:min-w-10 [.quick_&]:items-center [.quick_&]:justify-center [.quick_&]:gap-1.5 [.quick_&]:rounded-pill [.quick_&]:font-sans [.quick_&]:leading-[1] [.quick_&]:font-medium [.quick_&]:whitespace-nowrap [.quick_&]:text-fg [.quick_&]:not-italic [.quick_&]:hover:not-disabled:bg-page [.quick_&]:disabled:text-meta [.quick_&]:disabled:opacity-50 min-[920px]:[.rail_&]:size-9! min-[920px]:[.rail_&]:border-0 min-[920px]:[.rail_&]:p-1! min-[920px]:[.rail_&]:text-card! [.shared_&]:p-1.5! [.shared_&]:text-xs! [.shared_&]:whitespace-normal [.studio_.actions_&]:rounded-pill [.tools_&]:p-1.5 [.tools_&]:text-xs max-[920px]:[.tools_&]:px-1.5! max-[920px]:[.tools_&]:py-1.75! max-[920px]:[.tools_&]:text-xs! [.top_&]:grid [.top_&]:min-h-10 [.top_&]:w-10 [.top_&]:place-items-center [.top_&]:rounded-[50%] [.top_&]:text-fg-2 [.top_&]:hover:bg-page [.views_&]:rounded-pill [.work_.guide_&]:hover:bg-page [.work_.tabs_&]:border-0 [.work_.tabs_&]:bg-transparent [.work_.tabs_&]:p-2! [.work_.tabs_&]:text-sm! [.work_.tabs_&]:text-fg [.work_.tools_&]:rounded-[10px]! [.zoomtools_&]:border-0 [.zoomtools_&]:p-1.75! [.zoomtools_&]:text-sm! max-[920px]:[.zoomtools_&]:p-1.25! [aside>&]:mx-0 [aside>&]:my-1.25 [aside>&]:w-full [aside>&]:wrap-anywhere [aside>&]:whitespace-normal';
+  const buttonClass7 =
+    'rounded-[10px] p-1.5 text-xs max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
+  const buttonClass8 =
+    'rounded-[10px] p-1.5 text-xs aria-pressed:bg-accent aria-pressed:text-on-accent max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
+  const buttonClass9 =
+    'border-0 p-1.75 text-sm aria-pressed:bg-page aria-pressed:text-link max-[920px]:p-1.25';
+  const fieldClass2 = 'w-full rounded-[9px] border-line-soft bg-page';
+  const buttonClass10 =
+    'border-0 bg-transparent p-1 text-sm first:mr-auto first:min-w-0 first:cursor-grab first:truncate first:text-left first:wrap-anywhere';
+  const buttonClass11 = 'p-1.5 text-xs max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
 </script>
 
 <svelte:document
@@ -965,8 +996,8 @@
 />
 {#snippet properties()}
   {#if current.kind === 'Button' && !redesigned}
-    <label>
-      Page action<select
+    <label class={labelClass}>
+      Page action<select class={fieldClass}
         value={current.action ?? ''}
         onchange={(e) =>
           update(part, {
@@ -979,19 +1010,19 @@
           </option>{/each}
       </select>
     </label>
-    <button onclick={() => connect(index, current.action ?? -1, undefined, true)}>
+    <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => connect(index, current.action ?? -1, undefined, true)}>
       {current.action === undefined ? 'Add link' : 'Edit link'}
     </button>
   {:else if current.kind !== 'Button'}
-    <label>
-      {current.kind === 'Image' ? 'Image title' : 'Heading'}<input
+    <label class={labelClass}>
+      {current.kind === 'Image' ? 'Image title' : 'Heading'}<input class={fieldClass}
         value={current.heading}
         maxlength="240"
         onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
       />
     </label>
-    {#if !['Image', 'Heading'].includes(current.kind)}<label>
-        {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea
+    {#if !['Image', 'Heading'].includes(current.kind)}<label class={labelClass}>
+        {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : 'Description'}<textarea class="[.options_&]:w-full [.shared_&]:w-full [.work_.inspector_&]:rounded-[9px] [.work_.inspector_&]:border-line-soft [.work_.inspector_&]:bg-page [.work_.inspector_.shared_&]:max-w-full"
           rows={current.kind === 'HTML and CSS' ? 10 : 3}
           value={current.text}
           onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
@@ -1005,10 +1036,10 @@
       />{/key}{/if}
   <WidgetSettings block={current} {page} save={(b) => update(part, b)} {media} fresh={redesigned} />
   {#if ['Header', 'Footer', ...always].includes(current.kind)}
-    <button onclick={() => (dialog = 'share')}>
+    <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => (dialog = 'share')}>
       {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
     </button>
-    {#if current.settings?.shared}<button
+    {#if current.settings?.shared}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal"
         onclick={() =>
           update(part, {
             ...current,
@@ -1018,16 +1049,16 @@
         Detach
       </button>{/if}
   {/if}
-  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}<button onclick={() => media()}>
+  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => media()}>
       Choose cover
     </button>
-    {#if current.image}<button onclick={() => update(part, { ...current, image: '' })}>
+    {#if current.image}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => update(part, { ...current, image: '' })}>
         Default cover
       </button>{/if}{/if}
   <details>
-    <summary>Background</summary>
-    <label>
-      Background<input
+    <summary class="[.shared_&]:cursor-pointer [.shared_&]:font-semibold">Background</summary>
+    <label class={labelClass}>
+      Background<input class="h-9.5 w-full [.inspector_&]:h-10 [.work_.inspector_.shared_&]:max-w-full"
         type="color"
         value={current.color}
         onchange={(e) =>
@@ -1038,7 +1069,7 @@
           })}
       />
     </label>
-    {#if site.theme}<button
+    {#if site.theme}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal"
         onclick={() =>
           update(part, {
             ...current,
@@ -1050,9 +1081,9 @@
       </button>{/if}
   </details>
   <details bind:open={filing}>
-    <summary>Position and library</summary>
-    <label>
-      Move to<select
+    <summary class="[.shared_&]:cursor-pointer [.shared_&]:font-semibold">Position and library</summary>
+    <label class={labelClass}>
+      Move to<select class={fieldClass}
         value={locate(page, part).r + '-' + locate(page, part).c}
         onchange={(e) => {
           const [a, b] = e.currentTarget.value.split('-').map(Number);
@@ -1064,25 +1095,25 @@
           </option>{/each}
       </select>
     </label>
-    <label>Template name<input maxlength="48" bind:value={widgetName} /></label>
-    <button disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
+    <label class={labelClass}>Template name<input class={fieldClass} maxlength="48" bind:value={widgetName} /></label>
+    <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" disabled={!widgetName.trim()} onclick={saveWidget}>Save to library</button>
   </details>
 {/snippet}
 {#snippet refresh()}
-  {#if !redesigned}<div class="refresh">
+  {#if !redesigned}<div class="my-3 rounded-md bg-selected p-3.5">
       <strong>New website design</strong>
-      <p>Full-width sections, matching colors and better phone layouts. Compare it before you switch.</p>
+      <p class="mx-0 mt-1 mb-2.5 text-sm [.pageinfo_&]:text-sm [.pageinfo_&]:text-muted">Full-width sections, matching colors and better phone layouts. Compare it before you switch.</p>
       <button onclick={() => (dialog = 'upgrade')}>Compare designs</button>
     </div>{/if}
 {/snippet}
 {#snippet card(title: string, name: string, body: Snippet, close: () => void)}
-  <div class="sheet" role="group" aria-label={title}>
-    <div class="top">
-      <strong>{title}</strong>
-      <button aria-label={'Close ' + title.toLowerCase()} onclick={close}><Icon name="close" size={18} /></button>
+  <div class="sheet fixed box-border flex w-[min(340px,calc(100vw_-_32px))] flex-col overflow-hidden rounded-lg border border-line-soft bg-panel shadow-raised" role="group" aria-label={title}>
+    <div class="top flex flex-none items-center justify-between border-b border-line-soft py-2 pr-2 pl-5">
+      <strong class="text-body font-semibold tracking-[-0.02em]">{title}</strong>
+      <button class="grid min-h-10 w-10 place-items-center rounded-[50%] border-0 bg-transparent p-0 text-fg-2 hover:bg-page" aria-label={'Close ' + title.toLowerCase()} onclick={close}><Icon name="close" size={18} /></button>
     </div>
-    <div class={name}>{@render body()}</div>
-    <div class="foot"><button class="primary" onclick={close}>Done</button></div>
+    <div class={[boxClass, name]}>{@render body()}</div>
+    <div class="foot flex flex-none items-center justify-end border-x-0 border-t border-b-0 border-t-line-soft px-4 py-2.5"><button class="primary min-h-10 rounded-pill px-5.5 py-0" onclick={close}>Done</button></div>
   </div>
 {/snippet}
 {#snippet lettering()}{#key part}<DesignControls
@@ -1105,10 +1136,10 @@
 {#snippet toolbar()}
   {#if freeRect}<FreeHandles shape={shape(current.kind)} button={current.kind === 'Button'} />
   {:else}<Handles value={appearance} save={styleWidget} />{/if}
-  <div class="floating" class:dragging={drag !== null} popover="manual" use:float>
-    <div class="quick" role="toolbar" aria-label={current.kind + ' tools'}>
+  <div class="floating fixed inset-auto max-w-[calc(100vw_-_32px)] [zoom:var(--inverse,1)] overflow-visible border-0 bg-transparent text-left font-sans text-control leading-[1.4] font-normal text-fg [--accent:var(--color-accent)] [--brand:var(--color-accent)] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:mt-1.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:box-border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:block [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:min-h-11 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:w-full [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:rounded-md [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border-line [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:bg-panel [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:px-3 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:py-2.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-sans [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-field [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:leading-[1.35] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-normal [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-fg [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:border-accent [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-3! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-offset-0! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-accent/25! [.free:where([data-live])_&]:invisible! [&.dragging]:pointer-events-none [&.dragging]:invisible!" class:dragging={drag !== null} popover="manual" use:float>
+    <div class="quick box-border flex w-max max-w-full flex-wrap items-center gap-0.5 rounded-[24px] border border-line-soft bg-panel p-1 shadow-raised" role="toolbar" aria-label={current.kind + ' tools'}>
       <button
-        class="word"
+        class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link"
         aria-expanded={settings}
         onclick={() => {
           settings = !settings;
@@ -1118,7 +1149,7 @@
         <Icon name="settings" size={18} />Settings
       </button>
       {#if lettered.includes(current.kind)}<button
-          class="word"
+          class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link [&:is(:hover,:focus-visible)]:after:pointer-events-none [&:is(:hover,:focus-visible)]:after:absolute [&:is(:hover,:focus-visible)]:after:bottom-[calc(100%_+_10px)] [&:is(:hover,:focus-visible)]:after:left-1/2 [&:is(:hover,:focus-visible)]:after:z-1 [&:is(:hover,:focus-visible)]:after:[translate:-50%] [&:is(:hover,:focus-visible)]:after:rounded-sm [&:is(:hover,:focus-visible)]:after:bg-ink-chip [&:is(:hover,:focus-visible)]:after:px-2.5 [&:is(:hover,:focus-visible)]:after:py-1.5 [&:is(:hover,:focus-visible)]:after:font-sans [&:is(:hover,:focus-visible)]:after:text-xs [&:is(:hover,:focus-visible)]:after:leading-[1.3] [&:is(:hover,:focus-visible)]:after:font-medium [&:is(:hover,:focus-visible)]:after:text-ink-text [&:is(:hover,:focus-visible)]:after:content-[attr(data-tip)]"
           aria-label="Format text"
           data-tip="Text style"
           aria-expanded={popup === 'text' && !settings}
@@ -1127,32 +1158,31 @@
           Aa
         </button>{/if}
       <button
-        class="word"
+        class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link [&.used]:before:size-1.5 [&.used]:before:rounded-[50%] [&.used]:before:bg-accent"
         class:used={!!current.motions}
         aria-expanded={popup === 'motion' && !settings}
         onclick={() => toggle('motion')}
       >
         Animate
       </button>
-      <button class="word" aria-label="Design selected widget" data-tip="Colors, sizes and spacing" onclick={() => showDesign()}>
+      <button class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta disabled:opacity-50 [&:is(:hover,:focus-visible)]:after:pointer-events-none [&:is(:hover,:focus-visible)]:after:absolute [&:is(:hover,:focus-visible)]:after:bottom-[calc(100%_+_10px)] [&:is(:hover,:focus-visible)]:after:left-1/2 [&:is(:hover,:focus-visible)]:after:z-1 [&:is(:hover,:focus-visible)]:after:[translate:-50%] [&:is(:hover,:focus-visible)]:after:rounded-sm [&:is(:hover,:focus-visible)]:after:bg-ink-chip [&:is(:hover,:focus-visible)]:after:px-2.5 [&:is(:hover,:focus-visible)]:after:py-1.5 [&:is(:hover,:focus-visible)]:after:font-sans [&:is(:hover,:focus-visible)]:after:text-xs [&:is(:hover,:focus-visible)]:after:leading-[1.3] [&:is(:hover,:focus-visible)]:after:font-medium [&:is(:hover,:focus-visible)]:after:text-ink-text [&:is(:hover,:focus-visible)]:after:content-[attr(data-tip)]" aria-label="Design selected widget" data-tip="Colors, sizes and spacing" onclick={() => showDesign()}>
         Design
       </button>
-      <button class="word" onclick={ask}><Icon name="spark" size={18} />AI</button>
+      <button class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta disabled:opacity-50" onclick={ask}><Icon name="spark" size={18} />AI</button>
       {#if freeRect}<button
-          class="word"
-          class:on={freeRect.over}
+          class={[buttonClass, 'px-3.25! aria-pressed:bg-selected aria-pressed:text-link']}
           aria-pressed={!!freeRect.over}
           data-tip={freeRect.over ? 'Stays attached to what is under it' : 'Let it sit on top of others'}
           onclick={overlap}
         >
           Overlap
         </button>{/if}
-      <span class="rule"></span>
+      <span class="mx-1 h-5.5 w-px bg-line"></span>
       {#if mode !== 'C'}
-        <button aria-label="Move up" data-tip="Move up" disabled={!part} onclick={() => move(part, part - 1)}>
+        <button class={buttonClass} aria-label="Move up" data-tip="Move up" disabled={!part} onclick={() => move(part, part - 1)}>
           <Icon name="chevron-up" size={18} />
         </button>
-        <button
+        <button class={buttonClass}
           aria-label="Move down"
           data-tip="Move down"
           disabled={part === page.blocks.length - 1}
@@ -1160,7 +1190,7 @@
         >
           <Icon name="chevron-down" size={18} />
         </button>
-        <button
+        <button class={buttonClass}
           aria-label="Copy"
           data-tip="Make a copy below"
           onclick={copy}
@@ -1168,7 +1198,7 @@
           <Icon name="duplicate" size={18} />
         </button>
       {/if}
-      <button
+      <button class={buttonClass}
         aria-label="Remove element"
         data-tip="Remove"
         disabled={page.blocks.length === 1}
@@ -1180,7 +1210,7 @@
       >
         <Icon name="delete" size={18} />
       </button>
-      <button aria-label="Close toolbar" data-tip="Close" onclick={() => (selected = settings = false)}>
+      <button class={buttonClass} aria-label="Close toolbar" data-tip="Close" onclick={() => (selected = settings = false)}>
         <Icon name="close" size={18} />
       </button>
     </div>
@@ -1235,10 +1265,10 @@
   />
 {/snippet}
 
-<div class="studio" class:wideview={wide}>
-  <header>
-    <button class="brand" disabled={saving} onclick={exit} aria-label="Back to websites"><Icon name="chevron-left" size={22} /></button>
-    {#if view === 'editor'}<button
+<div class="studio flex h-dvh flex-col bg-page text-control [--button-radius:10px] [--control-min:40px]" class:wideview={wide}>
+  <header class="flex flex-wrap items-center gap-3 border-b border-line-soft bg-panel px-4.5 py-3">
+    <button class="border-0 bg-transparent px-3 py-1.5 text-[26px] leading-[1] text-fg" disabled={saving} onclick={exit} aria-label="Back to websites"><Icon name="chevron-left" size={22} /></button>
+    {#if view === 'editor'}<button class="max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs"
         onclick={() => {
           view = 'board';
           part = 0;
@@ -1249,16 +1279,16 @@
       >
         <Icon name="chevron-left" size={16} />Map
       </button>{/if}
-    {#if view === 'editor'}<b class="name">{name}</b><select
-        class="switcher"
+    {#if view === 'editor'}<b class="truncate max-[920px]:hidden">{name}</b><select
+        class="w-auto max-w-36.25"
         aria-label="Current page"
         value={index}
         onchange={(e) => edit(+e.currentTarget.value)}
       >
         {#each site.pages as item, i (item.id)}<option value={i}>{item.name}</option>{/each}
-      </select>{:else}<b class="name">{view === 'test' ? page.name : name}</b>{/if}
-    {#if view === 'publish' && badge.text}<span class={'tag ' + badge.tone}>{badge.text}</span>{/if}
-    <small class="wide" role="status">
+      </select>{:else}<b class="truncate max-[920px]:hidden">{view === 'test' ? page.name : name}</b>{/if}
+    {#if view === 'publish' && badge.text}<span class={[boxClass, 'tag ' + badge.tone]}>{badge.text}</span>{/if}
+    <small class="block text-xs text-muted max-[920px]:hidden" role="status">
       {saving
         ? 'Saving…'
         : dirty
@@ -1269,9 +1299,9 @@
               : 'Draft saved'
             : 'Saved'}
     </small>
-    <div class="actions">
+    <div class="actions ml-auto flex flex-wrap items-center gap-2 max-[920px]:gap-0.75 max-[600px]:max-w-full max-[600px]:flex-nowrap max-[600px]:overflow-x-auto max-[600px]:pb-1.25">
       {#if view === 'test'}
-        <button
+        <button class={buttonClass2}
           onclick={() => {
             index = start;
             view = origin;
@@ -1281,13 +1311,13 @@
         </button>
       {:else if view === 'publish'}
         <ThemeToggle />
-        {#if dirty}<button disabled={busy || saving || publishing} onclick={save}>Save draft</button>{/if}
-        <button disabled={busy || publishing} onclick={test}>Test flow</button>
+        {#if dirty}<button class={buttonClass2} disabled={busy || saving || publishing} onclick={save}>Save draft</button>{/if}
+        <button class={buttonClass2} disabled={busy || publishing} onclick={test}>Test flow</button>
       {:else}
-        <button disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo"><Icon name="undo" size={18} /></button>
-        <button disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo"><span class="redo"><Icon name="undo" size={18} /></span></button>
+        <button class={buttonClass2} disabled={!past.length || busy} onclick={() => undo()} aria-label="Undo"><Icon name="undo" size={18} /></button>
+        <button class={buttonClass2} disabled={!future.length || busy} onclick={() => undo(true)} aria-label="Redo"><span class="block transform-[scaleX(-1)]"><Icon name="undo" size={18} /></span></button>
         <ThemeToggle />
-        {#if loaded}<label class="autosave">
+        {#if loaded}<label class="flex items-center gap-1.25 max-[920px]:text-[11px] max-[600px]:shrink-0">
             <input
               type="checkbox"
               disabled={saving || busy}
@@ -1298,9 +1328,9 @@
               }}
             />Autosave
           </label>{/if}
-        <button disabled={busy} onclick={() => (dialog = 'checks')}>Checks</button>
-        {#if loaded}<button disabled={busy || saving} onclick={showHistory}>History</button>{/if}
-        {#if loaded}<button
+        <button class={buttonClass2} disabled={busy} onclick={() => (dialog = 'checks')}>Checks</button>
+        {#if loaded}<button class={buttonClass2} disabled={busy || saving} onclick={showHistory}>History</button>{/if}
+        {#if loaded}<button class={buttonClass2}
             disabled={busy || saving}
             onclick={() => {
               auto = false;
@@ -1309,25 +1339,25 @@
           >
             Preview
           </button>{/if}
-        <button disabled={busy} onclick={test}>Test flow</button>
-        {#if dirty}<button disabled={busy || saving} onclick={save}>Save draft</button>{/if}
-        <button class="primary" disabled={busy || saving} onclick={openPublish}>Publish</button>
+        <button class={buttonClass2} disabled={busy} onclick={test}>Test flow</button>
+        {#if dirty}<button class={buttonClass2} disabled={busy || saving} onclick={save}>Save draft</button>{/if}
+        <button class={['primary', buttonClass2]} disabled={busy || saving} onclick={openPublish}>Publish</button>
       {/if}
     </div>
   </header>
-  {#if autosaveError}<div class="error" role="alert">
+  {#if autosaveError}<div class="bg-page px-4 py-1.5 text-danger-fg" role="alert">
       Autosave paused. {autosaveError} Your changes are still on the canvas.
     </div>{/if}
-  {#if error && !dialog}<div class="error" role="alert">
+  {#if error && !dialog}<div class="bg-page px-4 py-1.5 text-danger-fg" role="alert">
       {error}<button onclick={() => (error = '')}>Dismiss</button>
     </div>{/if}
-  {#if busy || notice}<div class="notice" role="status">{busy ? 'Working…' : notice}</div>{/if}
-  {#if view === 'publish'}<nav class="views" aria-label="Website Studio">
-      <button disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
-      <button disabled={publishing} onclick={() => edit(index)}>Editor</button>
-      <button aria-pressed="true">Publish</button>
+  {#if busy || notice}<div class="bg-page px-4 py-1.5" role="status">{busy ? 'Working…' : notice}</div>{/if}
+  {#if view === 'publish'}<nav class="views flex gap-0.5 border-b border-line-soft bg-panel px-5.25 py-2" aria-label="Website Studio">
+      <button class="rounded-pill border-transparent bg-transparent" disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
+      <button class="rounded-pill border-transparent bg-transparent" disabled={publishing} onclick={() => edit(index)}>Editor</button>
+      <button class="rounded-pill border-transparent bg-selected text-link" aria-pressed="true">Publish</button>
     </nav>{/if}
-  <div inert={busy} class="stage">
+  <div inert={busy} class="relative min-h-0 flex-1 overflow-hidden [background-image:radial-gradient(_color-mix(in_srgb,var(--color-muted)_23%,transparent)_1px,transparent_1px_)] [background-size:17px_17px]">
     {#if view === 'publish'}
       <Publish
         {site}
@@ -1360,21 +1390,21 @@
             s.pages[i].y = y;
           })}
       />
-      <div class="bar">
-        <button aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
-        <button onclick={() => edit(index)}>Editor</button>
-        <button disabled={busy || saving} onclick={openPublish}>Publish</button>
-        <select aria-label="Current page" bind:value={index}>
+      <div class="bar pointer-events-auto absolute inset-x-0 top-0 bottom-auto flex h-14 items-center gap-2 overflow-x-auto border-b border-line-soft bg-panel px-4 py-2 max-[920px]:gap-1 max-[600px]:gap-1">
+        <button class="pointer-events-auto border-transparent bg-accent whitespace-nowrap text-white max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs" aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
+        <button class={buttonClass3} onclick={() => edit(index)}>Editor</button>
+        <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
+        <select class="pointer-events-auto ml-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
-        <button onclick={() => (boardAI = !boardAI)} aria-expanded={boardAI}><Icon name="spark" size={16} />Ask AI</button>
-        <button onclick={() => openPage()}><Icon name="add" size={16} />Page</button>
+        <button class={buttonClass3} onclick={() => (boardAI = !boardAI)} aria-expanded={boardAI}><Icon name="spark" size={16} />Ask AI</button>
+        <button class={buttonClass3} onclick={() => openPage()}><Icon name="add" size={16} />Page</button>
       </div>
-      <aside class="pageinfo">
-        <small>Page {index + 1} of {site.pages.length}</small>
-        <h2>{page.name}</h2>
-        <label>
-          Page name<input
+      <aside class="pageinfo absolute top-14 right-0 bottom-0 left-auto w-70.5 overflow-auto border-y-0 border-r-0 border-l border-l-line-soft bg-panel p-5.25 text-control wrap-anywhere max-[950px]:hidden max-[920px]:hidden">
+        <small class="block text-sm text-muted">Page {index + 1} of {site.pages.length}</small>
+        <h2 class="mx-0 mt-0.5 mb-5 text-lg">{page.name}</h2>
+        <label class="my-3 block">
+          Page name<input class="mt-1.75 w-full"
             value={page.name}
             maxlength="64"
             onchange={(e) => {
@@ -1393,14 +1423,14 @@
             }}
           />
         </label>
-        <button class="primary" onclick={() => edit(index)}>Edit page</button>
+        <button class={['primary', buttonClass4]} onclick={() => edit(index)}>Edit page</button>
         {@render refresh()}
-        <hr />
+        <hr class={hrClass} />
         <strong>Navigation links</strong>
-        <p>Choose which pages this page links to.</p>
+        <p class="text-sm text-muted">Choose which pages this page links to.</p>
         {#each site.pages as q, i (q.id)}
-          <label class="destination">
-            <input
+          <label class="my-3 flex items-center gap-2.5">
+            <input class="size-4 flex-none accent-accent"
               type="checkbox"
               disabled={i === index}
               checked={page.links.some((l) => l.to === q.id)}
@@ -1411,24 +1441,24 @@
             />{q.name}{i === index ? ' (current)' : ''}
           </label>
         {/each}
-        <hr />
+        <hr class={hrClass} />
         <strong>Edit connections</strong>
-        {#each page.links as l, j (j)}<button class="route" onclick={() => connect(index, j)}>
+        {#each page.links as l, j (j)}<button class="mx-0 my-1.25 w-full justify-start border-0 text-left text-sm wrap-anywhere whitespace-normal" onclick={() => connect(index, j)}>
             <Icon name="link" size={16} />{l.label}
           </button>{/each}
-        <button onclick={() => connect(index)}>Connect</button>
-        <hr />
-        <button onclick={() => openPage()}><Icon name="add" size={16} />Add page</button>
-        <button onclick={() => (dialog = 'seo')}>Search and sharing</button>
-        <p>Drag a page to move it. Drag its + handle to another page to connect them.</p>
+        <button class={buttonClass4} onclick={() => connect(index)}>Connect</button>
+        <hr class={hrClass} />
+        <button class={buttonClass4} onclick={() => openPage()}><Icon name="add" size={16} />Add page</button>
+        <button class={buttonClass4} onclick={() => (dialog = 'seo')}>Search and sharing</button>
+        <p class="text-sm text-muted">Drag a page to move it. Drag its + handle to another page to connect them.</p>
       </aside>
-      {#if boardAI}<div class="board-ai">
+      {#if boardAI}<div class="pointer-events-none absolute top-14 right-70.5 bottom-0 left-0 max-[950px]:right-0 [&_.agent]:pointer-events-auto [&_.agent]:bottom-19">
           <Assistant {site} scope={null} {apply} add={() => openPage()} />
         </div>{/if}
     {:else if view === 'editor'}
-      <div class="work" class:collapsed={!layers} class:expanded={!inspector}>
-        <nav class="rail" aria-label="Studio shortcuts">
-          <button
+      <div class="work grid h-full grid-cols-[228px_minmax(0,1fr)_278px] max-[920px]:block min-[920px]:relative min-[920px]:box-border min-[920px]:pl-11.5 [&.collapsed]:grid-cols-[minmax(0,1fr)_278px] [&.expanded]:grid-cols-[228px_minmax(0,1fr)] [&.expanded.collapsed]:grid-cols-1 [.wideview_&]:block min-[920px]:[.wideview_&]:p-0" class:collapsed={!layers} class:expanded={!inspector}>
+        <nav class="rail hidden min-[920px]:absolute min-[920px]:inset-y-0 min-[920px]:left-0 min-[920px]:flex min-[920px]:w-11.5 min-[920px]:flex-col min-[920px]:items-center min-[920px]:gap-2 min-[920px]:bg-panel min-[920px]:pt-3 min-[920px]:[.wideview_&]:hidden" aria-label="Studio shortcuts">
+          <button class={buttonClass5}
             title="Layers"
             aria-label="Toggle layers"
             aria-pressed={layers}
@@ -1436,7 +1466,7 @@
           >
             <Icon name="collections" size={18} />
           </button>
-          {#each rail as [tool, icon] (tool)}<button
+          {#each rail as [tool, icon] (tool)}<button class={buttonClass5}
               title={tool}
               aria-label={'Open ' + tool}
               aria-pressed={inspector && tab === tool}
@@ -1447,19 +1477,19 @@
             >
               <Icon name={icon} size={18} />
             </button>{/each}
-          <button title="Assistant" aria-label="Open assistant" onclick={ask}><Icon name="spark" size={18} /></button>
+          <button class="min-[920px]:size-9 min-[920px]:border-0 min-[920px]:p-1 min-[920px]:text-card" title="Assistant" aria-label="Open assistant" onclick={ask}><Icon name="spark" size={18} /></button>
         </nav>
         {#if layers || panel === 'layers'}
-          <aside class="pages" class:open={panel === 'layers'}>
-            <button class="mobile" onclick={() => (panel = '')}>Close</button>
-            <div class="sideheading">
+          <aside class="pages overflow-auto border border-line-soft bg-panel p-4 max-[920px]:hidden max-[920px]:[&.open]:absolute max-[920px]:[&.open]:inset-x-0 max-[920px]:[&.open]:top-[12%] max-[920px]:[&.open]:bottom-0 max-[920px]:[&.open]:z-16 max-[920px]:[&.open]:block max-[920px]:[&.open]:flex-col max-[920px]:[&.open]:shadow-raised [.wideview_.work_&]:hidden [.wideview_.work_&]:[&.open]:absolute [.wideview_.work_&]:[&.open]:inset-y-0 [.wideview_.work_&]:[&.open]:right-auto [.wideview_.work_&]:[&.open]:left-0 [.wideview_.work_&]:[&.open]:z-18 [.wideview_.work_&]:[&.open]:block [.wideview_.work_&]:[&.open]:w-[min(320px,95vw)]" class:open={panel === 'layers'}>
+            <button class={mobileClass} onclick={() => (panel = '')}>Close</button>
+            <div class="flex items-center justify-between gap-1.25">
               <strong>Pages</strong><button aria-label="Add page" onclick={() => openPage()}><Icon name="add" size={16} /></button>
             </div>
             {#each site.pages as item, i (item.id)}
-              <button class="pagepick" aria-pressed={i === index} onclick={() => edit(i)}>{item.name}</button>
+              <button class="mx-0 my-1.25 w-full border-transparent text-left text-sm wrap-anywhere whitespace-normal hover:bg-page aria-pressed:bg-selected aria-pressed:text-link" aria-pressed={i === index} onclick={() => edit(i)}>{item.name}</button>
             {/each}
             <button
-              class="primary browse"
+              class="primary mx-0 my-4 w-full p-2.5 text-sm wrap-anywhere whitespace-normal"
               onclick={() => {
                 showDesign();
                 tab = 'Widgets';
@@ -1468,12 +1498,12 @@
             >
               <Icon name="add" size={16} />Browse widgets
             </button>
-            <hr />
+            <hr class={hrClass2} />
             <strong>Layers</strong>
             {#snippet branches(pos: number)}
               {@const node = layoutRows[pos]}
-              <details open class="branch">
-                <summary>
+              <details open class="mt-2.5 mr-0 mb-0 ml-1 border-l border-line pl-1.5 max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto">
+                <summary class="cursor-pointer p-1.5 text-left text-sm text-muted max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto [.shared_&]:cursor-pointer [.shared_&]:font-semibold">
                   {mode === 'C'
                     ? 'Grid ' + (pos + 1) + ' · ' + node.grid.spans.join(' / ')
                     : node.group.length > 1
@@ -1484,7 +1514,7 @@
                 </summary>
                 {#each node.group as slot (slot.c)}
                   {#if node.group.length > 1 || !slot.count}<button
-                      class="cellpick"
+                      class="border-0 px-1.5 py-1 text-left text-sm text-muted [.actions_&]:px-2.75! [.actions_&]:py-2.25! [.actions_&]:text-sm! max-[600px]:[.actions>&]:shrink-0 [.bar_&]:whitespace-nowrap max-[920px]:[.bar_&]:px-1.5! max-[920px]:[.bar_&]:py-1.75! max-[920px]:[.bar_&]:text-xs! [.bar>&]:pointer-events-auto [.designer_&]:text-sm! [.designer>&]:absolute! [.designer>&]:top-2.5 [.designer>&]:right-2.5 [.designer>&]:px-2.25! [.designer>&]:py-0.75! [.foot_&]:min-h-10 [.foot_&]:rounded-pill! [.foot_&]:px-5.5! [.foot_&]:py-0! [.guide_&]:text-left [.guide_&]:text-sm! [.layer_&]:border-0 [.layer_&]:bg-transparent [.layer_&]:p-1! [.layer_&]:text-sm! [.layer_&]:first:mr-auto [.layer_&]:first:min-w-0! [.layer_&]:first:cursor-grab [.layer_&]:first:truncate [.layer_&]:first:text-left [.layer_&]:first:wrap-anywhere [.quick_&]:relative [.quick_&]:inline-flex [.quick_&]:min-h-10 [.quick_&]:min-w-10 [.quick_&]:items-center [.quick_&]:justify-center [.quick_&]:gap-1.5 [.quick_&]:rounded-pill [.quick_&]:border-0 [.quick_&]:bg-transparent [.quick_&]:p-0! [.quick_&]:font-sans [.quick_&]:text-control! [.quick_&]:leading-[1] [.quick_&]:font-medium [.quick_&]:whitespace-nowrap [.quick_&]:text-fg [.quick_&]:not-italic! [.quick_&]:hover:not-disabled:bg-page! [.quick_&]:disabled:text-meta! [.quick_&]:disabled:opacity-50 min-[920px]:[.rail_&]:size-9! min-[920px]:[.rail_&]:border-0 min-[920px]:[.rail_&]:p-1! min-[920px]:[.rail_&]:text-card! [.shared_&]:p-1.5! [.shared_&]:text-xs! [.shared_&]:whitespace-normal! [.studio_.actions_&]:rounded-pill! [.tabs_&]:px-0.75 [.tabs_&]:py-2.25 [.tabs_&]:text-xs! [.tiles_&]:px-0.75 [.tiles_&]:py-2.25 [.tiles_&]:text-sm [.tools_&]:p-1.5! [.tools_&]:text-xs! max-[920px]:[.tools_&]:px-1.5! max-[920px]:[.tools_&]:py-1.75! max-[920px]:[.tools_&]:text-xs! [.top_&]:grid! [.top_&]:min-h-10 [.top_&]:w-10 [.top_&]:place-items-center! [.top_&]:rounded-[50%]! [.top_&]:border-0 [.top_&]:bg-transparent [.top_&]:p-0 [.top_&]:text-fg-2! [.top_&]:hover:bg-page! [.views_&]:rounded-pill! [.views_&]:border-transparent! [.views_&]:bg-transparent [.work_.guide_&]:hover:bg-page! [.work_.tabs_&]:border-0 [.work_.tabs_&]:bg-transparent! [.work_.tabs_&]:p-2! [.work_.tabs_&]:text-sm! [.work_.tabs_&]:text-fg! [.work_.tools_&]:rounded-[10px]! [.zoomtools_&]:border-0 [.zoomtools_&]:p-1.75! [.zoomtools_&]:text-sm! max-[920px]:[.zoomtools_&]:p-1.25! [aside>&]:mx-0 [aside>&]:my-1.25 [aside>&]:w-full [aside>&]:wrap-anywhere [aside>&]:whitespace-normal"
                       onclick={() => {
                         pick(slot);
                         panel = 'style';
@@ -1497,8 +1527,8 @@
                     </button>{/if}
                   {#each page.blocks.slice(slot.start, slot.start + slot.count) as b, k (k)}
                     {@const i = slot.start + k}
-                    <div class="layer" class:chosen={selected && part === i}>
-                      <button
+                    <div class="layer my-1.5 flex items-center gap-2 rounded-sm border border-line p-0.75 [&.chosen]:border-accent [&.chosen]:bg-page max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto [.compare>&]:min-w-0 [.compare>&]:flex-1" class:chosen={selected && part === i}>
+                      <button class="border-0 bg-transparent p-1 text-sm first:mr-auto first:min-w-0! first:cursor-grab first:truncate first:text-left first:wrap-anywhere [.actions_&]:px-2.75! [.actions_&]:py-2.25! [.actions_&]:text-sm! max-[600px]:[.actions>&]:shrink-0 [.bar_&]:whitespace-nowrap max-[920px]:[.bar_&]:px-1.5! max-[920px]:[.bar_&]:py-1.75! max-[920px]:[.bar_&]:text-xs! [.bar>&]:pointer-events-auto [.designer_&]:text-sm! [.designer>&]:absolute! [.designer>&]:top-2.5 [.designer>&]:right-2.5 [.designer>&]:px-2.25! [.designer>&]:py-0.75! [.foot_&]:min-h-10 [.foot_&]:rounded-pill! [.guide_&]:text-left [.guide_&]:text-sm [.quick_&]:relative [.quick_&]:inline-flex [.quick_&]:min-h-10 [.quick_&]:min-w-10 [.quick_&]:items-center [.quick_&]:justify-center [.quick_&]:gap-1.5 [.quick_&]:rounded-pill [.quick_&]:font-sans [.quick_&]:leading-[1] [.quick_&]:font-medium [.quick_&]:whitespace-nowrap [.quick_&]:text-fg [.quick_&]:not-italic [.quick_&]:hover:not-disabled:bg-page [.quick_&]:disabled:text-meta [.quick_&]:disabled:opacity-50 min-[920px]:[.rail_&]:size-9! min-[920px]:[.rail_&]:border-0 min-[920px]:[.rail_&]:p-1! min-[920px]:[.rail_&]:text-card! [.shared_&]:p-1.5! [.shared_&]:text-xs! [.shared_&]:whitespace-normal [.studio_.actions_&]:rounded-pill [.tiles_&]:cursor-grab [.tools_&]:p-1.5 [.tools_&]:text-xs max-[920px]:[.tools_&]:px-1.5! max-[920px]:[.tools_&]:py-1.75! max-[920px]:[.tools_&]:text-xs! [.top_&]:grid [.top_&]:min-h-10 [.top_&]:w-10 [.top_&]:place-items-center [.top_&]:rounded-[50%] [.top_&]:text-fg-2 [.top_&]:hover:bg-page [.views_&]:rounded-pill [.work_.guide_&]:hover:bg-page [.work_.tabs_&]:border-0 [.work_.tabs_&]:bg-transparent [.work_.tabs_&]:p-2! [.work_.tabs_&]:text-sm! [.work_.tabs_&]:text-fg [.work_.tools_&]:rounded-[10px]! [.zoomtools_&]:border-0 [.zoomtools_&]:p-1.75! [.zoomtools_&]:text-sm! max-[920px]:[.zoomtools_&]:p-1.25! [aside>&]:mx-0 [aside>&]:my-1.25 [aside>&]:w-full [aside>&]:wrap-anywhere [aside>&]:whitespace-normal"
                         draggable="true"
                         ondragstart={(e) => beginDrag(e, i)}
                         ondragover={(e) => e.preventDefault()}
@@ -1512,16 +1542,16 @@
                           panel = '';
                         }}
                       >
-                        <span title={b.heading}>{b.kind} · {b.heading.slice(0, 18)}</span>
+                        <span class="max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto" title={b.heading}>{b.kind} · {b.heading.slice(0, 18)}</span>
                       </button>
-                      <button
+                      <button class={buttonClass6}
                         aria-label={'Move section ' + (i + 1) + ' up'}
                         disabled={!i}
                         onclick={() => move(i, i - 1)}
                       >
                         <Icon name="chevron-up" size={16} />
                       </button>
-                      <button
+                      <button class={buttonClass6}
                         aria-label={'Move section ' + (i + 1) + ' down'}
                         disabled={i === page.blocks.length - 1}
                         onclick={() => move(i, i + 1)}
@@ -1539,10 +1569,10 @@
             {/each}
           </aside>
         {/if}
-        <div class="canvas">
-          <div class="tools">
-            <button onclick={() => (dialog = 'templates')}>Templates</button>
-            <button
+        <div class="canvas h-full overflow-auto [background-image:radial-gradient(_color-mix(in_srgb,var(--color-muted)_23%,transparent)_1px,transparent_1px_)] [background-size:17px_17px] px-6 pb-20 max-[920px]:px-2 max-[920px]:pt-0 max-[920px]:pb-20">
+          <div class="tools sticky top-0 z-10 flex flex-wrap items-center justify-center gap-1 bg-page py-3.5">
+            <button class={buttonClass7} onclick={() => (dialog = 'templates')}>Templates</button>
+            <button class={buttonClass8}
               aria-label="Pages and layers"
               aria-pressed={layers}
               onclick={() => {
@@ -1552,8 +1582,8 @@
             >
               <Icon name="collections" size={16} />
             </button>
-            <label>
-              Editing tools<select
+            <label class="flex items-center gap-1.5 p-0 text-[length:0]">
+              Editing tools<select class="max-w-39.5 p-1.5 text-xs"
                 bind:value={mode}
                 onchange={(e) => {
                   settings = false;
@@ -1568,8 +1598,8 @@
               </select>
             </label>
 
-            <button onclick={() => (dialog = 'section')}><Icon name="add" size={16} />Section</button>
-            {#each devices as option (option)}<button
+            <button class={buttonClass7} onclick={() => (dialog = 'section')}><Icon name="add" size={16} />Section</button>
+            {#each devices as option (option)}<button class={buttonClass8}
                 aria-pressed={device === option}
                 onclick={() => {
                   device = option;
@@ -1578,7 +1608,7 @@
               >
                 {option}
               </button>{/each}
-            <button
+            <button class={buttonClass8}
               aria-label="Toggle inspector"
               aria-pressed={inspector}
               onclick={() => {
@@ -1589,9 +1619,9 @@
               ☷
             </button>
           </div>
-          <div class="viewport" bind:clientWidth={available}>
+          <div class="min-w-0" bind:clientWidth={available}>
             <div
-              class="zoom"
+              class="m-auto"
               style:zoom={scale}
               style:width={(fit || nativeWidth
                 ? deviceWidth
@@ -1627,9 +1657,9 @@
               />
             </div>
           </div>
-          <div class="dock" class:obscured={settings || drag !== null}>
-            <div class="zoomtools">
-              <button
+          <div class="pointer-events-none sticky bottom-3 left-0 z-8 mt-5 flex items-center justify-between gap-1.25 [&.obscured]:invisible" class:obscured={settings || drag !== null}>
+            <div class="zoomtools pointer-events-auto flex gap-0.5 rounded-[14px] border border-line bg-panel p-1 shadow-card">
+              <button class={buttonClass9}
                 aria-pressed={!layers && !inspector}
                 onclick={() => {
                   layers = inspector = !layers && !inspector;
@@ -1639,10 +1669,10 @@
               >
                 Focus
               </button>
-              <button aria-label="Zoom out" disabled={scale <= 0.25} onclick={() => resizeView(-10)}>
+              <button class="border-0 p-1.75 text-sm max-[920px]:p-1.25" aria-label="Zoom out" disabled={scale <= 0.25} onclick={() => resizeView(-10)}>
                 −
               </button>
-              <button
+              <button class="border-0 p-1.75 text-sm max-[920px]:p-1.25"
                 aria-label="Reset zoom"
                 onclick={() => {
                   nativeWidth = false;
@@ -1652,9 +1682,9 @@
               >
                 {Math.round(scale * 100)}%
               </button>
-              <button aria-label="Zoom in" disabled={scale >= 2} onclick={() => resizeView(10)}><Icon name="add" size={16} /></button>
-              <button aria-pressed={fit} onclick={() => (fit = true)}>Fit</button>
-              <button
+              <button class="border-0 p-1.75 text-sm max-[920px]:p-1.25" aria-label="Zoom in" disabled={scale >= 2} onclick={() => resizeView(10)}><Icon name="add" size={16} /></button>
+              <button class={buttonClass9} aria-pressed={fit} onclick={() => (fit = true)}>Fit</button>
+              <button class="border-0 p-1.75 text-sm max-[920px]:p-1.25"
                 aria-label={wide ? 'Exit fullscreen' : 'Fullscreen'}
                 title={wide ? 'Exit fullscreen' : 'Fullscreen'}
                 onclick={toggleScreen}
@@ -1662,12 +1692,12 @@
                 {wide ? '↙' : '⛶'}
               </button>
             </div>
-            <button class="ask" onclick={ask}><Icon name="spark" size={16} />Ask AI</button>
+            <button class="pointer-events-auto static bottom-3 z-8 m-0 block rounded-[24px] border-0 bg-accent px-5.5 py-3 text-on-accent shadow-card hover:bg-accent hover:[filter:brightness(1.08)] max-[920px]:p-2 max-[920px]:text-xs" onclick={ask}><Icon name="spark" size={16} />Ask AI</button>
           </div>
         </div>
         {#if panel === 'ai'}
-          <div class="designer">
-            <button aria-label="Close assistant" onclick={() => (panel = '')}><Icon name="close" size={16} /></button>
+          <div class="designer absolute right-73.5 bottom-6 z-15 max-h-[80%] w-[min(365px,94vw)] overflow-auto rounded-lg bg-panel p-4 shadow-raised max-[920px]:right-[3vw] [&_.agent]:h-auto [.expanded_&]:right-3.5">
+            <button class="absolute top-2.5 right-2.5 px-2.25 py-0.75 text-sm" aria-label="Close assistant" onclick={() => (panel = '')}><Icon name="close" size={16} /></button>
             {#key page.id + ':' + part + device}<Assistant
                 {device}
                 {site}
@@ -1678,13 +1708,13 @@
           </div>
         {/if}
         {#if inspector || panel === 'style'}
-          <aside class="inspector" class:open={panel === 'style'}>
-            <button class="mobile" onclick={() => (panel = '')}>Close</button>
+          <aside class="inspector overflow-auto border border-line-soft bg-panel p-4 max-[920px]:hidden max-[920px]:[&.open]:absolute max-[920px]:[&.open]:inset-x-0 max-[920px]:[&.open]:top-[12%] max-[920px]:[&.open]:bottom-0 max-[920px]:[&.open]:z-16 max-[920px]:[&.open]:block max-[920px]:[&.open]:flex-col max-[920px]:[&.open]:shadow-raised [.wideview_.work_&]:hidden [.wideview_.work_&]:[&.open]:absolute [.wideview_.work_&]:[&.open]:inset-y-0 [.wideview_.work_&]:[&.open]:right-0 [.wideview_.work_&]:[&.open]:left-auto [.wideview_.work_&]:[&.open]:z-18 [.wideview_.work_&]:[&.open]:block [.wideview_.work_&]:[&.open]:w-[min(320px,95vw)]" class:open={panel === 'style'}>
+            <button class={mobileClass} onclick={() => (panel = '')}>Close</button>
 
             {#if mode === 'B'}
-              <div class="guide">
+              <div class="guide mb-3 flex flex-col items-stretch justify-between gap-1.25">
                 <strong>Build your page</strong>
-                <button
+                <button class="text-left text-sm hover:bg-page"
                   onclick={() => {
                     layers = true;
                     panel = 'layers';
@@ -1692,15 +1722,15 @@
                 >
                   1 · Choose a page
                 </button>
-                <button onclick={() => (tab = 'Layout')}>2 · Add a layout</button>
-                <button onclick={() => (tab = 'Widgets')}>3 · Insert a widget</button>
-                <button onclick={() => showDesign()}>4 · Style the selection</button>
-                <button onclick={ask}>5 · Refine with AI</button>
-                <button onclick={test}>6 · Preview website</button>
+                <button class="text-left text-sm hover:bg-page" onclick={() => (tab = 'Layout')}>2 · Add a layout</button>
+                <button class="text-left text-sm hover:bg-page" onclick={() => (tab = 'Widgets')}>3 · Insert a widget</button>
+                <button class="text-left text-sm hover:bg-page" onclick={() => showDesign()}>4 · Style the selection</button>
+                <button class="text-left text-sm hover:bg-page" onclick={ask}>5 · Refine with AI</button>
+                <button class="text-left text-sm hover:bg-page" onclick={test}>6 · Preview website</button>
               </div>
             {/if}
-            <div class="tabs">
-              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Theme'] as t (t)}<button
+            <div class="tabs my-3 grid grid-cols-[repeat(3,1fr)] gap-1 rounded-[14px] bg-page p-1.25">
+              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Theme'] as t (t)}<button class="border-0 bg-transparent p-2 text-sm text-fg aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-card"
                   aria-pressed={tab === t}
                   onclick={() => (tab = t)}
                 >
@@ -1713,7 +1743,7 @@
             {#if tab === 'Design'}
               {#if selected}
                 <strong>{current.kind} · {device}</strong>
-                <small>Only this device changes. Text and images are shared.</small>
+                <small class="block text-xs text-muted">Only this device changes. Text and images are shared.</small>
                 {#key page.id + part + device + current.kind}<DesignControls
                     block={current}
                     value={appearance}
@@ -1721,8 +1751,8 @@
                     change={(b) => update(part, b)}
                   />{/key}
                 {#if ['Heading', 'Text', 'Hero', 'Articles', 'Newsletter', 'Button'].includes(current.kind)}
-                  <label>
-                    {current.kind === 'Button' ? 'Button' : 'Heading'} size (px)<input
+                  <label class="my-3 block">
+                    {current.kind === 'Button' ? 'Button' : 'Heading'} size (px)<input class={fieldClass2}
                       type="number"
                       min="10"
                       max="112"
@@ -1735,8 +1765,8 @@
                     />
                   </label>
                 {/if}
-                <label>
-                  Space above (px)<input
+                <label class="my-3 block">
+                  Space above (px)<input class={fieldClass2}
                     type="number"
                     min="0"
                     max="160"
@@ -1745,30 +1775,30 @@
                   />
                 </label>
                 {#if current.kind !== 'Image'}
-                  <label>
-                    Alignment<select
+                  <label class="my-3 block">
+                    Alignment<select class={fieldClass2}
                       value={appearance.align ?? 'left'}
                       onchange={(e) => styleWidget({ align: e.currentTarget.value as Appearance['align'] })}
                     >
                       {#each ['left', 'center', 'right'] as a (a)}<option value={a}>{a}</option>{/each}
                     </select>
                   </label>
-                  {#if current.kind !== 'Button'}<label>
-                      Text color<input
+                  {#if current.kind !== 'Button'}<label class="my-3 block">
+                      Text color<input class="h-10 w-full"
                         type="color"
                         value={appearance.ink ?? site.theme?.ink ?? '#19372e'}
                         onchange={(e) => styleWidget({ ink: e.currentTarget.value })}
                       />
                     </label>{/if}
                 {/if}
-                <button onclick={() => styleWidget(null)}>Reset {device} styles</button>
+                <button class={buttonClass4} onclick={() => styleWidget(null)}>Reset {device} styles</button>
                 {#if !settings}
-                  <details class="shared" open>
-                    <summary>Content · all devices</summary>
+                  <details class="shared mx-0 my-3 text-sm wrap-anywhere" open>
+                    <summary class="cursor-pointer font-semibold">Content · all devices</summary>
                     {@render properties()}
                   </details>
                 {/if}
-              {:else}<small>Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
+              {:else}<small class="block text-xs text-muted">Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
             {:else if tab === 'Animation'}
               {#if selected}
                 <strong>{current.kind}</strong>
@@ -1779,13 +1809,13 @@
                     visits={!!site.visits}
                     allow={(on) => change((s) => (s.visits = on || undefined))}
                   />{/key}
-              {:else}<small>Select an element on the canvas or in Layers to animate it.</small>{/if}
+              {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to animate it.</small>{/if}
             {:else if tab === 'Theme'}{@render refresh()}<ThemePanel
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
               />
-              <hr />
-              <button onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}
+              <hr class={hrClass2} />
+              <button class={buttonClass4} onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}
               {#if grid.free}<FreeControls
                   free={grid.free}
                   gap={grid.gap}
@@ -1832,7 +1862,7 @@
                       delete g.free!.min?.[device];
                     })}
                 />
-                <hr />{/if}
+                <hr class={hrClass2} />{/if}
               {#if redesigned}<SectionControls
                   grid={strip.grid}
                   blocks={page.blocks.slice(strip.start, strip.start + strip.size)}
@@ -1840,94 +1870,97 @@
                   save={styleSection}
                   image={() => media(targets.section)}
                 />
-                <hr />{/if}
+                <hr class={hrClass2} />{/if}
               {#if redesigned || grid.free}<strong>{grid.free ? 'Add a row below' : 'Columns'}</strong>{/if}
-              {#if !grid.free}<small>
+              {#if !grid.free}<small class="block text-xs text-muted">
                   Click to add below or drag into a cell. Drag a divider to resize both columns.
                 </small>{/if}
-              <div class="tiles">
+              <div class="tiles my-3 grid grid-cols-2 gap-1.5">
                 {#each [[12], [6, 6], [4, 8], [8, 4], [4, 4, 4], [3, 3, 3, 3]] as widths (widths.join())}
-                  <button
+                  <button class="cursor-grab px-0.75 py-2.25 text-sm"
                     draggable="true"
                     ondragstart={(e) => beginDrag(e, widths)}
                     onclick={() => layout(widths)}
                   >
-                    <span class="diagram">
-                      {#each widths as width, i (i)}<i style:flex={width}></i>{/each}
+                    <span class="m-1 flex gap-0.75">
+                      {#each widths as width, i (i)}<i class="h-5.5 rounded-[3px] bg-accent opacity-50" style:flex={width}></i>{/each}
                     </span>{widths.join(' / ')}
                   </button>{/each}
-                <button onclick={() => layout()}>
-                  <span class="diagram scattered"><i></i><i></i></span>Freeform
+                <button class="px-0.75 py-2.25 text-sm" onclick={() => layout()}>
+                  <span class="m-1 flex gap-0.75">
+                    <i class="h-3 flex-2 rounded-[3px] bg-accent opacity-50"></i>
+                    <i class="h-5.5 flex-3 rounded-[3px] bg-accent opacity-50"></i>
+                  </span>Freeform
                 </button>
               </div>
               {#if !grid.free}
-                {#if device !== 'Desktop'}
-                  <strong>{device} layout</strong>
-                  <small>
-                    Choose custom columns to enable resize handles. Adding and moving widgets affects all
-                    devices.
-                  </small>
-                  <button onclick={() => adjust(cell.r, grid.spans.slice())}>Use desktop proportions</button>
-                  <button
-                    onclick={() =>
-                      adjust(
-                        cell.r,
-                        grid.spans.map(() => 12)
-                      )}
-                  >
-                    Stack vertically
-                  </button>
-                  <button
-                    onclick={() => {
-                      const d = device;
-                      if (d !== 'Desktop') {
-                        change((s) => {
-                          delete rows(s.pages[index].grids)[cell.r].grid[d];
-                        });
-                        custom = deviceWidths(grid);
-                      }
-                    }}
-                  >
-                    Reset {device} columns
-                  </button>
-                {/if}
-                <small>
-                  {device === 'Desktop'
-                    ? 'Changing the number of columns resets tablet and phone proportions.'
-                    : 'Resize the current grid to change only this device.'}
+              {#if device !== 'Desktop'}
+                <strong>{device} layout</strong>
+                <small class="block text-xs text-muted">
+                  Choose custom columns to enable resize handles. Adding and moving widgets affects all
+                  devices.
                 </small>
-                <label>Column widths<input bind:value={custom} /></label><small>
-                  Use up to six whole numbers totaling 12.
-                </small>
-                <button disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
-                <button disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
-                <button
-                  disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
-                  onclick={() => layout(spans, true)}
+                <button class={buttonClass4} onclick={() => adjust(cell.r, grid.spans.slice())}>Use desktop proportions</button>
+                <button class={buttonClass4}
+                  onclick={() =>
+                    adjust(
+                      cell.r,
+                      grid.spans.map(() => 12)
+                    )}
                 >
-                  Resize current grid
+                  Stack vertically
                 </button>
-                <label>
-                  Spacing (all devices) · {grid.gap}px<input
-                    type="range"
-                    min="0"
-                    max="64"
-                    value={grid.gap}
-                    onchange={(e) =>
-                      change(
-                        (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
-                      )}
-                  />
-                </label>
+                <button class={buttonClass4}
+                  onclick={() => {
+                    const d = device;
+                    if (d !== 'Desktop') {
+                      change((s) => {
+                        delete rows(s.pages[index].grids)[cell.r].grid[d];
+                      });
+                      custom = deviceWidths(grid);
+                    }
+                  }}
+                >
+                  Reset {device} columns
+                </button>
               {/if}
-              <button disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
-              <button
+              <small class="block text-xs text-muted">
+                {device === 'Desktop'
+                  ? 'Changing the number of columns resets tablet and phone proportions.'
+                  : 'Resize the current grid to change only this device.'}
+              </small>
+              <label class="my-3 block">Column widths<input class={fieldClass2} bind:value={custom} /></label><small class="block text-xs text-muted">
+                Use up to six whole numbers totaling 12.
+              </small>
+              <button class={buttonClass4} disabled={!valid(spans)} onclick={() => layout(spans)}>Add grid</button>
+              <button class={buttonClass4} disabled={!valid(spans)} onclick={() => inside(spans)}>Nest in cell</button>
+              <button class={buttonClass4}
+                disabled={!valid(spans) || (!!grid.children && spans.length < grid.spans.length)}
+                onclick={() => layout(spans, true)}
+              >
+                Resize current grid
+              </button>
+              <label class="my-3 block">
+                Spacing (all devices) · {grid.gap}px<input class="w-full"
+                  type="range"
+                  min="0"
+                  max="64"
+                  value={grid.gap}
+                  onchange={(e) =>
+                    change(
+                      (s) => (rows(s.pages[index].grids)[cell.r].grid.gap = Number(e.currentTarget.value))
+                    )}
+                />
+              </label>
+              {/if}
+              <button class={buttonClass4} disabled={!entry.index} onclick={() => reorder(entry.index - 1)}>Move grid up</button>
+              <button class={buttonClass4}
                 disabled={entry.index === entry.siblings.length - 1}
                 onclick={() => reorder(entry.index + 1)}
               >
                 Move grid down
               </button>
-              <button
+              <button class={buttonClass4}
                 onclick={() => {
                   change((s) => rows(s.pages[index].grids)[cell.r].siblings.splice(entry.index, 1));
                   pick(cells(page.grids)[0][0]);
@@ -1937,26 +1970,26 @@
                 Remove empty grid
               </button>
             {:else}
-              <label>
-                Widget library<input type="search" placeholder="Search widgets" bind:value={search} />
+              <label class="my-3 block">
+                Widget library<input class={fieldClass2} type="search" placeholder="Search widgets" bind:value={search} />
               </label>
-              <small>Drag to a cell or click to insert here.</small>
+              <small class="block text-xs text-muted">Drag to a cell or click to insert here.</small>
               <Library {search} {page} {insert} {beginDrag} {starter} />
               <strong>Saved widgets</strong>
-              <small>
+              <small class="block text-xs text-muted">
                 Reusable copies for this site. Page links are set separately. Published definitions are
                 public.
               </small>
               {#each site.widgets ?? [] as w, i (i)}{#if matches(w.name)}
-                  <div class="layer">
-                    <button
+                  <div class="layer my-1.5 flex items-center gap-2 rounded-sm border border-line p-0.75">
+                    <button class={buttonClass10}
                       draggable="true"
                       ondragstart={(e) => beginDrag(e, w.block)}
                       onclick={() => insert(w.block)}
                     >
                       {w.name}
                     </button>
-                    <button
+                    <button class={buttonClass10}
                       aria-label={'Rename ' + w.name}
                       onclick={() => {
                         const name = window.prompt('Widget name', w.name);
@@ -1965,7 +1998,7 @@
                     >
                       <Icon name="edit" size={16} />
                     </button>
-                    <button
+                    <button class={buttonClass10}
                       aria-label={'Remove ' + w.name}
                       onclick={() => {
                         if (window.confirm('Remove this template? Existing copies will stay.'))
@@ -1975,28 +2008,28 @@
                       <Icon name="close" size={16} />
                     </button>
                   </div>
-                {/if}{:else}<small>Open widget settings to save your first template.</small>{/each}
-              {#if !kinds.some(matches) && !site.widgets?.some((w) => matches(w.name))}<small>
+                {/if}{:else}<small class="block text-xs text-muted">Open widget settings to save your first template.</small>{/each}
+              {#if !kinds.some(matches) && !site.widgets?.some((w) => matches(w.name))}<small class="block text-xs text-muted">
                   No matching widgets
                 </small>{/if}
             {/if}
-            <hr />
+            <hr class={hrClass2} />
             <strong>Page actions</strong>
-            {#each page.links as l, i (i)}<button onclick={() => connect(index, i)}>
+            {#each page.links as l, i (i)}<button class={buttonClass4} onclick={() => connect(index, i)}>
                 {l.label} → {site.pages.find((p) => p.id === l.to)?.name}
               </button>{/each}
-            <button onclick={() => connect(index)}><Icon name="add" size={16} />Link</button>
-            <small>
+            <button class={buttonClass4} onclick={() => connect(index)}><Icon name="add" size={16} />Link</button>
+            <small class="block text-xs text-muted">
               The first action appears on the first section. A newsletter section can show the second action.
             </small>
           </aside>
         {/if}
       </div>
     {:else}
-      <div class="visit" bind:this={visitor}>
-        <div class="visitbar">
-          <div class="tools">
-            <button
+      <div class="visit m-auto h-full max-w-300 overflow-auto px-6 pb-20 max-[920px]:px-2 max-[920px]:pt-0 max-[920px]:pb-20" bind:this={visitor}>
+        <div class="sticky top-0 z-10 mb-4 max-[920px]:static">
+          <div class="tools static top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-page py-3.5">
+            <button class={buttonClass11}
               disabled={!history.length}
               onclick={() => {
                 index = history.at(-1)!;
@@ -2006,8 +2039,8 @@
             >
               <Icon name="chevron-left" size={16} />Back
             </button>
-            <small>{[...history, index].map((i) => site.pages[i].name).join(' → ')}</small>
-            <button
+            <small class="block text-xs text-muted">{[...history, index].map((i) => site.pages[i].name).join(' → ')}</small>
+            <button class={buttonClass11}
               onclick={() => {
                 index = 0;
                 history = [];
@@ -2028,7 +2061,7 @@
           />
         </div>
         {#key page.id + replays + JSON.stringify(audience)}<div
-            class="screen"
+            class="mx-auto max-w-full [&.phone]:w-97.5 [&.tablet]:w-180"
             class:phone={audience.screen === 'Phone'}
             class:tablet={audience.screen === 'Tablet'}
           >
@@ -2216,15 +2249,15 @@
               Identical to your current site
             </li>{/each}
         </ul>
-        <div class="compare">
-          <div>
+        <div class="compare my-3 flex gap-2.5 max-[920px]:block">
+          <div class="min-w-0 flex-1">
             <b>Current canvas</b>{#if before >= 0}<Page
                 theme={site.theme}
                 page={site.pages[before]}
                 index={before}
               />{:else}<p>Page not present</p>{/if}
           </div>
-          <div>
+          <div class="min-w-0 flex-1">
             <b>Selected revision</b><Page
               theme={snapshot.theme}
               page={snapshot.pages[preview]}
@@ -2251,985 +2284,3 @@
     {/if}
   </Dialog>
 {/if}
-
-<style>
-  .tabs,
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    margin: 12px 0;
-  }
-  .tiles button,
-  .tabs button {
-    padding: 9px 3px;
-    font-size: 13px;
-  }
-  .tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .tabs button {
-    font-size: 12px;
-  }
-  .tiles button[draggable] {
-    cursor: grab;
-  }
-  .diagram {
-    display: flex;
-    gap: 3px;
-    margin: 4px;
-  }
-  .diagram i {
-    height: 22px;
-    border-radius: 3px;
-    background: var(--accent);
-    opacity: 0.5;
-  }
-  .scattered i:first-child {
-    flex: 2;
-    height: 12px;
-  }
-  .scattered i:last-child {
-    flex: 3;
-  }
-  .tabs button[aria-pressed='true'],
-  .tools button[aria-pressed='true'] {
-    background: var(--accent);
-    color: var(--accent-on);
-  }
-  .floating.dragging {
-    pointer-events: none;
-    visibility: hidden !important;
-  }
-  .floating {
-    zoom: var(--inverse, 1);
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    overflow: visible;
-    background: none;
-    color: var(--text);
-    font: var(--text-control) / 1.4 var(--font-sans);
-    text-align: left;
-    max-width: calc(100vw - 32px);
-    /* The website sets its own accent. Tools keep the one of the editor. */
-    --accent: var(--editor-accent);
-    --brand: var(--editor-accent);
-  }
-  .quick {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px;
-    width: max-content;
-    max-width: 100%;
-    box-sizing: border-box;
-    padding: 4px;
-    border: 1px solid var(--border-soft);
-    border-radius: 24px;
-    background: var(--surface);
-    box-shadow: var(--shadow-raised);
-  }
-  .quick button {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-width: 40px;
-    min-height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: none;
-    color: var(--text);
-    font: 500 var(--text-control) / 1 var(--font-sans);
-    white-space: nowrap;
-  }
-  .quick .word {
-    padding: 0 13px;
-  }
-  .quick button:hover:not(:disabled) {
-    background: var(--surface-2);
-  }
-  .quick .on,
-  .quick button[aria-expanded='true'] {
-    background: var(--selected);
-    color: var(--link);
-  }
-  .quick button:disabled {
-    color: var(--meta);
-    opacity: 0.5;
-  }
-  /* A dot tells that the element has an animation. */
-  .quick .used::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--editor-accent);
-  }
-  .rule {
-    width: 1px;
-    height: 22px;
-    margin: 0 4px;
-    background: var(--border);
-  }
-  .quick [data-tip]:is(:hover, :focus-visible)::after {
-    content: attr(data-tip);
-    position: absolute;
-    z-index: 1;
-    bottom: calc(100% + 10px);
-    left: 50%;
-    translate: -50%;
-    padding: 6px 10px;
-    border-radius: var(--radius-1);
-    background: var(--ink-chip);
-    color: var(--ink-text);
-    font: 500 var(--text-xs) / 1.3 var(--font-sans);
-    pointer-events: none;
-  }
-  .sheet {
-    position: fixed;
-    display: flex;
-    flex-direction: column;
-    width: min(340px, calc(100vw - 32px));
-    box-sizing: border-box;
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    box-shadow: var(--shadow-raised);
-    overflow: hidden;
-  }
-  .top,
-  .foot {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 8px 8px 20px;
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .top strong {
-    font-size: var(--text-body);
-    font-weight: var(--weight-strong);
-    letter-spacing: -0.02em;
-  }
-  .top button {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    min-height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-2);
-  }
-  .top button:hover {
-    background: var(--surface-2);
-  }
-  .foot {
-    justify-content: flex-end;
-    padding: 10px 16px;
-    border: 0;
-    border-top: 1px solid var(--border-soft);
-  }
-  .foot button {
-    min-height: 40px;
-    padding: 0 22px;
-    border-radius: var(--radius-pill);
-  }
-  .options,
-  .types,
-  .moves {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-    padding: 16px 20px;
-  }
-  .floating :global(:is(.options, .moves) :is(input:not([type='checkbox'], [type='color']), select, textarea)) {
-    display: block;
-    width: 100%;
-    min-height: 44px;
-    box-sizing: border-box;
-    margin-top: 6px;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    background: var(--surface);
-    color: var(--text);
-    font: var(--text-field) / 1.35 var(--font-sans);
-  }
-  .floating :global(:is(.options, .moves) :is(input:not([type='checkbox'], [type='color']), select, textarea):focus-visible) {
-    border-color: var(--editor-accent);
-    outline: 3px solid color-mix(in srgb, var(--editor-accent) 25%, transparent);
-    outline-offset: 0;
-  }
-  .options :global(:is(details, fieldset)) {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-top: 1px solid var(--border-soft);
-  }
-  .options :global(summary) {
-    padding: 13px 0;
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-  .options :global(details[open]) {
-    padding-bottom: 14px;
-  }
-  .options :global(small) {
-    display: block;
-    margin: 8px 0;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    line-height: 1.45;
-  }
-  .options label {
-    display: block;
-    margin: 0 0 16px;
-    font-weight: 500;
-  }
-  .options :is(input, textarea, select),
-  aside :is(input, select) {
-    width: 100%;
-  }
-  .tools {
-    flex-wrap: wrap;
-  }
-
-  .studio {
-    --control-min: 40px;
-    --button-radius: 10px;
-    font-size: var(--text-control);
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg);
-  }
-  header,
-  .bar,
-  .tools,
-  .actions,
-  .layer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  header {
-    padding: 13px 21px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-  }
-  .views {
-    display: flex;
-    gap: 2px;
-    padding: 8px 21px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .views button {
-    border-color: transparent;
-    background: transparent;
-    border-radius: var(--radius-pill);
-  }
-  .views button[aria-pressed='true'] {
-    background: var(--selected);
-    color: var(--link);
-  }
-  .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .brand {
-    background: var(--accent);
-    color: var(--accent-on);
-        padding: 6px 12px;
-  }
-  .actions {
-    margin-left: auto;
-  }
-  .stage,
-  .canvas {
-    background-image: radial-gradient(
-      color-mix(in srgb, var(--text-muted) 23%, transparent) 1px,
-      transparent 1px
-    );
-    background-size: 17px 17px;
-  }
-  .stage {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .bar {
-    position: absolute;
-    left: 20px;
-    right: 20px;
-    top: 14px;
-    pointer-events: none;
-  }
-  .bar > * {
-    pointer-events: auto;
-  }
-  .bar select {
-    width: auto;
-    max-width: 170px;
-    min-width: 0;
-  }
-  .bar button {
-    white-space: nowrap;
-  }
-  .work {
-    display: grid;
-    grid-template-columns: 228px minmax(0, 1fr) 278px;
-    height: 100%;
-  }
-  aside {
-    background: var(--surface);
-    padding: 18px;
-    overflow: auto;
-    border: 1px solid var(--border);
-  }
-  aside label {
-    display: block;
-    margin-block: 12px;
-  }
-  aside > button {
-    font-size: 13px;
-    width: 100%;
-    margin: 5px 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .layer {
-    margin: 6px 0;
-    padding: 3px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-  }
-  .layer button {
-    padding: 4px;
-    font-size: 13px;
-    border: 0;
-    background: transparent;
-  }
-  .layer button:first-child {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    margin-right: auto;
-    cursor: grab;
-  }
-  .chosen {
-    border-color: var(--accent);
-    background: var(--surface-2);
-  }
-  hr {
-    border: 0;
-    border-top: 1px solid var(--border);
-    margin: 18px 0;
-  }
-  input[type='color'] {
-    width: 100%;
-    height: 38px;
-    padding: 4px;
-  }
-  .canvas,
-  .visit {
-    padding: 0 24px 80px;
-    overflow: auto;
-    height: 100%;
-  }
-  .visit {
-    max-width: 1200px;
-    margin: auto;
-  }
-  .screen {
-    max-width: 100%;
-    margin: 0 auto;
-  }
-  .screen.phone {
-    width: 390px;
-  }
-  .screen.tablet {
-    width: 720px;
-  }
-  .visitbar {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    margin-bottom: 16px;
-  }
-  .visitbar .tools {
-    position: static;
-  }
-  .tools {
-    justify-content: space-between;
-    padding: 14px 0;
-    position: sticky;
-    top: 0;
-    background: var(--bg);
-    z-index: 10;
-  }
-  small {
-    display: block;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .error,
-  .notice {
-    padding: 6px 16px;
-    background: var(--surface-2);
-  }
-  .error {
-    color: var(--danger-fg);
-  }
-  .refresh {
-    padding: 14px;
-    margin: 12px 0;
-    border-radius: 12px;
-    background: var(--selected);
-  }
-  .refresh p {
-    margin: 4px 0 10px;
-    font-size: 13px;
-  }
-  .compare {
-    display: flex;
-    gap: 10px;
-    margin: 12px 0;
-  }
-  .compare > div {
-    flex: 1;
-    min-width: 0;
-  }
-  .mobile {
-    display: none;
-  }
-
-  .work.collapsed {
-    grid-template-columns: minmax(0, 1fr) 278px;
-  }
-  .work.expanded {
-    grid-template-columns: 228px minmax(0, 1fr);
-  }
-  .work.expanded.collapsed {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .work aside {
-    padding: 14px;
-  }
-  .sideheading,
-  .guide {
-    display: flex;
-    gap: 5px;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .guide {
-    flex-direction: column;
-    align-items: stretch;
-    margin-bottom: 12px;
-  }
-  .guide button,
-  .pagepick,
-  .cellpick,
-  .branch summary {
-    text-align: left;
-    font-size: 13px;
-  }
-  .branch {
-    margin: 10px 0 0 4px;
-    border-left: 1px solid var(--border);
-    padding-left: 6px;
-  }
-  .branch summary {
-    cursor: pointer;
-    padding: 6px;
-    color: var(--text-muted);
-  }
-  .pagepick {
-    border-color: transparent;
-  }
-  .pagepick[aria-pressed='true'] {
-    background: var(--surface-2);
-    color: var(--link);
-  }
-  .layer button:first-child {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: left;
-  }
-  .cellpick {
-    padding: 4px 6px;
-    border: none;
-    color: var(--text-muted);
-  }
-  .work .tools {
-    justify-content: center;
-    gap: 4px;
-  }
-  .tools button,
-  .tools label,
-  .tools label select {
-    padding: 6px;
-    font-size: 12px;
-  }
-  .tools label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0;
-    padding: 0;
-  }
-  .ask {
-    position: sticky;
-    bottom: 12px;
-    display: block;
-    margin: 20px 0 0 auto;
-    background: var(--accent);
-    color: var(--accent-on);
-    z-index: 8;
-    border-radius: 24px;
-    padding: 12px 22px;
-  }
-  .designer {
-    position: absolute;
-    bottom: 24px;
-    right: 294px;
-    z-index: 15;
-    width: min(365px, 94vw);
-    max-height: 80%;
-    overflow: auto;
-    padding: 16px;
-    background: var(--surface);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-raised);
-  }
-  .expanded .designer {
-    right: 14px;
-  }
-  .designer > button {
-    position: absolute;
-    right: 10px;
-    top: 10px;
-    padding: 3px 9px;
-  }
-  .designer :global(.agent) {
-    height: auto;
-  }
-  .quick {
-    flex-wrap: wrap;
-  }
-  .canvas .ask {
-    border: none;
-    box-shadow: var(--shadow);
-  }
-  .canvas .ask:hover {
-    background: var(--accent);
-    filter: brightness(1.08);
-  }
-  .designer button {
-    font-size: 13px;
-  }
-  .tools label select {
-    max-width: 158px;
-  }
-  .work .guide button:hover,
-  .work .pagepick:hover {
-    background: var(--surface-2);
-  }
-  .work .inspector .shared :is(input, select, textarea) {
-    max-width: 100%;
-  }
-  .shared {
-    font-size: 13px;
-    margin: 12px 0;
-    overflow-wrap: anywhere;
-  }
-  .shared summary {
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .shared button {
-    font-size: 12px;
-    white-space: normal;
-    padding: 6px;
-  }
-  .shared textarea {
-    width: 100%;
-  }
-  .inspector input[type='color'] {
-    height: 40px;
-  }
-  @media (max-width: 920px) {
-    .designer {
-      right: 3vw;
-    }
-    .work aside.open {
-      z-index: 16;
-      display: block;
-    }
-
-    .wide,
-    .name {
-      display: none;
-    }
-    .work {
-      display: block;
-    }
-    .mobile {
-      display: inline-block;
-    }
-    aside {
-      display: none;
-    }
-    aside.open {
-      display: flex;
-      flex-direction: column;
-      position: absolute;
-      inset: 12% 0 0;
-      z-index: 4;
-      box-shadow: var(--shadow-raised);
-    }
-    .bar {
-      inset: 12px 6px auto;
-      gap: 4px;
-    }
-    .bar button,
-    header button,
-    .tools button {
-      padding: 7px 6px;
-      font-size: 12px;
-    }
-    header {
-      padding: 9px 6px;
-      gap: 5px;
-    }
-    .actions {
-      gap: 4px;
-    }
-    .canvas,
-    .visit {
-      padding: 0 8px 80px;
-    }
-    .visitbar {
-      position: static;
-    }
-    .compare {
-      display: block;
-    }
-  }
-
-  .viewport {
-    min-width: 0;
-  }
-  .zoom {
-    margin: auto;
-  }
-  .dock {
-    position: sticky;
-    left: 0;
-    bottom: 12px;
-    z-index: 8;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 5px;
-    margin-top: 20px;
-    pointer-events: none;
-  }
-  .dock.obscured {
-    visibility: hidden;
-  }
-  .dock .ask {
-    position: static;
-    margin: 0;
-    pointer-events: auto;
-  }
-  .zoomtools {
-    display: flex;
-    gap: 2px;
-    padding: 4px;
-    border-radius: 14px;
-    background: var(--surface);
-    box-shadow: var(--shadow);
-    border: 1px solid var(--border);
-    pointer-events: auto;
-  }
-  .zoomtools button {
-    font-size: 13px;
-    border: none;
-    padding: 7px;
-  }
-  .zoomtools button[aria-pressed='true'] {
-    background: var(--surface-2);
-    color: var(--link);
-  }
-  .autosave {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .wideview .work {
-    display: block;
-  }
-  .wideview .work aside {
-    display: none;
-  }
-  .wideview .work aside.open {
-    display: block;
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(320px, 95vw);
-    z-index: 18;
-  }
-  .wideview .work .inspector.open {
-    left: auto;
-    right: 0;
-  }
-  .wideview .mobile {
-    display: inline-block;
-  }
-  header,
-  .actions {
-    flex-wrap: wrap;
-  }
-  @media (max-width: 920px) {
-    .actions {
-      gap: 3px;
-    }
-    .autosave {
-      font-size: 11px;
-    }
-    .dock .ask {
-      font-size: 12px;
-      padding: 8px;
-    }
-    .zoomtools button {
-      padding: 5px;
-    }
-  }
-  .switcher {
-    width: auto;
-    max-width: 145px;
-  }
-  .rail {
-    display: none;
-  }
-  @media (min-width: 921px) {
-    .work {
-      position: relative;
-      padding-left: 46px;
-      box-sizing: border-box;
-    }
-    .work .rail {
-      display: flex;
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 46px;
-      align-items: center;
-      flex-direction: column;
-      background: var(--surface);
-      gap: 8px;
-      padding-top: 12px;
-    }
-    .rail button {
-      font-size: 19px;
-      padding: 4px;
-      width: 36px;
-      height: 36px;
-      border: 0;
-    }
-    .rail button[aria-pressed='true'] {
-      background: var(--accent);
-      color: white;
-    }
-    .wideview .rail {
-      display: none;
-    }
-    .wideview .work {
-      padding: 0;
-    }
-  }
-
-  header {
-    gap: 12px;
-    padding: 12px 18px;
-    border-color: var(--border-soft);
-  }
-  header .brand {
-    color: var(--text);
-    background: transparent;
-    font-size: 26px;
-    border: none;
-    line-height: 1;
-  }
-  .actions button {
-    font-size: 13px;
-    padding: 9px 11px;
-  }
-  .stage .bar {
-    position: absolute;
-    inset: 0 0 auto;
-    padding: 8px 16px;
-    height: 56px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border-soft);
-    pointer-events: auto;
-    overflow-x: auto;
-  }
-  .bar select {
-    margin-left: auto;
-  }
-  .bar button[aria-pressed='true'] {
-    background: var(--accent);
-    border-color: transparent;
-    color: white;
-  }
-  .pageinfo {
-    position: absolute;
-    inset: 56px 0 0 auto;
-    width: 282px;
-    border: 0;
-    border-left: 1px solid var(--border-soft);
-    font-size: 14px;
-    overflow-wrap: anywhere;
-    padding: 21px;
-  }
-  .pageinfo small,
-  .pageinfo p {
-    color: var(--text-muted);
-    font-size: 13px;
-  }
-  .pageinfo h2 {
-    margin: 2px 0 20px;
-    font-size: 21px;
-  }
-  .pageinfo hr {
-    border: 0;
-    border-top: 1px solid var(--border-soft);
-    margin: 18px 0;
-  }
-  .pageinfo input:not([type='checkbox']) {
-    margin-top: 7px;
-    background: var(--surface-2);
-    border-color: var(--border-soft);
-  }
-  .pageinfo .destination input {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    accent-color: var(--accent);
-  }
-  .pageinfo .destination {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-  }
-  .redo {
-    display: block;
-    transform: scaleX(-1);
-  }
-  .pageinfo .route {
-    justify-content: flex-start;
-    width: 100%;
-    border: 0;
-    text-align: left;
-  }
-  .board-ai {
-    position: absolute;
-    inset: 56px 282px 0 0;
-    pointer-events: none;
-  }
-  .board-ai :global(.agent) {
-    pointer-events: auto;
-    bottom: 76px;
-  }
-  @media (max-width: 950px) {
-    .pageinfo {
-      display: none;
-    }
-    .board-ai {
-      right: 0;
-    }
-    .bar select {
-      min-width: 80px;
-    }
-  }
-  @media (max-width: 600px) {
-    .actions {
-      max-width: 100%;
-      overflow-x: auto;
-      flex-wrap: nowrap;
-      padding-bottom: 5px;
-    }
-    .actions > * {
-      flex-shrink: 0;
-    }
-    .bar {
-      gap: 4px;
-    }
-  }
-  .studio header {
-    background: var(--surface);
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .studio .actions button {
-    border-radius: var(--radius-pill);
-  }
-  .work .pages,
-  .work .inspector {
-    background: var(--surface);
-    padding: 16px;
-    border-color: var(--border-soft);
-  }
-  .pages .browse {
-    width: 100%;
-    margin-block: 16px;
-    padding: 10px;
-  }
-  .work .pagepick[aria-pressed='true'] {
-    color: var(--link);
-    background: var(--selected);
-  }
-  .work .inspector .tabs {
-    padding: 5px;
-    gap: 4px;
-    background: var(--surface-2);
-    border-radius: 14px;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .work .tabs button {
-    background: transparent;
-    color: var(--text);
-    border: 0;
-    font-size: 13px;
-    padding: 8px;
-  }
-  .work .tabs button[aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--link);
-    box-shadow: var(--shadow);
-  }
-  .work .tools button {
-    border-radius: 10px;
-  }
-  .work .inspector :is(input:not([type='checkbox'], [type='range'], [type='color']), textarea, select) {
-    background: var(--surface-2);
-    border-color: var(--border-soft);
-    border-radius: 9px;
-  }
-</style>

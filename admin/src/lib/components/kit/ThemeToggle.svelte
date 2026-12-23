@@ -7,10 +7,10 @@
   const uid = $props.id();
 </script>
 
-<span class="theme-toggle" title={labels[theme.choice] + ' theme'}>
+<span class="relative inline-grid size-11 flex-none place-items-center rounded-full focus-within:outline-2 focus-within:outline-link hover:bg-line-soft" title={labels[theme.choice] + ' theme'}>
   <Icon name={theme.choice === 'light' ? 'sun' : 'moon'} />
-  <label for="{uid}-theme" class="visually-hidden">Colour theme</label>
-  <select
+  <label for="{uid}-theme" class="sr-only">Colour theme</label>
+  <select class="absolute inset-0 size-full cursor-pointer px-2 py-1 text-sm opacity-0"
     id="{uid}-theme"
     value={theme.choice}
     data-testid="theme-toggle"
@@ -21,33 +21,3 @@
     {/each}
   </select>
 </span>
-
-<style>
-  select {
-    font-size: var(--text-sm);
-    padding: var(--space-1) var(--space-2);
-  }
-  .theme-toggle {
-    display: inline-grid;
-    place-items: center;
-    position: relative;
-    width: var(--hit-min);
-    height: var(--hit-min);
-    flex: none;
-    border-radius: 50%;
-  }
-  .theme-toggle:hover {
-    background: var(--border-soft);
-  }
-  .theme-toggle:focus-within {
-    outline: 2px solid var(--focus);
-  }
-  .theme-toggle select {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    width: 100%;
-    height: 100%;
-    cursor: pointer;
-  }
-</style>

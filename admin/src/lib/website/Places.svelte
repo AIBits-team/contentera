@@ -97,12 +97,12 @@
 
 {#if !form}
   <Dialog open title={'Where should ' + name + ' go?'} onclose={close}>
-    <div class="options">
+    <div class="options flex flex-col gap-2.5">
       {#each options as o (o.id)}
-        <label>
-          <input type="radio" name="place" value={o.id} bind:group={picked} />
-          <span><b>{o.title}</b><small>{o.text}</small></span>
-          {#if o.id === place}<span class="tag">In use</span>{/if}
+        <label class="flex cursor-pointer items-start gap-3.5 rounded-md border border-line-soft px-4 py-3.5 text-fg has-[input:checked]:border-accent">
+          <input class="size-5 flex-none" type="radio" name="place" value={o.id} bind:group={picked} />
+          <span class="first-of-type:min-w-0 first-of-type:flex-1"><b>{o.title}</b><small class="block text-sm font-normal text-muted">{o.text}</small></span>
+          {#if o.id === place}<span class="tag first-of-type:min-w-0 first-of-type:flex-1">In use</span>{/if}
         </label>
       {/each}
     </div>
@@ -137,42 +137,42 @@
   />
 {:else}
   <Dialog open title="Connect Cloudflare" onclose={close}>
-    <form id="connect" onsubmit={submit}>
-      <p>
+    <form class="flex flex-col gap-4" id="connect" onsubmit={submit}>
+      <p class="m-0">
         Download a package that is ready for Cloudflare, then start it once. Download it again after you publish a new
         version.
       </p>
         <label>
-          Cloudflare service<select bind:value={kind}>
+          Cloudflare service<select class="mt-1.5 block w-full" bind:value={kind}>
             <option value="workers">Workers, for a new website</option>
             <option value="pages">Pages, for a project you already have</option>
           </select>
         </label>
         <label>
-          Project name<input required pattern="[a-z][a-z0-9\-]*[a-z0-9]" maxlength="56" bind:value={project} />
-          <small>Small letters, numbers and dashes.</small>
+          Project name<input class="mt-1.5 block w-full" required pattern="[a-z][a-z0-9\-]*[a-z0-9]" maxlength="56" bind:value={project} />
+          <small class="block text-sm font-normal text-muted">Small letters, numbers and dashes.</small>
         </label>
       {#if kind === 'workers'}
         <label>
-          Web address<input
+          Web address<input class="mt-1.5 block w-full"
             placeholder="www.example.com"
             pattern={'([A-Za-z0-9]([A-Za-z0-9\\-]*[A-Za-z0-9])?\\.)+[A-Za-z]{2,}'}
             bind:value={domain}
           />
-          <small>Without https:// in front.</small>
+          <small class="block text-sm font-normal text-muted">Without https:// in front.</small>
         </label>
       {/if}
-      <ol>
+      <ol class="m-0 pl-5">
         {#if kind === 'workers'}
-          <li>Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
-          <li>Run <code>wrangler deploy</code> in that folder.</li>
+          <li class="mx-0 my-1.5 wrap-anywhere">Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
+          <li class="mx-0 my-1.5 wrap-anywhere">Run <code>wrangler deploy</code> in that folder.</li>
         {:else}
-          <li>Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
-          <li>Run <code>wrangler pages deploy public --project-name {project || 'your-project'}</code>.</li>
-          <li>Add your web address to the project in Cloudflare.</li>
+          <li class="mx-0 my-1.5 wrap-anywhere">Unpack the package. Your computer needs Wrangler, Cloudflare’s command line tool.</li>
+          <li class="mx-0 my-1.5 wrap-anywhere">Run <code>wrangler pages deploy public --project-name {project || 'your-project'}</code>.</li>
+          <li class="mx-0 my-1.5 wrap-anywhere">Add your web address to the project in Cloudflare.</li>
         {/if}
       </ol>
-      <p class="note">
+      <p class="m-0 block text-sm font-normal text-muted">
         To publish there with one button, the person who runs this installation can add the address to its hosting
         settings.
       </p>
@@ -184,60 +184,3 @@
     {/snippet}
   </Dialog>
 {/if}
-
-<style>
-  .options,
-  form {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  form {
-    gap: 16px;
-  }
-  .options label {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    padding: 14px 16px;
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-2);
-    color: var(--text);
-    cursor: pointer;
-  }
-  .options label:has(input:checked) {
-    border-color: var(--accent);
-  }
-  .options label > span:first-of-type {
-    flex: 1;
-    min-width: 0;
-  }
-  input[type='radio'] {
-    width: 20px;
-    height: 20px;
-    flex: none;
-  }
-  form :is(input, select) {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-  }
-  small,
-  .note {
-    display: block;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-normal);
-  }
-  p {
-    margin: 0;
-  }
-  ol {
-    margin: 0;
-    padding-left: 20px;
-  }
-  li {
-    margin: 6px 0;
-    overflow-wrap: anywhere;
-  }
-</style>

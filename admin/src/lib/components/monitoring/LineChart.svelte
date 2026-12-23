@@ -57,9 +57,9 @@
   }
 </script>
 
-<div class="chart">
+<div class="pt-3.5 pr-1 pl-14.5">
   <div
-    class="plot"
+    class="relative touch-pan-y rounded-[4px]"
     style:height="{height}px"
     role="slider"
     tabindex="0"
@@ -74,57 +74,37 @@
     onkeydown={key}
   >
     {#each ticks as k (k.y)}
-      <div class="gridline" style:top="{k.y}%"><span>{k.text}</span></div>
+      <div class="absolute inset-x-0 border-t border-line-soft" style:top="{k.y}%"><span class="absolute -top-2.25 right-full mr-2.5 text-xs leading-4.5 whitespace-nowrap text-muted tabular-nums">{k.text}</span></div>
     {/each}
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <svg class="absolute inset-0 size-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       {#each drawn as l (l.label)}
         {#if l.wash && l.points.every((p) => p != null)}
           <path d="{l.line}L100 100L0 100Z" fill={l.color} fill-opacity="0.1" />
         {/if}
       {/each}
       {#each drawn as l (l.label)}
-        <path class:quiet={l.quiet} class:dashed={l.dashed} d={l.line || 'M0 0'} stroke={l.color} />
+        <path class="[&.dashed]:[stroke-dasharray:6_5] [&[stroke]]:fill-none [&[stroke]]:stroke-2 [&[stroke]]:[stroke-linecap:round] [&[stroke]]:[stroke-linejoin:round] [&[stroke]]:[vector-effect:non-scaling-stroke]" class:quiet={l.quiet} class:dashed={l.dashed} d={l.line || 'M0 0'} stroke={l.color} />
       {/each}
     </svg>
     {#each drawn as l (l.label)}
       {#each l.dots as d (d.x)}
-        <span class="dot" style:left="{d.x}%" style:top="{d.y}%" style:background={l.color}></span>
+        <span class="absolute -m-0.75 size-1.5 rounded-full" style:left="{d.x}%" style:top="{d.y}%" style:background={l.color}></span>
       {/each}
     {/each}
     {#if near}
-      <div class="limit" style:top="{100 - ((limit ?? 0) / max) * 100}%"><span>{limitText}</span></div>
+      <div class="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-t-muted" style:top="{100 - ((limit ?? 0) / max) * 100}%"><span class="absolute bottom-0.75 left-1 rounded-[4px] bg-panel px-1 text-xs text-muted">{limitText}</span></div>
     {/if}
     {#if at != null}
-      <div class="cross" style:left="{left}%"></div>
-      <div class="tip" class:flip={left > 50} style:left="{left}%" aria-hidden="true">
-        <div class="muted">{times[at]}</div>
+      <div class="pointer-events-none absolute inset-y-0 border-l border-muted" style:left="{left}%"></div>
+      <div class="pointer-events-none absolute top-2 z-2 ml-2.5 rounded-md border border-line-soft bg-panel px-3.5 py-2.5 text-sm whitespace-nowrap shadow-raised [&.flip]:-ml-2.5 [&.flip]:-translate-x-full" class:flip={left > 50} style:left="{left}%" aria-hidden="true">
+        <div class="text-muted">{times[at]}</div>
         {#each lines as l (l.label)}
-          <div class="row"><i style:background={l.color}></i><strong>{show(l.points[at], unit)}</strong><span class="muted">{l.label}</span></div>
+          <div class="flex items-center gap-2"><i class="h-0.5 w-3" style:background={l.color}></i><strong>{show(l.points[at], unit)}</strong><span class="text-muted">{l.label}</span></div>
         {/each}
       </div>
     {/if}
   </div>
-  <div class="times" aria-hidden="true">
-    {#each marks as i, n (n)}<span>{times[i] ?? ''}</span>{/each}
+  <div class="mt-2 flex justify-between text-xs text-muted tabular-nums" aria-hidden="true">
+    {#each marks as i, n (n)}<span class="max-[700px]:even:hidden">{times[i] ?? ''}</span>{/each}
   </div>
 </div>
-
-<style>
-  .chart { padding:14px 4px 0 58px; }
-  .plot { position:relative; border-radius:4px; touch-action:pan-y; }
-  .gridline { position:absolute; left:0; right:0; border-top:1px solid var(--border-soft); }
-  .gridline span { position:absolute; right:100%; top:-9px; margin-right:10px; font-size:.75rem; line-height:18px; color:var(--text-muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
-  svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-  svg path[stroke] { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
-  svg path.dashed { stroke-dasharray:6 5; }
-  .dot { position:absolute; width:6px; height:6px; margin:-3px; border-radius:50%; }
-  .limit { position:absolute; left:0; right:0; border-top:1.5px dashed var(--text-muted); pointer-events:none; }
-  .limit span { position:absolute; left:4px; bottom:3px; font-size:.75rem; color:var(--text-muted); background:var(--surface); padding:0 4px; border-radius:4px; }
-  .cross { position:absolute; top:0; bottom:0; border-left:1px solid var(--text-muted); pointer-events:none; }
-  .tip { position:absolute; top:8px; margin-left:10px; padding:10px 14px; background:var(--surface); border:1px solid var(--border-soft); border-radius:var(--radius-2); box-shadow:var(--shadow-raised); font-size:var(--text-sm); white-space:nowrap; pointer-events:none; z-index:2; }
-  .tip.flip { transform:translateX(-100%); margin-left:-10px; }
-  .row { display:flex; align-items:center; gap:8px; }
-  .row i { width:12px; height:2px; }
-  .times { display:flex; justify-content:space-between; margin-top:8px; font-size:.75rem; color:var(--text-muted); font-variant-numeric:tabular-nums; }
-  @media (max-width:700px) { .times span:nth-child(even) { display:none; } }
-</style>

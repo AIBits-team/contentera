@@ -14,40 +14,9 @@
   let { title, description, action, testid }: Props = $props();
 </script>
 
-<div class="empty" data-testid={testid}>
-  <span class="glyph"><Icon name="empty" /></span>
-  <p class="title">{title}</p>
-  {#if description}<p class="muted">{description}</p>{/if}
-  {#if action}<div class="action">{@render action()}</div>{/if}
+<div class="px-4 py-8 text-center text-md" data-testid={testid}>
+  <span class="mb-3 inline-grid size-10 place-items-center rounded-full bg-selected text-link"><Icon name="empty" /></span>
+  <p class="m-0 text-md font-semibold">{title}</p>
+  {#if description}<p class="mx-0 mt-1 mb-0 text-muted">{description}</p>{/if}
+  {#if action}<div class="mt-4">{@render action()}</div>{/if}
 </div>
-
-<style>
-  .empty {
-    text-align: center;
-    padding: var(--space-6) var(--space-4);
-    font-size: var(--text-md);
-  }
-  .glyph {
-    display: inline-grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    margin-bottom: var(--space-3);
-    border-radius: 50%;
-    background: var(--selected);
-    color: var(--link);
-  }
-  p {
-    margin: 0;
-  }
-  .title {
-    font-weight: var(--weight-strong);
-    font-size: var(--text-md);
-  }
-  .muted {
-    margin-top: var(--space-1);
-  }
-  .action {
-    margin-top: var(--space-4);
-  }
-</style>
