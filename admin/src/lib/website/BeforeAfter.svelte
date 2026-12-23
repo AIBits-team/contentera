@@ -10,11 +10,11 @@
     <div class="compare site:[--at:50%] site:relative site:grid site:mt-7 site:rounded-theme site:overflow-hidden site:has-[input:focus-visible]:outline-3 site:has-[input:focus-visible]:outline-brand site:has-[input:focus-visible]:outline-offset-3 site:noscript:grid-cols-2 site:noscript:gap-3" data-compare use:compare>
       <figure class="site:col-1 site:row-1 site:m-0 site:relative">
         {@render media(before.image, before.detail || before.label, 0)}
-        <figcaption class="site:absolute site:bottom-3 site:left-3 site:px-3 site:py-1 site:rounded-[99px] site:bg-[#000000b8] site:text-[#fff] site:text-[14px]">{before.label}</figcaption>
+        <figcaption class="site:absolute site:bottom-3 site:left-3 site:px-3 site:py-1 site:rounded-[99px] site:bg-[#000000b8] site:text-[#fff] site:font-fine site:text-note">{before.label}</figcaption>
       </figure>
       <figure class="site:col-1 site:row-1 site:m-0 site:relative site:[clip-path:inset(0_0_0_var(--at))] site:noscript:col-2 site:noscript:[clip-path:none]">
         {@render media(after.image, after.detail || after.label, 2)}
-        <figcaption class="site:absolute site:bottom-3 site:right-3 site:px-3 site:py-1 site:rounded-[99px] site:bg-[#000000b8] site:text-[#fff] site:text-[14px]">{after.label}</figcaption>
+        <figcaption class="site:absolute site:bottom-3 site:right-3 site:px-3 site:py-1 site:rounded-[99px] site:bg-[#000000b8] site:text-[#fff] site:font-fine site:text-note">{after.label}</figcaption>
       </figure>
       <span
         class="site:absolute site:inset-y-0 site:left-(--at) site:w-1 site:-translate-x-1/2 site:bg-[#fff] site:shadow-[0_0_6px_#0006] site:pointer-events-none site:noscript:hidden"

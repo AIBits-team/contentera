@@ -1,4 +1,4 @@
-import { fonts, fontStack } from './catalog';
+import { fontStack, type SiteFont } from './fontset';
 export type Face = {
   bold?: boolean;
   italic?: boolean;
@@ -19,7 +19,8 @@ export function parseType(data: unknown) {
     const face: Face = {};
     for (const k of ['bold', 'italic', 'underline'] as const) if (f[k] === true) face[k] = true;
     if (f.font !== undefined) {
-      if (!fonts.includes(f.font)) throw Error('Unsupported font.');
+      // parseSite checks that the website has this font.
+      if (typeof f.font !== 'string' || !f.font || f.font.length > 40) throw Error('Unsupported font.');
       face.font = f.font;
     }
     if (f.color !== undefined) {
@@ -40,13 +41,13 @@ export function parseType(data: unknown) {
   }
   return Object.keys(result).length ? result : undefined;
 }
-export function faceStyle(f?: Face) {
+export function faceStyle(f?: Face, own?: SiteFont[]) {
   return f
     ? [
         f.bold ? 'font-weight:800' : '',
         f.italic ? 'font-style:italic' : '',
         f.underline || f.href ? 'text-decoration:underline' : '',
-        f.font ? 'font-family:' + fontStack(f.font) : '',
+        f.font ? 'font-family:' + fontStack(f.font, false, own) : '',
         f.color ? 'color:' + f.color : ''
       ].join(';')
     : '';

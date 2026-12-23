@@ -1,4 +1,6 @@
+import { checkFonts, parseFonts, parseTextStyles, type SiteFont, type TextStyles } from './fontset';
 import { parsePlace } from './places';
+export { fonts, fontStack, webfonts } from './fontset';
 export const groups = {
   Navigation: ['Header', 'Logo', 'Menu', 'Breadcrumbs', 'Section menu', 'Footer', 'Social links'],
   Basics: [
@@ -90,28 +92,12 @@ export type Theme = typeof defaults & {
   body?: string;
   /** Content grows with wide windows. Not saved: it grows unless the owner chose a width. */
   grow?: boolean;
+  /** Fonts that the owner added to the built-in ones */
+  fonts?: SiteFont[];
+  text?: TextStyles;
 };
 export function grows(theme: Theme) {
   return theme.grow ?? theme.width === defaults.width;
-}
-// Open-licence fonts served from the site itself. All cover Latin and Vietnamese.
-export const webfonts: Record<string, 'sans-serif' | 'serif'> = {
-  Inter: 'sans-serif',
-  Manrope: 'sans-serif',
-  'Space Grotesk': 'sans-serif',
-  'Plus Jakarta Sans': 'sans-serif',
-  Montserrat: 'sans-serif',
-  Lexend: 'sans-serif',
-  Lora: 'serif',
-  'Playfair Display': 'serif',
-  Fraunces: 'serif',
-  'Source Serif 4': 'serif'
-};
-export const fonts = ['Georgia', 'system-ui', 'Arial', 'Verdana', 'monospace', ...Object.keys(webfonts)];
-export function fontStack(name: string, fallback = false) {
-  if (webfonts[name]) return "'" + name + " Variable', " + webfonts[name];
-  // A device without the font falls back to one of the same style in the new design.
-  return fallback && name !== 'monospace' ? name + ', ' + (name === 'Georgia' ? 'serif' : 'sans-serif') : name;
 }
 export const ranges = {
   scale: [80, 140],
@@ -310,12 +296,13 @@ export function theme(raw: unknown): Theme {
     if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error('Choose a valid theme color.');
     result[k] = color;
   }
-  if (!fonts.includes(String(data.font))) throw Error('Choose a supported font.');
-  result.font = string(data.font, 20);
-  if (data.body !== undefined) {
-    if (!fonts.includes(String(data.body))) throw Error('Choose a supported font.');
-    result.body = string(data.body, 20);
-  }
+  result.font = string(data.font, 40);
+  if (data.body !== undefined) result.body = string(data.body, 40);
+  const own = parseFonts(data.fonts);
+  if (own) result.fonts = own;
+  const text = parseTextStyles(data.text);
+  if (text) result.text = text;
+  checkFonts(result, []);
   if (data.look !== undefined) {
     if (data.look !== 2) throw Error('Unsupported website design.');
     result.look = 2;

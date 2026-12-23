@@ -28,6 +28,11 @@ export const themes: Record<string, Theme> = {
   Cobalt: { ...defaults, accent: '#1f3bd6', ink: '#10163a', font: 'Manrope', radius: 18 },
   Plum: { ...defaults, accent: '#7a2352', ink: '#2b1322', paper: '#fffafc', font: 'Fraunces', radius: 6 }
 };
+/** A palette changes colours, shapes and the main font. The owner's fonts and text styles stay. */
+export function repaint(from: Theme | undefined, palette: Theme): Theme {
+  const { look, fonts, text } = from ?? {};
+  return { ...palette, ...(look ? { look } : {}), ...(fonts ? { fonts } : {}), ...(text ? { text } : {}) };
+}
 export async function design(
   site: Site,
   prompt: string,
@@ -72,7 +77,7 @@ export async function design(
   if (palette !== undefined && (typeof palette !== 'string' || !Object.hasOwn(themes, palette)))
     throw Error('Unknown palette.');
   const theme = themes[palette];
-  if (target === 'Website' && theme) next.theme = { ...theme, look: site.theme?.look };
+  if (target === 'Website' && theme) next.theme = repaint(site.theme, theme);
   for (const p of next.pages) {
     if (target !== 'Website' && p !== page) continue;
     p.blocks.forEach((b, i) => {
