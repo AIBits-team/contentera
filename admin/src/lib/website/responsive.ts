@@ -1,5 +1,17 @@
 export const devices = ['Desktop', 'Tablet', 'Phone'] as const;
 export type Device = (typeof devices)[number];
+/** Screens to look at in Studio. Those with a width of their own show, and change, another device's settings. */
+export const previews: { name: string; device: Device; width?: number; sideways?: boolean; hint?: string }[] = [
+  { name: 'Wide', device: 'Desktop', width: 1920, hint: 'A large screen. It uses the Desktop settings.' },
+  ...devices.map((device) => ({ name: device, device })),
+  {
+    name: 'Sideways',
+    device: 'Tablet',
+    width: 844,
+    sideways: true,
+    hint: 'A phone on its side. It uses the Tablet settings.'
+  }
+];
 export type Appearance = {
   width?: number;
   padding?: number[];

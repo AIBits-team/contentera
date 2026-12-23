@@ -1,6 +1,6 @@
 <script lang="ts">
   import { themes } from './visual';
-  import { defaults, fonts, ranges, contrast, type Theme } from './catalog';
+  import { defaults, fonts, grows, ranges, contrast, type Theme } from './catalog';
   let { value, save }: { value?: Theme; save: (v?: Theme) => void } = $props();
   const t: Theme = $derived(value ?? defaults);
   const look = $derived(value?.look ? { look: value.look } : {});
@@ -48,6 +48,15 @@
       onchange={(e) => save({ ...t, body: e.currentTarget.value })}
     >
       {#each fonts as font (font)}<option>{font}</option>{/each}
+    </select>
+  </label>{/if}
+{#if value?.look}<label class="mx-0 my-4 block">
+    Page width<select class="mt-1.5 block w-full"
+      value={grows(t) ? 'grow' : 'fixed'}
+      onchange={(e) => save({ ...t, grow: e.currentTarget.value === 'grow' })}
+    >
+      <option value="grow">Grows with the screen</option>
+      <option value="fixed">Fixed at the content width</option>
     </select>
   </label>{/if}
 {#each keys as key (key)}
