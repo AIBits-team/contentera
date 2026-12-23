@@ -6,16 +6,49 @@
 use chrono::{DateTime, Utc};
 use contentera_query::QueryError;
 use serde_json::Value;
-use sqlx::{AssertSqlSafe, FromRow, PgConnection, types::Json};
+use sqlx::{AssertSqlSafe, FromRow, PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
-use crate::{PostgresConnector, Session};
+use crate::{
+    PostgresConnector, Session,
+    migrations::{Migrations, Step},
+};
 
 type Result<T> = std::result::Result<T, QueryError>;
 
-mod migrate;
+pub(crate) const MIGRATIONS: Migrations = Migrations {
+    what: "change set",
+    table: "ochna_changeset_migrations",
+    lock: 0x6f63_686e_6163_6867, // 'ochnachg'
+    steps: &[
+        Step {
+            name: "0001_change_sets",
+            sql: include_str!("../../migrations/0001_change_sets.sql"),
+        },
+        Step {
+            name: "0002_plugins",
+            sql: include_str!("../../migrations/0002_plugins.sql"),
+        },
+        Step {
+            name: "0003_review_events",
+            sql: include_str!("../../migrations/0003_review_events.sql"),
+        },
+        Step {
+            name: "0004_ext_ops",
+            sql: include_str!("../../migrations/0004_ext_ops.sql"),
+        },
+        Step {
+            name: "0005_jobs",
+            sql: include_str!("../../migrations/0005_jobs.sql"),
+        },
+    ],
+};
 
-pub use migrate::migrate;
+/// Create or upgrade the tables of change sets and plugins. Returns the
+/// names of the steps applied by this call.
+pub async fn migrate(pool: &PgPool) -> contentera_core::Result<Vec<&'static str>> {
+    MIGRATIONS.run(pool).await
+}
 
 /// A stored change set.
 #[derive(Debug, Clone, FromRow)]

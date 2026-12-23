@@ -1,24 +1,20 @@
 //! [`AuthService`]: the database-backed operations. This file holds the core
-//! struct plus role, permission and user management; sessions, tokens and
+//! struct plus user management; roles live in `roles.rs`; sessions, tokens and
 //! bootstrap live in `sessions.rs`.
 
 use std::sync::Arc;
 
-use serde_json::Value;
-use sqlx::{PgConnection, PgPool, Row};
+use contentera_connect::PostgresConnector;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
     cluster::{PolicyBroadcast, RevocationCache},
     config::AuthConfig,
     error::{AuthError, Result, is_fk_violation, unique_violation},
-    migrate,
-    models::{
-        ADMIN_ROLE_NAME, NewRole, NewUser, PUBLIC_ROLE_NAME, PermissionInput, ROLE_COLUMNS, Role,
-        RoleUpdate, USER_COLUMNS, User, UserStatus, UserUpdate,
-    },
+    models::{NewUser, USER_COLUMNS, User, UserStatus, UserUpdate},
     password::{PasswordService, normalize_email, validate_password},
-    policy::{PermissionRecord, PolicyEngine},
+    policy::PolicyEngine,
     throttle::{LoginLimiter, MemoryLoginThrottle},
     tokens::JwtCodec,
 };
@@ -26,7 +22,9 @@ use crate::{
 /// Handle to all auth operations. Cheap to clone; share one per process.
 #[derive(Clone)]
 pub struct AuthService {
+    /// The parts that do not go through Database Connect yet.
     pub(crate) pool: PgPool,
+    pub(crate) db: PostgresConnector,
     pub(crate) cfg: Arc<AuthConfig>,
     /// Shared: the service is cloned for every request and the keys are
     /// heap buffers.
@@ -52,7 +50,8 @@ impl std::fmt::Debug for AuthService {
 
 impl AuthService {
     /// Build the service. Validates the configuration (JWT secret length etc.)
-    /// but does not touch the database; call [`migrate`](crate::migrate) first,
+    /// but does not touch the database; call
+    /// [`migrate`](contentera_connect::accounts::migrate) first,
     /// or use [`AuthService::init`].
     pub fn new(pool: PgPool, cfg: AuthConfig) -> Result<Self> {
         cfg.validate()?;
@@ -68,6 +67,7 @@ impl AuthService {
             .ip_throttle()
             .map(|c| Arc::new(MemoryLoginThrottle::new(c)) as Arc<dyn LoginLimiter>);
         Ok(AuthService {
+            db: PostgresConnector::new(pool.clone()),
             pool,
             cfg: Arc::new(cfg),
             jwt: Arc::new(jwt),
@@ -82,9 +82,9 @@ impl AuthService {
 
     /// Run the migrations, build the service and load the policy.
     pub async fn init(pool: PgPool, cfg: AuthConfig) -> Result<Self> {
-        migrate(&pool).await?;
+        contentera_connect::accounts::migrate(&pool).await?;
         let svc = Self::new(pool, cfg)?;
-        svc.policy.reload(&svc.pool).await?;
+        svc.policy.reload(&svc.db).await?;
         Ok(svc)
     }
 
@@ -119,7 +119,7 @@ impl AuthService {
     /// The permissions changed through this node: reload now and tell the
     /// other nodes.
     pub(crate) async fn policy_changed(&self) -> Result<()> {
-        let reloaded = self.policy.reload(&self.pool).await;
+        let reloaded = self.policy.reload(&self.db).await;
         if let Some(b) = &self.policy_broadcast {
             b.changed().await;
         }
@@ -154,103 +154,8 @@ impl AuthService {
         &self.pool
     }
 
-    // ------------------------------------------------------------------ roles
-
-    pub async fn create_role(&self, new: NewRole) -> Result<Role> {
-        let mut conn = self.pool.acquire().await?;
-        create_role_in(&mut conn, None, new).await
-    }
-
-    pub async fn update_role(&self, id: Uuid, upd: RoleUpdate) -> Result<Role> {
-        let mut tx = self.pool.begin().await?;
-        let role = update_role_in(&mut tx, id, upd).await?;
-        tx.commit().await?;
-        Ok(role)
-    }
-
-    /// Delete a role. Fails with `RoleInUse` while any user has it (enforced by
-    /// the foreign key, so there is no check-then-delete race) and for the
-    /// built-in role. Its permissions are deleted with it.
-    pub async fn delete_role(&self, id: Uuid) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
-        delete_role_in(&mut tx, id).await?;
-        tx.commit().await?;
-        self.policy_changed().await?;
-        Ok(())
-    }
-
-    pub async fn get_role(&self, id: Uuid) -> Result<Role> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {ROLE_COLUMNS} FROM ochna_roles WHERE id = $1"
-        )))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AuthError::NotFound("role"))?;
-        Role::from_row(&row)
-    }
-
-    /// All stored roles (the Public pseudo role is not listed; see [`Role::public`]).
-    pub async fn list_roles(&self) -> Result<Vec<Role>> {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {ROLE_COLUMNS} FROM ochna_roles ORDER BY lower(name)"
-        )))
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(Role::from_row)
-        .collect()
-    }
-
-    // ------------------------------------------------------------ permissions
-
-    /// Replace ALL permissions of `role_id` (`None` = the Public pseudo role)
-    /// with `permissions`, atomically. Duplicate (collection, action) pairs in
-    /// the input are rejected with `DuplicatePermission`, and the database
-    /// enforces the same with a unique index. Other nodes are notified through
-    /// the `ochna_auth` channel; this node reloads immediately.
-    pub async fn set_permissions(
-        &self,
-        role_id: Option<Uuid>,
-        permissions: Vec<PermissionInput>,
-    ) -> Result<Vec<PermissionRecord>> {
-        let mut tx = self.pool.begin().await?;
-        let out = replace_permissions_in(&mut tx, role_id, permissions).await?;
-        tx.commit().await?;
-        self.policy_changed().await?;
-        Ok(out)
-    }
-
-    /// Reload the permission snapshot now (after a change made on another
-    /// transaction, for example a change set's).
-    pub async fn reload_policy(&self) -> Result<()> {
-        self.policy_changed().await
-    }
-
-    /// Stored permissions of one role (`None` = Public).
-    pub async fn list_permissions(&self, role_id: Option<Uuid>) -> Result<Vec<PermissionRecord>> {
-        let rows = sqlx::query(
-            "SELECT id, role_id, collection, action, fields, filter, validation, presets \
-             FROM ochna_permissions WHERE role_id IS NOT DISTINCT FROM $1 \
-             ORDER BY collection, action",
-        )
-        .bind(role_id)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.iter()
-            .map(|row| {
-                Ok(PermissionRecord {
-                    id: row.try_get("id")?,
-                    role_id: row.try_get("role_id")?,
-                    collection: row.try_get("collection")?,
-                    action: row.try_get::<String, _>("action")?.parse()?,
-                    fields: row.try_get("fields")?,
-                    filter: row.try_get("filter")?,
-                    validation: row.try_get("validation")?,
-                    presets: row.try_get("presets")?,
-                })
-            })
-            .collect()
+    pub fn db(&self) -> &PostgresConnector {
+        &self.db
     }
 
     // ------------------------------------------------------------------ users
@@ -449,361 +354,9 @@ fn split_nullable<T>(v: Option<Option<T>>) -> (bool, Option<T>) {
     }
 }
 
-pub(crate) fn validate_role_name(name: &str) -> Result<String> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 100 {
-        return Err(AuthError::invalid("role name must be 1 to 100 characters"));
-    }
-    if name.chars().any(char::is_control) {
-        return Err(AuthError::invalid("role name contains control characters"));
-    }
-    let lower = name.to_lowercase();
-    if lower == PUBLIC_ROLE_NAME.to_lowercase() || lower == ADMIN_ROLE_NAME.to_lowercase() {
-        return Err(AuthError::invalid(format!(
-            "'{name}' is a reserved role name"
-        )));
-    }
-    Ok(name.to_string())
-}
-
-/// Identifier shape shared with the schema registry: `[a-z][a-z0-9_]*`, <= 63.
-fn is_identifier(s: &str) -> bool {
-    let mut chars = s.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
-        && s.len() <= 63
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-pub(crate) fn validate_permission(mut p: PermissionInput) -> Result<PermissionInput> {
-    if !is_identifier(&p.collection) {
-        return Err(AuthError::invalid(format!(
-            "invalid collection name '{}'",
-            p.collection
-        )));
-    }
-    if let Some(fields) = p.fields.take() {
-        if fields.iter().any(|f| f == "*") {
-            p.fields = None; // wildcard = all fields
-        } else {
-            let mut out: Vec<String> = Vec::with_capacity(fields.len());
-            for f in fields {
-                if !is_identifier(&f) {
-                    return Err(AuthError::invalid(format!("invalid field name '{f}'")));
-                }
-                if !out.contains(&f) {
-                    out.push(f);
-                }
-            }
-            p.fields = Some(out);
-        }
-    }
-    for (what, v) in [
-        ("filter", &p.filter),
-        ("validation", &p.validation),
-        ("presets", &p.presets),
-    ] {
-        if let Some(v) = v
-            && !matches!(v, Value::Object(_))
-        {
-            return Err(AuthError::invalid(format!("{what} must be a JSON object")));
-        }
-    }
-    Ok(p)
-}
-
-/// Create a role on `conn` (with this id, or a new one). Nothing is reloaded:
-/// a role without permissions changes no one's rights until users get it.
-pub async fn create_role_in(
-    conn: &mut PgConnection,
-    id: Option<Uuid>,
-    new: NewRole,
-) -> Result<Role> {
-    let name = validate_role_name(&new.name)?;
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO ochna_roles (id, name, description, admin_access, app_access, \
-         approve_change_sets) VALUES (COALESCE($6, gen_random_uuid()), $1, $2, $3, $4, $5) \
-         RETURNING {ROLE_COLUMNS}"
-    )))
-    .bind(&name)
-    .bind(new.description.trim())
-    .bind(new.admin_access)
-    .bind(new.app_access)
-    .bind(new.approve_change_sets.as_str())
-    .bind(id)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| {
-        if unique_violation(&e).is_some() {
-            AuthError::RoleExists
-        } else {
-            e.into()
-        }
-    })?;
-    Role::from_row(&row)
-}
-
-/// One stored role on `conn`, locked for the rest of the transaction.
-pub async fn role_for_update_in(conn: &mut PgConnection, id: Uuid) -> Result<Option<Role>> {
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {ROLE_COLUMNS} FROM ochna_roles WHERE id = $1 FOR UPDATE"
-    )))
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .as_ref()
-    .map(Role::from_row)
-    .transpose()
-}
-
-/// Change a role on `conn` (the caller reloads the policy after its commit).
-pub async fn update_role_in(conn: &mut PgConnection, id: Uuid, upd: RoleUpdate) -> Result<Role> {
-    let name = upd.name.as_deref().map(validate_role_name).transpose()?;
-    let current = role_for_update_in(conn, id)
-        .await?
-        .ok_or(AuthError::NotFound("role"))?;
-    if current.is_system {
-        if name.as_ref().is_some_and(|n| *n != current.name) {
-            return Err(AuthError::invalid("the built-in role cannot be renamed"));
-        }
-        if upd.admin_access == Some(false) {
-            return Err(AuthError::invalid(
-                "the built-in role must keep administrator access",
-            ));
-        }
-    }
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE ochna_roles SET name = COALESCE($2, name), \
-         description = COALESCE($3, description), \
-         admin_access = COALESCE($4, admin_access), \
-         app_access = COALESCE($5, app_access), \
-         approve_change_sets = COALESCE($6, approve_change_sets), updated_at = now() \
-         WHERE id = $1 RETURNING {ROLE_COLUMNS}"
-    )))
-    .bind(id)
-    .bind(name)
-    .bind(upd.description.as_deref().map(str::trim))
-    .bind(upd.admin_access)
-    .bind(upd.app_access)
-    .bind(upd.approve_change_sets.map(|l| l.as_str()))
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| {
-        if unique_violation(&e).is_some() {
-            AuthError::RoleExists
-        } else {
-            e.into()
-        }
-    })?;
-    Role::from_row(&row)
-}
-
-/// Delete a role on `conn` (see [`AuthService::delete_role`]; the caller
-/// reloads the policy after its commit).
-pub async fn delete_role_in(conn: &mut PgConnection, id: Uuid) -> Result<()> {
-    // A savepoint, so a refused delete leaves the caller's transaction usable.
-    sqlx::query("SAVEPOINT ochna_delete_role")
-        .execute(&mut *conn)
-        .await?;
-    let res = sqlx::query("DELETE FROM ochna_roles WHERE id = $1 AND NOT is_system")
-        .bind(id)
-        .execute(&mut *conn)
-        .await;
-    let res = match res {
-        Ok(r) => r,
-        Err(e) => {
-            sqlx::query("ROLLBACK TO SAVEPOINT ochna_delete_role")
-                .execute(&mut *conn)
-                .await?;
-            return Err(if is_fk_violation(&e) {
-                AuthError::RoleInUse
-            } else {
-                e.into()
-            });
-        }
-    };
-    sqlx::query("RELEASE SAVEPOINT ochna_delete_role")
-        .execute(&mut *conn)
-        .await?;
-    if res.rows_affected() == 0 {
-        // Either missing or built-in.
-        let is_system: Option<bool> =
-            sqlx::query_scalar("SELECT is_system FROM ochna_roles WHERE id = $1")
-                .bind(id)
-                .fetch_optional(&mut *conn)
-                .await?;
-        return match is_system {
-            None => Err(AuthError::NotFound("role")),
-            Some(_) => Err(AuthError::RoleInUse),
-        };
-    }
-    Ok(())
-}
-
-/// Replace the permissions of a role (`None` = Public) on `conn`, inside the
-/// caller's transaction: validated, serialised per role, nothing reloaded
-/// (the caller reloads the policy after its commit). Used by
-/// [`AuthService::set_permissions`] and by change sets.
-pub async fn replace_permissions_in(
-    tx: &mut PgConnection,
-    role_id: Option<Uuid>,
-    permissions: Vec<PermissionInput>,
-) -> Result<Vec<PermissionRecord>> {
-    let mut prepared = Vec::with_capacity(permissions.len());
-    let mut seen = std::collections::HashSet::new();
-    for p in permissions {
-        let p = validate_permission(p)?;
-        if !seen.insert((p.collection.clone(), p.action)) {
-            return Err(AuthError::DuplicatePermission);
-        }
-        prepared.push(p);
-    }
-
-    // Serialise writers for the same role.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!(
-            "ochna_auth:perm:{}",
-            role_id.map(|r| r.to_string()).unwrap_or_default()
-        ))
-        .execute(&mut *tx)
-        .await?;
-    if let Some(role) = role_id {
-        let exists: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM ochna_roles WHERE id = $1 FOR SHARE")
-                .bind(role)
-                .fetch_optional(&mut *tx)
-                .await?;
-        if exists.is_none() {
-            return Err(AuthError::NotFound("role"));
-        }
-    }
-    sqlx::query("DELETE FROM ochna_permissions WHERE role_id IS NOT DISTINCT FROM $1")
-        .bind(role_id)
-        .execute(&mut *tx)
-        .await?;
-    let mut out = Vec::with_capacity(prepared.len());
-    for p in prepared {
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO ochna_permissions \
-             (id, role_id, collection, action, fields, filter, validation, presets) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(id)
-        .bind(role_id)
-        .bind(&p.collection)
-        .bind(p.action.as_str())
-        .bind(&p.fields)
-        .bind(&p.filter)
-        .bind(&p.validation)
-        .bind(&p.presets)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| {
-            if unique_violation(&e).is_some() {
-                AuthError::DuplicatePermission
-            } else {
-                e.into()
-            }
-        })?;
-        out.push(PermissionRecord {
-            id,
-            role_id,
-            collection: p.collection,
-            action: p.action,
-            fields: p.fields,
-            filter: p.filter,
-            validation: p.validation,
-            presets: p.presets,
-        });
-    }
-    Ok(out)
-}
-
-/// The stored permissions of a role (`None` = Public) on `conn`, in the form
-/// [`replace_permissions_in`] takes (the inverse of a change set's
-/// permission operation).
-pub async fn permission_inputs_in(
-    conn: &mut PgConnection,
-    role_id: Option<Uuid>,
-) -> Result<Vec<PermissionInput>> {
-    let rows = sqlx::query(
-        "SELECT collection, action, fields, filter, validation, presets \
-         FROM ochna_permissions WHERE role_id IS NOT DISTINCT FROM $1 \
-         ORDER BY collection, action",
-    )
-    .bind(role_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    rows.iter()
-        .map(|row| {
-            Ok(PermissionInput {
-                collection: row.try_get("collection")?,
-                action: row.try_get::<String, _>("action")?.parse()?,
-                fields: row.try_get("fields")?,
-                filter: row.try_get("filter")?,
-                validation: row.try_get("validation")?,
-                presets: row.try_get("presets")?,
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
-    use crate::policy::Action;
-
-    #[test]
-    fn role_name_rules() {
-        assert_eq!(validate_role_name("  Editors ").unwrap(), "Editors");
-        assert!(validate_role_name("").is_err());
-        assert!(validate_role_name("   ").is_err());
-        assert!(validate_role_name(&"x".repeat(101)).is_err());
-        assert!(validate_role_name("public").is_err());
-        assert!(validate_role_name("ADMINISTRATOR").is_err());
-        assert!(validate_role_name("a\nb").is_err());
-    }
-
-    #[test]
-    fn permission_validation() {
-        let ok = PermissionInput {
-            fields: Some(vec!["title".into(), "title".into(), "body".into()]),
-            filter: Some(json!({"a": 1})),
-            ..PermissionInput::new("articles", Action::Read)
-        };
-        let ok = validate_permission(ok).unwrap();
-        assert_eq!(ok.fields, Some(vec!["title".into(), "body".into()]));
-
-        let star = PermissionInput {
-            fields: Some(vec!["*".into()]),
-            ..PermissionInput::new("articles", Action::Read)
-        };
-        assert_eq!(validate_permission(star).unwrap().fields, None);
-
-        for bad_collection in ["", "Articles", "a-b", "1a", "a b", "a;drop"] {
-            assert!(
-                validate_permission(PermissionInput::new(bad_collection, Action::Read)).is_err(),
-                "{bad_collection}"
-            );
-        }
-        let bad_field = PermissionInput {
-            fields: Some(vec!["ok".into(), "bad field".into()]),
-            ..PermissionInput::new("a", Action::Read)
-        };
-        assert!(validate_permission(bad_field).is_err());
-        let bad_filter = PermissionInput {
-            filter: Some(json!([1, 2])),
-            ..PermissionInput::new("a", Action::Read)
-        };
-        assert!(validate_permission(bad_filter).is_err());
-        let bad_presets = PermissionInput {
-            presets: Some(json!("x")),
-            ..PermissionInput::new("a", Action::Create)
-        };
-        assert!(validate_permission(bad_presets).is_err());
-    }
 
     #[test]
     fn nullable_split() {

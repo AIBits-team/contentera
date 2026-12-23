@@ -106,7 +106,9 @@ pub async fn migrate(pool: &PgPool) -> Result<()> {
         contentera_audit::AuditError::Database(e) => Error::Database(e),
         other => Error::Config(other.to_string()),
     })?;
-    contentera_auth::migrate(pool).await.map_err(auth_err)?;
+    contentera_connect::accounts::migrate(pool)
+        .await
+        .map_err(|e| auth_err(e.into()))?;
     contentera_connect::change_sets::migrate(pool)
         .await
         .map_err(|e| Error::Config(format!("change set migrations: {e}")))?;
@@ -286,7 +288,7 @@ impl Node {
         };
         let policy = auth
             .policy()
-            .start_listener(&pool, POLICY_FALLBACK_POLL)
+            .start_listener(auth.db(), POLICY_FALLBACK_POLL)
             .await
             .map_err(auth_err)?;
         // The first administrator is created by a node that serves the

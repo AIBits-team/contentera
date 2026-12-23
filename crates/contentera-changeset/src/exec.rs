@@ -571,16 +571,13 @@ impl Executor<'_> {
             // service reloads the policy after the commit.
             ChangeOp::Permission { role, permissions } => {
                 let auth = |e: contentera_auth::AuthError| OpFailure::new(e.code(), e.to_string());
-                let before = contentera_auth::permission_inputs_in(session.conn(), *role)
+                let before = contentera_auth::permission_inputs_in(session, *role)
                     .await
                     .map_err(auth)?;
-                let after = contentera_auth::replace_permissions_in(
-                    session.conn(),
-                    *role,
-                    permissions.clone(),
-                )
-                .await
-                .map_err(auth)?;
+                let after =
+                    contentera_auth::replace_permissions_in(session, *role, permissions.clone())
+                        .await
+                        .map_err(auth)?;
                 plan.affected_rows = (before.len() + after.len()) as u64;
                 Ok((
                     Some(vec![ChangeOp::Permission {

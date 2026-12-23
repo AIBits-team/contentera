@@ -125,6 +125,24 @@ impl AuthError {
     }
 }
 
+impl From<contentera_query::QueryError> for AuthError {
+    fn from(err: contentera_query::QueryError) -> Self {
+        match err {
+            contentera_query::QueryError::Database(e) => AuthError::Database(e),
+            other => AuthError::Internal(other.to_string()),
+        }
+    }
+}
+
+impl From<contentera_core::Error> for AuthError {
+    fn from(err: contentera_core::Error) -> Self {
+        match err {
+            contentera_core::Error::Database(e) => AuthError::Database(e),
+            other => AuthError::Migration(other.to_string()),
+        }
+    }
+}
+
 impl From<sqlx::Error> for AuthError {
     fn from(err: sqlx::Error) -> Self {
         AuthError::Database(err)

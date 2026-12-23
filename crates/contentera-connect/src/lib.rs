@@ -18,16 +18,19 @@
 //! decision into the request; a connector only applies it.
 
 mod abilities;
+pub mod accounts;
 pub mod activity;
 mod backend;
 pub mod change_sets;
 mod config;
 mod drafts;
 pub mod hybrid;
+mod migrations;
 mod postgres;
 pub mod save;
 pub mod schema;
 mod session;
+mod signals;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -43,9 +46,11 @@ use uuid::Uuid;
 pub use abilities::{Abilities, Operator};
 pub use activity::ActivityNote;
 pub use config::PersistedQuery;
+pub use migrations::Step;
 pub use postgres::PostgresConnector;
 pub use schema::{ApplyHook, FlexHook, HookFuture, NoHook, SchemaService, flex::FlexRuntime};
 pub use session::Session;
+pub use signals::Signals;
 
 /// One read with the caller's limits.
 #[derive(Debug, Clone)]

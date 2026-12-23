@@ -1,6 +1,5 @@
 //! Authentication and authorisation for Contentera.
 //!
-//! * [`migrate`]: this crate's own, idempotent migrations.
 //! * [`AuthService`]: users, roles, permissions, login, refresh-token rotation,
 //!   API tokens, bearer verification, bootstrap.
 //! * [`PolicyEngine`]: the in-memory policy evaluator (`resolve`).
@@ -17,10 +16,10 @@ mod budget;
 mod cluster;
 mod config;
 mod error;
-mod migrate;
 mod models;
 mod password;
 mod policy;
+mod roles;
 pub mod scope;
 mod secret;
 mod service;
@@ -35,7 +34,6 @@ pub use budget::{AgentUsage, Budget, BudgetOutcome, BudgetUse, next_reset};
 pub use cluster::{PolicyBroadcast, RevocationCache};
 pub use config::AuthConfig;
 pub use error::{AuthError, Result};
-pub use migrate::{STEPS as MIGRATION_STEPS, Step as MigrationStep, checksum, migrate};
 pub use models::{
     ADMIN_ROLE_NAME, Agent, AgentStatus, AgentTokenInfo, AgentUpdate, ApiTokenInfo,
     BootstrapOutcome, CreatedAgentToken, CreatedApiToken, NewAgent, NewRole, NewUser,
@@ -46,15 +44,16 @@ pub use password::{
     validate_password,
 };
 pub use policy::{
-    Action, ListenerHandle, NOTIFY_CHANNEL, PermissionRecord, PolicyEngine, PolicySnapshot,
-    ResolvedPermission, intersect,
+    Action, ListenerHandle, PermissionRecord, PolicyEngine, PolicySnapshot, ResolvedPermission,
+    intersect,
+};
+pub use roles::{
+    create_role_in, delete_role_in, permission_inputs_in, replace_permissions_in,
+    role_for_update_in, update_role_in,
 };
 pub use scope::CapabilityScope;
 pub use secret::SecretString;
-pub use service::{
-    AuthService, create_role_in, delete_role_in, permission_inputs_in, replace_permissions_in,
-    role_for_update_in, update_role_in,
-};
+pub use service::AuthService;
 pub use session::{RefreshDecision, RefreshState, evaluate_refresh};
 pub use sessions::bearer_from_header;
 pub use throttle::{LoginLimiter, MemoryLoginThrottle, NoLimit, ThrottleConfig};

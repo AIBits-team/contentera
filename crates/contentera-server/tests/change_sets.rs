@@ -363,7 +363,7 @@ async fn the_authors_scope_applies_not_the_approvers() {
     env.node
         .auth
         .policy()
-        .reload(env.node.service.pool())
+        .reload(env.node.auth.db())
         .await
         .unwrap();
     let (s, b) = approve(&env.admin, &id).await;
@@ -391,7 +391,7 @@ async fn the_authors_scope_applies_not_the_approvers() {
     env.node
         .auth
         .policy()
-        .reload(env.node.service.pool())
+        .reload(env.node.auth.db())
         .await
         .unwrap();
     let d = propose_ok(

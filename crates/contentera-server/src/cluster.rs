@@ -238,7 +238,7 @@ pub fn spawn_policy_listener(
         loop {
             match rx.recv().await {
                 Ok(_) => {
-                    if let Err(e) = auth.policy().reload(auth.pool()).await {
+                    if let Err(e) = auth.policy().reload(auth.db()).await {
                         tracing::warn!(error = %e, "policy reload after a Valkey announcement failed");
                     }
                 }
