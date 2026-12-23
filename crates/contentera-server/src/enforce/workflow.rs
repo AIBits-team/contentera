@@ -8,12 +8,9 @@
 //! is one [`SavePackage`], saved together with its activity and revision rows.
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use contentera_schema::workflow::{DRAFT, PUBLISH_AT, PUBLISHED, STATUS, UNPUBLISH_AT};
+use contentera_schema::workflow::{PUBLISH_AT, PUBLISHED, STATUS, UNPUBLISH_AT};
 
-use super::{
-    hybrid::{ids_of, keys},
-    *,
-};
+use super::*;
 
 /// What one scheduler pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -139,7 +136,11 @@ impl Enforcer {
         id: Uuid,
     ) -> Result<(), ApiError> {
         let cx = self.prepare_workflow(self.schema.snapshot(), who, collection, true)?;
-        if current_row(&cx, collection, &id.into()).await?.is_empty() {
+        if self
+            .current_row(&cx, collection, &id.into())
+            .await?
+            .is_empty()
+        {
             return Err(not_found_item());
         }
         Ok(())
@@ -164,14 +165,11 @@ impl Enforcer {
             _ => None,
         };
         let package = package(&cx, who, collection, step(target, op)?, None);
-        let rows = self
-            .save(&cx.snapshot, &cx.backend, who, package)
-            .await?
-            .rows;
+        let rows = self.save(&cx.snapshot, who, package).await?.rows;
         match one {
             // Nothing changed. For one item that is idempotence, not an
             // error: return it if the caller may see it.
-            Some(id) if rows.is_empty() => current_row(&cx, collection, &id).await,
+            Some(id) if rows.is_empty() => self.current_row(&cx, collection, &id).await,
             _ => Ok(rows),
         }
     }
@@ -195,10 +193,21 @@ impl Enforcer {
         if let Target::Filter(f) = &target {
             self.relate(who, &mut cx, collection, Some(f))?;
         }
-        // Flex and hybrid items on the run's flex side (ADR-023).
-        self.in_change_set(&mut cx, collection, stores).await?;
         let package = package(&cx, who, collection, step(target, op)?, change_set);
-        Ok(self.save_in(conn, &cx, who, package).await?.rows)
+        Ok(self.save_in(conn, stores, &cx, who, package).await?.rows)
+    }
+
+    /// The item as the caller may see it, for an idempotent no-op.
+    async fn current_row(
+        &self,
+        cx: &Ctx,
+        collection: &str,
+        id: &ItemKey,
+    ) -> Result<Vec<Record>, ApiError> {
+        let mut op = ReadOp::new(collection);
+        op.filter = Some(Filter::from_json(&json!({ "id": id }))?);
+        op.limit = 1;
+        Ok(self.fetch(cx, op).await?.rows)
     }
 
     // ---------------------------------------------------------- scheduler
@@ -228,15 +237,12 @@ impl Enforcer {
             for publish in [true, false] {
                 loop {
                     let applied = self
-                        .apply_due(&snapshot, &def.name, def.is_flex(), publish, as_of, batch)
+                        .apply_due(&snapshot, &def.name, publish, as_of, batch)
                         .await;
                     let n = match applied {
                         // The next pass gets to it; the other collections
                         // do not wait for the flex database.
-                        Err(ApiError::Http {
-                            code: "flex_unavailable",
-                            ..
-                        }) => {
+                        Err(ApiError::Query(QueryError::Unavailable(_))) => {
                             tracing::warn!(collection = %def.name, "schedule postponed: the flex database is unavailable");
                             0
                         }
@@ -260,36 +266,15 @@ impl Enforcer {
     /// the system. Returns how many changed.
     async fn apply_due(
         &self,
-        snapshot: &Arc<SchemaSnapshot>,
+        snapshot: &SchemaSnapshot,
         collection: &str,
-        flex: bool,
         publish: bool,
         as_of: DateTime<Utc>,
         batch: u32,
     ) -> Result<u64, ApiError> {
-        let backend = self.backend(snapshot, collection)?;
         let mut vars = VarContext::anonymous();
         vars.now = as_of;
-        let write = if flex {
-            // The due items are read from the flex side, then locked and
-            // checked again by the save.
-            let due = due_in_flex(&backend, snapshot, collection, publish, &vars, batch).await?;
-            if due.is_empty() {
-                return Ok(0);
-            }
-            let target = keys(&due);
-            if publish {
-                Write::Publish {
-                    target,
-                    expected: None,
-                }
-            } else {
-                Write::Unpublish {
-                    target,
-                    archive: false,
-                }
-            }
-        } else if publish {
+        let write = if publish {
             Write::PublishDue { limit: batch }
         } else {
             Write::UnpublishDue { limit: batch }
@@ -309,36 +294,9 @@ impl Enforcer {
             claim: None,
         };
         let who = Accountability::anonymous();
-        let saved = self.save(snapshot, &backend, &who, package).await?;
+        let saved = self.save(snapshot, &who, package).await?;
         Ok(saved.rows.len() as u64)
     }
-}
-
-/// The items of a flex collection whose schedule is due at `vars.now`.
-async fn due_in_flex(
-    backend: &Backend,
-    snapshot: &SchemaSnapshot,
-    collection: &str,
-    publish: bool,
-    vars: &VarContext,
-    batch: u32,
-) -> Result<Vec<Uuid>, ApiError> {
-    let at = vars.now.to_rfc3339_opts(SecondsFormat::Micros, true);
-    let (due, status) = if publish {
-        (PUBLISH_AT, json!([DRAFT, PUBLISHED]))
-    } else {
-        (UNPUBLISH_AT, json!([PUBLISHED]))
-    };
-    let filter = json!({ (due): { "_lte": at }, (STATUS): { "_in": status } });
-    let mut op = ReadOp::new(collection);
-    op.fields = Some(vec![FieldSelector::field("id")]);
-    op.filter = Some(Filter::from_json(&filter)?);
-    op.sort = vec![SortSpec::asc(due)];
-    op.limit = batch;
-    let found = backend
-        .read(snapshot, op, Scope::unrestricted(), vars.clone())
-        .await?;
-    Ok(ids_of(&found.rows))
 }
 
 /// `op` on `target`, checked: a pending version is expected of one item only,
@@ -398,16 +356,4 @@ fn parse_future(field: &str, raw: &str) -> Result<DateTime<Utc>, ApiError> {
         ));
     }
     Ok(at)
-}
-
-/// The item as the caller may see it, for an idempotent no-op.
-async fn current_row(cx: &Ctx, collection: &str, id: &ItemKey) -> Result<Vec<Record>, ApiError> {
-    let mut op = ReadOp::new(collection);
-    op.filter = Some(Filter::from_json(&json!({ "id": id }))?);
-    op.limit = 1;
-    let found = cx
-        .backend
-        .read(&cx.snapshot, op, cx.scope.clone(), cx.vars.clone())
-        .await?;
-    Ok(found.rows)
 }

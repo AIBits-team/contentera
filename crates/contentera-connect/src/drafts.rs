@@ -13,16 +13,14 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, SecondsFormat};
+use chrono::DateTime;
 use contentera_audit::{actions, versions};
 use contentera_query::{ItemKey, Operation, QueryError, Record, Scope, Target};
 use contentera_schema::{
     CollectionDef,
-    ident::quote_ident,
     workflow::{self as wf, DRAFT, PUBLISH_AT, PUBLISHED, PUBLISHED_AT, STATUS, UNPUBLISH_AT},
 };
 use serde_json::{Value, json};
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::{
@@ -378,42 +376,6 @@ impl Run<'_> {
             full,
         });
         Ok(rows)
-    }
-
-    /// Lock up to `limit` items whose schedule is due at `$NOW`. Items that
-    /// another node has locked are skipped, so every node may call this at
-    /// once. Due for publishing are drafts, and published items with a
-    /// pending version.
-    pub async fn claim(&mut self, publish: bool, limit: u32) -> Result<Vec<Uuid>> {
-        // Identifiers come from the validated registry, values are bound.
-        let (due, status) = if publish {
-            let or_pending = format!(
-                "(t.{s} = '{DRAFT}' OR (t.{s} = '{PUBLISHED}' AND EXISTS ( \
-                    SELECT 1 FROM ochna_item_drafts v \
-                    WHERE v.collection = $3 AND v.item_key = t.\"id\")))",
-                s = quote_ident(STATUS),
-            );
-            (PUBLISH_AT, or_pending)
-        } else {
-            let published = format!("t.{} = '{PUBLISHED}'", quote_ident(STATUS));
-            (
-                UNPUBLISH_AT,
-                format!("{published} AND $3::text IS NOT NULL"),
-            )
-        };
-        let sql = format!(
-            "SELECT t.\"id\" FROM {t} t WHERE t.{due} <= $1::timestamptz AND {status} \
-             ORDER BY t.{due}, t.\"id\" LIMIT $2 FOR UPDATE OF t SKIP LOCKED",
-            t = quote_ident(&self.def.table_name()),
-            due = quote_ident(due),
-        );
-        let now = self.p.vars.now;
-        Ok(sqlx::query_scalar(AssertSqlSafe(sql))
-            .bind(now.to_rfc3339_opts(SecondsFormat::Micros, true))
-            .bind(i64::from(limit))
-            .bind(&self.def.name)
-            .fetch_all(&mut *self.conn)
-            .await?)
     }
 }
 

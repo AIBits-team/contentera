@@ -1,21 +1,25 @@
 //! Running a [`SavePackage`] on a transaction.
 //!
-//! [`apply`] does the writes and [`record`] the activity entries. Both run on
-//! a transaction the caller commits: [`crate::PostgresConnector`] for
-//! ordinary saves, and, until they have moved behind the contract as well
-//! (DC2), change sets and collections with a flex part, which bring their own
-//! [`ItemStore`].
+//! [`apply`] does the writes and [`record`] the activity entries, both on a
+//! transaction that is committed elsewhere: by [`crate::PostgresConnector`],
+//! or by the change set that brought it. An [`ItemStore`] says where the
+//! items are.
 
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::{DateTime, SecondsFormat, Utc};
 use contentera_audit::{AuditService, actions, versions};
 use contentera_db::idempotency;
 use contentera_query::{
     FieldSelector, Filter, ItemKey, MAX_BATCH, MAX_LIMIT, Operation, Output, QueryError, ReadOp,
     Record, Scope, Target, UpdateOp, VarContext, execute_in,
 };
-use contentera_schema::{CollectionDef, SchemaSnapshot, ident::quote_ident, workflow::STATUS};
+use contentera_schema::{
+    CollectionDef, SchemaSnapshot,
+    ident::quote_ident,
+    workflow::{DRAFT, PUBLISH_AT, PUBLISHED, STATUS, UNPUBLISH_AT},
+};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
@@ -49,6 +53,18 @@ pub trait ItemStore: Send + Sync {
         def: &CollectionDef,
         ids: &[Uuid],
     ) -> Result<Vec<(Uuid, String)>, QueryError>;
+
+    /// Up to `limit` items whose schedule is due at `now`. Due for publishing
+    /// are drafts, and published items with a pending version.
+    async fn due(
+        &self,
+        conn: &mut PgConnection,
+        schema: &SchemaSnapshot,
+        def: &CollectionDef,
+        publish: bool,
+        now: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<Uuid>, QueryError>;
 }
 
 /// The typed tables of the main database.
@@ -87,6 +103,47 @@ impl ItemStore for Tables {
         );
         Ok(sqlx::query_as(AssertSqlSafe(sql))
             .bind(ids)
+            .fetch_all(conn)
+            .await?)
+    }
+
+    /// Locks them. Items that another node has locked are skipped, so every
+    /// node may ask at once.
+    async fn due(
+        &self,
+        conn: &mut PgConnection,
+        _: &SchemaSnapshot,
+        def: &CollectionDef,
+        publish: bool,
+        now: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<Uuid>, QueryError> {
+        // Identifiers come from the validated registry, values are bound.
+        let (due, status) = if publish {
+            let or_pending = format!(
+                "(t.{s} = '{DRAFT}' OR (t.{s} = '{PUBLISHED}' AND EXISTS ( \
+                    SELECT 1 FROM ochna_item_drafts v \
+                    WHERE v.collection = $3 AND v.item_key = t.\"id\")))",
+                s = quote_ident(STATUS),
+            );
+            (PUBLISH_AT, or_pending)
+        } else {
+            let published = format!("t.{} = '{PUBLISHED}'", quote_ident(STATUS));
+            (
+                UNPUBLISH_AT,
+                format!("{published} AND $3::text IS NOT NULL"),
+            )
+        };
+        let sql = format!(
+            "SELECT t.\"id\" FROM {t} t WHERE t.{due} <= $1::timestamptz AND {status} \
+             ORDER BY t.{due}, t.\"id\" LIMIT $2 FOR UPDATE OF t SKIP LOCKED",
+            t = quote_ident(&def.table_name()),
+            due = quote_ident(due),
+        );
+        Ok(sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(now.to_rfc3339_opts(SecondsFormat::Micros, true))
+            .bind(i64::from(limit))
+            .bind(&def.name)
             .fetch_all(conn)
             .await?)
     }
@@ -136,11 +193,11 @@ pub async fn apply(
         }
         Write::Schedule { target, patch } => run.schedule(target, patch).await?.into(),
         Write::PublishDue { limit } => {
-            let ids = run.claim(true, *limit).await?;
+            let ids = run.due(true, *limit).await?;
             run.transition(&ids, Step::Publish, None).await?.into()
         }
         Write::UnpublishDue { limit } => {
-            let ids = run.claim(false, *limit).await?;
+            let ids = run.due(false, *limit).await?;
             let step = Step::Unpublish { archive: false };
             run.transition(&ids, step, None).await?.into()
         }
@@ -406,6 +463,14 @@ impl Run<'_> {
             .into());
         }
         uuids_of(&out.rows)
+    }
+
+    async fn due(&mut self, publish: bool, limit: u32) -> Result<Vec<Uuid>> {
+        let (schema, now) = (self.schema, self.p.vars.now);
+        Ok(self
+            .store
+            .due(self.conn, schema, self.def, publish, now, limit)
+            .await?)
     }
 
     pub async fn pending(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, versions::DraftVersion>> {

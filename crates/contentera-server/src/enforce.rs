@@ -8,43 +8,37 @@
 //! as the write, rolling everything back when a check fails. Adapters never
 //! talk to `contentera-query` directly.
 //!
-//! Each collection has a storage backend chosen by its mode: typed collections
-//! are read and saved through Database Connect (`contentera_connect`, ADR-036),
-//! flex collections through `contentera_flex::FlexStore` on the flex pool. Every
-//! write is a [`SavePackage`]. Database Connect runs it for typed collections;
-//! collections with a flex part, and change sets, bring their own transaction
-//! and run the same code ([`save::apply`]) on it, so the checks, drafts and
-//! activity entries are the same for all.
+//! Items are read and saved through Database Connect (`contentera_connect`,
+//! ADR-036), which knows where a collection keeps them. Every write is one
+//! [`SavePackage`]. Change sets bring their own transaction, on which the same
+//! package is run.
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
-use async_trait::async_trait;
 use axum::http::StatusCode;
-use contentera_audit::{Actor, AuditService, actions};
+use contentera_audit::{Actor, AuditService};
 use contentera_auth::{Accountability, Action, AuthService, PolicySnapshot, ResolvedPermission};
 use contentera_changeset::{NoStores, Stores};
 use contentera_connect::{
-    ActivityNote, Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved,
-    VisibleItems, Write,
-    save::{self, ItemStore, Tables},
+    Author, Connect, PostgresConnector, ReadRequest, SaveError, SavePackage, Saved, VisibleItems,
+    Write,
 };
 use contentera_flex::FlexStore;
 use contentera_query::{
     CreateOp, DeleteOp, FieldSelector, Filter, ItemKey, Operation, Output, QueryError, ReadOp,
     Record, Scope, SortSpec, Target, UpdateOp, VarContext,
 };
-use contentera_schema::{CollectionDef, CollectionMode, SchemaService, SchemaSnapshot};
+use contentera_schema::{SchemaService, SchemaSnapshot};
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{changesets::FlexSide, error::ApiError};
 
-mod hybrid;
 mod versions;
 mod workflow;
 
-pub use hybrid::{ChangeSetSide, MAX_ID_SET as HYBRID_MAX_ID_SET, testing as hybrid_testing};
+pub use contentera_connect::hybrid::{MAX_ID_SET as HYBRID_MAX_ID_SET, testing as hybrid_testing};
 
 pub use contentera_query::{ItemVersion, WorkflowOp};
 pub use workflow::{MAX_SCHEDULE_BATCH, ScheduleRun};
@@ -72,179 +66,14 @@ pub struct Enforcer {
     auth: AuthService,
     audit: AuditService,
     connect: Connect,
-    /// The flex store, when the server has a flex database configured.
-    flex: Option<FlexStore>,
-}
-
-/// Where a collection's items live.
-#[derive(Clone)]
-enum Backend {
-    /// Database Connect.
-    Typed(Connect),
-    /// The flex store, and what replaying the collection's pending redo
-    /// rows needs (a change set's write whose flex commit was lost).
-    Flex(FlexStore, Arc<Repair>),
-    /// A main transaction plus a flex side transaction: hybrid collections
-    /// and flex collections with content versions ([`hybrid`]).
-    Split(hybrid::Split, Arc<SchemaSnapshot>),
-}
-
-/// What replaying a flex collection's pending redo rows needs.
-struct Repair {
-    main: PgPool,
-    snapshot: Arc<SchemaSnapshot>,
-    collection: String,
-}
-
-impl Backend {
-    async fn begin(&self) -> Result<Transaction<'static, Postgres>, ApiError> {
-        // Committed writes whose flex part is still pending are replayed
-        // before anything else writes the collection.
-        let pool = match self {
-            // Database Connect runs its own transactions.
-            Backend::Typed(_) => {
-                return Err(ApiError::internal("a typed collection is saved by package"));
-            }
-            Backend::Flex(f, r) => {
-                self.repair(&r.main, f, &r.snapshot, &r.collection).await?;
-                f.pool()
-            }
-            Backend::Split(s, snapshot) => {
-                self.repair(&s.main, &s.flex, snapshot, &s.collection)
-                    .await?;
-                &s.main
-            }
-        };
-        pool.begin().await.map_err(|e| {
-            self.note_failure(&e);
-            db_error(e)
-        })
-    }
-
-    async fn repair(
-        &self,
-        main: &PgPool,
-        flex: &FlexStore,
-        snapshot: &SchemaSnapshot,
-        collection: &str,
-    ) -> Result<(), ApiError> {
-        hybrid::repair(main, flex, snapshot, Some(collection))
-            .await
-            .map(|_| ())
-            .map_err(|e| match e {
-                QueryError::Database(d) => {
-                    self.note_failure(&d);
-                    flex_down(collection)
-                }
-                other => ApiError::Query(other),
-            })
-    }
-
-    /// A connection failure on the flex database makes later flex requests
-    /// fail at once (until the health probe sees it answer again).
-    fn note_failure(&self, e: &sqlx::Error) {
-        let f = match self {
-            Backend::Flex(f, _) => f,
-            Backend::Split(s, _) => &s.flex,
-            Backend::Typed(_) => return,
-        };
-        if contentera_db::is_unavailable(e) {
-            f.set_available(false);
-        }
-    }
-
-    /// Commit the request's transaction (and, for a split backend, its flex
-    /// side, in the order its consistency model needs).
-    async fn commit(&self, tx: Transaction<'static, Postgres>) -> Result<(), ApiError> {
-        match self {
-            Backend::Split(s, _) => s.commit(tx).await,
-            _ => tx.commit().await.map_err(db_error),
-        }
-    }
-
-    /// Read in its own statement(s).
-    async fn read(
-        &self,
-        snapshot: &SchemaSnapshot,
-        op: ReadOp,
-        scope: Scope,
-        vars: VarContext,
-    ) -> Result<Output, QueryError> {
-        match self {
-            Backend::Typed(connect) => {
-                connect
-                    .read(snapshot, ReadRequest { op, scope, vars })
-                    .await
-            }
-            Backend::Flex(flex, _) => {
-                let r = flex.execute(Operation::Read(op), scope, vars).await;
-                if let Err(QueryError::Database(e)) = &r {
-                    self.note_failure(e);
-                }
-                r
-            }
-            Backend::Split(s, _) => {
-                let r = s.run(snapshot, Operation::Read(op), scope, vars).await;
-                if let Err(QueryError::Database(e)) = &r {
-                    self.note_failure(e);
-                }
-                r
-            }
-        }
-    }
-}
-
-/// For the saves that run on a transaction of ours: collections with a flex
-/// part, and change sets.
-#[async_trait]
-impl ItemStore for Backend {
-    async fn run_in(
-        &self,
-        conn: &mut PgConnection,
-        snapshot: &SchemaSnapshot,
-        op: Operation,
-        scope: Scope,
-        vars: VarContext,
-    ) -> Result<Output, QueryError> {
-        match self {
-            Backend::Typed(_) => Tables.run_in(conn, snapshot, op, scope, vars).await,
-            Backend::Flex(flex, _) => flex.execute_in(conn, op, scope, vars).await,
-            Backend::Split(s, _) => {
-                let r = s.run_in(conn, snapshot, op, scope, vars).await;
-                if let Err(QueryError::Database(e)) = &r {
-                    self.note_failure(e);
-                }
-                r
-            }
-        }
-    }
-
-    async fn savepoint(&self, conn: &mut PgConnection, sql: &str) -> Result<(), QueryError> {
-        Tables.savepoint(conn, sql).await?;
-        match self {
-            Backend::Split(s, _) => s.side_sql(sql).await,
-            _ => Ok(()),
-        }
-    }
-
-    async fn lock(
-        &self,
-        conn: &mut PgConnection,
-        def: &CollectionDef,
-        ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, QueryError> {
-        match self {
-            // A flex collection's items are entities in the flex database.
-            Backend::Split(s, _) if !s.hybrid => s.lock_entities(ids).await,
-            _ => Tables.lock(conn, def, ids).await,
-        }
-    }
+    /// What `connect` stands for, for the saves on a change set's own
+    /// transaction.
+    main: PostgresConnector,
 }
 
 /// Everything resolved for one operation.
 struct Ctx {
     snapshot: Arc<SchemaSnapshot>,
-    backend: Backend,
     perm: ResolvedPermission,
     scope: Scope,
     vars: VarContext,
@@ -253,37 +82,32 @@ struct Ctx {
 impl Enforcer {
     pub fn new(schema: SchemaService, auth: AuthService) -> Self {
         let audit = AuditService::new(schema.pool().clone());
-        let connect = Connect::new(Arc::new(PostgresConnector::new(schema.pool().clone())));
+        let main = PostgresConnector::new(schema.pool().clone());
         Enforcer {
             schema,
             auth,
             audit,
-            connect,
-            flex: None,
+            connect: Connect::new(Arc::new(main.clone())),
+            main,
         }
     }
 
-    /// Serve flex collections from this store.
     /// The activity log this enforcer records writes in.
     pub fn audit(&self) -> &AuditService {
         &self.audit
     }
 
+    /// Serve flex and hybrid collections from this store.
     pub fn with_flex(mut self, flex: Option<FlexStore>) -> Self {
-        self.flex = flex;
+        self.main = self.main.with_flex(flex);
+        self.connect = Connect::new(Arc::new(self.main.clone()));
         self
     }
 
     /// Replay the flex part of committed hybrid writes whose flex commit was
     /// lost (ADR-023); returns how many items were repaired.
     pub async fn repair_hybrid(&self) -> Result<u64, ApiError> {
-        let Some(flex) = &self.flex else {
-            return Ok(0);
-        };
-        let snapshot = self.schema.snapshot();
-        hybrid::repair(self.schema.pool(), flex, &snapshot, None)
-            .await
-            .map_err(ApiError::Query)
+        Ok(self.main.repair(&self.schema.snapshot()).await?)
     }
 
     /// Check that the caller may attempt `action` on `collection` at all
@@ -374,11 +198,7 @@ impl Enforcer {
         }
         op.offset = p.offset;
         op.total_count = p.total_count;
-        let mut out = cx
-            .backend
-            .read(&cx.snapshot, op, cx.scope, cx.vars)
-            .await
-            .map_err(|e| map_query(who, e))?;
+        let mut out = self.fetch(&cx, op).await.map_err(|e| map_query(who, e))?;
         if draft {
             self.overlay_drafts(collection, &mut out.rows).await?;
             if strip_id {
@@ -388,6 +208,15 @@ impl Enforcer {
             }
         }
         Ok(out)
+    }
+
+    async fn fetch(&self, cx: &Ctx, op: ReadOp) -> Result<Output, QueryError> {
+        let request = ReadRequest {
+            op,
+            scope: cx.scope.clone(),
+            vars: cx.vars.clone(),
+        };
+        self.connect.read(&cx.snapshot, request).await
     }
 
     /// One item; `404` when missing or not visible.
@@ -528,7 +357,7 @@ impl Enforcer {
             }
         }
         let package = self.items(&cx, who, op, expected_draft_version, None)?;
-        self.save(&cx.snapshot, &cx.backend, who, package).await
+        self.save(&cx.snapshot, who, package).await
     }
 
     /// The package of a create, update or delete.
@@ -552,66 +381,33 @@ impl Enforcer {
         })
     }
 
-    /// Run a package in a transaction of its own.
     async fn save(
         &self,
         snapshot: &SchemaSnapshot,
-        backend: &Backend,
         who: &Accountability,
         p: SavePackage,
     ) -> Result<Saved, ApiError> {
         let collection = p.collection.clone();
-        let refused = |e| save_error(who, &collection, e);
-        if let Backend::Typed(connect) = backend {
-            return connect.save(snapshot, p).await.map_err(refused);
-        }
-        // Dropping `tx` on any error rolls everything back.
-        let mut tx = backend.begin().await?;
-        let (saved, entries) = save::apply(backend, &mut tx, snapshot, &p)
+        self.connect
+            .save(snapshot, p)
             .await
-            .map_err(refused)?;
-        let claim = p.claim.as_ref();
-        if matches!(backend, Backend::Flex(..)) && !entries.is_empty() {
-            // Flex items live in another database. The log rows are written
-            // (uncommitted) first, the flex write commits, then the log: a
-            // failed or rolled-back write leaves no log; only a lost
-            // connection between the two commits can lose a log entry. The
-            // flex commit cannot carry a keyed request's marker, so it is set
-            // (committed) before (ADR-021).
-            crate::idempotency::mark_possible(self.audit.pool()).await?;
-            let mut log = self.audit.pool().begin().await.map_err(db_error)?;
-            save::record(&self.audit, &mut log, claim, entries)
-                .await
-                .map_err(refused)?;
-            tx.commit().await.map_err(db_error)?;
-            log.commit().await.map_err(db_error)?;
-        } else {
-            // The main part commits with the log, in one transaction.
-            save::record(&self.audit, &mut tx, claim, entries)
-                .await
-                .map_err(refused)?;
-            backend.commit(tx).await?;
-        }
-        Ok(saved)
+            .map_err(|e| save_error(who, &collection, e))
     }
 
-    /// Run a package on a change set's transaction, with its activity
-    /// entries. Nothing is committed here.
+    /// Run a package on a change set's transaction. Nothing is committed
+    /// here.
     async fn save_in(
         &self,
         conn: &mut PgConnection,
+        stores: &dyn Stores,
         cx: &Ctx,
         who: &Accountability,
         p: SavePackage,
     ) -> Result<Saved, ApiError> {
-        let refused = |e| save_error(who, &p.collection, e);
-        let (saved, entries) = save::apply(&cx.backend, conn, &cx.snapshot, &p)
+        self.main
+            .save_in(conn, FlexSide::of(stores), &cx.snapshot, &p)
             .await
-            .map_err(refused)?;
-        save::record(&self.audit, conn, p.claim.as_ref(), entries)
-            .await
-            .map_err(refused)?;
-        Ok(saved)
+            .map_err(|e| save_error(who, &p.collection, e))
     }
 
     /// Run a write and its post-write checks on a transaction owned by the
@@ -619,7 +415,7 @@ impl Enforcer {
     /// change sets, whose writes share one transaction (on the main pool) with
     /// schema changes, so `snapshot` may hold uncommitted collections and
     /// fields. Items of flex and hybrid collections are written on the flex
-    /// side of `stores` (the run's [`ChangeSetSide`]), which commits after the
+    /// side of `stores` (the run's [`FlexSide`]), which commits after the
     /// change set's transaction (ADR-023). The caller's system-column check
     /// ([`reject_reserved`]) is its own business. `change_set` is recorded
     /// with the write in the activity log.
@@ -637,56 +433,17 @@ impl Enforcer {
     ) -> Result<Saved, ApiError> {
         let mut cx = self.prepare_with(snapshot, who, collection, action)?;
         self.relate(who, &mut cx, collection, target_filter(&op))?;
-        self.in_change_set(&mut cx, collection, stores).await?;
         let package = self.items(&cx, who, op, None, change_set)?;
-        self.save_in(conn, &cx, who, package).await
+        self.save_in(conn, stores, &cx, who, package).await
     }
 
     /// The stores a change set run writes besides its transaction: the flex
     /// side when this server has a flex database.
     pub fn change_set_stores(&self) -> Arc<dyn Stores> {
-        match &self.flex {
-            Some(f) => Arc::new(ChangeSetSide::new(self.schema.pool().clone(), f.clone())),
+        match self.main.change_set_side() {
+            Some(side) => Arc::new(FlexSide(side)),
             None => Arc::new(NoStores),
         }
-    }
-
-    /// Put a flex or hybrid collection of a change set on the run's shared
-    /// flex side. Pending redo rows of the collection are replayed first,
-    /// once per run, before the run holds any of its locks.
-    async fn in_change_set(
-        &self,
-        cx: &mut Ctx,
-        collection: &str,
-        stores: &dyn Stores,
-    ) -> Result<(), ApiError> {
-        let (main, flex) = match &cx.backend {
-            Backend::Typed(_) => return Ok(()),
-            Backend::Flex(f, _) => (self.schema.pool().clone(), f.clone()),
-            Backend::Split(s, _) => (s.main.clone(), s.flex.clone()),
-        };
-        let Some(side) = stores.as_any().downcast_ref::<ChangeSetSide>() else {
-            return Err(ApiError::http(
-                StatusCode::NOT_IMPLEMENTED,
-                "not_supported",
-                format!("'{collection}' has a flex part and this server has no flex database"),
-            ));
-        };
-        let hybrid = cx
-            .snapshot
-            .collection(collection)
-            .is_some_and(|c| c.is_hybrid());
-        let split = hybrid::Split::in_change_set(main, flex, hybrid, collection, side);
-        cx.backend = Backend::Split(split, cx.snapshot.clone());
-        if side.first_use(collection) {
-            let Backend::Split(s, snapshot) = &cx.backend else {
-                unreachable!("set above")
-            };
-            cx.backend
-                .repair(&s.main, &s.flex, snapshot, collection)
-                .await?;
-        }
-        Ok(())
     }
 
     /// The whole item `key` of a flex or hybrid collection for a change
@@ -703,65 +460,11 @@ impl Enforcer {
         key: Uuid,
         fields: Option<&[String]>,
     ) -> Result<Option<Record>, ApiError> {
-        let Some(def) = snapshot.collection(collection).cloned() else {
-            return Err(ApiError::Query(QueryError::UnknownCollection(
-                collection.to_string(),
-            )));
-        };
-        let mut cx = Ctx {
-            backend: self.backend(&snapshot, collection)?,
-            snapshot,
-            perm: ResolvedPermission {
-                fields: None,
-                filter: None,
-                validation: None,
-                presets: Value::Null,
-            },
-            scope: Scope::unrestricted(),
-            vars: VarContext::anonymous(),
-        };
-        self.in_change_set(&mut cx, collection, stores).await?;
-        let Backend::Split(split, _) = &cx.backend else {
-            return Err(ApiError::internal("not a flex or hybrid collection"));
-        };
-        if def.is_hybrid() {
-            let lock = format!(
-                "SELECT 1 FROM {} WHERE \"id\" = $1 FOR UPDATE",
-                contentera_schema::ident::quote_ident(&def.table_name())
-            );
-            sqlx::query(sqlx::AssertSqlSafe(lock))
-                .bind(key)
-                .execute(&mut *conn)
-                .await
-                .map_err(db_error)?;
-        } else {
-            split.lock_only(&[key]).await.map_err(ApiError::Query)?;
-        }
-        let mut op = ReadOp::new(collection);
-        op.filter = Some(Filter::from_json(&json!({ "id": key.to_string() }))?);
-        op.limit = 1;
-        let out = cx
-            .backend
-            .run_in(
-                &mut *conn,
-                &cx.snapshot,
-                Operation::Read(op),
-                Scope::unrestricted(),
-                VarContext::anonymous(),
-            )
-            .await?;
-        let Some(mut row) = out.rows.into_iter().next() else {
-            return Ok(None);
-        };
-        if let Some(fields) = fields {
-            row.retain(|k, _| k == "id" || fields.contains(k));
-            for f in fields {
-                if def.stores_in_flex(f) && !row.contains_key(f) {
-                    row.insert(f.clone(), Value::Null);
-                }
-            }
-        }
-        Ok(Some(row))
+        let side = FlexSide::of(stores);
+        Ok(self
+            .main
+            .read_item_in(conn, side, &snapshot, collection, key, fields)
+            .await?)
     }
 
     /// Put back an item a change set deleted (its inverse), with its system
@@ -791,85 +494,35 @@ impl Enforcer {
             .and_then(Value::as_str)
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or_else(|| ApiError::invalid_value("id", "a restored row needs its 'id'"))?;
-        let mut cx = Ctx {
-            backend: self.backend(&snapshot, collection)?,
-            snapshot: snapshot.clone(),
-            perm: ResolvedPermission {
-                fields: None,
-                filter: None,
-                validation: None,
-                presets: Value::Null,
-            },
-            scope: Scope::unrestricted(),
-            vars: VarContext::anonymous(),
-        };
-        if !inserted {
-            self.in_change_set(&mut cx, collection, stores).await?;
-            let Backend::Split(split, _) = &cx.backend else {
-                return Err(ApiError::internal("not a flex or hybrid collection"));
-            };
-            let text = |k: &str| data.get(k).and_then(Value::as_str);
-            let flex_part: Record = data
-                .iter()
-                .filter(|(k, v)| {
-                    !RESERVED_FIELDS.contains(&k.as_str()) && def.stores_in_flex(k) && !v.is_null()
-                })
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            if def.is_hybrid() {
-                let typed: Record = data
-                    .iter()
-                    .filter(|(k, _)| !def.stores_in_flex(k))
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect();
-                contentera_changeset::insert_row(&mut *conn, &snapshot, collection, &typed)
-                    .await
-                    .map_err(|e| {
-                        ApiError::http(
-                            StatusCode::from_u16(e.status)
-                                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                            static_code(&e.code),
-                            e.message,
-                        )
-                    })?;
-                split
-                    .restore(id, flex_part, None)
-                    .await
-                    .map_err(|e| map_query(who, e))?;
-            } else {
-                let times = match (text("created_at"), text("updated_at")) {
-                    (Some(c), Some(u)) => Some((c, u)),
-                    _ => None,
-                };
-                split
-                    .restore(id, flex_part, times)
-                    .await
-                    .map_err(|e| map_query(who, e))?;
-            }
+        if !inserted && def.is_hybrid() {
+            let mut typed = data.clone();
+            typed.retain(|k, _| !def.stores_in_flex(k));
+            contentera_changeset::insert_row(&mut *conn, &snapshot, collection, &typed)
+                .await
+                .map_err(|e| {
+                    ApiError::http(
+                        StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                        static_code(&e.code),
+                        e.message,
+                    )
+                })?;
         }
-        let refused = |e| save_error(who, collection, e);
-        let ids = [id];
-        let full = save::full_rows(&cx.backend, conn, &snapshot, collection, &ids, &cx.vars)
-            .await
-            .map_err(|e| refused(e.into()))?;
-        let entry = save::Entry {
-            note: ActivityNote {
-                actor: Actor::from_accountability(who),
-                ip: who.ip.clone(),
-                collection: collection.to_string(),
-                action: actions::ITEM_CREATE,
-                touched: Vec::new(),
-                change_set,
-                before: HashMap::new(),
-                extra: HashMap::from([(id.to_string(), json!({ "restored": true }))]),
-            },
-            keys: vec![id.to_string()],
-            full,
-        };
+        let by = author(who, change_set);
         let claim = contentera_db::idempotency::current();
-        save::record(&self.audit, conn, claim.as_ref(), vec![entry])
+        let side = FlexSide::of(stores);
+        self.main
+            .restore_in(
+                conn,
+                side,
+                &snapshot,
+                collection,
+                id,
+                data,
+                by,
+                claim.as_ref(),
+            )
             .await
-            .map_err(refused)
+            .map_err(|e| save_error(who, collection, e))
     }
 
     /// Whether `who` may perform `action` on `collection` writing `fields`:
@@ -938,10 +591,8 @@ impl Enforcer {
         } else {
             VarContext::for_user(who.user_id, who.role_id)
         };
-        let backend = self.backend(&snapshot, collection)?;
         Ok(Ctx {
             snapshot,
-            backend,
             perm,
             scope,
             vars,
@@ -1055,72 +706,20 @@ impl Enforcer {
         cx.scope.related = Some(related);
         Ok(())
     }
-
-    /// The backend of `collection`. An unknown collection is served by the
-    /// typed backend, which answers `404 unknown_collection` as it always did.
-    fn backend(
-        &self,
-        snapshot: &Arc<SchemaSnapshot>,
-        collection: &str,
-    ) -> Result<Backend, ApiError> {
-        let def = snapshot.collection(collection);
-        // Hybrid collections, and flex collections whose content workflow
-        // keeps draft versions in the main database, need both databases.
-        let split = def.is_some_and(|c| c.is_hybrid() || (c.is_flex() && c.has_workflow()));
-        match def.map(|c| c.mode) {
-            Some(CollectionMode::Flex | CollectionMode::Hybrid) => match &self.flex {
-                Some(f) if !f.is_available() => Err(ApiError::http(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "flex_unavailable",
-                    format!(
-                        "'{collection}' is a flex collection and the flex database is unreachable right now, retry shortly"
-                    ),
-                )),
-                Some(f) if split => Ok(Backend::Split(
-                    hybrid::Split::new(
-                        self.schema.pool().clone(),
-                        f.clone(),
-                        def.is_some_and(|c| c.is_hybrid()),
-                        collection,
-                    ),
-                    snapshot.clone(),
-                )),
-                Some(f) => Ok(Backend::Flex(
-                    f.clone(),
-                    Arc::new(Repair {
-                        main: self.schema.pool().clone(),
-                        snapshot: snapshot.clone(),
-                        collection: collection.to_string(),
-                    }),
-                )),
-                None => Err(ApiError::http(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "flex_unavailable",
-                    format!(
-                        "'{collection}' is a flex collection but this server has no flex database (CONTENTERA_FLEX_DATABASE_URL)"
-                    ),
-                )),
-            },
-            _ => Ok(Backend::Typed(self.connect.clone())),
-        }
-    }
-}
-
-/// The answer when the flex database is unreachable.
-fn flex_down(collection: &str) -> ApiError {
-    ApiError::http(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "flex_unavailable",
-        format!(
-            "'{collection}' keeps its data in the flex database, which is unreachable right now, retry shortly"
-        ),
-    )
 }
 
 fn has_workflow(snapshot: &SchemaSnapshot, collection: &str) -> bool {
     snapshot
         .collection(collection)
         .is_some_and(|c| c.has_workflow())
+}
+
+fn author(who: &Accountability, change_set: Option<Uuid>) -> Author {
+    Author {
+        actor: Actor::from_accountability(who),
+        ip: who.ip.clone(),
+        change_set,
+    }
 }
 
 /// `write` as the caller of `cx`.
@@ -1138,11 +737,7 @@ fn package(
         vars: cx.vars.clone(),
         references: Vec::new(),
         validation: None,
-        by: Author {
-            actor: Actor::from_accountability(who),
-            ip: who.ip.clone(),
-            change_set,
-        },
+        by: author(who, change_set),
         claim: contentera_db::idempotency::current(),
     }
 }
@@ -1313,10 +908,6 @@ fn map_query(who: &Accountability, e: QueryError) -> ApiError {
         QueryError::UnresolvedVariable(_) if who.is_anonymous() => ApiError::Unauthenticated,
         other => ApiError::Query(other),
     }
-}
-
-fn db_error(e: sqlx::Error) -> ApiError {
-    ApiError::Query(QueryError::from(e))
 }
 
 /// The machine codes a restore can fail with, as `'static` strings.

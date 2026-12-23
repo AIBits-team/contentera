@@ -10,14 +10,15 @@ use contentera_connect::{
     Abilities, Author, Connect, Connector, Health, PostgresConnector, ReadRequest, SaveError,
     SavePackage, Saved, VisibleItems, Write,
 };
-use contentera_db::idempotency::{self, Begin, Effect, Keyed, Settings};
+use contentera_db::idempotency::{self, Begin, Claim, Effect, Keyed, Settings};
+use contentera_flex::{AttributeSpec, CollectionOptions, FlexStore};
 use contentera_query::{
     Filter, ItemKey, Operation, Output, QueryError, ReadOp, Record, Scope, SortSpec, Target,
     VarContext,
 };
 use contentera_schema::{
-    ApplyOptions, Change, CollectionDef, FieldDef, FieldType, RelationDef, SchemaService,
-    SchemaSnapshot, WorkflowMode,
+    ApplyOptions, Change, CollectionDef, CollectionMode, FieldDef, FieldStorage, FieldType,
+    RelationDef, SchemaService, SchemaSnapshot, WorkflowMode,
 };
 use serde_json::{Value, json};
 use sqlx::{
@@ -29,9 +30,27 @@ use uuid::Uuid;
 struct Db {
     admin: PgPool,
     pool: PgPool,
-    schema: SchemaService,
+    schema: Arc<SchemaSnapshot>,
     connect: Connect,
-    name: String,
+    /// The flex database, in the tests that need one.
+    flex: Option<FlexStore>,
+    names: Vec<String>,
+}
+
+/// A new, empty database.
+async fn database(admin: &PgPool, base: &PgConnectOptions) -> (String, PgPool) {
+    // Hex only, generated here: safe to interpolate.
+    let name = format!("contentera_c_{}", Uuid::new_v4().simple());
+    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
+        .execute(admin)
+        .await
+        .unwrap();
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect_with(base.clone().database(&name))
+        .await
+        .unwrap();
+    (name, pool)
 }
 
 impl Db {
@@ -45,17 +64,7 @@ impl Db {
             .connect_with(base.clone())
             .await
             .unwrap_or_else(|e| panic!("cannot connect to test PostgreSQL at {url}: {e}"));
-        // Hex only, generated here: safe to interpolate.
-        let name = format!("contentera_c_{}", Uuid::new_v4().simple());
-        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let pool = PgPoolOptions::new()
-            .max_connections(4)
-            .connect_with(base.database(&name))
-            .await
-            .unwrap();
+        let (name, pool) = database(&admin, &base).await;
         contentera_db::run_migrations(&pool).await.unwrap();
         contentera_audit::migrate(&pool).await.unwrap();
         let schema = SchemaService::start(pool.clone(), "test-node")
@@ -84,13 +93,46 @@ impl Db {
             connect: Connect::new(Arc::new(PostgresConnector::new(pool.clone()))),
             admin,
             pool,
-            schema,
-            name,
+            schema: schema.snapshot(),
+            flex: None,
+            names: vec![name],
         }
     }
 
+    /// The titles of the pages are kept where `mode` keeps them.
+    async fn with_pages(mode: CollectionMode) -> Db {
+        let mut db = Db::create().await;
+        if mode == CollectionMode::Typed {
+            return db;
+        }
+        let base = db.pool.connect_options();
+        let (name, pool) = database(&db.admin, &base).await;
+        db.names.push(name);
+        contentera_flex::migrate(&pool).await.unwrap();
+        let store = FlexStore::new(pool, std::time::Duration::from_secs(1));
+        // What the schema service does for a real one.
+        let mut schema = SchemaSnapshot::clone(&db.schema);
+        let page = schema.collections.get_mut("page").unwrap();
+        page.mode = mode;
+        if mode == CollectionMode::Hybrid {
+            let title = page.fields.iter_mut().find(|f| f.name == "title");
+            title.unwrap().storage = FieldStorage::Flex;
+        }
+        let options = CollectionOptions::default();
+        store.create_collection("page", options).await.unwrap();
+        for f in page.flex_fields() {
+            let spec = AttributeSpec::new(&f.name, f.field_type);
+            store.define_attribute("page", spec).await.unwrap();
+        }
+        db.schema = Arc::new(schema);
+        let main = PostgresConnector::new(db.pool.clone()).with_flex(Some(store.clone()));
+        db.connect = Connect::new(Arc::new(main));
+        db.flex = Some(store);
+        db
+    }
+
     async fn save(&self, p: SavePackage) -> Result<Saved, SaveError> {
-        self.connect.save(&self.schema.snapshot(), p).await
+        self.connect.save(&self.schema, p).await
     }
 
     async fn read(&self, op: ReadOp, scope: Scope) -> Result<Output, QueryError> {
@@ -99,7 +141,7 @@ impl Db {
             scope,
             vars: VarContext::anonymous(),
         };
-        self.connect.read(&self.schema.snapshot(), request).await
+        self.connect.read(&self.schema, request).await
     }
 
     async fn titles(&self) -> Vec<Value> {
@@ -148,6 +190,30 @@ impl Db {
             .unwrap()
     }
 
+    /// The claim of a request with an idempotency key.
+    async fn claim(&self) -> Claim {
+        let req = Keyed {
+            principal: "user:1",
+            method: "POST",
+            path: "/items/post",
+            key: "k",
+            fingerprint: vec![1],
+        };
+        let begun = idempotency::begin(&self.pool, &req, Settings::default(), Effect::None).await;
+        let Begin::Claimed(claim) = begun.unwrap() else {
+            panic!("a new key is claimed")
+        };
+        claim
+    }
+
+    /// A retry takes every claim over.
+    async fn take_over(&self) {
+        sqlx::query("UPDATE ochna_idempotency SET token = gen_random_uuid()")
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
     async fn log_size(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM ochna_activity")
             .fetch_one(&self.pool)
@@ -157,15 +223,21 @@ impl Db {
 
     async fn drop(self) {
         self.pool.close().await;
-        sqlx::query(AssertSqlSafe(format!(
-            "DROP DATABASE \"{}\" WITH (FORCE)",
-            self.name
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
+        for name in self.names {
+            let sql = format!("DROP DATABASE \"{name}\" WITH (FORCE)");
+            sqlx::query(AssertSqlSafe(sql))
+                .execute(&self.admin)
+                .await
+                .unwrap();
+        }
     }
 }
+
+const MODES: [CollectionMode; 3] = [
+    CollectionMode::Typed,
+    CollectionMode::Flex,
+    CollectionMode::Hybrid,
+];
 
 fn write(collection: &str, write: Write) -> SavePackage {
     SavePackage {
@@ -311,25 +383,12 @@ async fn a_hidden_reference_looks_like_a_missing_one() {
 #[tokio::test]
 async fn a_claim_that_a_retry_took_over_cannot_commit() {
     let db = Db::create().await;
-    let req = Keyed {
-        principal: "user:1",
-        method: "POST",
-        path: "/items/post",
-        key: "k",
-        fingerprint: vec![1],
-    };
-    let begun = idempotency::begin(&db.pool, &req, Settings::default(), Effect::None).await;
-    let Begin::Claimed(claim) = begun.unwrap() else {
-        panic!("a new key is claimed")
-    };
+    let claim = db.claim().await;
     let mut p = create(json!([{"title": "kept"}]));
     p.claim = Some(claim.clone());
     db.save(p).await.unwrap();
 
-    sqlx::query("UPDATE ochna_idempotency SET token = gen_random_uuid()")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    db.take_over().await;
     let mut p = create(json!([{"title": "late"}]));
     p.claim = Some(claim);
     assert!(matches!(db.save(p).await, Err(SaveError::Superseded)));
@@ -366,142 +425,239 @@ async fn reads_keep_to_the_scope_and_ids_to_their_kind() {
 
 #[tokio::test]
 async fn an_edit_of_a_published_item_waits_for_publishing() {
-    let db = Db::create().await;
-    let id = db.page("one").await;
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
 
-    let saved = db.save(edit(id, json!({"title": "two"}), Some(0))).await;
-    let saved = saved.unwrap();
-    assert_eq!(saved.rows[0]["title"], "two", "the editor sees the draft");
-    let first = saved.draft_version.unwrap();
-    assert_eq!(db.live(id).await["title"], "one");
-    assert_eq!(db.pending(id).await.unwrap().version, first);
+        let saved = db.save(edit(id, json!({"title": "two"}), Some(0))).await;
+        let saved = saved.unwrap();
+        assert_eq!(saved.rows[0]["title"], "two", "the editor sees the draft");
+        let first = saved.draft_version.unwrap();
+        assert_eq!(db.live(id).await["title"], "one");
+        assert_eq!(db.pending(id).await.unwrap().version, first);
 
-    // Somebody who saw no draft, or an older one, does not overwrite it.
-    for stale in [0, first + 1] {
-        for p in [
-            edit(id, json!({"title": "x"}), Some(stale)),
-            publish(id, Some(stale)),
-        ] {
-            let e = db.save(p).await.unwrap_err();
-            assert!(
-                matches!(e, SaveError::VersionConflict { expected, current }
+        // Somebody who saw no draft, or an older one, does not overwrite it.
+        for stale in [0, first + 1] {
+            for p in [
+                edit(id, json!({"title": "x"}), Some(stale)),
+                publish(id, Some(stale)),
+            ] {
+                let e = db.save(p).await.unwrap_err();
+                assert!(
+                    matches!(e, SaveError::VersionConflict { expected, current }
                     if expected == stale && current == first),
-                "{e}"
-            );
+                    "{e}"
+                );
+            }
         }
-    }
 
-    db.save(publish(id, Some(first))).await.unwrap();
-    assert_eq!(db.live(id).await["title"], "two");
-    assert!(db.pending(id).await.is_none());
-    // Publishing again changes nothing and logs nothing.
-    assert!(db.save(publish(id, None)).await.unwrap().rows.is_empty());
-    assert_eq!(
-        db.actions(id).await,
-        [
-            actions::ITEM_CREATE,
-            actions::ITEM_PUBLISH,
-            actions::ITEM_DRAFT,
-            actions::ITEM_PUBLISH
-        ]
-    );
-    let last = db.history("page", &id.to_string()).await.remove(0);
-    let delta = last.delta.unwrap();
-    assert_eq!(delta["title"], "two", "compared with the published item");
-    db.drop().await;
+        db.save(publish(id, Some(first))).await.unwrap();
+        assert_eq!(db.live(id).await["title"], "two");
+        assert!(db.pending(id).await.is_none());
+        // Publishing again changes nothing and logs nothing.
+        assert!(db.save(publish(id, None)).await.unwrap().rows.is_empty());
+        assert_eq!(
+            db.actions(id).await,
+            [
+                actions::ITEM_CREATE,
+                actions::ITEM_PUBLISH,
+                actions::ITEM_DRAFT,
+                actions::ITEM_PUBLISH
+            ]
+        );
+        let last = db.history("page", &id.to_string()).await.remove(0);
+        let delta = last.delta.unwrap();
+        assert_eq!(delta["title"], "two", "compared with the published item");
+        db.drop().await;
+    }
 }
 
 #[tokio::test]
 async fn a_refused_draft_leaves_nothing_behind() {
-    let db = Db::create().await;
-    let id = db.page("one").await;
-    let before = db.log_size().await;
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
+        let before = db.log_size().await;
 
-    let mut p = edit(id, json!({"title": "two"}), None);
-    p.validation = Some(filter(json!({"title": "one"})));
-    let e = db.save(p).await.unwrap_err();
-    assert!(matches!(e, SaveError::ValidationFailed { rows: 1 }));
-    let mut p = edit(id, json!({"title": "two"}), None);
-    p.scope.filter = Some(filter(json!({"title": "one"})));
-    assert!(matches!(db.save(p).await, Err(SaveError::OutsideScope)));
+        let mut p = edit(id, json!({"title": "two"}), None);
+        p.validation = Some(filter(json!({"title": "one"})));
+        let e = db.save(p).await.unwrap_err();
+        assert!(matches!(e, SaveError::ValidationFailed { rows: 1 }));
+        let mut p = edit(id, json!({"title": "two"}), None);
+        p.scope.filter = Some(filter(json!({"title": "one"})));
+        assert!(matches!(db.save(p).await, Err(SaveError::OutsideScope)));
 
-    assert!(db.pending(id).await.is_none());
-    assert_eq!(db.log_size().await, before);
-    db.drop().await;
+        assert!(db.pending(id).await.is_none());
+        assert_eq!(db.log_size().await, before);
+        db.drop().await;
+    }
 }
 
 #[tokio::test]
 async fn a_draft_can_be_discarded_or_folded_into_an_unpublished_item() {
-    let db = Db::create().await;
-    let id = db.page("one").await;
-    let discard = |key: Uuid| {
-        let key = key.into();
-        write(
-            "page",
-            Write::Discard {
-                key,
-                expected: None,
-            },
-        )
-    };
-    let draft = db.save(edit(id, json!({"title": "two"}), None)).await;
-    let version = draft.unwrap().draft_version;
-    let gone = db.save(discard(id)).await.unwrap();
-    assert_eq!(gone.draft_version, version);
-    assert_eq!(db.save(discard(id)).await.unwrap(), Saved::default());
-    let missing = db.save(discard(Uuid::new_v4())).await;
-    assert!(matches!(missing, Err(SaveError::NotFound)));
-    assert_eq!(db.live(id).await["title"], "one");
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
+        let discard = |key: Uuid| {
+            let key = key.into();
+            write(
+                "page",
+                Write::Discard {
+                    key,
+                    expected: None,
+                },
+            )
+        };
+        let draft = db.save(edit(id, json!({"title": "two"}), None)).await;
+        let version = draft.unwrap().draft_version;
+        let gone = db.save(discard(id)).await.unwrap();
+        assert_eq!(gone.draft_version, version);
+        assert_eq!(db.save(discard(id)).await.unwrap(), Saved::default());
+        let missing = db.save(discard(Uuid::new_v4())).await;
+        assert!(matches!(missing, Err(SaveError::NotFound)));
+        assert_eq!(db.live(id).await["title"], "one");
 
-    db.save(edit(id, json!({"title": "three"}), None))
-        .await
-        .unwrap();
-    let down = Write::Unpublish {
-        target: Target::Id(id.into()),
-        archive: true,
-    };
-    db.save(write("page", down)).await.unwrap();
-    let row = db.live(id).await;
-    assert_eq!(
-        (&row["title"], &row["status"]),
-        (&json!("three"), &json!("archived"))
-    );
-    assert!(db.pending(id).await.is_none());
-    db.drop().await;
+        db.save(edit(id, json!({"title": "three"}), None))
+            .await
+            .unwrap();
+        let down = Write::Unpublish {
+            target: Target::Id(id.into()),
+            archive: true,
+        };
+        db.save(write("page", down)).await.unwrap();
+        let row = db.live(id).await;
+        assert_eq!(
+            (&row["title"], &row["status"]),
+            (&json!("three"), &json!("archived"))
+        );
+        assert!(db.pending(id).await.is_none());
+        db.drop().await;
+    }
 }
 
 #[tokio::test]
 async fn due_items_are_published_and_unpublished_once() {
-    let db = Db::create().await;
-    let id = db.page("one").await;
-    let at = |minutes| (Utc::now() + Duration::minutes(minutes)).to_rfc3339();
-    let nothing = db.save(schedule(id, json!({"publish_at": at(5)}))).await;
-    assert!(matches!(nothing, Err(SaveError::NothingToPublish)));
-    db.save(edit(id, json!({"title": "two"}), None))
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
+        let at = |minutes| (Utc::now() + Duration::minutes(minutes)).to_rfc3339();
+        let nothing = db.save(schedule(id, json!({"publish_at": at(5)}))).await;
+        assert!(matches!(nothing, Err(SaveError::NothingToPublish)));
+        db.save(edit(id, json!({"title": "two"}), None))
+            .await
+            .unwrap();
+        let wrong = json!({"publish_at": at(10), "unpublish_at": at(5)});
+        let wrong = db.save(schedule(id, wrong)).await;
+        assert!(matches!(wrong, Err(SaveError::ScheduleOrder)));
+        let right = json!({"publish_at": at(5), "unpublish_at": at(10)});
+        db.save(schedule(id, right)).await.unwrap();
+
+        let run = async |minutes, due: Write| {
+            let mut p = write("page", due);
+            p.vars.now = Utc::now() + Duration::minutes(minutes);
+            db.save(p).await.unwrap().rows.len()
+        };
+        assert_eq!(run(1, Write::PublishDue { limit: 10 }).await, 0);
+        // Every node runs the schedule: one of them gets the item.
+        let (a, b) = tokio::join!(
+            run(6, Write::PublishDue { limit: 10 }),
+            run(6, Write::PublishDue { limit: 10 })
+        );
+        assert_eq!(a + b, 1);
+        assert_eq!(db.live(id).await["title"], "two");
+        assert_eq!(run(6, Write::UnpublishDue { limit: 10 }).await, 0);
+        assert_eq!(run(11, Write::UnpublishDue { limit: 10 }).await, 1);
+        assert_eq!(db.live(id).await["status"], "draft");
+        db.drop().await;
+    }
+}
+
+/// The commit that removes a draft is held up, so that the one of the flex
+/// database is long done when the next in line looks at the draft.
+#[tokio::test]
+async fn a_draft_is_published_once_however_many_try() {
+    for mode in MODES {
+        let db = Db::with_pages(mode).await;
+        sqlx::raw_sql(
+            "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS \
+               'BEGIN PERFORM pg_sleep(0.3); RETURN NULL; END'; \
+             CREATE CONSTRAINT TRIGGER slow AFTER DELETE ON ochna_item_drafts \
+               DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()",
+        )
+        .execute(&db.pool)
         .await
         .unwrap();
-    let wrong = json!({"publish_at": at(10), "unpublish_at": at(5)});
-    let wrong = db.save(schedule(id, wrong)).await;
-    assert!(matches!(wrong, Err(SaveError::ScheduleOrder)));
-    let right = json!({"publish_at": at(5), "unpublish_at": at(10)});
-    db.save(schedule(id, right)).await.unwrap();
+        let id = db.page("one").await;
+        db.save(edit(id, json!({"title": "two"}), None))
+            .await
+            .unwrap();
+        let (a, b, c, d) = tokio::join!(
+            db.save(publish(id, None)),
+            db.save(publish(id, None)),
+            db.save(publish(id, None)),
+            db.save(publish(id, None)),
+        );
+        let changed: usize = [a, b, c, d].map(|r| r.unwrap().rows.len()).iter().sum();
+        assert_eq!(changed, 1, "{mode:?}");
+        assert_eq!(db.live(id).await["title"], "two");
+        db.drop().await;
+    }
+}
 
-    let run = async |minutes, due: Write| {
-        let mut p = write("page", due);
-        p.vars.now = Utc::now() + Duration::minutes(minutes);
-        db.save(p).await.unwrap().rows.len()
+#[tokio::test]
+async fn a_collection_with_a_flex_part_needs_the_flex_database() {
+    for mode in [CollectionMode::Flex, CollectionMode::Hybrid] {
+        let mut db = Db::with_pages(mode).await;
+        let id = db.page("one").await;
+        let down = |e: QueryError| assert!(matches!(e, QueryError::Unavailable(_)), "{e}");
+        let refused = async |db: &Db| {
+            let read = db.read(ReadOp::new("page"), Scope::default()).await;
+            down(read.unwrap_err());
+            let Err(SaveError::Query(e)) = db.save(publish(id, None)).await else {
+                panic!("a save without the flex database")
+            };
+            down(e);
+            // The others do not notice.
+            assert!(db.titles().await.is_empty());
+        };
+        let flex = db.flex.take().unwrap();
+        flex.set_available(false);
+        refused(&db).await;
+        flex.set_available(true);
+        assert_eq!(db.live(id).await["title"], "one");
+        db.connect = Connect::new(Arc::new(PostgresConnector::new(db.pool.clone())));
+        refused(&db).await;
+        db.drop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_flex_save_marks_its_claim_before_it_commits() {
+    // Without drafts everything but the log is in the flex database.
+    let mut db = Db::with_pages(CollectionMode::Flex).await;
+    let mut schema = SchemaSnapshot::clone(&db.schema);
+    schema.collections.get_mut("page").unwrap().workflow = WorkflowMode::None;
+    db.schema = Arc::new(schema);
+    let claim = db.claim().await;
+    let make = |title: &str| {
+        let op = json!({"op": "create", "collection": "page", "items": [{"title": title}]});
+        let mut p = package(op);
+        p.claim = Some(claim.clone());
+        p
     };
-    assert_eq!(run(1, Write::PublishDue { limit: 10 }).await, 0);
-    // Every node runs the schedule: one of them gets the item.
-    let (a, b) = tokio::join!(
-        run(6, Write::PublishDue { limit: 10 }),
-        run(6, Write::PublishDue { limit: 10 })
+    db.save(make("kept")).await.unwrap();
+    db.take_over().await;
+    let late = db.save(make("late")).await;
+    assert!(matches!(late, Err(SaveError::Superseded)));
+    let out = db.read(ReadOp::new("page"), Scope::default()).await;
+    let rows = out.unwrap().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["title"], "kept");
+    assert_eq!(
+        db.log_size().await,
+        1,
+        "only the save that happened is logged"
     );
-    assert_eq!(a + b, 1);
-    assert_eq!(db.live(id).await["title"], "two");
-    assert_eq!(run(6, Write::UnpublishDue { limit: 10 }).await, 0);
-    assert_eq!(run(11, Write::UnpublishDue { limit: 10 }).await, 1);
-    assert_eq!(db.live(id).await["status"], "draft");
     db.drop().await;
 }
 

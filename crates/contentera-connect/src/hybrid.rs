@@ -47,14 +47,25 @@
 //! it records the redo row). Direct writes of a flex collection replay its
 //! pending rows before they start, as hybrid writes do.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+};
 
-use contentera_schema::CollectionDef;
-use serde_json::Map;
+use contentera_db::idempotency::{self, Claim};
+use contentera_flex::FlexStore;
+use contentera_query::{
+    CreateOp, DeleteOp, FieldSelector, Filter, Operation, Output, QueryError, ReadOp, Record,
+    Scope, Target, UpdateOp, VarContext,
+};
+use contentera_schema::{CollectionDef, SchemaSnapshot};
+use serde_json::{Map, Value, json};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::{debug, warn};
+use uuid::Uuid;
 
-use super::*;
+use crate::SaveError;
 
 /// Most ids an intermediate id set of a hybrid read may hold (a filter on
 /// flex fields combined with a sort on typed fields, or the reverse).
@@ -70,7 +81,7 @@ const TIMES: [&str; 2] = ["created_at", "updated_at"];
 
 /// See the module documentation.
 #[derive(Clone)]
-pub(super) struct Split {
+pub(crate) struct Split {
     pub main: PgPool,
     pub flex: FlexStore,
     /// A hybrid collection (otherwise a flex collection).
@@ -95,7 +106,7 @@ struct Touched {
 
 /// The flex side of a request or of a change set run.
 #[derive(Default)]
-pub(super) struct Side {
+pub(crate) struct Side {
     tx: Option<Transaction<'static, Postgres>>,
     /// Items whose flex part was written, by collection (redo rows).
     touched: BTreeMap<String, Touched>,
@@ -340,35 +351,36 @@ impl Split {
     }
 
     /// End the request: see the module documentation for the order.
-    pub async fn commit(&self, main: Transaction<'static, Postgres>) -> Result<(), ApiError> {
+    pub async fn commit(
+        &self,
+        main: Transaction<'static, Postgres>,
+        claim: Option<&Claim>,
+    ) -> Result<(), SaveError> {
         if !self.redo {
             let mut g = self.side.lock().await;
             let side = g.tx.take();
             drop(g);
             let Some(side) = side else {
-                return main.commit().await.map_err(db_error);
+                return Ok(main.commit().await?);
             };
             // The flex data commit first; drafts and the log follow (as
             // for flex writes: only a crash between the two can lose a log
             // entry or leave an applied draft pending).
-            crate::idempotency::mark_possible(&self.main).await?;
-            side.commit().await.map_err(|e| self.flex_error(e))?;
-            return main.commit().await.map_err(db_error);
+            if let Some(claim) = claim {
+                idempotency::mark_possible_for(&self.main, claim).await?;
+            }
+            side.commit().await.inspect_err(|e| {
+                if contentera_db::is_unavailable(e) {
+                    self.flex.set_available(false);
+                }
+            })?;
+            return Ok(main.commit().await?);
         }
         let mut main = main;
-        let token = prepare_redo(&self.side, &self.flex, &mut main)
-            .await
-            .map_err(ApiError::Query)?;
-        main.commit().await.map_err(db_error)?;
+        let token = prepare_redo(&self.side, &self.flex, &mut main).await?;
+        main.commit().await?;
         finish_side(&self.side, &self.main, &self.flex, token).await;
         Ok(())
-    }
-
-    fn flex_error(&self, e: sqlx::Error) -> ApiError {
-        if contentera_db::is_unavailable(&e) {
-            self.flex.set_available(false);
-        }
-        db_error(e)
     }
 }
 
@@ -401,7 +413,7 @@ impl ChangeSetSide {
     /// Whether pending redo rows of `collection` still have to be replayed
     /// before this run writes it (once per run, before it holds any lock
     /// on the collection's items).
-    pub(super) fn first_use(&self, collection: &str) -> bool {
+    pub(crate) fn first_use(&self, collection: &str) -> bool {
         self.repaired
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -672,7 +684,7 @@ fn split_scope(def: &CollectionDef, s: Scope) -> Result<(Scope, Scope), QueryErr
 }
 
 /// A target of UUID ids.
-pub(super) fn keys(ids: &[Uuid]) -> Target {
+pub(crate) fn keys(ids: &[Uuid]) -> Target {
     Target::Ids(ids.iter().copied().map(Into::into).collect())
 }
 
@@ -687,7 +699,7 @@ fn and(a: Option<Filter>, b: Filter) -> Filter {
     }
 }
 
-pub(super) fn ids_of(rows: &[Record]) -> Vec<Uuid> {
+pub(crate) fn ids_of(rows: &[Record]) -> Vec<Uuid> {
     rows.iter()
         .filter_map(|r| r.get("id").and_then(Value::as_str))
         .filter_map(|s| Uuid::parse_str(s).ok())
@@ -705,7 +717,7 @@ fn too_many(def: &CollectionDef, what: &str) -> QueryError {
 
 /// A read of a hybrid collection on `main` (typed part) and `fc` (flex part).
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn read(
+pub(crate) async fn read(
     main: &mut PgConnection,
     fc: &mut PgConnection,
     store: &FlexStore,
@@ -1359,7 +1371,7 @@ async fn flex_states(
 /// `None`). Returns how many were replayed; the first failure is returned
 /// after the others were tried. A row whose write is still committing is
 /// left for a later round.
-pub(super) async fn repair(
+pub(crate) async fn repair(
     main: &PgPool,
     store: &FlexStore,
     snapshot: &SchemaSnapshot,
@@ -1612,7 +1624,7 @@ pub mod testing {
             .insert(collection.to_string());
     }
 
-    pub(super) fn take_failure(collection: &str) -> bool {
+    pub(crate) fn take_failure(collection: &str) -> bool {
         FAIL_FLEX_COMMIT
             .lock()
             .unwrap_or_else(|p| p.into_inner())
