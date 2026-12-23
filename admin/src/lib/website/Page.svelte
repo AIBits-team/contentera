@@ -1,7 +1,7 @@
 <script lang="ts">
   import { faceStyle } from './typography';
   import Widget from './Widget.svelte';
-  import { legacy, nav, defaults, contrast, type Theme } from './catalog';
+  import { legacy, nav, defaults, contrast, grows, type Theme } from './catalog';
   import { rows, balance, regions, type Cell } from './grid';
   import { modern, band, joined, palette, paint } from './look';
   import { fontStack, webfonts } from './catalog';
@@ -23,6 +23,7 @@
     editLink,
     href,
     device = '',
+    sideways = false,
     target = '',
     pick,
     drop,
@@ -45,6 +46,8 @@
     editLink?: (i: number) => void;
     href?: (id: string) => string;
     device?: string;
+    /** Shows a phone on its side, which uses the tablet's columns. */
+    sideways?: boolean;
     target?: string;
     pick?: (cell: Cell) => void;
     drop?: (cell: Cell, at?: number) => void;
@@ -230,6 +233,8 @@
   class="site"
   class:themed={!!theme && !fresh}
   class:fresh
+  class:own-width={!grows(t)}
+  class:sideways
   style:--accent={t.accent}
   style:--paper={t.paper}
   style:--ink-base={t.ink}
@@ -504,7 +509,7 @@
             alt=""
           />{:catch}<span></span>{/await}
         <div class="shade" style:opacity={(style.shade ?? 55) / 100}></div>{/if}
-      <div class="wrap">{@render draw(r)}</div>
+      <div class="wrap site:text-body">{@render draw(r)}</div>
     </div>
   {/snippet}
   {#if fresh}
@@ -1003,21 +1008,20 @@
     font-family: var(--body);
     font-size: calc(17px * var(--scale));
     line-height: 1.6;
-    --h2: calc(clamp(1.75rem, 1.35rem + 1.7cqw, 3rem) * var(--scale));
   }
   .band {
     position: relative;
     padding-block: var(--band);
-    --band: clamp(40px, 5.5cqw, 88px);
+    --band: var(--section);
   }
   .space-none {
     --band: 0px;
   }
   .space-small {
-    --band: clamp(20px, 2.6cqw, 36px);
+    --band: var(--section-sm);
   }
   .space-large {
-    --band: clamp(64px, 9cqw, 144px);
+    --band: var(--section-lg);
   }
   .joined {
     padding-top: 0;
@@ -1030,10 +1034,9 @@
   .wrap {
     position: relative;
     width: 100%;
-    max-width: calc(var(--width) + 2 * var(--edge));
+    max-width: calc(var(--content) + 2 * var(--edge));
     margin-inline: auto;
     padding-inline: var(--edge);
-    --edge: clamp(20px, 4cqw, 56px);
   }
   .full > .wrap {
     max-width: none;
@@ -1054,7 +1057,7 @@
     background: #000 !important;
   }
   .fresh.site .grid {
-    column-gap: max(var(--gap), clamp(16px, 2.4cqw, 40px));
+    column-gap: max(var(--gap), var(--gutter));
     row-gap: max(var(--gap), 28px);
     align-items: center;
   }
@@ -1103,7 +1106,7 @@
   }
   .fresh.site .hero .heading,
   .fresh.site .styled.hero .heading {
-    font-size: var(--sz, calc(clamp(2.4rem, 1.3rem + 4.4cqw, 5rem) * var(--scale)));
+    font-size: var(--sz, var(--h1));
     line-height: 1.04;
     margin-bottom: 18px;
   }
@@ -1141,7 +1144,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    min-height: clamp(440px, 46cqw, 720px);
+    min-height: var(--poster);
     overflow: hidden;
     background: #000 !important;
   }
@@ -1149,9 +1152,9 @@
     position: relative;
     z-index: 1;
     width: 100%;
-    max-width: calc(var(--width) + 2 * var(--edge));
+    max-width: calc(var(--content) + 2 * var(--edge));
     margin-inline: auto;
-    padding: var(--inner, clamp(56px, 9cqw, 120px) var(--edge));
+    padding: var(--inner, var(--section-lg) var(--edge));
   }
   .fresh .poster .cover,
   .veil {
@@ -1164,6 +1167,19 @@
   }
   .veil {
     background: #000;
+  }
+  @media (max-height: 500px) and (orientation: landscape) {
+    .fresh .hero:not(.center, .poster) > .cover {
+      aspect-ratio: 16/9;
+      max-height: 62svh;
+    }
+  }
+  .sideways .hero:not(.center, .poster) > .cover {
+    aspect-ratio: 16/9;
+    max-height: 240px;
+  }
+  .site.sideways {
+    max-width: 844px;
   }
   /* A banner that is over, closed or meant for another screen leaves no gap. */
   .site:not(.editing) section:has(:global(.promo:is([hidden], [data-closed]))) {
@@ -1205,7 +1221,8 @@
     aspect-ratio: 3/2;
   }
   .fresh .stories {
-    gap: clamp(18px, 2.4cqw, 32px);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
+    gap: var(--card-gap);
     margin-top: 28px;
   }
   .fresh .stories .shot {
@@ -1222,9 +1239,9 @@
     color: var(--muted);
   }
   .fresh .mast {
-    max-width: calc(var(--width) + 2 * clamp(20px, 4cqw, 56px));
+    max-width: calc(var(--content) + 2 * var(--edge));
     margin: auto;
-    padding: 20px clamp(20px, 4cqw, 56px);
+    padding: 20px var(--edge);
     font: var(--weight) 1.2em/1.2 var(--display);
     flex-wrap: wrap;
   }

@@ -50,7 +50,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
   seo?: SiteSeo;
   /** The owner allows a marker in the browser that tells first and returning visitors apart. */
   visits?: true;
@@ -173,7 +173,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 9 ||
       site.version === 10 ||
       site.version === 11 ||
-      site.version === 12,
+      site.version === 12 ||
+      site.version === 13,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -290,6 +291,7 @@ export function parseSite(raw: unknown): Site {
     result.version = 11;
   if ([...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(isLatest))
     result.version = 12;
+  if (result.theme?.grow !== undefined) result.version = 13;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'

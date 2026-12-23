@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { outside } from './behaviors';
-import { added, options } from './catalog';
+import { added, options, defaults, grows } from './catalog';
 import { menuParts } from './menu';
 import { messageKey } from './message';
 import { mapLink, parsePlace } from './places';
@@ -40,6 +40,20 @@ describe('addresses of other services', () => {
     expect(outside({ vimeo: '1/../../x' })).toBeUndefined();
     expect(outside({ lat: 'x', lon: '1' })).toBeUndefined();
     expect(outside({})).toBeUndefined();
+  });
+});
+
+describe('page width', () => {
+  it('grows unless the owner chose a width, and a saved choice needs document version 13', () => {
+    expect(grows(defaults)).toBe(true);
+    expect(grows({ ...defaults, width: 960 })).toBe(false);
+    expect(grows({ ...defaults, width: 960, grow: true })).toBe(true);
+    const site = { ...starter(), theme: { ...defaults, look: 2 as const } };
+    expect(parseSite(site).version).toBe(8);
+    const saved = parseSite({ ...site, theme: { ...site.theme, grow: false } });
+    expect(saved.version).toBe(13);
+    expect(parseSite(saved)).toEqual(saved);
+    expect(() => parseSite({ ...site, theme: { ...site.theme, grow: 'yes' } })).toThrow();
   });
 });
 

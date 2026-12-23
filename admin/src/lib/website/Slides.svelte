@@ -58,7 +58,7 @@
 <style>
   .carousel {
     margin-top: 32px;
-    --gap: clamp(16px, 2vw, 28px);
+    --gap: clamp(16px, 2cqw, 40px);
   }
   ul {
     list-style: none;

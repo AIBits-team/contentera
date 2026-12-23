@@ -231,10 +231,12 @@
     <h2>{block.heading}</h2>
     {#if block.text}<p>{block.text}</p>{/if}
     {#if kind === 'FAQ' || kind === 'Accordion'}
-      {#each items as item, i (i)}<details>
-          <summary>{item.label}</summary>
-          <p>{item.detail}</p>
-        </details>{/each}
+      <div class="questions">
+        {#each items as item, i (i)}<details>
+            <summary>{item.label}</summary>
+            <p>{item.detail}</p>
+          </details>{/each}
+      </div>
     {:else if kind === 'Tabs'}
       <div class="line">
         {#each items as item, i (i)}<button aria-pressed={active === i} onclick={() => (step = i)}>
@@ -679,11 +681,11 @@
     aspect-ratio: 1;
   }
   .fresh .cards {
-    gap: clamp(18px, 2.4cqw, 32px);
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+    gap: var(--card-gap);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
   }
   .fresh .holder > .cards,
-  .fresh h2 ~ details:first-of-type,
+  .fresh .questions,
   .fresh h2 ~ .line,
   .fresh h2 ~ .picture {
     margin-top: 32px;
@@ -801,7 +803,7 @@
     color: var(--muted);
   }
   .is-header .navigation {
-    min-height: 76px;
+    min-height: var(--bar);
     flex-wrap: nowrap;
   }
   .is-header strong {
@@ -902,7 +904,8 @@
   .is-carousel .picture,
   .is-carousel img {
     aspect-ratio: 16/9;
-    max-height: 640px;
+    width: 100%;
+    max-height: max(640px, 44cqw);
   }
   .fresh .upright,
   .upright {
@@ -921,6 +924,21 @@
   }
   .is-card :is(img, .picture) {
     margin-bottom: 20px;
+  }
+  /* On wide screens the questions sit beside their title instead of leaving half the row empty. */
+  @container (min-width: 1400px) {
+    :is(.is-faq, .is-accordion) {
+      display: grid;
+      grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 2fr);
+      column-gap: 64px;
+    }
+    .fresh .questions {
+      grid-area: 1/2 / span 2;
+      margin-top: 0;
+    }
+    .fresh .questions details {
+      max-width: none;
+    }
   }
   @container (max-width:520px) {
     .fresh .cards:not(.is-stats .cards) {
