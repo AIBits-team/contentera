@@ -1,8 +1,8 @@
 import { checkAccessibility } from './browser-checks.mjs';
 import assert from 'node:assert/strict';
 
-/** Health, Logs and Metrics: what each screen is for, then both themes, a phone and axe. */
-export async function monitoringFlow(page, shot) {
+/** Health, Logs, Metrics and Backups: what each screen is for, then both themes, a phone and axe. */
+export async function monitoringFlow(page, shot, password) {
   const viewport = page.viewportSize();
   const theme = page.getByTestId('theme-toggle');
   const original = await theme.inputValue();
@@ -12,7 +12,8 @@ export async function monitoringFlow(page, shot) {
   const ready = {
     Health: () => page.getByTestId('health').waitFor(),
     Logs: () => page.getByTestId('log-list').getByText(/^Showing \d+/).waitFor(),
-    Metrics: () => page.getByTestId('metric').waitFor()
+    Metrics: () => page.getByTestId('metric').waitFor(),
+    Backups: () => page.getByTestId('backups').waitFor()
   };
   const look = async (name) => {
     const slug = name.toLowerCase();
@@ -70,6 +71,27 @@ export async function monitoringFlow(page, shot) {
       await page.getByRole('group', { name: 'Area' }).getByRole('button', { name: area }).click();
       await page.getByTestId('metric').waitFor();
     }
+
+    await open('Backups');
+    await ready.Backups();
+    const list = page.getByTestId('backup-list').locator('tbody tr');
+    const count = await list.count();
+    await page.getByRole('button', { name: 'Back up now' }).click();
+    await list.nth(count).waitFor({ timeout: 15_000 });
+    const plan = page.getByTestId('backup-plan');
+    await plan.getByLabel('Make a backup').selectOption('week');
+    await plan.getByLabel('On', { exact: true }).selectOption('7');
+    await plan.getByRole('button', { name: 'Save plan' }).click();
+    await page.getByText('Plan saved').waitFor();
+    await look('Backups');
+    await list.first().getByRole('button', { name: /^Restore/ }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Your password').fill('not the password');
+    await dialog.getByRole('button', { name: 'Restore' }).click();
+    await dialog.getByText('Wrong password.').waitFor();
+    await dialog.getByLabel('Your password').fill(password);
+    await dialog.getByRole('button', { name: 'Restore' }).click();
+    await page.getByTestId('restored').waitFor({ timeout: 15_000 });
   } finally {
     await page.setViewportSize(viewport);
     await theme.selectOption(original);

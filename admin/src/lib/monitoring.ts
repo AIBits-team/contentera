@@ -1,5 +1,6 @@
 /** Data and wording of the Monitoring screens (Health, Logs, Metrics) over `/monitoring` (ADR-033). */
 import { api } from './api/index.ts';
+import { TROUBLE, type Trouble } from './backups.ts';
 
 export type RangeName = '1h' | '24h' | '7d';
 export const RANGES: { id: RangeName; label: string; before: string }[] = [
@@ -65,7 +66,7 @@ export interface AlertEvent {
 
 export interface Issue {
   severity: 'warn' | 'down';
-  code: 'service_down' | 'node_lost' | 'dependency_down' | 'alert';
+  code: 'service_down' | 'node_lost' | 'dependency_down' | 'alert' | Trouble;
   subject: string;
 }
 
@@ -81,6 +82,8 @@ export interface Health {
   services: Service[];
   dependencies: Record<'valkey' | 'nats' | 'flex' | 'secrets', 'up' | 'down' | 'off'>;
   database: { connections: number | null; max_connections: number; size_bytes: number | null };
+  /** `null`: backups are not set up. */
+  backups: { last: string | null } | null;
   alerts: AlertEvent[];
   agents: {
     tools: { name: string; calls: number; unsuccessful: number; p95_ms: number | null }[];
@@ -303,6 +306,8 @@ function issueText(i: Issue, h: Health): string {
         ? `${ruleText(a)} for ${lasting(a.opened_at, Date.parse(h.generated_at))}.`
         : `${metricName(i.subject)} is outside its limit.`;
     }
+    default:
+      return TROUBLE[i.code].text;
   }
 }
 
@@ -335,7 +340,9 @@ export function verdict(h: Health): { title: string; text: string } {
         ? 'A node is missing'
         : first?.code === 'dependency_down'
           ? `${DEPENDENCIES.find((d) => d.id === first.subject)?.label ?? first.subject} is not answering`
-          : `${metricName(first?.subject ?? '')} needs a look`;
+          : first && first.code !== 'alert'
+            ? TROUBLE[first.code].title
+            : `${metricName(first?.subject ?? '')} needs a look`;
   const shown = h.issues.slice(0, 2).map((i) => issueText(i, h));
   const more = h.issues.length - shown.length;
   if (more > 0) shown.push(`${more} more ${more === 1 ? 'thing needs' : 'things need'} a look.`);

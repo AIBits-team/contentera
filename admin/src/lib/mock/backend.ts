@@ -14,6 +14,7 @@
  *    access token expire so the refresh path can be tried
  */
 import { generatedName } from '#lib/collection-name.ts';
+import { MockBackups } from './backups.ts';
 import { MockMonitoring, activity } from './monitoring.ts';
 import type { NewRule, RangeName } from '../monitoring.ts';
 import type { Detail, Delivery } from '../omni';
@@ -115,6 +116,7 @@ interface MockState {
   nodeId: string;
   requests: number;
   monitoring: MockMonitoring;
+  backups: MockBackups;
   calls: { at: string; summary: { capability: string; outcome: string; duration_ms: number } }[];
   collections: Collection[];
   items: Record<string, Item[]>;
@@ -179,7 +181,7 @@ function freshState(opts: MockOptions = {}): MockState {
   const created = '2026-01-01T09:00:00.000Z';
   const next: MockState = {
     version: 1,
-    nodeId: 'mock-node-1', requests: 0, calls: [], monitoring: new MockMonitoring(),
+    nodeId: 'mock-node-1', requests: 0, calls: [], monitoring: new MockMonitoring(), backups: new MockBackups(),
     collections: seed.collections,
     items: seed.items,
     drafts: new Map(), revisions: new Map(), revisionId: 0,
@@ -2267,6 +2269,17 @@ function monitoring(method: string, path: string, query: URLSearchParams, body: 
   return fail(404, 'not_found', 'not found');
 }
 
+function backups(method: string, path: string, body: unknown): Response {
+  const b = state.backups;
+  if (path === '/backups' && method === 'GET') return data(200, b.view());
+  if (path === '/backups' && method === 'POST') return data(202, b.ask('backup', null, fail));
+  if (path === '/backups/plan' && method === 'PUT') return data(200, Object.assign(b.plan, bodyObject(body)));
+  const [, , name = '', step] = path.split('/');
+  if (method === 'DELETE' && !step) return data(202, b.ask('delete', name, fail));
+  if (method === 'POST' && (step === 'check' || step === 'restore')) return data(202, b.ask(step, name, fail));
+  return fail(404, 'not_found', 'not found');
+}
+
 function handle(method: string, url: URL, init?: RequestInit): Response {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const query = url.searchParams;
@@ -2303,6 +2316,11 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
     const count = state.engine.list(callerOf(p), { limit: Infinity }).filter((s) =>
       s.author.kind === 'agent' && s.created_at >= since && s.created_at < until).length;
     return data(200, [], { total_count: count });
+  }
+
+  if (path === '/backups' || path.startsWith('/backups/')) {
+    requireAdmin(p);
+    return backups(method, path, body);
   }
 
   if (path.startsWith('/monitoring/')) {
