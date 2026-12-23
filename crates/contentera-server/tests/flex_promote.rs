@@ -389,8 +389,27 @@ async fn a_failed_promotion_changes_nothing_on_either_side() {
 /// is in the typed table afterwards; none is lost on the way.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_acknowledged_write_is_lost_when_writers_race_the_promotion() {
+    race_the_promotion("none").await;
+}
+
+/// The same with draft versions: these writers hold connections of the main
+/// database while they wait, which the promotion must not need.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn writers_of_drafts_do_not_hold_up_the_promotion() {
+    race_the_promotion("draft_publish").await;
+}
+
+async fn race_the_promotion(workflow: &str) {
     let env = Env::with_flex().await;
     note(&env, "flex").await;
+    let (s, b) = env
+        .admin
+        .patch(
+            "/schema/collections/note?confirm=true",
+            json!({"workflow": workflow}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
     seed(&env, 300).await;
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut writers = Vec::new();

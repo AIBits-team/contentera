@@ -450,12 +450,19 @@ impl SchemaService {
     /// Re-read the registry if the database is ahead of this node, and swap the
     /// snapshot in. Returns true if the live snapshot changed.
     pub async fn refresh_if_stale(&self) -> Result<bool> {
-        let db_version = store::current_version(&self.pool).await?;
+        let mut conn = self.pool.acquire().await?;
+        self.refresh_on(&mut conn).await
+    }
+
+    /// [`refresh_if_stale`](Self::refresh_if_stale) on `conn`, which has no
+    /// open transaction.
+    async fn refresh_on(&self, conn: &mut PgConnection) -> Result<bool> {
+        let db_version = store::current_version_conn(&mut *conn).await?;
         if db_version <= self.handle.version() {
             self.freshness.mark();
             return Ok(false);
         }
-        let snapshot = store::load_snapshot(&self.pool).await?;
+        let snapshot = store::load_snapshot_on(conn).await?;
         let version = snapshot.version;
         let swapped = self.handle.swap_if_newer(snapshot);
         self.freshness.mark();
@@ -481,7 +488,8 @@ impl SchemaService {
         if change.builds_index() && !opts.dry_run {
             return self.apply_building_index(change, opts, hook).await;
         }
-        let mut tx = self.pool.begin().await?;
+        let mut conn = self.pool.acquire().await?;
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
         let mut result = self
             .apply_in_tx(&mut tx, &change, opts, true, change.builds_index())
             .await;
@@ -506,8 +514,10 @@ impl SchemaService {
                     "schema change committed"
                 );
                 // Make the change live on this node right away; other nodes get
-                // it through NOTIFY.
-                if let Err(e) = self.refresh_if_stale().await {
+                // it through NOTIFY. On this connection: writers that wait
+                // for the flex lock, which is released below, may hold all
+                // the others.
+                if let Err(e) = self.refresh_on(&mut conn).await {
                     warn!(error = %e, "post-commit snapshot refresh failed; sync loop will retry");
                 }
                 self.settle(&change, true, settle).await;
