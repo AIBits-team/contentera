@@ -122,40 +122,40 @@
 
 <AdminOnly>
   <PageHeader title="API tokens" />
-  <p class="muted lead">
+  <p class="mt-0 text-muted">
     A token acts as its user, with that user's current role. Send it as <code>Authorization: Bearer contentera_pat_…</code>.
   </p>
 
   {#if created}
-    <section class="banner ok secret" role="alert" aria-labelledby="secret-h" data-testid="token-secret-panel">
-      <h2 id="secret-h">Token “{created.name}” created</h2>
-      <p><strong>Copy it now.</strong> This is the only time the secret is shown; it cannot be retrieved later.</p>
-      <div class="secret-row">
-        <code data-testid="token-secret">{created.token}</code>
+    <section class="banner ok mx-0 mt-0 mb-4 grid gap-2" role="alert" aria-labelledby="secret-h" data-testid="token-secret-panel">
+      <h2 class="m-0" id="secret-h">Token “{created.name}” created</h2>
+      <p class="m-0"><strong>Copy it now.</strong> This is the only time the secret is shown; it cannot be retrieved later.</p>
+      <div class="flex flex-wrap items-center gap-3">
+        <code class="rounded-md border border-line bg-panel px-3 py-2 wrap-anywhere text-fg select-all" data-testid="token-secret">{created.token}</code>
         <button type="button" onclick={copy} data-testid="copy-token">{copied ? 'Copied' : 'Copy'}</button>
       </div>
-      {#if copyFailed}<p class="field-error">Copying failed: select the token above and copy it by hand.</p>{/if}
-      <button type="button" onclick={() => (created = null)} data-testid="dismiss-secret">I have stored it, hide it</button>
+      {#if copyFailed}<p class="field-error m-0">Copying failed: select the token above and copy it by hand.</p>{/if}
+      <button class="justify-self-start" type="button" onclick={() => (created = null)} data-testid="dismiss-secret">I have stored it, hide it</button>
     </section>
   {/if}
 
-  <form class="card form" onsubmit={create} novalidate>
-    <h2>New token</h2>
-    <div class="grid">
-      <div class="field">
+  <form class="card mb-4 grid max-w-208 gap-3" onsubmit={create} novalidate>
+    <h2 class="m-0">New token</h2>
+    <div class="grid grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+      <div class="grid content-start gap-1">
         <label for="t-name">Name</label>
-        <input id="t-name" type="text" bind:value={name} autocomplete="off" placeholder="e.g. deploy pipeline" />
+        <input class="w-full" id="t-name" type="text" bind:value={name} autocomplete="off" placeholder="e.g. deploy pipeline" />
       </div>
-      <div class="field">
+      <div class="grid content-start gap-1">
         <label for="t-user">For user</label>
-        <select id="t-user" bind:value={userId} onchange={loadTokens}>
+        <select class="w-full" id="t-user" bind:value={userId} onchange={loadTokens}>
           {#if users.length === 0}<option value={auth.user?.id ?? ''}>{auth.user?.email ?? 'me'}</option>{/if}
           {#each users as u (u.id)}<option value={u.id}>{u.email}</option>{/each}
         </select>
       </div>
-      <div class="field">
+      <div class="grid content-start gap-1">
         <label for="t-exp">Expires (optional)</label>
-        <input id="t-exp" type="datetime-local" bind:value={expires} />
+        <input class="w-full" id="t-exp" type="datetime-local" bind:value={expires} />
       </div>
     </div>
     {#if createError}<Alert flush tone="danger">{createError}</Alert>{/if}
@@ -167,13 +167,13 @@
   {#if error}
     <Alert flush tone="danger">{error}</Alert>
   {:else if loading}
-    <p class="muted" role="status">Loading tokens…</p>
+    <p class="text-muted" role="status">Loading tokens…</p>
   {:else}
     <div class="table-wrap">
       <table class="data" data-testid="tokens-table">
-        <caption class="visually-hidden">Tokens of {emailOf(userId)}</caption>
+        <caption class="sr-only">Tokens of {emailOf(userId)}</caption>
         <thead>
-          <tr><th>Name</th><th>Prefix</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th>Name</th><th>Prefix</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           {#each tokens as t (t.id)}
@@ -185,12 +185,12 @@
               <td>{formatTimestamp(t.created_at)}</td>
               <td>{t.expires_at ? formatTimestamp(t.expires_at) : 'never'}</td>
               <td>{t.last_used_at ? formatTimestamp(t.last_used_at) : 'never'}</td>
-              <td class="row-actions">
+              <td class="text-right">
                 <button type="button" class="small" disabled={s === 'revoked'} onclick={() => (toRevoke = t)} aria-label="Revoke token {t.name}">Revoke</button>
               </td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="empty">No tokens for {emailOf(userId)}.</td></tr>
+            <tr><td colspan="7" class="p-6 text-center text-muted">No tokens for {emailOf(userId)}.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -213,70 +213,3 @@
     {#if revokeError}<Alert flush tone="danger">{revokeError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
-
-<style>
-  .lead {
-    margin-top: 0;
-  }
-  .form {
-    display: grid;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
-    max-width: 52rem;
-  }
-  .form h2 {
-    margin: 0;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-    gap: var(--space-3);
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-    align-content: start;
-  }
-  .field input,
-  .field select {
-    width: 100%;
-  }
-  .banner {
-    margin: 0;
-  }
-  .secret {
-    margin-bottom: var(--space-4);
-    display: grid;
-    gap: var(--space-2);
-  }
-  .secret h2,
-  .secret p {
-    margin: 0;
-  }
-  .secret-row {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .secret code {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-  .secret > button {
-    justify-self: start;
-  }
-  .row-actions {
-    text-align: right;
-  }
-  td.empty {
-    text-align: center;
-    color: var(--text-muted);
-    padding: var(--space-5);
-  }
-</style>

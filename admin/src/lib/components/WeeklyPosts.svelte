@@ -16,74 +16,17 @@
   const max = $derived(Math.max(1, ...days.map((d) => d.count)));
 </script>
 
-<section class="card">
-  <header>
-    <h2>Posts created</h2>
-    <a href="/omni?view=analytics">Last 7 days</a>
+<section class="card min-w-0">
+  <header class="flex min-h-11 flex-wrap items-center justify-between gap-1.5">
+    <h2 class="m-0 text-lg">Posts created</h2>
+    <a class="rounded-[24px] bg-page px-2.5 py-1.25 text-xs font-label text-fg no-underline" href="/omni?view=analytics">Last 7 days</a>
   </header>
-  <div class="bars">
+  <div class="mt-5.5 mb-3.5 flex flex-nowrap items-end justify-between gap-1.5 [background:repeating-linear-gradient(to_top,transparent_0_31px,var(--color-line-soft)_31px_32px)]">
     {#each days as d (d.date)}
-      <div title={d.date}>
-        <b>{d.count}</b><i style:height={Math.max(2, (d.count / max) * 105) + 'px'}></i><span>{d.label}</span>
+      <div class="grid flex-1 justify-items-center gap-1.5 text-xs tabular-nums" title={d.date}>
+        <b>{d.count}</b><i class="w-[77%] max-w-14.25 rounded-tl-[4px] rounded-tr-[4px] rounded-br-none rounded-bl-none bg-chart-1" style:height={Math.max(2, (d.count / max) * 105) + 'px'}></i><span class="text-muted">{d.label}</span>
       </div>
     {/each}
   </div>
-  <small>Based on the latest {posts.length} visible posts, including drafts.</small>
+  <small class="text-sm text-muted">Based on the latest {posts.length} visible posts, including drafts.</small>
 </section>
-
-<style>
-  section {
-    min-width: 0;
-  }
-  header,
-  .bars {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  h2 {
-    font-size: var(--text-lg);
-    margin: 0;
-  }
-  header {
-    min-height: var(--hit-min);
-  }
-  a {
-    color: var(--text);
-    text-decoration: none;
-    background: var(--surface-2);
-    border-radius: 24px;
-    padding: 5px 10px;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-  }
-  .bars {
-    align-items: flex-end;
-    flex-wrap: nowrap;
-    margin: 22px 0 14px;
-    background: repeating-linear-gradient(to top, transparent 0 31px, var(--border-soft) 31px 32px);
-  }
-  .bars div {
-    display: grid;
-    gap: 6px;
-    justify-items: center;
-    flex: 1;
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-  }
-  i {
-    width: 77%;
-    max-width: 57px;
-    background: var(--chart-1);
-    border-radius: 4px 4px 0 0;
-  }
-  small {
-    font-size: var(--text-sm);
-  }
-  small,
-  span {
-    color: var(--text-muted);
-  }
-</style>

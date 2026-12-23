@@ -143,7 +143,7 @@
   }
 </script>
 
-<input
+<input class="w-full min-w-0"
   hidden
   type="file"
   accept="image/jpeg,image/png,image/webp"
@@ -157,10 +157,10 @@
 
 {#snippet gallery(full: boolean)}
   {#if !schema}
-    <p>Set up a shared image library for this workspace.</p>
+    <p class="text-sm wrap-anywhere text-muted">Set up a shared image library for this workspace.</p>
     {#if auth.isAdmin}
       {#if plan && full}
-        <p>This creates the studio_media collection. Check role permissions before sharing images.</p>
+        <p class="text-sm wrap-anywhere text-muted">This creates the studio_media collection. Check role permissions before sharing images.</p>
         <PlanView {plan} />
       {/if}
       <button
@@ -173,12 +173,12 @@
       >
         {plan && full ? 'Create media library' : 'Preview library setup'}
       </button>
-    {:else}<p>Ask an administrator to enable the library.</p>{/if}
+    {:else}<p class="text-sm wrap-anywhere text-muted">Ask an administrator to enable the library.</p>{/if}
   {:else if !compatible}
-    <p role="alert">The studio_media collection is missing required fields. Check its schema and permissions.</p>
+    <p class="text-sm wrap-anywhere text-muted" role="alert">The studio_media collection is missing required fields. Check its schema and permissions.</p>
   {:else}
     <button
-      class="upload"
+      class="mx-0 my-4 grid w-full justify-items-center gap-1.25 border border-dashed border-accent bg-[color-mix(in_srgb,var(--color-accent)_6%,var(--color-panel))] px-2 py-5 text-control text-link hover:not-disabled:bg-line-soft"
       type="button"
       ondragover={(e) => e.preventDefault()}
       ondrop={drop}
@@ -186,10 +186,10 @@
       disabled={busy || disabled}
     >
       <strong>Upload or drop an image</strong>
-      <small>JPG, PNG or WebP · up to 10 MB</small>
+      <small class="text-sm wrap-anywhere text-muted">JPG, PNG or WebP · up to 10 MB</small>
     </button>
     {#if full}
-      <input
+      <input class="w-full"
         type="search"
         placeholder="Find by filename"
         aria-label="Find by filename"
@@ -200,11 +200,11 @@
         }}
       />
     {/if}
-    <div class="tiles" class:full>
+    <div class="grid grid-cols-2 gap-3 [&.full]:mx-0 [&.full]:my-3 [&.full]:grid-cols-[repeat(auto-fit,minmax(min(135px,100%),1fr))]" class:full>
       {#each rows.slice(0, full ? 8 : 4) as row (row.id)}
         <button
           type="button"
-          class="tile"
+          class="min-w-0 border-0 p-0 text-left text-xs"
           disabled={busy || disabled}
           onclick={() => {
             const where = destination;
@@ -214,11 +214,11 @@
           draggable="true"
           ondragstart={(e) => e.dataTransfer?.setData('application/x-contentera-media', String(row.id))}
         >
-          {#if imageSource(row.thumbnail)}<img src={row.thumbnail} alt="" />{/if}
-          <span>{row.filename}</span>
+          {#if imageSource(row.thumbnail)}<img class="aspect-[1.45] w-full rounded-[10px] object-cover" src={row.thumbnail} alt="" />{/if}
+          <span class="block truncate">{row.filename}</span>
         </button>
       {:else}
-        {#if full && !busy && !error}<small>No images found.</small>{/if}
+        {#if full && !busy && !error}<small class="text-sm wrap-anywhere text-muted">No images found.</small>{/if}
       {/each}
     </div>
     {#if full && (offset || more)}
@@ -229,12 +229,12 @@
 {/snippet}
 
 {#if !compact}
-  <section class="shelf">
-    <div class="head">
-      <strong>Media library</strong><button type="button" {disabled} onclick={() => show()}>View all</button>
+  <section class="min-w-0 self-start rounded-lg bg-panel p-4.5 shadow-card">
+    <div class="flex flex-wrap items-center justify-between gap-1.5">
+      <strong>Media library</strong><button class="border-0 p-1 text-sm text-link" type="button" {disabled} onclick={() => show()}>View all</button>
     </div>
     {@render gallery(false)}
-    {#if error && !open}<p role="alert">{error}</p>{/if}
+    {#if error && !open}<p class="text-sm wrap-anywhere text-muted" role="alert">{error}</p>{/if}
   </section>
 {/if}
 
@@ -252,20 +252,20 @@
     hideClose={busy}
   >
     {#if picture}
-      <img class="large" src={picture.src} alt={picture.alt} />
-      <label>
-        Describe the image for screen readers<input type="text" bind:value={picture.alt} disabled={busy} />
+      <img class="aspect-[1.45] h-[28vh] w-full rounded-[10px] bg-page object-contain" src={picture.src} alt={picture.alt} />
+      <label class="mx-0 my-3 grid gap-1.25">
+        Describe the image for screen readers<input class="w-full" type="text" bind:value={picture.alt} disabled={busy} />
       </label>
-      <label>Caption (optional)<input type="text" bind:value={picture.caption} disabled={busy} /></label>
-      <p>
+      <label class="mx-0 my-3 grid gap-1.25">Caption (optional)<input class="w-full" type="text" bind:value={picture.caption} disabled={busy} /></label>
+      <p class="text-sm wrap-anywhere text-muted">
         {pending ? 'The image will be saved to the shared library. ' : ''}Anyone who can read the article can see
         the inserted copy.
       </p>
     {:else}
       {@render gallery(true)}
     {/if}
-    {#if busy}<p role="status">Working…</p>{/if}
-    {#if error}<p role="alert">{error}</p>{/if}
+    {#if busy}<p class="text-sm wrap-anywhere text-muted" role="status">Working…</p>{/if}
+    {#if error}<p class="text-sm wrap-anywhere text-muted" role="alert">{error}</p>{/if}
     {#snippet footer()}
       <button
         type="button"
@@ -292,87 +292,3 @@
     {/snippet}
   </Dialog>
 {/if}
-
-<style>
-  .shelf {
-    padding: 18px;
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow);
-    background: var(--surface);
-    align-self: start;
-    min-width: 0;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .head button {
-    border: 0;
-    padding: 4px;
-    color: var(--link);
-    font-size: var(--text-sm);
-  }
-  .upload {
-    display: grid;
-    justify-items: center;
-    gap: 5px;
-    width: 100%;
-    margin: 16px 0;
-    border: 1px dashed var(--accent);
-    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-    color: var(--link);
-    padding: 20px 8px;
-    font-size: 14px;
-  }
-  small,
-  p {
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-    overflow-wrap: anywhere;
-  }
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .tiles.full {
-    grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
-    margin: 12px 0;
-  }
-  .tile {
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    text-align: left;
-    font-size: 12px;
-  }
-  .tile span {
-    display: block;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  img {
-    width: 100%;
-    aspect-ratio: 1.45;
-    object-fit: cover;
-    border-radius: 10px;
-  }
-  .large {
-    height: 28vh;
-    object-fit: contain;
-    background: var(--bg);
-  }
-  label {
-    display: grid;
-    gap: 5px;
-    margin: 12px 0;
-  }
-  input {
-    width: 100%;
-    min-width: 0;
-  }
-</style>

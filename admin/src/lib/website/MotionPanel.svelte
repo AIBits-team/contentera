@@ -63,8 +63,8 @@
 
 {#snippet amount(i: number, key: 'time' | 'delay' | 'distance' | 'stagger', label: string, usual: number, unit: string)}
   {@const scale = unit === 'seconds' ? 1000 : 1}
-  <label>
-    {label} ({unit})<input
+  <label class="mx-0 my-3 block">
+    {label} ({unit})<input class="mt-1.5 box-border block w-full"
       type="number"
       min={limits[key][0] / scale}
       max={limits[key][1] / scale}
@@ -81,17 +81,17 @@
   </label>
 {/snippet}
 
-<h3>Animations</h3>
+<h3 class="mx-0 mt-3 mb-2 text-md">Animations</h3>
 {#each list as m, i (i)}
-  <section aria-label={'Animation ' + (i + 1)}>
-    <p>{describe(m, visits)}</p>
-    <label>
-      Effect<select value={m.effect} onchange={(e) => setEffect(i, e.currentTarget.value as Effect)}>
+  <section class="mb-3 rounded-md border border-line px-3 pt-1 pb-3" aria-label={'Animation ' + (i + 1)}>
+    <p class="mx-0 my-2">{describe(m, visits)}</p>
+    <label class="mx-0 my-3 block">
+      Effect<select class="mt-1.5 box-border block w-full" value={m.effect} onchange={(e) => setEffect(i, e.currentTarget.value as Effect)}>
         {#each Object.entries(effects) as [key, label] (key)}<option value={key}>{label}</option>{/each}
       </select>
     </label>
-    <label>
-      Starts when<select
+    <label class="mx-0 my-3 block">
+      Starts when<select class="mt-1.5 box-border block w-full"
         value={m.when}
         onchange={(e) => {
           const when = e.currentTarget.value as Motion['when'];
@@ -101,16 +101,16 @@
         {#each starts(m.effect) as key (key)}<option value={key}>{triggers[key]}</option>{/each}
       </select>
     </label>
-    {#if directed.includes(m.effect)}<label>
-        Direction<select
+    {#if directed.includes(m.effect)}<label class="mx-0 my-3 block">
+        Direction<select class="mt-1.5 box-border block w-full"
           value={m.side ?? 'up'}
           onchange={(e) => patch(i, { side: e.currentTarget.value as Motion['side'] })}
         >
           {#each Object.entries(sides) as [key, label] (key)}<option value={key}>{label}</option>{/each}
         </select>
       </label>{/if}
-    {#if m.when !== 'scroll'}<label>
-        Plays<select
+    {#if m.when !== 'scroll'}<label class="mx-0 my-3 block">
+        Plays<select class="mt-1.5 box-border block w-full"
           value={m.repeat}
           onchange={(e) => patch(i, { repeat: e.currentTarget.value as Motion['repeat'] })}
         >
@@ -118,7 +118,7 @@
         </select>
       </label>{/if}
     <details>
-      <summary>Timing</summary>
+      <summary class="cursor-pointer px-0 py-2">Timing</summary>
       {#if m.when !== 'scroll'}
         {@render amount(i, 'time', 'Duration', standard(m.effect).time, 'seconds')}
         {@render amount(i, 'delay', m.when === 'delay' ? 'Starts after' : 'Delay', 0, 'seconds')}
@@ -130,8 +130,8 @@
           standard(m.effect).distance,
           'px'
         )}{/if}
-      {#if m.when !== 'scroll' && !['count', 'float'].includes(m.effect)}<label class="check">
-          <input
+      {#if m.when !== 'scroll' && !['count', 'float'].includes(m.effect)}<label class="mx-0 my-3 flex items-center gap-2">
+          <input class="m-0 w-auto"
             type="checkbox"
             checked={!!(m.stagger ?? (m.effect === 'reveal' ? 120 : 0))}
             onchange={(e) => patch(i, { stagger: e.currentTarget.checked ? 120 : 0 })}
@@ -139,74 +139,25 @@
         </label>{/if}
     </details>
     <details>
-      <summary>Only if{m.rules ? ' (set)' : ''}</summary>
+      <summary class="cursor-pointer px-0 py-2">Only if{m.rules ? ' (set)' : ''}</summary>
       <RuleFields value={m.rules} save={(rules) => patch(i, { rules })} {visits} {allow} />
     </details>
-    <div class="line">
+    <div class="mt-2 flex gap-2">
       <button onclick={() => play(m)}>Play</button>
       <button onclick={() => store(list.filter((_, k) => k !== i))}>Remove</button>
     </div>
   </section>
-{:else}<small>This element does not move yet.</small>{/each}
+{:else}<small class="my-2 block">This element does not move yet.</small>{/each}
 {#if list.length < most}<button class="add" onclick={add}>Add animation</button>{/if}
-<small>Visitors who ask their device for less motion see the finished page without movement.</small>
+<small class="my-2 block">Visitors who ask their device for less motion see the finished page without movement.</small>
 <hr />
-<h3>Who sees this element</h3>
-<p>{block.show ? 'Shown ' + (describeRules(block.show, visits) || 'to everyone') + '.' : 'Shown to everyone.'}</p>
+<h3 class="mx-0 mt-3 mb-2 text-md">Who sees this element</h3>
+<p class="mx-0 my-2">{block.show ? 'Shown ' + (describeRules(block.show, visits) || 'to everyone') + '.' : 'Shown to everyone.'}</p>
 <details>
-  <summary>Show only if{block.show ? ' (set)' : ''}</summary>
+  <summary class="cursor-pointer px-0 py-2">Show only if{block.show ? ' (set)' : ''}</summary>
   <RuleFields value={block.show} save={(show) => save({ ...block, show })} {visits} {allow} />
 </details>
-<small>
+<small class="my-2 block">
   A hidden element is still in the page source, so do not put private content in it. Try the conditions with Test
   flow.
 </small>
-
-<style>
-  h3 {
-    margin: 12px 0 8px;
-    font-size: 15px;
-  }
-  section {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    padding: 4px 12px 12px;
-    margin: 0 0 12px;
-  }
-  p {
-    margin: 8px 0;
-  }
-  label {
-    display: block;
-    margin: 12px 0;
-  }
-  select,
-  input[type='number'] {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-    margin-top: 6px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .check input {
-    width: auto;
-    margin: 0;
-  }
-  summary {
-    cursor: pointer;
-    padding: 8px 0;
-  }
-  .line {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-  }
-  small {
-    display: block;
-    margin: 8px 0;
-  }
-</style>

@@ -3,19 +3,12 @@
   let { size = 30 }: { size?: number } = $props();
 </script>
 
-<svg class="logo" width={size} height={size} viewBox="192 192 640 640" aria-hidden="true">
+<svg class="block flex-none" width={size} height={size} viewBox="192 192 640 640" aria-hidden="true">
   <path
     d="M659.8 335.8A230 230 0 1 0 659.8 688.2"
     fill="none"
     stroke="currentColor"
     stroke-width="96"
     stroke-linecap="round"
-  /><circle cx="730" cy="512" r="58" fill="var(--icon-accent)" />
+  /><circle cx="730" cy="512" r="58" fill="var(--color-icon-accent)" />
 </svg>
-
-<style>
-  .logo {
-    display: block;
-    flex: none;
-  }
-</style>

@@ -46,7 +46,7 @@
 <button type="button" onclick={preview} disabled={busy} data-testid="promote-field-{field.name}">
   Move to table
 </button>
-{#if error}<span class="err" role="alert">{error}</span>{/if}
+{#if error}<span class="mt-1 block text-sm text-danger-fg" role="alert">{error}</span>{/if}
 
 {#if plan}
   <ConfirmDialog
@@ -67,12 +67,3 @@
     <PlanView {plan} />
   </ConfirmDialog>
 {/if}
-
-<style>
-  .err {
-    display: block;
-    margin-top: var(--space-1);
-    color: var(--danger-fg);
-    font-size: var(--text-sm);
-  }
-</style>

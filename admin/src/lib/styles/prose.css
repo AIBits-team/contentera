@@ -1,0 +1,54 @@
+/* Text written in the rich text editor, there and in the article preview. The HTML carries no classes. */
+@layer components {
+  .prose {
+    @apply max-w-full text-[1.06rem] leading-[1.75] wrap-anywhere;
+  }
+  .prose p {
+    @apply mx-0 mt-0 mb-[1em] whitespace-pre-wrap;
+  }
+  .prose h2,
+  .prose h3 {
+    @apply mx-0 mt-[1.2em] mb-[0.6em] tracking-[-0.02em];
+  }
+  .prose blockquote {
+    @apply mx-0 my-[1em] border-l-3 border-line pl-[1em];
+    font:
+      italic 1.3rem/1.6 Georgia,
+      serif;
+  }
+  .prose figure {
+    @apply mx-0 my-4.5;
+  }
+  .prose img {
+    @apply m-auto block max-h-135 max-w-full rounded-md;
+  }
+  .prose figcaption {
+    @apply mt-1.5 text-center text-sm text-muted;
+  }
+  .prose table {
+    @apply w-full table-fixed border-collapse;
+  }
+  .prose th,
+  .prose td {
+    @apply border border-line p-2;
+  }
+  .prose th {
+    @apply bg-page;
+  }
+  .prose td p,
+  .prose th p {
+    @apply m-0;
+  }
+  .prose pre {
+    @apply overflow-auto;
+  }
+  .prose a {
+    @apply underline;
+  }
+  .prose[contenteditable='true'] img {
+    @apply cursor-pointer;
+  }
+  .prose .ProseMirror-selectednode {
+    @apply outline-2 outline-link;
+  }
+}

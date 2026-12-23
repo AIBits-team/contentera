@@ -9,14 +9,8 @@
   let { label, options, value, onpick }: Props = $props();
 </script>
 
-<div class="segmented" role="group" aria-label={label}>
+<div class="inline-flex flex-wrap gap-1 rounded-[24px] border border-line-soft bg-panel p-0.75" role="group" aria-label={label}>
   {#each options as o (o.id)}
-    <button type="button" aria-pressed={o.id === value} onclick={() => onpick(o.id)}>{o.label}</button>
+    <button class="min-h-9 rounded-[24px] border-0 bg-transparent px-4 py-0 text-control font-medium whitespace-nowrap text-fg hover:not-disabled:bg-line-soft aria-pressed:bg-selected! aria-pressed:text-link" type="button" aria-pressed={o.id === value} onclick={() => onpick(o.id)}>{o.label}</button>
   {/each}
 </div>
-
-<style>
-  .segmented { display:inline-flex; flex-wrap:wrap; gap:4px; padding:3px; border-radius: 24px; background:var(--surface); border:1px solid var(--border-soft); }
-  button { min-height:36px; padding:0 16px; border:0; border-radius: 24px; background:transparent; color:var(--text); font-size:var(--text-control); font-weight:500; white-space:nowrap; }
-  button[aria-pressed='true'] { background:var(--selected); color:var(--link); }
-</style>

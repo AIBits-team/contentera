@@ -141,7 +141,7 @@ describe('DataTable', () => {
     ];
     render(DataTable, { caption: 'Articles', columns, rows, rowKey: (r: { id: number }) => r.id });
     expect($('caption').textContent).toBe('Articles');
-    expect($('caption').className).toContain('visually-hidden');
+    expect($('caption').className).toContain('sr-only');
     expect($$('th').map((th) => th.getAttribute('scope'))).toEqual(['col', 'col']);
     expect($$('tbody tr').map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent?.trim()))).toEqual([
       ['Hello', '3'],

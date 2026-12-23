@@ -82,16 +82,18 @@
       attempts[id] = (await omni<{ attempts: Attempt[] }>('deliveries/' + id)).attempts;
     });
   }
+
+  const headerClass = 'mx-0 my-3 flex flex-wrap items-center justify-between gap-2';
 </script>
 
 {#if error}<Alert tone="danger">{error}</Alert>{/if}
 {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
-<div class="split">
-  <section class="card">
-    <h2>{scheduleView?'Approved posts':approvals ? t('Awaiting approval') : t('Posts')}</h2>
-    <div class="actions">
+<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))] items-start gap-5">
+  <section class="card wrap-anywhere">
+    <h2 class="m-0">{scheduleView?'Approved posts':approvals ? t('Awaiting approval') : t('Posts')}</h2>
+    <div class="actions mx-0 my-3 flex flex-wrap items-center gap-2">
       {#if !approvals && !scheduleView}
-        <select aria-label={t('Post status')} disabled={busy} value={filter} onchange={e => { filter = e.currentTarget.value; browse(0); }}>
+        <select class="w-auto" aria-label={t('Post status')} disabled={busy} value={filter} onchange={e => { filter = e.currentTarget.value; browse(0); }}>
           <option value="">{t('All statuses')}</option>
           {#each ['pending_approval','approved','rejected','cancelled'] as status (status)}
             <option value={status}>{status.replace('_',' ')}</option>
@@ -101,14 +103,14 @@
       <Button size="sm" {busy} onclick={() => browse(0)}>{t('Refresh list')}</Button>
     </div>
     {#each posts.slice(0,size) as post (post.id)}
-      <button class="post" disabled={busy} aria-pressed={post.id === detail?.id} onclick={() => run(() => select(post.id))}>
+      <button class="mx-0 my-2 grid w-full gap-[.3rem] rounded-md px-4 py-3 text-left text-md font-normal wrap-anywhere whitespace-normal aria-pressed:border-transparent aria-pressed:bg-selected" disabled={busy} aria-pressed={post.id === detail?.id} onclick={() => run(() => select(post.id))}>
         <span>{post.body.slice(0,100)}</span>
         <small>{post.status.replace('_',' ')} · {scheduleView ? (post.publish_at?formatTimestamp(post.publish_at):'Immediate delivery') :formatTimestamp(post.created_at)}</small>
       </button>
     {:else}
       {#if !busy}<EmptyState title={t('No matching posts')} />{/if}
     {/each}
-    <div class="actions">
+    <div class="actions mx-0 my-3 flex flex-wrap items-center gap-2">
       {#if offset}<Button disabled={busy} onclick={() => browse(offset-size)}>{t('Previous')}</Button>{/if}
       {#if posts.length > size}<Button disabled={busy} onclick={() => browse(offset+size)}>{t('Next')}</Button>{/if}
     </div>
@@ -117,9 +119,9 @@
   {#if detail}
     {@const post = detail}
     {@const path = 'posts/' + post.id + '/'}
-    <section class="card" data-testid="post-detail">
-      <header><h2>{t('Post details')}</h2><Badge tone="info">{post.status.replace('_',' ')}</Badge></header>
-      <p class="message">{post.body}</p>
+    <section class="card wrap-anywhere" data-testid="post-detail">
+      <header class={headerClass}><h2 class="m-0">{t('Post details')}</h2><Badge tone="info">{post.status.replace('_',' ')}</Badge></header>
+      <p class="whitespace-pre-wrap">{post.body}</p>
       {#if post.link}<p>{post.link}</p>{/if}
       {#each post.media as media,i (i)}<p>{media.alt ?? t('Media')} · {media.url}</p>{/each}
       <p>{post.channel_ids.map(label).join(', ')}</p>
@@ -131,8 +133,8 @@
           <Button disabled={busy} onclick={() => edit(post)}>{t('Edit proposal')}</Button>
         {/if}
         {#if access.publish}
-          <label>{t('Review note')}<textarea bind:value={note}></textarea></label>
-          <div class="actions">
+          <label class="mx-0 my-3 block w-full">{t('Review note')}<textarea class="mx-0 my-3 block w-full" bind:value={note}></textarea></label>
+          <div class="actions mx-0 my-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={busy} onclick={() => confirm(t('Approve'),path+'approve',
               post.publish_at && Date.parse(post.publish_at) > Date.now() ? t('Queue delivery for ') + formatTimestamp(post.publish_at) : t('Publish to the selected channels now.'), {note})}>{t('Approve')}</Button>
             <Button disabled={busy} onclick={() => confirm(t('Reject'),path+'reject',t('Reject this proposal without publishing.'), {note})}>{t('Reject')}</Button>
@@ -140,26 +142,26 @@
         {/if}
       {/if}
       {#if post.status === 'approved' && access.publish && post.deliveries.every(d => d.state === 'queued')}
-        <label>{t('Delivery time')}<input type="datetime-local" step="1" bind:value={when} /></label>
+        <label class="mx-0 my-3 block w-full">{t('Delivery time')}<input class="mx-0 my-3 block w-full" type="datetime-local" step="1" bind:value={when} /></label>
         <Button disabled={busy} onclick={schedule}>{t('Reschedule')}</Button>
       {/if}
       {#if post.status === 'pending_approval' || (post.status === 'approved' && post.deliveries.some(d => d.state === 'queued'))}
         <Button disabled={busy} onclick={() => confirm(t('Cancel post'),path+'cancel',t('Stop all remaining queued deliveries. Sent posts stay published.'))}>{t('Cancel post')}</Button>
       {/if}
       {#if post.deliveries.length}
-        <header><h3>{t('Delivery results')}</h3><Button size="sm" {busy} onclick={() => run(() => select(post.id))}>{t('Refresh results')}</Button></header>
+        <header class={headerClass}><h3>{t('Delivery results')}</h3><Button size="sm" {busy} onclick={() => run(() => select(post.id))}>{t('Refresh results')}</Button></header>
       {/if}
       {#each post.deliveries as d (d.id)}
         {@const endpoint = 'deliveries/' + d.id + '/'}
         {@const href = safeLink(d.external_url)}
-        <article data-testid="delivery">
-          <header><strong>{label(d.channel_id)}</strong>
+        <article class="border-t border-line-soft" data-testid="delivery">
+          <header class={headerClass}><strong>{label(d.channel_id)}</strong>
             <Badge tone={d.state === 'failed' ? 'danger' : d.state === 'sent' ? 'ok' : 'neutral'}>{d.unpublished_at ? t('unpublished') : d.state}</Badge>
           </header>
           {#if d.last_error}<Alert tone="warn">{d.last_error_class} · {d.last_error}</Alert>{/if}
           {#if href && !d.unpublished_at}<a href={href} target="_blank" rel="noopener noreferrer">{t('View on platform')}</a>{/if}
           {#if d.state === 'queued' && d.next_attempt_at}<p>{t('Next attempt')} · {formatTimestamp(d.next_attempt_at)}</p>{/if}
-          <div class="actions">
+          <div class="actions mx-0 my-3 flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={busy} onclick={() => history(d.id)}>{t('Attempts')} ({d.attempt})</Button>
             {#if d.state === 'queued'}
               <Button size="sm" disabled={busy} onclick={() => confirm(t('Cancel delivery'),endpoint+'cancel',t('Stop delivery to ') + label(d.channel_id))}>{t('Cancel delivery')}</Button>
@@ -183,17 +185,3 @@
 <ConfirmDialog open={!!pending} title={pending?.label ?? ''} confirmLabel={pending?.label} danger {busy} onconfirm={apply} oncancel={() => pending = undefined}>
   <p>{pending?.warning}</p>
 </ConfirmDialog>
-
-<style>
-  .split { display:grid; gap:var(--panel-gap); grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); align-items:start; }
-  h2 { margin:0; }
-  .card { overflow-wrap:anywhere; }
-  header, .actions { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.75rem 0; }
-  header { justify-content:space-between; }
-  select { width:auto; }
-  label, textarea, input { display:block; margin:.75rem 0; width:100%; }
-  .post { display:grid; text-align:left; width:100%; gap:.3rem; margin:.5rem 0; padding:var(--space-3) var(--space-4); border-radius:var(--radius-2); font-size:var(--text-md); font-weight:400; white-space:normal; overflow-wrap:anywhere; }
-  .post[aria-pressed=true] { background:var(--selected); border-color:transparent; }
-  .message { white-space:pre-wrap; }
-  article { border-top:1px solid var(--border-soft); }
-</style>

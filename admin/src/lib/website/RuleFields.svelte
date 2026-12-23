@@ -26,10 +26,10 @@
   }
 </script>
 
-<fieldset>
-  <legend>Screen size</legend>
-  {#each screens as screen (screen)}<label class="check">
-      <input
+<fieldset class="mx-0 my-3 border-0 p-0">
+  <legend class="mb-1 p-0">Screen size</legend>
+  {#each screens as screen (screen)}<label class="m-0 flex min-h-8 items-center gap-2">
+      <input class="m-0 w-auto"
         type="checkbox"
         checked={on.includes(screen)}
         onchange={(e) => {
@@ -39,25 +39,25 @@
       />{labels[screen]}
     </label>{/each}
 </fieldset>
-{#each [['from', 'From'], ['until', 'Until']] as const as [key, label] (key)}<label>
-    {label}<input
+{#each [['from', 'From'], ['until', 'Until']] as const as [key, label] (key)}<label class="mx-0 mt-3 mb-1 block">
+    {label}<input class="mt-1.5 box-border block w-full"
       type="datetime-local"
       value={local(value?.[key])}
       onchange={(e) =>
         patch({ [key]: e.currentTarget.value ? new Date(e.currentTarget.value).toISOString() : undefined })}
     />
   </label>{/each}
-<label>
-  Campaign tag<input
+<label class="mx-0 mt-3 mb-1 block">
+  Campaign tag<input class="mt-1.5 box-border block w-full"
     maxlength="80"
     placeholder="winter-sale"
     value={value?.campaign ?? ''}
     onchange={(e) => patch({ campaign: e.currentTarget.value.trim() || undefined })}
   />
 </label>
-<small>Matches a page link that ends with ?utm_campaign={value?.campaign ?? 'winter-sale'}</small>
-<label>
-  Visitor<select
+<small class="block wrap-anywhere">Matches a page link that ends with ?utm_campaign={value?.campaign ?? 'winter-sale'}</small>
+<label class="mx-0 mt-3 mb-1 block">
+  Visitor<select class="mt-1.5 box-border block w-full"
     disabled={!visits}
     value={visits ? (value?.visitor ?? '') : ''}
     onchange={(e) => patch({ visitor: (e.currentTarget.value || undefined) as Rules['visitor'] })}
@@ -67,53 +67,12 @@
     <option value="returning">Returning visitors</option>
   </select>
 </label>
-<label class="check">
-  <input type="checkbox" checked={visits} onchange={(e) => allow(e.currentTarget.checked)} />
+<label class="m-0 flex min-h-8 items-center gap-2">
+  <input class="m-0 w-auto" type="checkbox" checked={visits} onchange={(e) => allow(e.currentTarget.checked)} />
   Remember returning visitors
 </label>
-<small>
+<small class="block wrap-anywhere">
   Applies to the whole website. It stores a small marker in the visitor’s browser, which may need consent in some
   countries.
 </small>
-{#if error}<p role="alert">{error}</p>{/if}
-
-<style>
-  fieldset {
-    border: 0;
-    padding: 0;
-    margin: 12px 0;
-  }
-  legend {
-    padding: 0;
-    margin-bottom: 4px;
-  }
-  label {
-    display: block;
-    margin: 12px 0 4px;
-  }
-  input:not([type='checkbox']),
-  select {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-    margin-top: 6px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    min-height: 32px;
-  }
-  .check input {
-    width: auto;
-    margin: 0;
-  }
-  small {
-    display: block;
-    overflow-wrap: anywhere;
-  }
-  p {
-    color: var(--danger);
-  }
-</style>
+{#if error}<p class="text-danger" role="alert">{error}</p>{/if}

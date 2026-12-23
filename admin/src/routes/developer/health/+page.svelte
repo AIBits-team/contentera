@@ -75,6 +75,12 @@
     saveHandoff(`Our monitoring says: "${says.title}. ${says.text}" ${facts.join('. ')}. What should I check first?`);
     void goto('/agent');
   }
+
+  const panelClass =
+    'min-w-0 rounded-lg border border-transparent bg-panel p-6 shadow-card max-[700px]:p-4.5 [&_.table-wrap]:rounded-none [&_.table-wrap]:bg-transparent [&_.table-wrap]:shadow-none';
+  const headClass = 'mb-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-2';
+  const boxClass =
+    'flex items-center justify-between gap-3.5 border-b border-line-soft px-0 py-3 last:border-b-0 last:pb-0';
 </script>
 
 <svelte:head><title>Health · Contentera</title></svelte:head>
@@ -89,34 +95,34 @@
   {#if !health || !says || !metric}
     {#if !failed}<Spinner label="Loading the health data" />{/if}
   {:else}
-    <div class="stack" data-testid="health">
-      <section class="hero" aria-label="Current state" data-testid="verdict" data-status={health.status}>
-        <div class="orbit"><Orbit /></div>
-        <h2>{says.title}</h2>
-        <p>{says.text}</p>
-        <div class="buttons">
-          <a href="/developer/logs?level=error,warn">See what happened</a>
-          <button type="button" onclick={ask}>Ask the assistant</button>
+    <div class="grid gap-5 tabular-nums" data-testid="health">
+      <section class="hero relative isolate flex min-h-53 min-w-0 flex-col justify-center gap-2.5 overflow-hidden rounded-2xl bg-ink p-[clamp(28px,3.5vw,52px)] text-ink-text max-[700px]:px-6 max-[700px]:py-7" aria-label="Current state" data-testid="verdict" data-status={health.status}>
+        <div class="absolute top-0 right-0 -z-1 h-full w-[46%] max-[700px]:opacity-35"><Orbit /></div>
+        <h2 class="m-0 max-w-[60%] font-display text-hero leading-[1.08] font-semibold tracking-hero normal-nums max-[700px]:max-w-none">{says.title}</h2>
+        <p class="mx-0 mt-0 mb-2 max-w-120 text-card text-ink-muted">{says.text}</p>
+        <div class="flex flex-wrap gap-2.5">
+          <a class="inline-flex min-h-11 items-center rounded-pill border-0 bg-accent px-5 py-0 font-sans text-control leading-[normal] font-medium text-on-accent normal-nums no-underline" href="/developer/logs?level=error,warn">See what happened</a>
+          <button class="inline-flex min-h-11 items-center rounded-pill border border-ink-line bg-ink-chip px-5 py-0 font-sans text-control leading-[normal] font-medium text-on-accent normal-nums no-underline" type="button" onclick={ask}>Ask the assistant</button>
         </div>
       </section>
 
-      <div class="tiles">
+      <div class="grid min-w-0 grid-cols-4 gap-5 max-lg:grid-cols-2 max-[700px]:gap-3">
         {#each health.metrics as m (m.id)}
-          <button type="button" class="tile" aria-pressed={m.id === metric.id} onclick={() => (picked = m.id)}>
-            <span class="muted">{metricName(m.id)}</span>
-            <strong>{show(m.now, m.unit)}</strong>
-            <small>{change(m, shownRange)}</small>
+          <button type="button" class="flex h-auto flex-col items-start gap-1 rounded-lg border border-transparent bg-panel p-6 text-left whitespace-normal text-fg shadow-card hover:not-disabled:bg-line-soft aria-pressed:border-chart-1 aria-pressed:shadow-[0_0_0_1px_var(--color-chart-1)] max-[700px]:p-4.5" aria-pressed={m.id === metric.id} onclick={() => (picked = m.id)}>
+            <span class="text-muted">{metricName(m.id)}</span>
+            <strong class="text-[1.875rem] leading-[1.2] tracking-heading">{show(m.now, m.unit)}</strong>
+            <small class="text-sm font-normal text-muted">{change(m, shownRange)}</small>
           </button>
         {/each}
       </div>
 
-      <div class="two">
-        <section class="panel">
-          <div class="head">
-            <h2>{metricName(metric.id)}</h2>
-            <div class="legend">
-              <span><i style:background="var(--chart-1)"></i>Now</span>
-              <span><i style:background="var(--chart-quiet)"></i>Period before</span>
+      <div class="grid min-w-0 grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] gap-5 max-lg:grid-cols-1">
+        <section class={panelClass}>
+          <div class={headClass}>
+            <h2 class="m-0 text-lg">{metricName(metric.id)}</h2>
+            <div class="flex gap-4 text-sm text-muted">
+              <span class="inline-flex items-center gap-1.75"><i class="h-0.5 w-3.5" style:background="var(--color-chart-1)"></i>Now</span>
+              <span class="inline-flex items-center gap-1.75"><i class="h-0.5 w-3.5" style:background="var(--color-chart-quiet)"></i>Period before</span>
             </div>
           </div>
           <LineChart
@@ -124,30 +130,30 @@
             unit={metric.unit}
             {times}
             lines={[
-              { label: 'before', color: 'var(--chart-quiet)', points: metric.previous, quiet: true },
-              { label: 'now', color: 'var(--chart-1)', points: metric.points, wash: true }
+              { label: 'before', color: 'var(--color-chart-quiet)', points: metric.previous, quiet: true },
+              { label: 'now', color: 'var(--color-chart-1)', points: metric.points, wash: true }
             ]}
           />
         </section>
-        <section class="panel">
-          <div class="head"><h2>Alerts</h2><a href="/developer/metrics">Manage</a></div>
+        <section class={panelClass}>
+          <div class={headClass}><h2 class="m-0 text-lg">Alerts</h2><a href="/developer/metrics">Manage</a></div>
           {#each open as a (a.id)}
-            <div class="alert" data-testid="open-alert">
+            <div class="flex flex-col items-start gap-1 border-t border-line-soft py-3.25" data-testid="open-alert">
               <Badge tone="warn">For {lasting(a.opened_at, now)}</Badge>
               <strong>{ruleText(a)}</strong>
-              <small>It was {show(a.value, health.metrics.find((m) => m.id === a.metric)?.unit ?? 'count')} when the alert started.</small>
+              <small class="text-sm font-normal text-muted">It was {show(a.value, health.metrics.find((m) => m.id === a.metric)?.unit ?? 'count')} when the alert started.</small>
             </div>
           {:else}
-            <p class="muted">No alert is open.</p>
+            <p class="text-muted">No alert is open.</p>
           {/each}
           {#each closed as a (a.id)}
-            <small class="closed">Ended: {ruleText(a)}, {lasting(a.resolved_at ?? '', now)} ago, after {lasting(a.opened_at, Date.parse(a.resolved_at ?? ''))}.</small>
+            <small class="mt-3 block border-t border-line-soft pt-3 text-sm font-normal text-muted">Ended: {ruleText(a)}, {lasting(a.resolved_at ?? '', now)} ago, after {lasting(a.opened_at, Date.parse(a.resolved_at ?? ''))}.</small>
           {/each}
         </section>
       </div>
 
-      <section class="panel">
-        <div class="head"><h2>Services</h2><span class="muted">{ready} {ready === 1 ? 'node' : 'nodes'} ready</span></div>
+      <section class={panelClass}>
+        <div class={headClass}><h2 class="m-0 text-lg">Services</h2><span class="text-muted">{ready} {ready === 1 ? 'node' : 'nodes'} ready</span></div>
         <DataTable
           caption="Services"
           testid="services"
@@ -164,7 +170,7 @@
           ]}
         >
           {#snippet cell(s, col)}
-            {#if col.key === 'role'}<b>{roleName(s.role)}</b><br /><small>{roleHelp(s.role)}</small>
+            {#if col.key === 'role'}<b>{roleName(s.role)}</b><br /><small class="text-sm font-normal text-muted">{roleHelp(s.role)}</small>
             {:else if col.key === 'state'}<Badge tone={STATES[s.state][0]}>{STATES[s.state][1]}</Badge>
             {:else if col.key === 'requests'}{show(s.requests, 'per_minute')}
             {:else if col.key === 'latency_p95'}{show(s.latency_p95, 'ms')}
@@ -174,37 +180,37 @@
         </DataTable>
       </section>
 
-      <div class="two even">
-        <section class="panel">
-          <h2>Data and connections</h2>
-          <dl>
-            <div>
-              <dt><b>PostgreSQL</b><small>{health.database.connections == null ? 'Not measured yet' : `${show(health.database.connections, 'count')} of ${health.database.max_connections} connections, ${show(health.database.size_bytes, 'bytes')}`}</small></dt>
-              <dd><Badge tone="ok">Connected</Badge></dd>
+      <div class="grid min-w-0 grid-cols-2 gap-5 max-lg:grid-cols-1">
+        <section class={panelClass}>
+          <h2 class="m-0 text-lg">Data and connections</h2>
+          <dl class="m-0">
+            <div class={boxClass}>
+              <dt class="min-w-0 wrap-anywhere"><b>PostgreSQL</b><small class="block text-sm font-normal text-muted">{health.database.connections == null ? 'Not measured yet' : `${show(health.database.connections, 'count')} of ${health.database.max_connections} connections, ${show(health.database.size_bytes, 'bytes')}`}</small></dt>
+              <dd class="m-0 flex-none font-semibold"><Badge tone="ok">Connected</Badge></dd>
             </div>
             {#each DEPENDENCIES as d (d.id)}
               {@const [tone, text] = LINKS[health.dependencies[d.id]]}
-              <div><dt><b>{d.label}</b><small>{d.help}</small></dt><dd><Badge {tone}>{text}</Badge></dd></div>
+              <div class={boxClass}><dt class="min-w-0 wrap-anywhere"><b>{d.label}</b><small class="block text-sm font-normal text-muted">{d.help}</small></dt><dd class="m-0 flex-none font-semibold"><Badge {tone}>{text}</Badge></dd></div>
             {/each}
-            <div><dt><b>Backups</b><small>Contentera cannot see your backups yet. Check them where they run.</small></dt><dd><Badge>Not tracked</Badge></dd></div>
+            <div class={boxClass}><dt class="min-w-0 wrap-anywhere"><b>Backups</b><small class="block text-sm font-normal text-muted">Contentera cannot see your backups yet. Check them where they run.</small></dt><dd class="m-0 flex-none font-semibold"><Badge>Not tracked</Badge></dd></div>
           </dl>
         </section>
-        <section class="panel">
-          <div class="head"><h2>Agents, last 24 hours</h2><a href="/agents">All agents</a></div>
+        <section class={panelClass}>
+          <div class={headClass}><h2 class="m-0 text-lg">Agents, last 24 hours</h2><a href="/agents">All agents</a></div>
           {#if health.agents.tools.length === 0}
-            <p class="muted">No agent has used a tool in the last 24 hours.</p>
+            <p class="text-muted">No agent has used a tool in the last 24 hours.</p>
           {:else}
-            <h3>Most used tools</h3>
-            <dl>
+            <h3 class="mx-0 mt-4.5 mb-0 text-sm text-muted">Most used tools</h3>
+            <dl class="m-0">
               {#each health.agents.tools as x (x.name)}
-                <div><dt><code>{x.name}</code><small>{show(x.p95_ms, 'ms')}{x.unsuccessful ? `, ${x.unsuccessful} did not work` : ''}</small></dt><dd>{x.calls.toLocaleString('en')}</dd></div>
+                <div class={boxClass}><dt class="min-w-0 wrap-anywhere"><code>{x.name}</code><small class="block text-sm font-normal text-muted">{show(x.p95_ms, 'ms')}{x.unsuccessful ? `, ${x.unsuccessful} did not work` : ''}</small></dt><dd class="m-0 flex-none font-semibold">{x.calls.toLocaleString('en')}</dd></div>
               {/each}
             </dl>
             {#if health.agents.agents.length}
-              <h3>Busiest agents</h3>
-              <dl>
+              <h3 class="mx-0 mt-4.5 mb-0 text-sm text-muted">Busiest agents</h3>
+              <dl class="m-0">
                 {#each health.agents.agents as x (x.id)}
-                  <div><dt><b>{x.name}</b><small>{x.max_calls_per_day == null ? 'No daily limit' : `Limit ${x.max_calls_per_day.toLocaleString('en')} a day`}</small></dt><dd>{x.calls.toLocaleString('en')}</dd></div>
+                  <div class={boxClass}><dt class="min-w-0 wrap-anywhere"><b>{x.name}</b><small class="block text-sm font-normal text-muted">{x.max_calls_per_day == null ? 'No daily limit' : `Limit ${x.max_calls_per_day.toLocaleString('en')} a day`}</small></dt><dd class="m-0 flex-none font-semibold">{x.calls.toLocaleString('en')}</dd></div>
                 {/each}
               </dl>
             {/if}
@@ -214,40 +220,3 @@
     </div>
   {/if}
 </AdminOnly>
-
-<style>
-  .stack { display:grid; gap:20px; font-variant-numeric:tabular-nums; }
-  .stack > *, .two > * { min-width:0; }
-  .hero { position:relative; overflow:hidden; isolation:isolate; display:flex; flex-direction:column; justify-content:center; gap:10px; min-height:212px; padding:clamp(28px,3.5vw,52px); border-radius:var(--radius-hero); background:var(--ink); color:var(--ink-text); }
-  .hero h2 { margin:0; font:600 var(--text-hero)/1.08 var(--display-font); letter-spacing:var(--tracking-hero); max-width:60%; }
-  .hero p { margin:0 0 8px; color:var(--ink-muted); font-size:var(--text-card); max-width:480px; }
-  .orbit { position:absolute; right:0; top:0; height:100%; width:46%; z-index:-1; }
-  .buttons { display:flex; flex-wrap:wrap; gap:10px; }
-  .buttons > * { display:inline-flex; align-items:center; min-height:44px; padding:0 20px; border:0; border-radius:var(--radius-pill); background:var(--accent); color:var(--accent-on); font:500 var(--text-control) var(--font-sans); text-decoration:none; }
-  .buttons button { background:var(--ink-chip); border:1px solid var(--ink-border); }
-  .tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px; }
-  .tile, .panel { background:var(--surface); border:1px solid transparent; border-radius:var(--radius-card); box-shadow:var(--shadow); padding:24px; }
-  .tile { display:flex; flex-direction:column; gap:4px; text-align:left; color:var(--text); white-space:normal; height:auto; align-items:flex-start; }
-  .tile[aria-pressed='true'] { border-color:var(--chart-1); box-shadow:0 0 0 1px var(--chart-1); }
-  .tile strong { font-size:1.875rem; line-height:1.2; letter-spacing:-.03em; }
-  small { font-size:var(--text-sm); color:var(--text-muted); font-weight:400; }
-  .two { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(0,1fr); gap:20px; }
-  .two.even { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 20px; margin-bottom:12px; }
-  .panel h2 { margin:0; font-size:var(--text-lg); }
-  .panel h3 { margin:18px 0 0; font-size:var(--text-sm); color:var(--text-muted); }
-  .legend { display:flex; gap:16px; font-size:var(--text-sm); color:var(--text-muted); }
-  .legend span { display:inline-flex; align-items:center; gap:7px; }
-  .legend i { width:14px; height:2px; }
-  .alert { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:13px 0; border-top:1px solid var(--border-soft); }
-  .closed { display:block; padding-top:12px; border-top:1px solid var(--border-soft); margin-top:12px; }
-  .panel :global(.table-wrap) { background:none; border-radius:0; box-shadow:none; }
-  dl { margin:0; }
-  dl > div { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid var(--border-soft); }
-  dl > div:last-child { border-bottom:0; padding-bottom:0; }
-  dt { min-width:0; overflow-wrap:anywhere; }
-  dt small { display:block; }
-  dd { margin:0; font-weight:var(--weight-strong); flex:none; }
-  @media (max-width:1000px) { .two, .two.even { grid-template-columns:minmax(0,1fr); } .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-  @media (max-width:700px) { .hero { padding:28px 24px; } .hero h2 { max-width:none; } .orbit { opacity:.35; } .tiles { gap:12px; } .tile, .panel { padding:18px; } }
-</style>

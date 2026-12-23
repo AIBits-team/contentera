@@ -5,7 +5,6 @@
   import Media from '#lib/studio/Media.svelte';
   import Reading from '#lib/studio/Reading.svelte';
   import { isRich, plain, type Picture } from '#lib/studio/content.ts';
-  import '#lib/studio/prose.css';
   import { tick } from 'svelte';
   import { formatTimestamp } from '#lib/datetime.ts';
   import { pickLabelField } from '#lib/items/labels.ts';
@@ -155,68 +154,72 @@
       deleting = false;
     }
   }
+
+  const buttonClass =
+    'inline-flex min-h-9.5 items-center gap-2 rounded-[9px] border-0 bg-transparent px-3.5 py-0 aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-tab @max-[450px]:px-2.25 @max-[450px]:py-1.5 @max-[380px]:[&_svg]:hidden';
+  const buttonClass2 = 'inline-flex items-center gap-2 @max-[380px]:[&_svg]:hidden';
 </script>
 
 {#snippet reader()}
-      <article aria-label="Entry preview">
-        <p class="kicker">{displayName(collection)}</p>
-        <h2>{(headline && values[headline]) || 'Untitled entry'}</h2>
+      <article class="m-auto w-full max-w-prose wrap-anywhere" aria-label="Entry preview">
+        <p class="mx-0 mt-0 mb-3.5 text-sm font-semibold text-link">{displayName(collection)}</p>
+        <h2 class="text-[length:clamp(1.65rem,3vw,2.35rem)] tracking-heading">{(headline && values[headline]) || 'Untitled entry'}</h2>
         {#each fields as f (f.name)}
           {@const value = values[f.name]}
           {#if f.name !== headline && value !== '' && value !== undefined}
-            <div class="reading" class:lead={f.name==='summary'}>
-              {#if !['summary','story','body'].includes(f.name)}<strong>{f.name.replaceAll('_',' ')}</strong>{/if}
-              {#if isRich(value)}<Reading {value}/>{:else}<p>{display(value,f.kind)}</p>{/if}
+            <div class="mt-5 text-[1.05rem] leading-[1.75] [&.lead]:text-[1.18rem] [&.lead]:text-muted" class:lead={f.name==='summary'}>
+              {#if !['summary','story','body'].includes(f.name)}<strong class="block text-sm text-muted first-letter:uppercase">{f.name.replaceAll('_',' ')}</strong>{/if}
+              {#if isRich(value)}<Reading {value}/>{:else}<p class="m-0 whitespace-pre-wrap">{display(value,f.kind)}</p>{/if}
             </div>
           {/if}
         {/each}
         {#if !fields.some(f=>values[f.name] !== '' && values[f.name] !== undefined)}
-          <p class="muted">Start writing in Edit to see your entry here.</p>
+          <p class="text-muted">Start writing in Edit to see your entry here.</p>
         {/if}
       </article>
 {/snippet}
 
-<form class:writing={studioEnabled && !preview} class:focus={studioEnabled && layout==='Focus' && !preview}
+<form class="@container grid min-w-0 grid-cols-1 gap-4 [&.focus]:m-auto [&.focus]:max-w-212.5" class:writing={studioEnabled && !preview} class:focus={studioEnabled && layout==='Focus' && !preview}
   class:live={studioEnabled && layout==='Live preview' && !preview} onsubmit={submit} novalidate data-testid="item-form" aria-label={mode === 'create' ? `New ${displayName(collection)} item` : `Edit ${displayName(collection)} item`}>
-  <div class="toolbar">
-    <div class="tabs" role="group" aria-label="Entry view">
-      <button type="button" aria-pressed={!preview} onclick={()=>preview=false}><Icon name="edit" size={18} />Edit</button>
-      <button type="button" aria-pressed={preview} onclick={()=>preview=true}><Icon name="eye" size={18} />Preview</button>
+  <div class="sticky top-0 z-2 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-panel px-3 py-2 shadow-card">
+    <div class="tabs flex items-center gap-1 rounded-md bg-page p-0.75" role="group" aria-label="Entry view">
+      <button class={buttonClass} type="button" aria-pressed={!preview} onclick={()=>preview=false}><Icon name="edit" size={18} />Edit</button>
+      <button class={buttonClass} type="button" aria-pressed={preview} onclick={()=>preview=true}><Icon name="eye" size={18} />Preview</button>
     </div>
     {#if studioEnabled && !preview}
       <select aria-label="Writing mode" bind:value={layout}>
         <option>Studio</option><option>Focus</option><option>Live preview</option>
       </select>
-      <button type="button" disabled={busy || locked} onclick={()=>media?.show()}>Media</button>
+      <button class={buttonClass2} type="button" disabled={busy || locked} onclick={()=>media?.show()}>Media</button>
     {/if}
-    <span class="state" class:dirty role="status">{dirty ? 'Unsaved changes' : item ? 'Saved' : 'New entry'}</span>
-    <button type="submit" class="primary" disabled={busy || (mode === 'update' && !dirty)} data-testid="save-item">
+    <span class="ml-auto text-sm text-muted before:mr-1.25 before:text-ok-fg before:content-['✓'] @max-[450px]:order-3 @max-[450px]:w-full [&.dirty]:before:text-warn-fg [&.dirty]:before:content-['●']" class:dirty role="status">{dirty ? 'Unsaved changes' : item ? 'Saved' : 'New entry'}</span>
+    <button type="submit" class={['primary', buttonClass2]} disabled={busy || (mode === 'update' && !dirty)} data-testid="save-item">
       {busy ? 'Saving…' : mode === 'create' ? (collection.workflow === 'draft_publish' ? 'Save draft' : 'Create entry') : collection.workflow === 'draft_publish' && item?.status==='draft' ? 'Save draft' : 'Save changes'}
     </button>
   </div>
-  <div class="page-grid">
-  <div class="paper">
-    <div class="paper-head">
-      <strong>{displayName(collection)}</strong>
-      {#if item?.status && collection.workflow==='draft_publish'}<span>{item.status}</span>{/if}
-      {#if studioEnabled && words>0}<small>{Math.ceil(words/220)} min read</small>{/if}
+  <div class="grid grid-cols-1 items-start gap-4.5 @min-[750px]:[.writing.live_&]:grid-cols-2! @min-[750px]:[.writing:not(.focus)_&]:grid-cols-[minmax(0,1fr)_310px]">
+  <div class="min-w-0 rounded-lg bg-panel px-[clamp(20px,4vw,52px)] pt-[clamp(20px,4vw,52px)] pb-6 shadow-card [.writing_&]:p-6.5">
+    <div class="mb-5.5 flex flex-wrap items-center gap-3 text-sm text-muted">
+      <strong class="wrap-anywhere">{displayName(collection)}</strong>
+      {#if item?.status && collection.workflow==='draft_publish'}<span class="rounded-[24px] bg-selected px-2.5 py-1.25 text-xs font-label wrap-anywhere text-link capitalize">{item.status}</span>{/if}
+      {#if studioEnabled && words>0}<small class="ml-auto">{Math.ceil(words/220)} min read</small>{/if}
     </div>
   {#if fields.length === 0 && relations.length === 0}
-    <p class="muted">This collection has no fields yet.</p>
+    <p class="text-muted">This collection has no fields yet.</p>
   {/if}
 
-  <div class="fields">
+  <div class="grid gap-5.5">
     {#if preview}
       {@render reader()}
     {:else}
     {#if studioEnabled}
-<div class="cover">    <button type="button" disabled={busy || locked} onclick={()=>media?.show('cover')}>{cover?'Change cover':'+ Add cover'}</button>
+<div class="cover relative">    <button class="border-0 bg-transparent text-link [.cover:has(img)>&]:absolute [.cover:has(img)>&]:top-3 [.cover:has(img)>&]:right-3 [.cover:has(img)>&]:bg-panel" type="button" disabled={busy || locked} onclick={()=>media?.show('cover')}>{cover?'Change cover':'+ Add cover'}</button>
 
   {#if cover}
-    <figure><img src={cover.src} alt={cover.alt}/>
+    <figure class="m-0"><img class="block max-h-65 w-full rounded-md object-cover" src={cover.src} alt={cover.alt}/>
 
-      <button type="button" disabled={busy || locked} onclick={()=>media?.show('cover',cover??undefined)}>Edit cover</button>
-      <button type="button" disabled={busy || locked} onclick={()=>{studio?.removeCover()}}>Remove cover</button>
+      <button class="border-0 bg-transparent text-link" type="button" disabled={busy || locked} onclick={()=>media?.show('cover',cover??undefined)}>Edit cover</button>
+      <button class="border-0 bg-transparent text-link" type="button" disabled={busy || locked} onclick={()=>{studio?.removeCover()}}>Remove cover</button>
       <figcaption>{cover.caption}</figcaption>
     </figure>
   {/if}
@@ -254,29 +257,29 @@
   {/each}
 
   {#if prose.length}
-    <div class="metrics">{words} {words===1?'word':'words'}{#if words>0} · {Math.ceil(words/220)} min read{/if}</div>
+    <div class="mt-5 border-t border-line pt-4 text-sm text-muted">{words} {words===1?'word':'words'}{#if words>0} · {Math.ceil(words/220)} min read{/if}</div>
   {/if}
   </div>
   {#if studioEnabled && !preview}
     <Media bind:this={media} compact={layout!=='Studio'} disabled={busy || locked}
       insert={(picture,where)=>studio?.insert(picture,where)}/>
     {#if layout==='Live preview'}
-      <div class="paper proof"><strong>Reader preview</strong>{@render reader()}</div>
+      <div class="sticky top-21.5 max-h-[calc(100vh_-_110px)] min-w-0 overflow-auto rounded-lg bg-panel px-[clamp(20px,4vw,52px)] pt-[clamp(20px,4vw,52px)] pb-6 shadow-card @max-[749px]:static @max-[749px]:max-h-none [.writing_&]:p-6.5"><strong class="mb-5.5 block text-sm text-muted">Reader preview</strong>{@render reader()}</div>
     {/if}
   {/if}
   </div>
   {#if item}
-    <details><summary>Entry details</summary><dl class="system">
-      <div><dt>Entry ID</dt><dd><code>{item.id}</code></dd></div>
-      <div><dt>Created</dt><dd>{formatTimestamp(item.created_at)}</dd></div>
-      <div><dt>Updated</dt><dd>{formatTimestamp(item.updated_at)}</dd></div>
+    <details><summary class="cursor-pointer px-0 py-1.5 text-sm text-muted">Entry details</summary><dl class="m-0 grid gap-1 rounded-md bg-page p-3 text-sm">
+      <div class="flex flex-wrap gap-3"><dt class="min-w-18 text-muted">Entry ID</dt><dd class="m-0 wrap-anywhere"><code>{item.id}</code></dd></div>
+      <div class="flex flex-wrap gap-3"><dt class="min-w-18 text-muted">Created</dt><dd class="m-0 wrap-anywhere">{formatTimestamp(item.created_at)}</dd></div>
+      <div class="flex flex-wrap gap-3"><dt class="min-w-18 text-muted">Updated</dt><dd class="m-0 wrap-anywhere">{formatTimestamp(item.updated_at)}</dd></div>
     </dl></details>
   {/if}
 
   <div class="actions">
     <button type="button" onclick={()=>{ if(!dirty || window.confirm('Discard your unsaved changes?')) oncancel(); }} disabled={busy}>{dirty ? 'Discard' : 'Back'}</button>
     {#if item && ondeleted}
-      <button type="button" class="danger-outline" onclick={() => (confirmDelete = true)} disabled={busy} data-testid="delete-item">Delete</button>
+      <button type="button" class="ml-auto border-line text-danger-fg" onclick={() => (confirmDelete = true)} disabled={busy} data-testid="delete-item">Delete</button>
     {/if}
   </div>
 </form>
@@ -296,96 +299,3 @@
   <p>The item <code>{item?.id}</code> will be permanently deleted from <strong>{displayName(collection)}</strong>. This cannot be undone.</p>
   {#if deleteError}<Alert flush tone="danger">{deleteError}</Alert>{/if}
 </ConfirmDialog>
-
-<style>
-  .cover {position:relative}
-  .cover:has(img) > button {position:absolute;right:12px;top:12px;background:var(--surface)}
-  .cover figure { margin:0 }
-  .cover img { display:block;width:100%;max-height:260px;object-fit:cover;border-radius:var(--radius-2) }
-  .cover button { color:var(--link);background:transparent;border:none }
-
-  .page-grid { display:grid; gap:18px; grid-template-columns:minmax(0,1fr); align-items:start }
-  .paper { min-width:0 }
-  .writing .paper { padding:26px }
-  .proof { position:sticky; top:86px; max-height:calc(100vh - 110px); overflow:auto }
-  .proof > strong { display:block; margin-bottom:22px; color:var(--text-muted); font-size:var(--text-sm) }
-  .focus { max-width:850px; margin:auto }
-  @container (min-width:750px) {
-    .writing:not(.focus) .page-grid { grid-template-columns:minmax(0,1fr) 310px }
-    .writing.live .page-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  }
-  @container (max-width:749px) {
-    .proof { position:static; max-height:none }
-  }
-
-  form { min-width:0; grid-template-columns:minmax(0,1fr); container-type:inline-size }
-  .paper { background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow) }
-  .toolbar,.tabs { display:flex; align-items:center; gap:10px }
-  .toolbar { position:sticky; top:0; z-index:2; flex-wrap:wrap; justify-content:space-between; padding:10px 0; background:var(--bg) }
-  .toolbar button { display:inline-flex; align-items:center; gap:var(--space-2) }
-  .state::before { content:'✓'; color:var(--ok-fg); margin-right:5px }
-  .state.dirty::before { content:'●'; color:var(--warn-fg) }
-  .metrics { border-top:1px solid var(--border); padding-top:16px; margin-top:20px; font-size:var(--text-sm); color:var(--text-muted) }
-  .paper { padding:clamp(20px,4vw,52px); padding-bottom:24px }
-  @container (max-width:380px) { .toolbar button :global(svg) { display:none } }
-
-  .tabs { padding:3px; gap:4px; border-radius:var(--radius-2); background:var(--surface-2) }
-  .tabs button { min-height:38px; padding:0 14px; background:transparent; border:0; border-radius:9px }
-  .tabs button[aria-pressed=true] { color:var(--link); background:var(--surface); box-shadow:0 1px 4px rgb(0 0 0 / 0.13) }
-  .state,summary { font-size:var(--text-sm); color:var(--text-muted) }
-  .state { margin-left:auto }
-  summary { cursor:pointer; padding:6px 0 }
-  article { overflow-wrap:anywhere; max-width:65ch; margin:auto; width:100% }
-  .kicker { color:var(--link); font-weight:600; font-size:var(--text-sm); margin:0 0 14px }
-  h2 { font-size:clamp(1.65rem,3vw,2.35rem); letter-spacing:var(--tracking-heading) }
-  .reading { margin-top:20px; line-height:1.75; font-size:1.05rem }
-  .reading strong { display:block; font-size:var(--text-sm); color:var(--text-muted) }
-  .reading strong::first-letter { text-transform:uppercase }
-  .reading p { white-space:pre-wrap; margin:0 }
-  .lead { font-size:1.18rem; color:var(--text-muted) }
-  @container (max-width:450px) { .state { order:3; width:100% } .tabs button { padding:6px 9px } }
-
-  form {
-    display: grid;
-    gap: var(--space-4);
-  }
-  .fields {
-    display: grid;
-    gap: 22px;
-  }
-  .system {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0;
-    padding: var(--space-3);
-    background: var(--surface-2);
-    border-radius: var(--radius-2);
-    font-size: var(--text-sm);
-  }
-  .system div {
-    display: flex;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-  .system dt {
-    color: var(--text-muted);
-    min-width: 4.5rem;
-  }
-  .system dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .danger-outline {
-    margin-left: auto;
-    color: var(--danger-fg);
-    border-color: var(--border);
-  }
-.paper-head {display:flex;align-items:center;gap:12px;color:var(--text-muted);font-size:var(--text-sm);margin-bottom:22px;flex-wrap:wrap}
-.paper-head strong,.paper-head span {overflow-wrap:anywhere}
-.paper-head span {text-transform:capitalize}
-.paper-head span {color:var(--link);background:var(--selected);padding:5px 10px;border-radius:24px;font-size:var(--text-xs)}
-.paper-head small {margin-left:auto}
-form .toolbar {gap:var(--space-2);padding:var(--space-2) var(--space-3);margin-bottom:var(--space-4);border-radius:var(--radius-card);background:var(--surface);box-shadow:var(--shadow)}
-form .state {margin-left:auto}
-.paper-head span{font-weight:var(--weight-medium)}
-</style>

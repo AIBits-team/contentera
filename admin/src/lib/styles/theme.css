@@ -77,6 +77,8 @@
   --shadow-raised: 0 12px 32px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
 
   --ease-standard: cubic-bezier(0.28, 0, 0.22, 1);
+  --animate-spin: spin 800ms linear infinite;
+  --animate-appear: appear 400ms ease-out;
   --default-transition-duration: 150ms;
   --default-transition-timing-function: var(--ease-standard);
 
@@ -128,6 +130,14 @@
   --color-info-bg: var(--color-selected);
   --color-info-fg: var(--color-link);
 
+  /* Tiles of the content setup templates: `--hue` picks one */
+  --color-hue-blue: light-dark(#0071e3, #2997ff);
+  --color-hue-green: light-dark(#1f8f4e, #4cd48a);
+  --color-hue-orange: light-dark(#c7600a, #ff9f43);
+  --color-hue-purple: light-dark(#7c4dde, #b08cff);
+  --color-hue-pink: light-dark(#c8336a, #ff7aa8);
+  --color-hue-gray: light-dark(#6e6e73, #b4b4bb);
+
   /* Charts: one blue family, strongest first. Lines also differ by dash, so colour is never alone. */
   --color-chart-1: light-dark(#0071e3, #2997ff);
   --color-chart-2: light-dark(#71b7ff, #85c6ff);
@@ -139,4 +149,16 @@
   --color-chart-info: var(--color-chart-low);
   --color-chart-warn: light-dark(#eab308, #ffcf8a);
   --color-chart-error: light-dark(#dc2626, #ff9999);
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
 }

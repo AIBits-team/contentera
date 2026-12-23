@@ -21,25 +21,25 @@
 {#if live.schemaError}
   <Alert tone="danger">Could not load the schema: {live.schemaError}</Alert>
 {:else if !live.schema}
-  <p class="muted" role="status">Loading collections…</p>
+  <p class="text-muted" role="status">Loading collections…</p>
 {:else if live.schema.collections.length > 0 && shown.length === 0}
-  <p class="muted">All collections are hidden from the Content menu. An administrator can show them again in the Data model.</p>
+  <p class="text-muted">All collections are hidden from the Content menu. An administrator can show them again in the Data model.</p>
 {:else if live.schema.collections.length === 0}
   <div class="card">
-    <p>There are no collections yet.</p>
+    <p class="mx-0 mt-0 mb-3">There are no collections yet.</p>
     {#if auth.isAdmin}
-      <p><a href="/collections/new">Create the first collection</a> to start adding content.</p>
+      <p class="mx-0 mt-0 mb-3"><a href="/collections/new">Create the first collection</a> to start adding content.</p>
     {:else}
-      <p class="muted">Ask an administrator to create one.</p>
+      <p class="mx-0 mt-0 mb-3 text-muted">Ask an administrator to create one.</p>
     {/if}
   </div>
 {:else}
-  <ul class="cards" data-testid="collection-cards">
+  <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-5 p-0" data-testid="collection-cards">
     {#each shown as c (c.name)}
       <li class="card">
-        <h2><a href="/content/{c.name}">{displayName(c)}</a></h2>
-        <p class="muted">{c.fields.length} {c.fields.length === 1 ? 'field' : 'fields'}</p>
-        <p class="actions">
+        <h2 class="mx-0 mt-0 mb-1"><a class="text-fg no-underline hover:text-link" href="/content/{c.name}">{displayName(c)}</a></h2>
+        <p class="mx-0 mt-0 mb-3 text-muted">{c.fields.length} {c.fields.length === 1 ? 'field' : 'fields'}</p>
+        <p class="actions mx-0 mt-0 mb-3">
           <a class="button small" href="/content/{c.name}">Browse items</a>
           <a class="button small" href="/content/{c.name}/new">New item</a>
         </p>
@@ -47,27 +47,3 @@
     {/each}
   </ul>
 {/if}
-
-<style>
-  .cards {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: var(--panel-gap);
-  }
-  .card h2 {
-    margin: 0 0 var(--space-1);
-  }
-  .card h2 a {
-    color: var(--text);
-    text-decoration: none;
-  }
-  .card h2 a:hover {
-    color: var(--link);
-  }
-  .card p {
-    margin: 0 0 var(--space-3);
-  }
-</style>

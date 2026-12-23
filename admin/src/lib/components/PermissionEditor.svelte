@@ -67,10 +67,12 @@
 
   const allFields = $derived(fields === null);
   const selectedCount = $derived(fields === null ? fieldNames.length : fields.length);
+
+  const blockClass = 'grid min-w-0 gap-2 rounded-md border border-line px-4 py-3';
 </script>
 
-<section class="editor" aria-labelledby="{uid}-title" data-testid="permission-editor">
-  <h3 id="{uid}-title">
+<section class="grid gap-4" aria-labelledby="{uid}-title" data-testid="permission-editor">
+  <h3 class="m-0 text-lg" id="{uid}-title">
     {ACTION_LABEL[action]} on <code>{collection}</code>
   </h3>
   {#if orphan}
@@ -78,17 +80,17 @@
   {/if}
 
   {#if features.fields}
-    <fieldset class="block">
-      <legend>Fields</legend>
-      <p class="hint">
+    <fieldset class={blockClass}>
+      <legend class="px-2 py-0 font-semibold">Fields</legend>
+      <p class="m-0 text-sm text-muted">
         {action === 'read' ? 'Fields this role may read.' : 'Fields this role may write.'}
         System fields (id, created_at, updated_at) are always readable.
       </p>
-      <label class="radio">
+      <label class="flex items-center gap-2 text-md text-fg">
         <input type="radio" name="{uid}-fields" checked={allFields} onchange={() => (fields = null)} />
         All fields
       </label>
-      <label class="radio">
+      <label class="flex items-center gap-2 text-md text-fg">
         <input
           type="radio"
           name="{uid}-fields"
@@ -100,10 +102,10 @@
         Only selected fields ({selectedCount} of {fieldNames.length})
       </label>
       {#if !allFields}
-        <ul class="fieldlist">
+        <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-3 gap-y-1 py-0 pr-0 pl-6">
           {#each fieldNames as f (f)}
             <li>
-              <label>
+              <label class="flex items-center gap-2 text-md text-fg">
                 <input
                   type="checkbox"
                   checked={fields?.includes(f) ?? true}
@@ -122,9 +124,9 @@
   {/if}
 
   {#if features.filter}
-    <fieldset class="block">
-      <legend>Row filter</legend>
-      <p class="hint">
+    <fieldset class={blockClass}>
+      <legend class="px-2 py-0 font-semibold">Row filter</legend>
+      <p class="m-0 text-sm text-muted">
         {#if action === 'create'}
           Rows this role may create: a new item must match this filter.
         {:else if action === 'read'}
@@ -143,19 +145,19 @@
   {/if}
 
   {#if features.validation}
-    <fieldset class="block">
-      <legend>Validation</legend>
-      <p class="hint">Every written row must satisfy this filter, otherwise the write is rejected (400 validation_failed).</p>
+    <fieldset class={blockClass}>
+      <legend class="px-2 py-0 font-semibold">Validation</legend>
+      <p class="m-0 text-sm text-muted">Every written row must satisfy this filter, otherwise the write is rejected (400 validation_failed).</p>
       <FilterBuilder fields={filterFieldDefs} initial={start.validation} uid="{uid}-validation" onchange={(s) => (validation = s)} />
     </fieldset>
   {/if}
 
   {#if features.presets}
-    <fieldset class="block">
-      <legend>Presets</legend>
-      <p class="hint">Values forced on every create and update, overriding what the client sends. Use JSON (<code>5</code>, <code>true</code>, <code>"text"</code>) or a bare string such as <code>$CURRENT_USER</code>.</p>
+    <fieldset class={blockClass}>
+      <legend class="px-2 py-0 font-semibold">Presets</legend>
+      <p class="m-0 text-sm text-muted">Values forced on every create and update, overriding what the client sends. Use JSON (<code>5</code>, <code>true</code>, <code>"text"</code>) or a bare string such as <code>$CURRENT_USER</code>.</p>
       {#each presets as row, i (row.key)}
-        <div class="preset">
+        <div class="grid grid-cols-[minmax(8rem,1fr)_minmax(8rem,2fr)_auto] items-start gap-2">
           <select aria-label="Preset {i + 1} field" bind:value={row.field} aria-invalid={presetResult.errors[row.key] ? 'true' : undefined}>
             <option value="" disabled>Field…</option>
             {#each fieldNames as f (f)}<option value={f}>{f}</option>{/each}
@@ -169,14 +171,14 @@
             autocomplete="off"
             spellcheck="false"
           />
-          <button type="button" class="small" onclick={() => (presets = presets.filter((p) => p.key !== row.key))} aria-label="Remove preset {i + 1}">Remove</button>
-          {#if presetResult.errors[row.key]}<p class="field-error">{presetResult.errors[row.key]}</p>{/if}
+          <button type="button" class="small justify-self-start" onclick={() => (presets = presets.filter((p) => p.key !== row.key))} aria-label="Remove preset {i + 1}">Remove</button>
+          {#if presetResult.errors[row.key]}<p class="field-error col-span-full m-0">{presetResult.errors[row.key]}</p>{/if}
         </div>
       {/each}
       <datalist id="{uid}-preset-vars">
         {#each FILTER_VARIABLES as v (v)}<option value={v}></option>{/each}
       </datalist>
-      <button type="button" class="small" onclick={() => (presets = [...presets, newPresetRow()])} disabled={orphan} data-testid="add-preset">Add preset</button>
+      <button type="button" class="small justify-self-start" onclick={() => (presets = [...presets, newPresetRow()])} disabled={orphan} data-testid="add-preset">Add preset</button>
     </fieldset>
   {/if}
 
@@ -184,60 +186,3 @@
     <Alert flush tone="danger">This permission has errors. Fix them before saving the role.</Alert>
   {/if}
 </section>
-
-<style>
-  .editor {
-    display: grid;
-    gap: var(--space-4);
-  }
-  h3 {
-    margin: 0;
-    font-size: var(--text-lg);
-  }
-  .block {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    padding: var(--space-3) var(--space-4);
-    display: grid;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-  legend {
-    font-weight: 600;
-    padding: 0 var(--space-2);
-  }
-  .hint {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .radio,
-  .fieldlist label {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    color: var(--text);
-    font-size: var(--text-md);
-  }
-  .fieldlist {
-    list-style: none;
-    margin: 0;
-    padding: 0 0 0 var(--space-5);
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: var(--space-1) var(--space-3);
-  }
-  .preset {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 2fr) auto;
-    gap: var(--space-2);
-    align-items: start;
-  }
-  .preset .field-error {
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-  button.small {
-    justify-self: start;
-  }
-</style>

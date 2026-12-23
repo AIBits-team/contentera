@@ -242,6 +242,9 @@
   }
 
   const pct = (used: number, max: number | null) => (max && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0);
+
+  const budgetClass = 'mb-2 grid grid-cols-[6rem_1fr_auto] items-center gap-2';
+  const bubbleClass = 'max-w-full rounded-md border border-line bg-panel p-3';
 </script>
 
 <svelte:head>
@@ -249,7 +252,7 @@
 </svelte:head>
 
 <PageHeader title="Assistant" />
-<p class="muted lead">
+<p class="mt-0 max-w-208 text-muted">
   {t('Ask an agent about your content or propose a change. Its permissions and autonomy determine whether a proposal needs review or takes effect immediately.')}
 </p>
 
@@ -259,65 +262,65 @@
     <button type="button" onclick={() => loadAgents()}>Try again</button>
   </Alert>
 {:else if loading}
-  <p class="muted" role="status">Loading your agents…</p>
+  <p class="text-muted" role="status">Loading your agents…</p>
 {:else if agents.length === 0}
   <Alert tone="warn" testid="no-agents">
     <p>You have no agents yet. An administrator creates an agent for you (Administration, Agents) and gives you its token.</p>
   </Alert>
 {:else if agent}
-  <div class="layout">
+  <div class="grid grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] items-start gap-5 max-[832px]:grid-cols-1">
     <section class="card agent" aria-labelledby="agent-h" data-testid="agent-card">
-      <h2 id="agent-h">Your agent</h2>
+      <h2 class="mx-0 mt-0 mb-3 text-lg" id="agent-h">Your agent</h2>
       {#if agents.length > 1}
         <label for="agent-select">Agent</label>
         <select id="agent-select" bind:value={selectedId} disabled={sending} data-testid="agent-select">
           {#each agents as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
       {:else}
-        <p class="name" data-testid="agent-name">{agent.name}</p>
+        <p class="m-0 font-semibold" data-testid="agent-name">{agent.name}</p>
       {/if}
-      {#if agent.description}<p class="muted">{agent.description}</p>{/if}
-      <dl>
+      {#if agent.description}<p class="text-muted">{agent.description}</p>{/if}
+      <dl class="mx-0 mt-3 mb-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt>Autonomy</dt>
-        <dd><span class="tag" data-testid="agent-autonomy">{agent.autonomy_level}</span></dd>
+        <dd class="m-0"><span class="tag" data-testid="agent-autonomy">{agent.autonomy_level}</span></dd>
         <dt>Status</dt>
-        <dd><span class="tag" class:ok={agent.status === 'active'} class:warn={agent.status === 'paused'}>{agent.status}</span></dd>
+        <dd class="m-0"><span class="tag" class:ok={agent.status === 'active'} class:warn={agent.status === 'paused'}>{agent.status}</span></dd>
       </dl>
 
-      <h3>Today's budget</h3>
+      <h3 class="mx-0 mt-4 mb-2 text-md">Today's budget</h3>
       <div class="budgets" data-testid="budgets">
         {#if agent.usage}
           {@const u = agent.usage}
-          <div class="budget" data-testid="budget-proposals">
+          <div class={budgetClass} data-testid="budget-proposals">
             <label for="b-prop">Proposals</label>
-            <progress id="b-prop" value={pct(u.proposals, agent.max_runs_per_day)} max="100" aria-label="Proposals used today"></progress>
+            <progress class="w-full" id="b-prop" value={pct(u.proposals, agent.max_runs_per_day)} max="100" aria-label="Proposals used today"></progress>
             <span>{u.proposals} of {agent.max_runs_per_day ?? 'no limit'}</span>
           </div>
-          <div class="budget" data-testid="budget-calls">
+          <div class={budgetClass} data-testid="budget-calls">
             <label for="b-calls">Tool calls</label>
-            <progress id="b-calls" value={pct(u.tool_calls, agent.max_tool_calls_per_day ?? null)} max="100" aria-label="Tool calls used today"></progress>
+            <progress class="w-full" id="b-calls" value={pct(u.tool_calls, agent.max_tool_calls_per_day ?? null)} max="100" aria-label="Tool calls used today"></progress>
             <span>{u.tool_calls} of {agent.max_tool_calls_per_day ?? 'no limit'}</span>
           </div>
-          <p class="muted small">Resets at {formatTimestamp(u.resets_at)} (00:00 UTC).</p>
+          <p class="text-sm text-muted">Resets at {formatTimestamp(u.resets_at)} (00:00 UTC).</p>
           {#if u.proposals_denied + u.tool_calls_denied > 0}
-            <p class="warn-text small">Refused today for lack of budget: {u.proposals_denied + u.tool_calls_denied}.</p>
+            <p class="text-sm text-warn-fg">Refused today for lack of budget: {u.proposals_denied + u.tool_calls_denied}.</p>
           {/if}
         {:else}
-          <p class="muted small">This server does not report usage.</p>
+          <p class="text-sm text-muted">This server does not report usage.</p>
         {/if}
       </div>
 
-      <h3>Connection</h3>
+      <h3 class="mx-0 mt-4 mb-2 text-md">Connection</h3>
       {#if connected && !tokenOpen}
-        <p class="small" data-testid="token-state">Token stored for this tab. <button type="button" class="link" disabled={sending} onclick={() => (tokenOpen = true)}>Change</button></p>
+        <p class="text-sm" data-testid="token-state">Token stored for this tab. <button type="button" class="link" disabled={sending} onclick={() => (tokenOpen = true)}>Change</button></p>
       {:else}
-        <form class="token" onsubmit={(e) => { e.preventDefault(); saveToken(); }}>
+        <form class="grid gap-2" onsubmit={(e) => { e.preventDefault(); saveToken(); }}>
           <label for="agent-token">Agent token</label>
-          <input id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} disabled={sending} placeholder="contentera_agt_…" data-testid="agent-token" />
-          <p class="muted small">
+          <input class="w-full" id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} disabled={sending} placeholder="contentera_agt_…" data-testid="agent-token" />
+          <p class="text-sm text-muted">
             An administrator mints it on the Agents page and it is shown once. It stays in this browser tab only and is sent only to <code>/mcp</code> of this server.
           </p>
-          <div class="actions">
+          <div class="actions flex flex-wrap items-center gap-3">
             <button type="submit" disabled={!looksLikeAgentToken(token)} data-testid="save-agent-token">Use this token</button>
             {#if isMock && demoToken}<button type="button" onclick={useDemoToken} data-testid="use-demo-token">Use the demo token</button>{/if}
           </div>
@@ -329,20 +332,20 @@
           <option value={false}>{demo.name}</option>
           <option value={true}>{t('Local model')} · {model}</option>
         </select>
-        {#if live}<p class="small">{t('Messages and tool results go to Ollama on this server. Switching models clears this conversation.')}</p>{/if}
+        {#if live}<p class="text-sm">{t('Messages and tool results go to Ollama on this server. Switching models clears this conversation.')}</p>{/if}
       {/if}
-      <p class="muted small runner" data-testid="runner">Answered by: <strong>{runner.name}</strong>. {runner.description}</p>
+      <p class="mt-4 text-sm text-muted" data-testid="runner">Answered by: <strong>{runner.name}</strong>. {runner.description}</p>
     </section>
 
-    <section class="card chat" aria-labelledby="chat-h">
-      <div class="actions">
-        <h2 id="chat-h">Ask {agent.name}</h2>
+    <section class="card" aria-labelledby="chat-h">
+      <div class="actions flex flex-wrap items-center gap-3">
+        <h2 class="mx-0 mt-0 mb-3 text-lg" id="chat-h">Ask {agent.name}</h2>
         <button type="button" disabled={sending} onclick={resetChat}>{t('New conversation')}</button>
       </div>
-      <div class="log" bind:this={log} role="log" aria-live="polite" aria-label="Conversation" data-testid="log">
+      <div class="grid max-h-128 min-h-32 content-start gap-3 overflow-y-auto rounded-md border border-line bg-page p-2" bind:this={log} role="log" aria-live="polite" aria-label="Conversation" data-testid="log">
         {#if entries.length === 0}
-          <p class="muted">Nothing yet. Describe what you want, for example:</p>
-          <ul class="examples">
+          <p class="text-muted">Nothing yet. Describe what you want, for example:</p>
+          <ul class="m-0 pl-6">
             {#each EXAMPLES as ex (ex)}
               <li><button type="button" class="link" onclick={() => (message = ex)}>{ex}</button></li>
             {/each}
@@ -350,34 +353,34 @@
         {/if}
         {#each entries as e (e.id)}
           {#if e.kind === 'me'}
-            <div class="bubble me" data-testid="msg-me"><span class="who">You</span><p>{e.text}</p></div>
+            <div class="max-w-full justify-self-end rounded-md border border-transparent bg-info-bg p-3 text-info-fg" data-testid="msg-me"><span class="text-sm font-semibold">You</span><p class="mx-0 mt-1 mb-0 wrap-anywhere">{e.text}</p></div>
           {:else if e.kind === 'problem'}
             <div class="banner err" role="alert" data-testid="msg-problem" data-code={e.code}><p>{e.text}</p></div>
           {:else}
             {@const r = e.reply}
-            <div class="bubble agent" data-testid="msg-agent">
-              <span class="who">{agent.name}</span>
-              <p data-testid="agent-reply">{r.text}</p>
+            <div class={['agent', bubbleClass]} data-testid="msg-agent">
+              <span class="text-sm font-semibold">{agent.name}</span>
+              <p class="mx-0 mt-1 mb-0 wrap-anywhere" data-testid="agent-reply">{r.text}</p>
               {#if r.actions.length}
-                <details class="actions-detail">
+                <details class="actions-detail mt-2 text-sm">
                   <summary>What the agent did ({r.actions.length})</summary>
                   <ol>
                     {#each r.actions as a, i (i)}
-                      <li class:failed={!a.ok}><code>{a.tool}</code> {a.ok ? 'worked' : 'failed'}{a.summary ? `: ${a.summary}` : ''}</li>
+                      <li class="[&.failed]:text-danger-fg" class:failed={!a.ok}><code>{a.tool}</code> {a.ok ? 'worked' : 'failed'}{a.summary ? `: ${a.summary}` : ''}</li>
                     {/each}
                   </ol>
                 </details>
               {/if}
               {#if r.changeSet}
                 {@const cs = sets[r.changeSet.id]}
-                <div class="proposal" data-testid="proposal">
+                <div class="mt-3 rounded-md border border-line-soft bg-page p-3" data-testid="proposal">
                   {#if !cs}
-                    <p class="muted">Loading the change set…</p>
+                    <p class="mx-0 mt-1 mb-0 wrap-anywhere text-muted">Loading the change set…</p>
                   {:else if 'failed' in cs}
-                    <p class="warn-text">{cs.failed}</p>
+                    <p class="mx-0 mt-1 mb-0 wrap-anywhere text-warn-fg">{cs.failed}</p>
                   {:else}
                     {@const set = cs.set}
-                    <p class="proposal-head">
+                    <p class="mx-0 mt-1 mb-0 flex flex-wrap items-center gap-2 wrap-anywhere">
                       <strong data-testid="proposal-title">{set.title}</strong>
                       <ClassBadge cls={set.risk} />
                       <StatusTag {set} />
@@ -389,163 +392,22 @@
             </div>
           {/if}
         {/each}
-        {#if partial}<div class="bubble agent" data-testid="streaming">{partial}</div>{/if}
-        {#if sending}<p class="muted" role="status" data-testid="working">The agent is working…</p>{/if}
+        {#if partial}<div class={['agent', bubbleClass]} data-testid="streaming">{partial}</div>{/if}
+        {#if sending}<p class="text-muted" role="status" data-testid="working">The agent is working…</p>{/if}
       </div>
 
-      <form class="send" onsubmit={send}>
-        <label for="agent-message">Your message</label>
-        <textarea id="agent-message" rows="3" bind:value={message} placeholder="Add a text field called subtitle to articles" disabled={sending} data-testid="agent-message"
+      <form class="mt-3 grid gap-2 rounded-lg bg-ink p-6 text-ink-text" onsubmit={send}>
+        <label class="text-ink-text" for="agent-message">Your message</label>
+        <textarea class="w-full border-transparent bg-panel text-fg" id="agent-message" rows="3" bind:value={message} placeholder="Add a text field called subtitle to articles" disabled={sending} data-testid="agent-message"
           onkeydown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) void send(ev); }}></textarea>
-        <div class="actions">
+        <div class="actions flex flex-wrap items-center gap-3">
           <button type="submit" class="primary" disabled={sending || !message.trim() || agent.status !== 'active'} data-testid="send">{sending ? 'Sending…' : 'Send'}</button>
           {#if sending}<button type="button" onclick={() => active?.abort()}>{t('Stop')}</button>{/if}
-          <span class="muted small">Ctrl+Enter sends.</span>
-          {#if agent.status !== 'active'}<span class="warn-text small">This agent is paused.</span>{/if}
-          {#if !connected}<span class="muted small">Add the agent token first.</span>{/if}
+          <span class="text-sm text-ink-muted">Ctrl+Enter sends.</span>
+          {#if agent.status !== 'active'}<span class="text-sm text-warn-fg">This agent is paused.</span>{/if}
+          {#if !connected}<span class="text-sm text-ink-muted">Add the agent token first.</span>{/if}
         </div>
       </form>
     </section>
   </div>
 {/if}
-
-<style>
-  .lead {
-    margin-top: 0;
-    max-width: 52rem;
-  }
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-    gap: var(--panel-gap);
-    align-items: start;
-  }
-  @media (max-width: 52rem) {
-    .layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  h2 {
-    margin: 0 0 var(--space-3);
-    font-size: var(--text-lg);
-  }
-  h3 {
-    margin: var(--space-4) 0 var(--space-2);
-    font-size: var(--text-md);
-  }
-  .name {
-    font-weight: 600;
-    margin: 0;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: var(--space-3) 0 0;
-  }
-  dd {
-    margin: 0;
-  }
-  .budget {
-    display: grid;
-    grid-template-columns: 6rem 1fr auto;
-    gap: var(--space-2);
-    align-items: center;
-    margin-bottom: var(--space-2);
-  }
-  progress {
-    width: 100%;
-  }
-  .small {
-    font-size: var(--text-sm);
-  }
-  .warn-text {
-    color: var(--warn-fg);
-  }
-  .token {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .token input {
-    width: 100%;
-  }
-  .runner {
-    margin-top: var(--space-4);
-  }
-  .log {
-    display: grid;
-    gap: var(--space-3);
-    max-height: 32rem;
-    overflow-y: auto;
-    padding: var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    background: var(--surface-2);
-    min-height: 8rem;
-    align-content: start;
-  }
-  .examples {
-    margin: 0;
-    padding-left: var(--space-5);
-  }
-  .bubble {
-    padding: var(--space-3);
-    border-radius: var(--radius-2);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    max-width: 100%;
-  }
-  .bubble.me {
-    justify-self: end;
-    background: var(--info-bg);
-    color: var(--info-fg);
-    border-color: transparent;
-  }
-  .bubble p {
-    margin: var(--space-1) 0 0;
-    overflow-wrap: anywhere;
-  }
-  .who {
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  .actions-detail {
-    margin-top: var(--space-2);
-    font-size: var(--text-sm);
-  }
-  .actions-detail .failed {
-    color: var(--danger-fg);
-  }
-  .proposal {
-    margin-top: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-2);
-    background: var(--surface-2);
-  }
-  .proposal-head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    align-items: center;
-    margin: 0 0 var(--space-2);
-  }
-  .send {
-    display: grid;
-    gap: var(--space-2);
-    margin-top: var(--space-3);
-  }
-  .send textarea {
-    width: 100%;
-  }
-  .actions {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-.chat .send {background:var(--ink);padding:var(--space-5);border-radius:var(--radius-card);color:var(--ink-text)}
-.chat .send label {color:var(--ink-text)}
-.chat .send .muted {color:var(--ink-muted)}
-.chat .send textarea {border-color:transparent;color:var(--text);background:var(--surface)}
-</style>

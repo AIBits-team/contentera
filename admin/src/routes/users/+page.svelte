@@ -123,29 +123,29 @@
   {#if notice}<Alert tone="ok" testid="users-notice">{notice}</Alert>{/if}
 
   {#if showForm}
-    <form id="user-form" class="card form" onsubmit={create} novalidate>
-      <h2>New user</h2>
-      <div class="grid">
-        <div class="field">
+    <form id="user-form" class="card mb-4 grid max-w-176 gap-3" onsubmit={create} novalidate>
+      <h2 class="m-0">New user</h2>
+      <div class="grid grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-3">
+        <div class="grid content-start gap-1">
           <label for="u-email">Email</label>
-          <input id="u-email" type="email" bind:value={form.email} autocomplete="off" required />
+          <input class="w-full" id="u-email" type="email" bind:value={form.email} autocomplete="off" required />
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="u-password">Password (optional)</label>
-          <input id="u-password" type="password" bind:value={form.password} autocomplete="new-password" aria-describedby="u-password-hint" />
-          <span class="hint" id="u-password-hint">Without a password the user is invited and cannot sign in yet.</span>
+          <input class="w-full" id="u-password" type="password" bind:value={form.password} autocomplete="new-password" aria-describedby="u-password-hint" />
+          <span class="text-sm text-muted" id="u-password-hint">Without a password the user is invited and cannot sign in yet.</span>
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="u-first">First name</label>
-          <input id="u-first" type="text" bind:value={form.first_name} autocomplete="off" />
+          <input class="w-full" id="u-first" type="text" bind:value={form.first_name} autocomplete="off" />
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="u-last">Last name</label>
-          <input id="u-last" type="text" bind:value={form.last_name} autocomplete="off" />
+          <input class="w-full" id="u-last" type="text" bind:value={form.last_name} autocomplete="off" />
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="u-role">Role</label>
-          <select id="u-role" bind:value={form.role_id}>
+          <select class="w-full" id="u-role" bind:value={form.role_id}>
             <option value="">No role (Public permissions)</option>
             {#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
           </select>
@@ -162,13 +162,13 @@
   {#if error}
     <Alert tone="danger">{error}</Alert>
   {:else if loading && users.length === 0}
-    <p class="muted" role="status">Loading users…</p>
+    <p class="text-muted" role="status">Loading users…</p>
   {:else}
     <div class="table-wrap">
       <table class="data" data-testid="users-table">
-        <caption class="visually-hidden">Users</caption>
+        <caption class="sr-only">Users</caption>
         <thead>
-          <tr><th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th><th><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           {#each users as u (u.id)}
@@ -193,18 +193,18 @@
                 <span class="tag" class:ok={u.status === 'active'} class:warn={u.status === 'invited'} class:danger={u.status === 'suspended'}>{u.status}</span>
               </td>
               <td>{u.last_login_at ? formatTimestamp(u.last_login_at) : 'never'}</td>
-              <td class="row-actions">
+              <td class="text-right whitespace-nowrap">
                 {#if u.status === 'suspended'}
                   <button type="button" class="small" disabled={busyRow === u.id} onclick={() => patch(u, { status: 'active' })} aria-label="Reactivate {u.email}">Reactivate</button>
                 {:else if u.status === 'active'}
                   <button type="button" class="small" disabled={busyRow === u.id || me} title={me ? 'You cannot suspend yourself' : undefined} onclick={() => patch(u, { status: 'suspended' })} aria-label="Suspend {u.email}">Suspend</button>
                 {/if}
                 <button type="button" class="small" disabled={me} title={me ? 'You cannot delete yourself' : undefined} onclick={() => (toDelete = u)} aria-label="Delete {u.email}">Delete</button>
-                {#if rowError[u.id]}<p class="field-error" role="alert">{rowError[u.id]}</p>{/if}
+                {#if rowError[u.id]}<p class="field-error whitespace-normal" role="alert">{rowError[u.id]}</p>{/if}
               </td>
             </tr>
           {:else}
-            <tr><td colspan="6" class="empty">No users.</td></tr>
+            <tr><td colspan="6" class="p-6 text-center text-muted">No users.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -230,45 +230,3 @@
     {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
 </AdminOnly>
-
-<style>
-  .form {
-    display: grid;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
-    max-width: 44rem;
-  }
-  .form h2 {
-    margin: 0;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-    gap: var(--space-3);
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-    align-content: start;
-  }
-  .field input,
-  .field select {
-    width: 100%;
-  }
-  .hint {
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .row-actions {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .row-actions .field-error {
-    white-space: normal;
-  }
-  td.empty {
-    text-align: center;
-    color: var(--text-muted);
-    padding: var(--space-5);
-  }
-</style>

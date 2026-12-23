@@ -277,6 +277,9 @@
     if (t.expires_at && Date.parse(t.expires_at) <= Date.now()) return 'expired';
     return 'active';
   }
+
+  const cellClass =
+    'py-4.5 wrap-anywhere first:min-w-40 max-[1088px]:block max-[1088px]:border-0 max-[1088px]:px-3 max-[1088px]:[&[data-label]]:before:block max-[1088px]:[&[data-label]]:before:text-sm max-[1088px]:[&[data-label]]:before:text-muted max-[1088px]:[&[data-label]]:before:content-[attr(data-label)]';
 </script>
 
 <svelte:head>
@@ -296,60 +299,60 @@
 
   {#if editing !== null}
     <AgentDialog open title={editing?'Edit agent':'New agent'} onclose={()=>{if(!saving)editing=null}}>
-    <form class="card form" onsubmit={save} novalidate data-testid="agent-form">
+    <form class="card mb-4 grid max-w-208 gap-3" onsubmit={save} novalidate data-testid="agent-form">
 
-      <p class="muted lead">
+      <p class="mt-0 text-muted">
         {t("An agent can only use permissions shared by its owner and its cap role. Both must be administrators to grant administrator access. Agent tokens expire after 24 hours by default.")}
       </p>
-      <div class="grid">
-        <div class="field">
+      <div class="grid grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+        <div class="grid content-start gap-1">
           <label for="a-name">Name</label>
-          <input id="a-name" type="text" bind:value={form.name} autocomplete="off" placeholder="e.g. Newsletter writer" />
+          <input class="w-full" id="a-name" type="text" bind:value={form.name} autocomplete="off" placeholder="e.g. Newsletter writer" />
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="a-owner">Owner</label>
-          <select id="a-owner" bind:value={form.owner_user_id}>
+          <select class="w-full" id="a-owner" bind:value={form.owner_user_id}>
             {#if users.length === 0}<option value={auth.user?.id ?? ''}>{auth.user?.email ?? 'me'}</option>{/if}
             {#each users as u (u.id)}<option value={u.id}>{u.email}</option>{/each}
           </select>
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="a-autonomy">Autonomy level</label>
-          <select id="a-autonomy" bind:value={form.autonomy_level}>
+          <select class="w-full" id="a-autonomy" bind:value={form.autonomy_level}>
             {#each AUTONOMY_LEVELS as level (level)}<option value={level}>{level}: {AUTONOMY_HELP[level]}</option>{/each}
           </select>
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="a-cap">Cap role</label>
-          <select id="a-cap" bind:value={form.cap_role_id}>
+          <select class="w-full" id="a-cap" bind:value={form.cap_role_id}>
             <option value="">None (owner's role only)</option>
             {#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
           </select>
           {#if uselessWithoutCap(form.owner_user_id, form.cap_role_id || null)}
-            <p class="muted" data-testid="cap-warning">The owner is an administrator: without a cap role this agent can do nothing with content. Pick a cap role.</p>
+            <p class="text-muted" data-testid="cap-warning">The owner is an administrator: without a cap role this agent can do nothing with content. Pick a cap role.</p>
           {/if}
         </div>
       </div>
-      <div class="grid">
-        <div class="field">
+      <div class="grid grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+        <div class="grid content-start gap-1">
           <label for="a-tokens">{t('Model tokens per day')}</label>
-          <input id="a-tokens" type="number" min="0" step="1" bind:value={form.max_tokens} placeholder={t('no limit')} />
-          <p class="muted small">{t('Reported by the agent runtime. Limits reset at 00:00 UTC.')}</p>
+          <input class="w-full" id="a-tokens" type="number" min="0" step="1" bind:value={form.max_tokens} placeholder={t('no limit')} />
+          <p class="small text-muted">{t('Reported by the agent runtime. Limits reset at 00:00 UTC.')}</p>
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="a-runs">Proposals per day</label>
-          <input id="a-runs" type="number" min="0" step="1" bind:value={form.max_runs} placeholder="no limit" data-testid="budget-runs" />
-          <p class="muted small">Change sets the agent may propose per UTC day.</p>
+          <input class="w-full" id="a-runs" type="number" min="0" step="1" bind:value={form.max_runs} placeholder="no limit" data-testid="budget-runs" />
+          <p class="small text-muted">Change sets the agent may propose per UTC day.</p>
         </div>
-        <div class="field">
+        <div class="grid content-start gap-1">
           <label for="a-calls">Tool calls per day</label>
-          <input id="a-calls" type="number" min="0" step="1" bind:value={form.max_calls} placeholder="no limit" data-testid="budget-calls" />
-          <p class="muted small">MCP tool calls per UTC day, counted whatever the tool.</p>
+          <input class="w-full" id="a-calls" type="number" min="0" step="1" bind:value={form.max_calls} placeholder="no limit" data-testid="budget-calls" />
+          <p class="small text-muted">MCP tool calls per UTC day, counted whatever the tool.</p>
         </div>
       </div>
-      <div class="field">
+      <div class="grid content-start gap-1">
         <label for="a-desc">Description</label>
-        <textarea id="a-desc" rows="2" bind:value={form.description} placeholder="What it does and who runs it"></textarea>
+        <textarea class="w-full" id="a-desc" rows="2" bind:value={form.description} placeholder="What it does and who runs it"></textarea>
       </div>
       {#if formError}<Alert tone="danger">{formError}</Alert>{/if}
       <div class="actions">
@@ -363,59 +366,59 @@
   {#if error}
     <Alert tone="danger">{error}</Alert>
   {:else if loading}
-    <p class="muted" role="status">Loading agents…</p>
+    <p class="text-muted" role="status">Loading agents…</p>
   {:else}
     <section class="card roster">
-      <div class="roster-head"><h2>{t('Agents')} · {agents.length}</h2>
-        <input type="search" bind:value={search} aria-label="Search agents" placeholder="Search agents…"/>
+      <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="m-0 text-lg">{t('Agents')} · {agents.length}</h2>
+        <input class="w-[min(100%,22rem)]" type="search" bind:value={search} aria-label="Search agents" placeholder="Search agents…"/>
       </div>
-      <p class="muted">{t('Daily usage resets at 00:00 UTC. Near budget starts at 80% of any limit.')}</p>
+      <p class="text-sm text-muted">{t('Daily usage resets at 00:00 UTC. Near budget starts at 80% of any limit.')}</p>
     <div class="table-wrap" role="region" aria-label={t('Agent budgets and actions')}>
-      <table class="data" data-testid="agents-table">
-        <caption class="visually-hidden">Agents</caption>
-        <thead>
-          <tr><th>{t('Agent')}</th><th>{t('Cap role')}</th><th>{t('Autonomy')}</th><th>{t('Tokens today')}</th><th>{t('Runs / calls')}</th><th>{t('Status')}</th><th><span class="visually-hidden">Actions</span></th></tr>
+      <table class="data max-[1088px]:block" data-testid="agents-table">
+        <caption class="sr-only">Agents</caption>
+        <thead class="max-[1088px]:absolute max-[1088px]:w-px max-[1088px]:overflow-hidden max-[1088px]:[clip-path:inset(100%)]">
+          <tr class="max-[1088px]:block max-[1088px]:[.roster_tr+&]:border-t max-[1088px]:[.roster_tr+&]:border-t-line-soft"><th>{t('Agent')}</th><th>{t('Cap role')}</th><th>{t('Autonomy')}</th><th>{t('Tokens today')}</th><th>{t('Runs / calls')}</th><th>{t('Status')}</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
-        <tbody>
+        <tbody class="max-[1088px]:block">
           {#each agents.filter(a=>a.name.toLowerCase().includes(search.trim().toLowerCase())) as a (a.id)}
             {@const state = budgetState(a)}
-            <tr data-testid="agent-row">
-              <td>
-                <strong>{a.name}</strong>
-                <div class="muted desc">{emailOf(a.owner_user_id)}</div>
-                <div class="muted desc">{t('Created ')}{formatTimestamp(a.created_at)}</div>
-                {#if a.description}<div class="muted desc">{a.description}</div>{/if}
+            <tr class="max-[1088px]:block max-[1088px]:[.roster_tr+&]:border-t max-[1088px]:[.roster_tr+&]:border-t-line-soft" data-testid="agent-row">
+              <td class="py-4.5 wrap-anywhere first:min-w-40 max-[1088px]:block max-[1088px]:border-0 max-[1088px]:px-3">
+                <strong class="[.roster_td:first-child_&]:text-link">{a.name}</strong>
+                <div class="text-[0.875em] text-muted">{emailOf(a.owner_user_id)}</div>
+                <div class="text-[0.875em] text-muted">{t('Created ')}{formatTimestamp(a.created_at)}</div>
+                {#if a.description}<div class="text-[0.875em] text-muted">{a.description}</div>{/if}
                 {#if rowError[a.id]}<div class="field-error" role="alert">{rowError[a.id]}</div>{/if}
               </td>
-              <td data-label={t('Cap role')}>
+              <td class={cellClass} data-label={t('Cap role')}>
                 {roleName(a.cap_role_id)}
                 {#if uselessWithoutCap(a.owner_user_id, a.cap_role_id)}<span class="tag warn" title="Admin owner without a cap role: no content rights">no access</span>{/if}
               </td>
-              <td data-label={t('Autonomy')}><Badge>{a.autonomy_level}</Badge></td>
-              <td data-label={t('Tokens today')}>
-                <div class="usage">{a.usage?.tokens?.toLocaleString() ?? t('No data yet')} / {a.max_tokens_per_day?.toLocaleString() ?? '∞'}</div>
+              <td class={cellClass} data-label={t('Autonomy')}><Badge>{a.autonomy_level}</Badge></td>
+              <td class={cellClass} data-label={t('Tokens today')}>
+                <div class="whitespace-nowrap">{a.usage?.tokens?.toLocaleString() ?? t('No data yet')} / {a.max_tokens_per_day?.toLocaleString() ?? '∞'}</div>
                 {#if a.usage?.tokens != null && a.max_tokens_per_day}
-                  <progress aria-label={t('Token usage for ') + a.name} max={a.max_tokens_per_day} value={Math.min(a.usage.tokens,a.max_tokens_per_day)}></progress>
+                  <progress class="h-[.7rem] w-full accent-accent" aria-label={t('Token usage for ') + a.name} max={a.max_tokens_per_day} value={Math.min(a.usage.tokens,a.max_tokens_per_day)}></progress>
                 {/if}
               </td>
-              <td data-label={t('Runs / calls')} class="usage" data-testid="agent-usage">
+              <td data-label={t('Runs / calls')} class="py-4.5 wrap-anywhere whitespace-nowrap first:min-w-40 max-[1088px]:block max-[1088px]:border-0 max-[1088px]:px-3 max-[1088px]:[&[data-label]]:before:block max-[1088px]:[&[data-label]]:before:text-sm max-[1088px]:[&[data-label]]:before:text-muted max-[1088px]:[&[data-label]]:before:content-[attr(data-label)]" data-testid="agent-usage">
                 {#if a.usage}
                   {a.usage.proposals}/{a.max_runs_per_day ?? '∞'} proposals<br />
                   {a.usage.tool_calls}/{a.max_tool_calls_per_day ?? '∞'} calls
                 {:else}–{/if}
               </td>
-              <td data-label={t('Status')}><Badge tone={state === 'active' ? 'ok' : 'warn'}>{state}</Badge></td>
-              <td class="row-actions">
-                <button type="button" class="small" onclick={() => startEdit(a)} aria-label="Edit agent {a.name}">Edit</button>
-                <button type="button" class="small" disabled={busyRow === a.id} onclick={() => togglePause(a)} aria-label="{a.status === 'active' ? 'Pause' : 'Resume'} agent {a.name}">
+              <td class={cellClass} data-label={t('Status')}><Badge tone={state === 'active' ? 'ok' : 'warn'}>{state}</Badge></td>
+              <td class="min-w-36 py-4.5 text-right wrap-anywhere first:min-w-40 max-[1088px]:block max-[1088px]:border-0 max-[1088px]:px-3 max-[1088px]:text-left">
+                <button type="button" class="small m-0.5" onclick={() => startEdit(a)} aria-label="Edit agent {a.name}">Edit</button>
+                <button type="button" class="small m-0.5" disabled={busyRow === a.id} onclick={() => togglePause(a)} aria-label="{a.status === 'active' ? 'Pause' : 'Resume'} agent {a.name}">
                   {a.status === 'active' ? 'Pause' : 'Resume'}
                 </button>
-                <button type="button" class="small" onclick={() => showTokens(a)} aria-label="Tokens of agent {a.name}">Tokens</button>
-                <button type="button" class="small danger" onclick={() => (toDelete = a)} aria-label="Delete agent {a.name}">Delete</button>
+                <button type="button" class="small m-0.5" onclick={() => showTokens(a)} aria-label="Tokens of agent {a.name}">Tokens</button>
+                <button type="button" class="small danger m-0.5" onclick={() => (toDelete = a)} aria-label="Delete agent {a.name}">Delete</button>
               </td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="empty">{search.trim()?'No matching agents.':t('No agents yet.')}</td></tr>
+            <tr class="max-[1088px]:block max-[1088px]:[.roster_tr+&]:border-t max-[1088px]:[.roster_tr+&]:border-t-line-soft"><td colspan="7" class="px-6 py-4.5 text-center wrap-anywhere text-muted first:min-w-40 max-[1088px]:block max-[1088px]:border-0 max-[1088px]:px-3">{search.trim()?'No matching agents.':t('No agents yet.')}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -424,33 +427,33 @@
   {/if}
 
   {#if tokensOf}
-    <section class="card tokens" aria-labelledby="tokens-h" data-testid="agent-tokens">
+    <section class="card mt-4 grid gap-3" aria-labelledby="tokens-h" data-testid="agent-tokens">
       <div class="page-title">
-        <h2 id="tokens-h">Tokens of “{tokensOf.name}”</h2>
+        <h2 class="m-0" id="tokens-h">Tokens of “{tokensOf.name}”</h2>
         <button type="button" class="small" onclick={() => (tokensOf = null)}>Close</button>
       </div>
 
       {#if created}
-        <div class="banner ok secret" role="alert" data-testid="agent-token-secret-panel">
-          <p><strong>Copy it now.</strong> This is the only time the secret of “{created.name}” is shown.</p>
-          <div class="secret-row">
-            <code data-testid="agent-token-secret">{created.token}</code>
+        <div class="banner ok mx-0 mt-0 mb-3 grid gap-2" role="alert" data-testid="agent-token-secret-panel">
+          <p class="m-0"><strong>Copy it now.</strong> This is the only time the secret of “{created.name}” is shown.</p>
+          <div class="flex flex-wrap items-center gap-3">
+            <code class="rounded-md border border-line bg-panel px-3 py-2 wrap-anywhere text-fg select-all" data-testid="agent-token-secret">{created.token}</code>
             <button type="button" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
           </div>
-          {#if copyFailed}<p class="field-error">Copying failed: select the token above and copy it by hand.</p>{/if}
-          <button type="button" onclick={() => (created = null)}>I have stored it, hide it</button>
+          {#if copyFailed}<p class="field-error m-0">Copying failed: select the token above and copy it by hand.</p>{/if}
+          <button class="justify-self-start" type="button" onclick={() => (created = null)}>I have stored it, hide it</button>
         </div>
       {/if}
 
-      <form class="form" onsubmit={issue} novalidate>
-        <div class="grid">
-          <div class="field">
+      <form class="mb-4 grid max-w-208 gap-3" onsubmit={issue} novalidate>
+        <div class="grid grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+          <div class="grid content-start gap-1">
             <label for="at-name">Name</label>
-            <input id="at-name" type="text" bind:value={tokenName} autocomplete="off" placeholder="e.g. nightly run" />
+            <input class="w-full" id="at-name" type="text" bind:value={tokenName} autocomplete="off" placeholder="e.g. nightly run" />
           </div>
-          <div class="field">
+          <div class="grid content-start gap-1">
             <label for="at-exp">Expires (optional, default 24 h)</label>
-            <input id="at-exp" type="datetime-local" bind:value={tokenExpires} />
+            <input class="w-full" id="at-exp" type="datetime-local" bind:value={tokenExpires} />
           </div>
         </div>
         {#if tokenError}<Alert tone="danger">{tokenError}</Alert>{/if}
@@ -460,30 +463,30 @@
       </form>
 
       {#if tokensLoading}
-        <p class="muted" role="status">Loading tokens…</p>
+        <p class="text-muted" role="status">Loading tokens…</p>
       {:else}
         <div class="table-wrap">
           <table class="data">
-            <caption class="visually-hidden">Tokens of {tokensOf.name}</caption>
+            <caption class="sr-only">Tokens of {tokensOf.name}</caption>
             <thead>
-              <tr><th>Name</th><th>Prefix</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th><span class="visually-hidden">Actions</span></th></tr>
+              <tr class="max-[1088px]:[.roster_tr+&]:border-t max-[1088px]:[.roster_tr+&]:border-t-line-soft"><th>Name</th><th>Prefix</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th><span class="sr-only">Actions</span></th></tr>
             </thead>
             <tbody>
               {#each tokens as t (t.id)}
                 {@const s = tokenStatus(t)}
-                <tr data-testid="agent-token-row">
+                <tr class="max-[1088px]:[.roster_tr+&]:border-t max-[1088px]:[.roster_tr+&]:border-t-line-soft" data-testid="agent-token-row">
                   <td>{t.name}</td>
                   <td><code>…{t.prefix}…</code></td>
                   <td><span class="tag" class:ok={s === 'active'} class:danger={s === 'revoked'} class:warn={s === 'expired'}>{s}</span></td>
                   <td>{formatTimestamp(t.created_at)}</td>
                   <td>{t.expires_at ? formatTimestamp(t.expires_at) : 'never'}</td>
                   <td>{t.last_used_at ? formatTimestamp(t.last_used_at) : 'never'}</td>
-                  <td class="row-actions">
-                    <button type="button" class="small" disabled={s === 'revoked'} onclick={() => (toRevoke = t)} aria-label="Revoke token {t.name}">Revoke</button>
+                  <td class="min-w-36 text-right">
+                    <button type="button" class="small m-0.5" disabled={s === 'revoked'} onclick={() => (toRevoke = t)} aria-label="Revoke token {t.name}">Revoke</button>
                   </td>
                 </tr>
               {:else}
-                <tr><td colspan="7" class="empty">No tokens for this agent.</td></tr>
+                <tr class="max-[1088px]:[.roster_tr+&]:border-t max-[1088px]:[.roster_tr+&]:border-t-line-soft"><td colspan="7" class="p-6 text-center text-muted">No tokens for this agent.</td></tr>
               {/each}
             </tbody>
           </table>
@@ -523,100 +526,8 @@
     <p>The agent and all its tokens are deleted. This cannot be undone.</p>
     {#if deleteError}<Alert tone="danger">{deleteError}</Alert>{/if}
   </ConfirmDialog>
-  <div class="panels">
+  <div class="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-5">
     <McpServers compact />
     <EvalRun compact />
   </div>
 </AdminOnly>
-
-<style>
-  .lead {
-    margin-top: 0;
-  }
-  .form {
-    display: grid;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
-    max-width: 52rem;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-    gap: var(--space-3);
-  }
-  .field {
-    display: grid;
-    gap: var(--space-1);
-    align-content: start;
-  }
-  .field input,
-  .field select,
-  .field textarea {
-    width: 100%;
-  }
-  .banner {
-    margin: 0 0 var(--space-3);
-  }
-  .tokens {
-    margin-top: var(--space-4);
-    display: grid;
-    gap: var(--space-3);
-  }
-  .tokens h2 {
-    margin: 0;
-  }
-  .secret {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .secret p {
-    margin: 0;
-  }
-  .secret-row {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .secret code {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-2);
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-  .secret > button {
-    justify-self: start;
-  }
-  .row-actions { min-width:9rem; text-align:right; }
-  .row-actions button { margin:.125rem; }
-  .roster h2 { margin:0; font-size:var(--text-lg); }
-  .roster p { font-size:var(--text-sm); }
-  .roster td { overflow-wrap:anywhere; }
-  .roster td:first-child { min-width:10rem; }
-  @media (max-width: 68rem) {
-    .roster thead { position:absolute; clip-path:inset(100%); width:1px; overflow:hidden; }
-    .roster table, .roster tbody, .roster tr { display:block; }
-    .roster tr + tr { border-top:1px solid var(--border-soft); }
-    .roster table.data td { display:block; border:0; padding:.4rem .75rem; }
-    .roster td[data-label]::before { content:attr(data-label); color:var(--text-muted); display:block; font-size:var(--text-sm); }
-    .roster .row-actions { text-align:left; }
-  }
-  .usage { white-space:nowrap; }
-  progress { width:100%; height:.7rem; accent-color:var(--accent); }
-  .panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:var(--panel-gap); margin-top:var(--panel-gap); }
-  .desc {
-    font-size: 0.875em;
-  }
-  td.empty {
-    text-align: center;
-    color: var(--text-muted);
-    padding: var(--space-5);
-  }
-.roster-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
-.roster-head input {width:min(100%,22rem)}
-.roster table.data td {padding-block:18px}
-.roster td:first-child strong {color:var(--link)}
-</style>

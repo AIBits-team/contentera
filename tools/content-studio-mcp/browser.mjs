@@ -230,7 +230,7 @@ export async function inspect(s, viewport) {
       widgets: all('section .selector').map((b, i) => ({ widget: i + 1, label: b.innerText })),
       cells: all('.cell').map((el, i) => ({ cell: i + 1, label: el.querySelector('.slot')?.innerText })),
       dividers: all('.grip').map((el, i) => ({ divider: i + 1, label: el.getAttribute('aria-label') })),
-      grids: all('.grid').map((g) => ({
+      grids: all('.site .grid').map((g) => ({
         tracks: getComputedStyle(g).gridTemplateColumns.split(' ').length,
         spans: [...g.children].map((c) => Number(c.style.getPropertyValue('--span')))
       }))
