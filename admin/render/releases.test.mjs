@@ -240,6 +240,21 @@ test('the font library reads a package without trusting its shape', () => {
   });
   assert.throws(() => describeFont(pack([]), 'test', false), /no usable files/);
 });
+test('drawings move as images, without scripts', () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const [home] = site.pages;
+  Object.assign(home.blocks[1], {
+    kind: 'Animated drawing',
+    heading: 'Sunrise over "Kyoto"',
+    text: '<svg viewBox="0 0 9 9"><style>.sun{animation:rise 2s}@keyframes rise{from{opacity:0}}</style><path class="sun" d="M0 0h9v9z"/></svg>'
+  });
+  const page = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js')[home.path];
+  const [, source, alt] = page.match(/<img[^>]* src="data:image\/svg\+xml,([^"]*)"[^>]* alt="([^"]*)"/);
+  assert.match(decodeURIComponent(source), /^<svg xmlns=.*@keyframes.*prefers-reduced-motion.*<\/svg>$/);
+  assert.match(page, /<picture[^>]*><source media="\(prefers-reduced-motion: reduce\)" srcset="data:image\/svg\+xml,/);
+  assert.equal(alt, 'Sunrise over &quot;Kyoto&quot;');
+  assert.doesNotMatch(page, /<iframe|runtime\.mjs|@keyframes rise/);
+});
 test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
   site.pages[4].blocks[0].kind = 'Modal';

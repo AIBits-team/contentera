@@ -1,4 +1,5 @@
 import { staticDocument, isRecent, isLatest, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
+import { drawing, sample } from './drawing';
 import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
@@ -53,7 +54,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 16 | 17 | 18;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18;
   seo?: SiteSeo;
   /** The owner allows a marker in the browser that tells first and returning visitors apart. */
   visits?: true;
@@ -74,6 +75,8 @@ export function section(kind: Kind, heading: string = kind): Block {
     text:
       kind === 'HTML and CSS'
         ? '<style>.note{padding:24px;background:#183c33;color:white;border-radius:12px}</style><section class="note"><strong>Studio notes</strong><p>Make this your own.</p></section>'
+        : kind === 'Animated drawing'
+        ? sample
         : kind === 'Hero'
           ? 'A local guide to quiet streets and riverside walks.'
           : kind === 'Flash banner'
@@ -139,6 +142,7 @@ export function parseBlock(raw: unknown): Block {
   str(heading, 240);
   str(text, 12000, true);
   if (kind === 'HTML and CSS') staticDocument(text);
+  if (kind === 'Animated drawing') drawing(text);
   str(color, 7);
   str(image, 80, true);
   check(/^#[0-9a-f]{6}$/i.test(color), 'Choose a valid color.');
@@ -185,6 +189,7 @@ export function parseSite(raw: unknown): Site {
       site.version === 12 ||
       site.version === 13 ||
       site.version === 14 ||
+      site.version === 15 ||
       site.version === 16 ||
       site.version === 17 ||
       site.version === 18,
@@ -318,6 +323,12 @@ export function parseSite(raw: unknown): Site {
     result.version = 12;
   if (result.theme?.grow !== undefined) result.version = 13;
   if (pages.some((p) => p.grids.some((g) => g.free))) result.version = 14;
+  if (
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(
+      (b) => b.kind === 'Animated drawing'
+    )
+  )
+    result.version = 15;
   if (connections || banner) result.version = 16;
   if (result.theme?.fonts || result.theme?.text) result.version = 17;
   if (
@@ -395,7 +406,8 @@ export function summary(a: Site, b: Site) {
 export function generated(input: unknown): Block {
   const raw = record(input);
   const kind = kinds.find((k) => k.toLowerCase() === String(raw.kind).trim().toLowerCase());
-  check(kind && kind !== 'HTML and CSS', 'Ask for a built-in widget such as Features or Pricing.');
+  check(
+    kind && kind !== 'HTML and CSS' && kind !== 'Animated drawing', 'Ask for a built-in widget such as Features or Pricing.');
   const base = section(kind);
   const settings = base.settings;
   const entries = (raw.settings as Options | undefined)?.entries;

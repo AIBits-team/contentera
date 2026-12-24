@@ -53,7 +53,7 @@ it('builds a linked, editable site without mutating earlier previews', async () 
 it('restricts model choices to the native presentation registry', () => {
   expect(registry.map((x) => x.kind)).toEqual(kinds);
   const base = skeleton(plan).pages[0];
-  for (const kind of ['HTML and CSS', 'Contact', 'Header', 'unknown'])
+  for (const kind of ['HTML and CSS', 'Animated drawing', 'Contact', 'Header', 'unknown'])
     expect(() =>
       composePage({ ...page, rows: [{ widgets: [{ kind, heading: 'test', text: 'bad' }] }] }, base, 'Brand')
     ).toThrow();

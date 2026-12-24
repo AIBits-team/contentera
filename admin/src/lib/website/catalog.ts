@@ -17,7 +17,7 @@ export const groups = {
     'Button',
     'Button group'
   ],
-  Media: ['Image', 'Gallery', 'Carousel', 'Video', 'YouTube', 'Vimeo', 'Audio', 'Before and after', 'Map', 'Caption'],
+  Media: ['Image', 'Animated drawing', 'Gallery', 'Carousel', 'Video', 'YouTube', 'Vimeo', 'Audio', 'Before and after', 'Map', 'Caption'],
   Marketing: [
     'Hero',
     'Flash banner',

@@ -5,6 +5,7 @@
   const glyphs: Partial<Record<Kind, string>> = {
     Heading: 'H₁',
     Text: '¶',
+    'Animated drawing': '◐ ~',
     'Rich text': 'B  I',
     Icon: '✦',
     Author: '◉',
