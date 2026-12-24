@@ -168,13 +168,16 @@ export class Sites {
   }
   // The same website got another main address, so its earlier entry is no longer used.
   async retire(domain, aliases) {
-    for (const main of new Set([domain, ...aliases].map((address) => this.addresses.get(address)))) {
-      if (!main || main === domain) continue;
-      for (const [address, target] of this.addresses) if (target === main) this.addresses.delete(address);
-      this.sites.delete(main);
-      this.files.delete(main);
-      await rm(this.folder(main), { recursive: true, force: true });
-    }
+    for (const main of new Set([domain, ...aliases].map((address) => this.addresses.get(address))))
+      if (main && main !== domain) await this.remove(main);
+  }
+  async remove(domain) {
+    for (const [address, main] of this.addresses) if (main === domain) this.addresses.delete(address);
+    this.sites.delete(domain);
+    this.files.delete(domain);
+    // Without its record a website does not come back after a restart, even if the rest cannot be deleted.
+    await rm(join(this.folder(domain), 'site.json'), { force: true });
+    await rm(this.folder(domain), { recursive: true, force: true });
   }
   async activate(domain, release, site, aliases) {
     if (!(await this.has(domain, release))) fail(404, 'This version is not on the server yet.');
@@ -201,6 +204,13 @@ async function manage(req, res, sites, key) {
   if (!timingSafeEqual(sha(sent), key)) fail(401, 'Wrong key.');
   if (req.method === 'GET' && req.url === '/v1/sites')
     return [...sites.sites].map(([domain, record]) => ({ domain, ...record }));
+  const [, whole] = /^\/v1\/sites\/([^/]+)$/.exec(req.url) ?? [];
+  if (whole && req.method === 'DELETE')
+    return sites.exclusive(async () => {
+      sites.claim(whole, req.headers['x-contentera-site']);
+      await sites.remove(whole);
+      return { removed: whole };
+    });
   const [, domain, release] = /^\/v1\/sites\/([^/]+)\/releases\/([^/]+)$/.exec(req.url) ?? [];
   if (!release) fail(404, 'Not found.');
   if (!digest.test(release)) fail(422, 'Invalid version.');

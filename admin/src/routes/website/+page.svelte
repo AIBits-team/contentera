@@ -25,6 +25,9 @@
       return null;
     }
   }
+  import DeleteWebsite from '#lib/website/DeleteWebsite.svelte';
+  import { toasts } from '#lib/stores/toasts.svelte.ts';
+  let deleting = $state.raw<Item | null>(null);
   import Generator from '#lib/website/Generator.svelte';
   import type { Site } from '#lib/website/site.ts';
   import Studio from '#lib/website/Studio.svelte';
@@ -201,7 +204,8 @@
                   <Page page={snapshot.pages[0]} theme={snapshot.theme} index={0} />
                 </div>{:else}<strong>{site.name}</strong>{/if}
             </div>
-            <button class="flex w-full items-center justify-between gap-2 rounded-none border-0 p-4 text-left font-semibold wrap-anywhere after:absolute after:inset-0" onclick={() => open(site.id)}>
+            <div class="flex items-center pr-2">
+            <button class="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-none border-0 p-4 text-left font-semibold wrap-anywhere after:absolute after:inset-0" onclick={() => open(site.id)}>
               <span>
                 {site.name}{#if snapshot}<small class="mt-1 block font-normal text-muted">
                     {snapshot.pages.length}
@@ -209,9 +213,25 @@
                   </small>{/if}
               </span><em class="rounded-[24px] bg-page px-2.5 py-1.25 font-sans text-xs leading-[normal] font-label capitalize not-italic [&.published]:bg-ok-bg [&.published]:text-ok-fg" class:published={site.status === 'published'}>{site.status}</em>
             </button>
+            <button class="relative grid size-11 flex-none place-items-center rounded-full border-0 bg-transparent p-0 text-muted hover:not-disabled:bg-danger-bg hover:not-disabled:text-danger-fg" aria-label={'Delete ' + site.name} title="Delete website" onclick={() => (deleting = site)}><Icon name="delete" size={20} /></button>
+            </div>
           </article>
         {:else}<p>{filter ? 'No matches on this page.' : 'No saved websites here yet.'}</p>{/each}
       </div>
+      {#if deleting}
+        <DeleteWebsite
+          id={deleting.id}
+          name={String(deleting.name)}
+          close={() => (deleting = null)}
+          deleted={() => {
+            toasts.ok(deleting?.name + ' was deleted.');
+            deleting = null;
+            // The last website of a page leaves that page empty.
+            if (sites.length === 1) offset = Math.max(0, offset - 20);
+            void run(list);
+          }}
+        />
+      {/if}
       {#if offset}<button
           onclick={() => {
             offset -= 20;

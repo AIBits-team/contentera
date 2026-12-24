@@ -105,4 +105,14 @@ export class Clouds extends Store {
     const live = await service.address(this.request, key, target, domain);
     await this.edit(site, name, { address: { domain, live } });
   }
+  /** Deletes the website at the hosting service. One that is already gone there is fine. */
+  async takeDown(site, name) {
+    const { target, key, address, refused } = this.find(site, name);
+    try {
+      await this.provider(target.provider).remove(this.request, key, target, address?.domain);
+    } catch (e) {
+      if (e.refused && !refused) await this.edit(site, name, { refused: true });
+      throw e;
+    }
+  }
 }

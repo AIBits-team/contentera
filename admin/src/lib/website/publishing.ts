@@ -113,6 +113,16 @@ export const credits =
   'Each new version uses 15 Netlify credits. A free Netlify plan has 300 a month, and Netlify pauses your websites when they run out.';
 /** The address to show visitors: the owner's own one as soon as it works. */
 export const addressOf = (t: Target) => (t.address?.live ? t.address.domain : t.domain);
+/**
+ * Where a website that gets deleted may be online outside this computer: `asked` can be taken offline from here.
+ * `fixed` comes from the installation's settings, which keep the access to it.
+ */
+export function leaving(targets: Target[]) {
+  // An upload that failed can still have left something there.
+  const sent = targets.filter((t) => t.events.length);
+  const asked = sent.filter((t) => t.server || t.owner !== undefined);
+  return { asked, fixed: sent.filter((t) => !asked.includes(t)) };
+}
 /** The suggested name of a project at a hosting service. */
 export const projectFor = (name: string) =>
   name

@@ -6,6 +6,7 @@ import {
   cleanAddress,
   dropWidgets,
   framed,
+  leaving,
   needs,
   pagesNote,
   projectFor,
@@ -32,6 +33,16 @@ describe('publishing', () => {
       ({ domain: 'a.pages.dev', address: { domain: 'www.example.com', live, records: [] } }) as unknown as Target;
     expect(addressOf(target(false))).toBe('a.pages.dev');
     expect(addressOf(target(true))).toBe('www.example.com');
+  });
+  it('asks only about places where a website can be online', () => {
+    const target = (name: string, more: object) => ({ name, events: [{}], ...more }) as unknown as Target;
+    const { asked, fixed } = leaving([
+      target('server', { server: 'deploy.example.com' }),
+      target('cloud', { owner: '' }),
+      target('settings', {}),
+      target('unused', { owner: 'Me', events: [] })
+    ]);
+    expect([asked, fixed].map((l) => l.map((t) => t.name))).toEqual([['server', 'cloud'], ['settings']]);
   });
   it('lists what visitors must be able to read, with only the fields in use', () => {
     const s = site();
