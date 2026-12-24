@@ -67,6 +67,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             settings.vault = settings.vault.with_channels(vault.clone());
             opts.omni = Some(settings);
         }
+        if opts.ai.keys.is_some() {
+            return Err(
+                "AI keys are in the Secret Manager on this node: remove CONTENTERA_AI_SECRET_KEY"
+                    .into(),
+            );
+        }
+        opts.ai.keys = Some(vault.clone());
         Some(vault)
     } else {
         None

@@ -28,13 +28,14 @@ use crate::{
 pub mod activity;
 pub mod admin;
 pub mod agents;
+pub mod ai;
 pub mod auth;
 pub mod backups;
 pub mod change_sets;
 pub mod expand;
 pub mod items;
+mod local_model;
 pub mod mesh;
-mod model;
 pub mod monitoring;
 pub mod omni;
 pub mod plugins;
@@ -118,7 +119,7 @@ fn api_routes() -> Router<AppState> {
         .merge(items::routes())
         .merge(change_sets::routes())
         .route("/change-sets/events", get(review_events::events))
-        .route("/agent/model", get(model::available).post(model::complete))
+        .merge(ai::routes())
         .merge(admin::routes())
         .merge(activity::routes())
         .merge(agents::routes())
@@ -275,6 +276,11 @@ fn requested_schema_version(headers: &axum::http::HeaderMap) -> Option<i64> {
         .ok()
 }
 
+/// These answer with a stream and have limits of their own.
+fn streams(path: &str) -> bool {
+    path.starts_with("/mcp") || path == "/agent/model"
+}
+
 /// Answer `504 request_timeout` when a request takes longer than the limit
 /// (`CONTENTERA_REQUEST_TIMEOUT_SECS`). Dropping the handler rolls an open
 /// transaction back; a write that was already being committed may still have
@@ -282,7 +288,7 @@ fn requested_schema_version(headers: &axum::http::HeaderMap) -> Option<i64> {
 /// endpoint streams and is not bounded here.
 async fn request_timeout(State(st): State<AppState>, req: Request, next: Next) -> Response {
     let limit = st.request_timeout;
-    if limit.is_zero() || req.uri().path().starts_with("/mcp") {
+    if limit.is_zero() || streams(req.uri().path()) {
         return next.run(req).await;
     }
     match tokio::time::timeout(limit, next.run(req)).await {
