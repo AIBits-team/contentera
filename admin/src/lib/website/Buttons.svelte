@@ -6,13 +6,19 @@
     page,
     href,
     follow,
-    editLink
+    editLink,
+    own,
+    part
   }: {
     block: Block;
     page: WebPage;
     href?: (id: string) => string;
     follow?: (id: string) => void;
     editLink?: (i: number) => void;
+    /** The class with the owner's styles for this button. */
+    own?: string;
+    /** Marks the button for scripts. */
+    part?: string;
   } = $props();
   const actions = $derived(actionsFor(block, page));
   const shape =
@@ -34,8 +40,8 @@
 {#if actions.length}
   <div class="actions site:flex site:flex-wrap site:gap-3 site:mt-7 site:[justify-content:var(--alignment,flex-start)]">
     {#each actions as a, i (i)}
-      {#if href}<a class={a.outline ? outlined : solid} href={address(a, href)}>{a.label}</a>
-      {:else}<button class={a.outline ? outlined : solid} title={a.kind === 'page' ? undefined : a.to} onclick={(e) => press(e, a)}>
+      {#if href}<a class={[a.outline ? outlined : solid, own]} data-part={part} href={address(a, href)}>{a.label}</a>
+      {:else}<button class={[a.outline ? outlined : solid, own]} title={a.kind === 'page' ? undefined : a.to} onclick={(e) => press(e, a)}>
           {a.label}
         </button>{/if}
     {/each}

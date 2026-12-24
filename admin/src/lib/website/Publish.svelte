@@ -15,7 +15,20 @@
   import FormReach from './FormReach.svelte';
   import { completeStore, letVisitorsSend } from './answers';
   import { feeds, forms } from './catalog';
-  import { asks, codes, reasons, signature, whereRuns, withoutOutside } from './connections';
+  import {
+    asks,
+    codes,
+    nameOf,
+    outside,
+    reasons,
+    signals,
+    signature,
+    whereElement,
+    whereRuns,
+    withoutOutside,
+    type Outside
+  } from './connections';
+  import { elementName, styleClass } from './element';
   import { address } from './consent';
   import { compareCode } from './snippets';
   import { contentPages, survey, type Clash, type Stock } from './entries';
@@ -134,6 +147,11 @@
       return before?.sign === s.sign ? [] : [{ ...s, before, tag: before ? 'Changed' : 'New' }];
     })
   );
+  const placeOf = (s: Outside, on: Site) => (s.snippet ? whereRuns(s.snippet, on) : s.element ? whereElement(s.element, on) : '');
+  /** Elements with styles of their own, and the events. Neither brings code from outside. */
+  const styled = $derived(site.pages.flatMap((p) => p.blocks.flatMap((b) => (styleClass(b) ? [elementName(b, p)] : []))));
+  const events = $derived(signals(site));
+  const receivers = $derived(outside(site).map((s) => nameOf(s.id)));
   const freshKey = $derived(fresh.map((s) => s.sign).join());
   const unseen = $derived(canGoLive && fresh.length > 0 && agreed !== freshKey);
   const mode = $derived(step >= 0 ? 'publishing' : !live ? 'before' : diff.length ? 'changed' : 'live');
@@ -816,13 +834,15 @@
         <p class="m-0 text-sm text-muted">This code will run on your website. It can see what visitors do and type there.</p>
         {#each fresh as s (s.key)}
           <div class="mt-3 border-t border-line-soft pt-3">
-            <div class={titleClass2}><b class="min-w-0 font-label wrap-anywhere">{s.name}</b><span class="tag">{s.tag}</span></div>
-            {#if s.snippet}
+            <div class={titleClass2}><b class="min-w-0 font-label wrap-anywhere">{s.name}</b>
+              {#if s.element?.block.code?.ai}<span class="tag">Written with AI</span>{/if}{#if s.element?.box}<span class="tag">Closed box</span>{/if}<span class="tag">{s.tag}</span>
+            </div>
+            {#if s.snippet || s.element}
               {@const lines = compareCode(s.before?.code ?? s.code, s.code)}
-              <p class="m-0 text-sm text-muted">{whereRuns(s.snippet, site)}.</p>
-              {#if s.before?.snippet && whereRuns(s.before.snippet, readable(live?.document) ?? site) !== whereRuns(s.snippet, site)}
-                <p class="m-0 text-sm text-muted">Before: {whereRuns(s.before.snippet, readable(live?.document) ?? site)}.</p>
-              {/if}
+              {@const now = placeOf(s, site)}
+              {@const was = s.before && placeOf(s.before, readable(live?.document) ?? site)}
+              <p class="m-0 text-sm text-muted">{now}.{s.element?.box ? ' It cannot see the rest of the page.' : ''}</p>
+              {#if was && was !== now}<p class="m-0 text-sm text-muted">Before: {was}.</p>{/if}
               <details class="mt-1 text-sm" open={lines.some((l) => l.change)}>
                 <summary class="min-h-11 cursor-pointer content-center text-link">Code</summary>
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard must reach it) -->
@@ -978,6 +998,18 @@
               {#if !problems && !checkError}<p class={rowClass2} role="status">Checking as a visitor…</p>{/if}
               {@render problemRows()}
               {@render codeRow()}
+              {#if styled.length}{@render checked(
+                  true,
+                  'Stylesheets',
+                  styled.length + ' for ' + new Intl.ListFormat('en').format([...new Set(styled)]) + '. A stylesheet only changes how that element looks and loads nothing from outside.'
+                )}{/if}
+              {#if events.length}{@render checked(
+                  receivers.length > 0,
+                  'Events',
+                  receivers.length
+                    ? (events.length === 1 ? '1 event' : events.length + ' events') + ' for ' + new Intl.ListFormat('en').format(receivers) + '.'
+                    : 'No service is connected, so nobody receives them.'
+                )}{/if}
               {#if asks(site).length}{@render checked(
                   !site.banner?.own,
                   'Cookie banner',

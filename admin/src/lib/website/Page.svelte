@@ -13,6 +13,7 @@
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
   import { art } from './art';
+  import { canvas, hasPart, isBox, styleClass } from './element';
   import { condition, entering, motion, type Audience } from './animate';
   let {
     theme,
@@ -229,6 +230,14 @@
     }
     return own(surface(b), values);
   }
+  /** The class with the element's own styles. */
+  function ownStyle(b: Block) {
+    const name = styleClass(b);
+    if (name) canvas.show?.(name, b.code!);
+    return name;
+  }
+  /** Scripts look for this mark when the code belongs to what is inside the section. */
+  const mark = (b: Block) => (b.code || b.events ? '' : undefined);
   const live = $derived(!!href || !!play);
   const waiting = (b: Block) =>
     b.motions?.some((m) => entering.includes(m.effect) && ['view', 'load', 'delay'].includes(m.when));
@@ -553,13 +562,15 @@
   }
 </script>
 
-{#snippet link(j: number)}
+{#snippet link(j: number, b?: Block)}
+  {@const look = [cta, b && hasPart(b, page) && ownStyle(b)]}
+  {@const part = b && mark(b)}
   {@const l = page.links[j]}
   {#if l}
-    {#if href}<a class={cta} href={href(l.to)}>{l.label} →</a>
+    {#if href}<a class={look} data-part={part} href={href(l.to)}>{l.label} →</a>
     {:else}<button
         disabled={!follow && !editLink}
-        class={cta}
+        class={look}
         onclick={() => (editLink ? editLink(j) : follow?.(l.to))}
       >
         {l.label} →
@@ -601,8 +612,9 @@
       data-show={live && b.show ? JSON.stringify(b.show) : undefined}
       data-enter={live && waiting(b) ? '' : undefined}
       use:perform={b}
+      data-events={href && b.events ? JSON.stringify(b.events) : undefined}
       id={href && (fresh || guided) ? b.nodeId : undefined}
-      class={[sectionClass(b, i), sectionLook(b)]}
+      class={[sectionClass(b, i), sectionLook(b), !hasPart(b, page) && ownStyle(b)]}
       use:zone={{ cell, at: i, key: 'b' + i }}
     >
       {#if active === i && toolbar}{@render toolbar()}{/if}
@@ -624,14 +636,24 @@
           </button>{/if}
         {#if island?.(b)}
           <contentera-island data-n={i}></contentera-island>
+        {:else if b.kind === 'Code'}
+          {#if href}{#if isBox(b)}<contentera-box data-n={i}></contentera-box>{/if}
+          {:else}<div class="rounded-lg border border-dashed border-current p-6 text-center text-sm">
+              <b class="block text-body">{b.heading}</b>
+              {!b.code?.html && !b.code?.js
+                ? 'Add HTML or JavaScript in the Code tab.'
+                : b.code.off
+                  ? 'You turned this code off.'
+                  : 'Code does not run while you edit. Try it on the test page.'}
+            </div>{/if}
         {:else if !legacy.includes(b.kind)}
           <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} top={i === titleIndex} />
           {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
         {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
-          <Buttons block={b} {page} {href} {follow} {editLink} />
+          <Buttons block={b} {page} {href} {follow} {editLink} own={hasPart(b, page) ? ownStyle(b) : undefined} part={hasPart(b, page) ? mark(b) : undefined} />
         {:else if b.kind === 'Button'}
-          {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
-              class={cta}
+          {#if b.action !== undefined}{@render link(b.action, b)}{:else if select}<button
+              class={[cta, ownStyle(b)]}
               onclick={() => select?.(i)}
             >
               Choose an action
@@ -718,7 +740,8 @@
       {#if (b.kind === 'Hero' || b.kind === 'Image') && !b.bare}
         {#if b.image}
           {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
-              class={coverClass(b)}
+              class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]}
+              data-part={b.kind === 'Image' ? mark(b) : undefined}
               src={img.src}
               srcset={img.srcset}
               sizes={img.srcset && (b.kind === 'Hero' && !['center', 'cover'].includes(hero(b))
@@ -728,8 +751,8 @@
               fetchpriority={img.srcset && i === firstPicture ? 'high' : undefined}
               alt={b.settings?.alt || img.alt}
             />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
-        {:else if fresh}<div class={coverClass(b)}><Art n={index + i} label={b.settings?.alt} /></div>
-        {:else}<img class={coverClass(b)} src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
+        {:else if fresh}<div class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]} data-part={b.kind === 'Image' ? mark(b) : undefined}><Art n={index + i} label={b.settings?.alt} /></div>
+        {:else}<img class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]} data-part={b.kind === 'Image' ? mark(b) : undefined} src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
         {#if hero(b) === 'cover'}<div class={['site:absolute site:inset-0 site:bg-[#000]', own({ opacity: (b.settings?.shade ?? 55) / 100 })]}></div>{/if}
       {/if}
     </section>

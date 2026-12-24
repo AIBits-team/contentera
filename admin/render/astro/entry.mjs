@@ -13,6 +13,6 @@ export async function render(locals) {
     start += css;
     return '';
   });
-  const { html, name, css } = dress(written, start, interactive);
+  const { html, name, css } = dress(written, start, interactive, locals.tree.styles?.[props.page.of ?? props.page.id]);
   return { html: locals.tree.test ? numbered(html) : html, name, css };
 }

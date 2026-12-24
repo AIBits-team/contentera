@@ -536,6 +536,39 @@ test('private render, publication checks, activation, stale builds, recovery and
     site.pages[0].blocks[0].heading = heading;
     delete site.code;
   }
+  async function elementCode() {
+    const [first] = site.pages[0].blocks;
+    const extra = {
+      kind: 'Code', heading: 'Walk prices', text: '', color: '#ffffff', image: '', nodeId: 'prices',
+      code: { html: '<p class="p-4">9,000 yen</p>', js: 'const price = 9000;', needs: 'necessary' }
+    };
+    const own = { ...first, nodeId: 'top', code: { js: 'element.dataset.on = 1', on: 'load', needs: 'necessary', tailwind: 'p-11 nope' } };
+    const before = site.pages[0];
+    site.pages[0] = { ...before, blocks: [own, ...before.blocks.slice(1), extra], grids: [...before.grids, { spans: [12], counts: [1], gap: 16 }] };
+    // A mistake stops publishing, but not the test page.
+    own.code.js = 'element.remove(;';
+    const wrong = await send('review');
+    assert.equal(wrong.status, 422);
+    assert.match((await wrong.json()).error, /The JavaScript of .* on .* has a mistake\. Line 1: /);
+    assert.ok((await request('test', { document: site })).key);
+    own.code.js = 'element.dataset.on = 1';
+    const seen = await request('review');
+    assert.ok(seen.warnings.some((w) => w.includes('Tailwind does not know nope.')));
+    const put = await request('deploy', { active: seen.active, digest: seen.digest, options: { outside: signature(parseSite(site)) } });
+    const html = await (await fetch(url)).text();
+    assert.match(html, /\(window\.elementCode\?\?=\[\]\)\.push\(\["top","load"/);
+    const [name] = html.match(/box-[a-f0-9]{16}\.html/);
+    const box = await fetch(url + '/' + name);
+    assert.match(box.headers.get('content-security-policy'), /^sandbox allow-scripts(?!.*allow-same-origin)/);
+    const inside = await box.text();
+    const look = await fetch(url + '/' + inside.match(/site-[a-f0-9]{16}\.css/)[0]);
+    assert.match(await look.text(), /\.p-4/);
+    const calm = await request('quiet', { release: put.live.id, active: put.active });
+    const plain = await (await fetch(url)).text();
+    assert.doesNotMatch(plain, /elementCode|box-[a-f0-9]{16}/);
+    assert.equal(calm.live.document.pages[0].blocks[0].code.tailwind, 'p-11 nope');
+    site.pages[0] = before;
+  }
   const target = new LocalTarget(dir);
   await target.init();
   assert.equal(target.current.files['/'], review.files['/']);
@@ -566,6 +599,7 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.doesNotMatch(await quiet.text(), /<script defer|data-cookies/);
   delete site.connections;
   await customCode();
+  await elementCode();
   // Only the version that is live takes answers, and other servers need to be told how forms work.
   site.pages[3].blocks[0] = {
     ...site.pages[3].blocks[0],

@@ -10,6 +10,7 @@ import {
   boxStyles,
   codes,
   plan,
+  prepare,
   compile,
   fontsOf,
   formsIn,
@@ -20,6 +21,7 @@ import {
   signature,
   starter,
   upgrade,
+  uses,
   withoutOutside
 } from '../build-render/compiler.js';
 import { fontAssets, ownFonts } from './fonts.mjs';
@@ -27,7 +29,7 @@ import { libraryFont } from './library.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
-import { inlineScripts, policyFor } from './policy.mjs';
+import { boxPolicy, inlineScripts, policyFor } from './policy.mjs';
 import { astroPages } from './astro.mjs';
 import { heaviest, loadEntries } from './entries.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
@@ -122,6 +124,9 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     tree.articles = page.stories;
     tree.missing = null;
   }
+  const made = await prepare(tree);
+  // The test page shows where a mistake is, and a preview runs no code.
+  if (made.faults.length && !test && previewPath === undefined) fail(422, made.faults[0]);
   const data = {
     images: known.images,
     stories: [],
@@ -129,7 +134,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     forms: { site },
     lang: tree.seo.lang
   };
-  const found = { ...drawn, ...smallFile, ...known.files };
+  const found = { ...drawn, ...smallFile, ...known.files, ...made.files };
   const use = ({ files, ...rest }) => {
     Object.assign(found, files);
     return rest;
@@ -189,18 +194,18 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
   /** The chosen engine turns these pages into HTML, by their path. */
   const write = async (some, content) => {
     if (tree.engine !== 'astro' || !some.length) {
-      const made = compile({ ...tree, pages: some }, content, asset, allFaces, smallName, consentName);
-      Object.assign(sheets, made.sheets);
-      return made.files;
+      const { files, sheets: styles } = compile({ ...tree, pages: some }, content, asset, allFaces, smallName, consentName);
+      Object.assign(sheets, styles);
+      return files;
     }
-    const made = await astroPages({ ...tree, pages: some }, content, {
+    const answer = await astroPages({ ...tree, pages: some }, content, {
       faces: allFaces,
       small: smallName,
       consent: consentName
     });
-    Object.assign(scripts, made.scripts);
-    Object.assign(sheets, made.sheets);
-    return Object.fromEntries(some.map(({ props: { page } }) => [page.path, made.files[page.id]]));
+    Object.assign(scripts, answer.scripts);
+    Object.assign(sheets, answer.sheets);
+    return Object.fromEntries(some.map(({ props: { page } }) => [page.path, answer.files[page.id]]));
   };
   const keys = new Map();
   for (const p of tree.pages) {
@@ -212,6 +217,8 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
       tree.engine,
       smallName,
       tree.connected && [consentName, tree.connected],
+      tree.styles[p.props.page.of ?? p.props.page.id],
+      p.nodes.map((n) => tree.boxes[n.key]),
       p.asks && site,
       p.props,
       tree.seo,
@@ -227,12 +234,12 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     ]));
   }
   const saved = new Map(tree.pages.map((p) => [p, keys.has(p) && pageCache.get(keys.get(p))]));
-  const made = await write(tree.pages.filter((p) => !saved.get(p)), data);
+  const fresh = await write(tree.pages.filter((p) => !saved.get(p)), data);
   let total = 0;
   for (const p of tree.pages) {
     const { path } = p.props.page;
     // The cache holds a page together with its CSS file.
-    const [html, css] = saved.get(p) ? JSON.parse(saved.get(p)) : [linked(made[path])];
+    const [html, css] = saved.get(p) ? JSON.parse(saved.get(p)) : [linked(fresh[path])];
     const name = sheetOf(html);
     files[path] = html;
     sheets[name] ??= css;
@@ -253,7 +260,10 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
   }
   for (const [name, css] of Object.entries(sheets)) found[name] = Buffer.from(css).toString('base64');
   const pages = [...Object.values(files), ...Object.values(extras), ...Object.values(away)];
-  const assets = { ...pick(pages, found), ...scripts, ...(await fontAssets(Object.values(sheets), fontDir, own)) };
+  const chosen = pick(pages, found);
+  // A box names its own CSS file.
+  const inside = Object.entries(chosen).flatMap(([name, file]) => (name.startsWith('box-') ? [Buffer.from(file, 'base64').toString()] : []));
+  const assets = { ...chosen, ...pick(inside, found), ...scripts, ...(await fontAssets(Object.values(sheets), fontDir, own)) };
   if (Object.values(assets).reduce((n, s) => n + s.length, 0) > heaviest)
     fail(422, 'Pictures and fonts exceed 96 MB. Use fewer or smaller ones.');
   return {
@@ -262,7 +272,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     assets,
     first,
     ...(Object.keys(away).length ? { away } : {}),
-    warnings: tree.warnings,
+    warnings: [...tree.warnings, ...made.warnings],
     digest: hash(JSON.stringify([files, extras, ...(tree.reach ? [away] : [])]) + asset)
   };
 }
@@ -279,6 +289,7 @@ demo.pages[0].blocks.find((b) => b.kind === 'Hero').text =
 const outline = plan(demo);
 const mark = letterIcon(outline);
 const facts = { images: {}, stories: [], icon: mark.src };
+await prepare(outline);
 const { files: sample, sheets: sampleSheets } = compile(outline, facts, asset, faces);
 const absent = compile({ ...outline, pages: [outline.missing] }, facts, asset, faces);
 const sampleExtras = { ...listing(outline), '404.html': Object.values(absent.files)[0] };
@@ -305,7 +316,7 @@ hosting.shared = (release, t) =>
   !!release.document &&
   codes(parseSite(release.document)).length > 0;
 // Only a website with outside code may load it, and only from the services it uses. Custom code can use any address.
-const used = (document) => codes(parseSite(document)).map((s) => s.service ?? 'code');
+const used = (document) => uses(parseSite(document));
 const ownScripts = (document, files) => (document.engine === 'astro' ? inlineScripts(Object.values(files)) : []);
 const boxes = (document) => boxStyles(parseSite(document));
 const policies = new WeakMap();
@@ -445,8 +456,9 @@ export const live = createServer(async (req, res) => {
       const bytes = Buffer.from(file, 'base64');
       const type = name.split('.').pop();
       res.setHeader('Content-Type', types[type]);
+      if (name.startsWith('box-')) res.setHeader('Content-Security-Policy', boxPolicy);
       // Drawings, scripts and styles are text, so they compress well. The other files are compressed already.
-      if (['svg', 'js', 'css'].includes(type)) return await serve(req, res, release ?? sample, path, bytes.toString(), true);
+      if (['svg', 'js', 'css', 'html'].includes(type)) return await serve(req, res, release ?? sample, path, bytes.toString(), true);
       res.setHeader('Content-Length', bytes.length);
       // The name is a digest of the file, so it never changes.
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

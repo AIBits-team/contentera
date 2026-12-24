@@ -68,6 +68,12 @@ more.code = {
   'media-src': ['blob:']
 };
 /**
+ * The rules of a Code widget's own file. `sandbox` keeps it closed also for someone who opens the file itself:
+ * it has no address of its own, so it cannot reach the website, its cookies or its storage.
+ */
+export const boxPolicy =
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'";
+/**
  * `frames` are the addresses that may show the page inside their own. `scripts` come from `inlineScripts`.
  * `boxes` are the styles inside closed boxes, the only ones that are not in a file. Without a list every
  * style is allowed.

@@ -4,24 +4,44 @@
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
-  import { nameOf, whereRuns } from './connections';
+  import { nameOf, whereElement, whereRuns, type Placed } from './connections';
+  import { elementName, nodeName, widget } from './element';
   import { codeFault, codeLimits, codeNeeds, codePlaces, readyService, type CodePlace, type Need, type Snippet } from './snippets';
   import type { Site } from './site';
 
   let {
     site,
     change,
+    open,
     test,
     editing = $bindable(null)
   }: {
     site: Site;
     change: (edit: (s: Site) => void) => void;
+    /** Opens an element in the editor. */
+    open: (page: string, index: number, tab: 'Code') => void;
     test: () => void;
     /** The piece of code in the dialog. */
     editing?: Snippet | null;
   } = $props();
   const uid = $props.id();
   const list = $derived(site.code ?? []);
+  /** Elements with code of their own, also when it is off. */
+  const elements = $derived(
+    site.pages.flatMap((page) =>
+      page.blocks.flatMap((block, index): Placed[] => {
+        const box = block.kind === widget;
+        if (!(block.code?.js || (box && block.code?.html))) return [];
+        return [{ page: page.id, index, node: nodeName(page, index), name: elementName(block, page), box, block }];
+      })
+    )
+  );
+  const turnElement = ({ page, index }: Placed, on: boolean) =>
+    change((s) => {
+      const { code } = s.pages.find((p) => p.id === page)!.blocks[index];
+      if (on) delete code!.off;
+      else code!.off = true;
+    });
   const known = $derived(editing && readyService(editing.code, site.connections));
   const fault = $derived(editing?.code.trim() ? codeFault(editing.code, editing.place) : '');
   const complete = $derived(
@@ -103,7 +123,25 @@
       the whole website or on chosen pages.
     </p>
   {/each}
-  {#if list.length}
+  {#if elements.length}
+    <h3 class="mx-0 mt-5 mb-1 text-body">On elements</h3>
+    <p class="mx-0 mt-0 mb-3.5 text-sm text-muted">Code that you added in the editor. Open it to change it there.</p>
+    {#each elements as e (e.page + e.index)}
+      <div class="flex flex-wrap items-center gap-3.5 border-t border-line-soft py-4 @max-[900px]:gap-2.5">
+        <span class="grid size-11 flex-none place-items-center rounded-md bg-page text-fg-2"><Icon name="template" size={22} /></span>
+        <div class="min-w-0 flex-[1_1_110px] wrap-anywhere">
+          <b class="font-label">{e.name}</b>
+          <p class="m-0 text-sm text-muted">{whereElement(e, site)}</p>
+        </div>
+        <label class="flex min-h-11 items-center gap-2 text-sm">
+          <input class={boxClass} type="checkbox" aria-label={'Run ' + e.name} checked={!e.block.code!.off} onchange={(v) => turnElement(e, v.currentTarget.checked)} />
+          {e.block.code!.off ? 'Off' : 'On'}
+        </label>
+        <button aria-label={'Open ' + e.name} onclick={() => open(e.page, e.index, 'Code')}>Open</button>
+      </div>
+    {/each}
+  {/if}
+  {#if list.length || elements.length}
     <div class="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
       <p class="m-0 flex-[1_1_240px] text-sm text-muted">Code does not run while you edit. Try it on the test page before you publish.</p>
       <Button variant="link" onclick={test}>Open test page</Button>

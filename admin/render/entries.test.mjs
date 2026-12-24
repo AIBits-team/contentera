@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import sharp from 'sharp';
-import { parseSite, starter, upgrade } from '../build-render/compiler.js';
+import { compile, parseSite, plan, prepare, starter, toEntry, upgrade } from '../build-render/compiler.js';
 import { publicFiles } from './hosting.mjs';
 
 const shot = async (color) =>
@@ -149,6 +149,30 @@ test('every entry gets its page, with lists, categories, a feed and files for it
   status = 403;
   assert.match((await send('review', {}, 422)).error, /Visitors cannot read stories/);
 });
+test('code on a content page reaches every entry, from one place', async () => {
+  const raw = website();
+  const story = raw.pages.at(-1);
+  story.blocks[1].code = { js: 'say(1)', on: 'view', needs: 'necessary', css: 'color: red' };
+  story.blocks[1].events = [{ on: 'view', name: 'read' }];
+  story.blocks.push(plain('Code', 'Prices', { code: { html: '<p>9</p>', needs: 'necessary' } }));
+  story.grids.push(story.grids[0]);
+  const document = parseSite({ ...raw, connections: { ga: 'G-ABC1234567' } });
+  assert.equal(document.version, 22);
+  const design = document.pages.at(-1);
+  const rows = ['one', 'two'].map((slug) => ({ id: slug, slug, title: slug, summary: '', body: '<p>Text</p>', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }));
+  const tree = plan(document, { story: rows.map((r) => toEntry(r, design)) });
+  const { files: boxes, faults } = await prepare(tree);
+  assert.deepEqual(faults, []);
+  assert.equal(Object.keys(boxes).filter((n) => n.endsWith('.html')).length, 1);
+  const { files, sheets } = compile(tree, { images: {}, stories: [], tables: {}, forms: {}, shared: {} }, 'r.mjs', {}, 'site.js', 'consent.js');
+  for (const path of ['/stories/one', '/stories/two']) {
+    assert.match(files[path], /elementCode\?\?=\[\]\)\.push\(\["story-1","view"/);
+    assert.match(files[path], /data-events=/);
+    assert.match(files[path], /src="\/box-[a-f0-9]{16}\.html"/);
+    assert.match(sheets[/site-[a-f0-9]{16}\.css/.exec(files[path])[0]], /color:\s*red/);
+  }
+});
+
 test('feeds travel to other servers, and other extra files do not', () => {
   const release = { files: { '/': '<main' }, asset: 'studio-' + 'a'.repeat(64) + '.mjs', runtime: '', digest: 'x', assets: {} };
   assert.equal(publicFiles({ ...release, extras: { 'stories/rss.xml': '<rss/>' } }).get('stories/rss.xml'), '<rss/>');

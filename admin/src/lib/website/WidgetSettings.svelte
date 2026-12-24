@@ -18,6 +18,8 @@
   import { vimeoVideo, youtubeVideo } from './video';
   import FormSettings from './FormSettings.svelte';
   import { menuParts } from './menu';
+  import { elementLimits } from './element';
+  import { codeNeeds, type Need } from './snippets';
   import type { Block, WebPage } from './site';
   let {
     block,
@@ -25,7 +27,8 @@
     pages = [],
     save,
     media,
-    fresh = false
+    fresh = false,
+    code
   }: {
     block: Block;
     page: WebPage;
@@ -33,6 +36,8 @@
     save: (b: Block) => void;
     media: (i: number) => void;
     fresh?: boolean;
+    /** Opens the Code tab. */
+    code?: () => void;
   } = $props();
   const styles = {
     split: 'Picture on the right',
@@ -390,6 +395,42 @@
     Paste an SVG drawing. Move its shapes with a style tag inside it. Scripts, links and other files are not
     allowed. The drawing stands still for visitors who ask for less motion.
   </small>{/if}
+{#if k === 'Code'}
+  {@const c = block.code}
+  <small class="block leading-[1.4]">Screen readers say this name. The widget shows a small tool of your own, or one from another provider, at this place on the page.</small>
+  <button onclick={() => code?.()}>Open the code</button>
+  <label class="mx-0 my-2 block">
+    Height<select
+      value={c?.height ? 'fixed' : 'fits'}
+      onchange={(e) => save({ ...block, code: { ...c, height: e.currentTarget.value === 'fixed' ? 420 : undefined } })}
+    >
+      <option value="fits">Fits its content</option><option value="fixed">Always the same</option>
+    </select>
+  </label>
+  {#if c?.height}<label class="mx-0 my-2 block">
+      Height in pixels<input
+        type="number"
+        min={elementLimits.height[0]}
+        max={elementLimits.height[1]}
+        value={c.height}
+        onchange={(e) => {
+          const [least, most] = elementLimits.height;
+          const height = Math.min(most, Math.max(least, Math.round(Number(e.currentTarget.value)) || 420));
+          e.currentTarget.value = String(height);
+          save({ ...block, code: { ...c, height } });
+        }}
+      />
+    </label>{/if}
+  <label class="mx-0 my-2 block">
+    When it may run<select value={c?.needs ?? 'marketing'} onchange={(e) => save({ ...block, code: { ...c, needs: e.currentTarget.value as Need } })}>
+      {#each ['necessary', 'statistics', 'marketing'] as const as n (n)}<option value={n}>{codeNeeds[n].label}</option>{/each}
+    </select>
+  </label>
+  <small class="block leading-[1.4]">
+    {c?.needs === 'necessary' ? 'Right for a tool of your own that follows nobody.' : 'Until then, visitors see a short text and a button to accept.'}
+  </small>
+  <small class="mt-3 block leading-[1.4]"><b>It runs in a closed box.</b> It cannot see or change the rest of the page, read cookies or read what visitors type elsewhere.</small>
+{/if}
 {#if k === 'HTML and CSS'}<small class="block leading-[1.4]">
     Static preview. Use headings, paragraphs, lists, divs, class names and a style tag. Scripts and external
     assets are disabled.
