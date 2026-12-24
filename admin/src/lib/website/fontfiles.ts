@@ -1,6 +1,7 @@
 import { api, type Item } from '../api';
 import { fontLibrary, type FontFile, type FontKind, type FontPart, type SiteFont } from './fontset';
 import { delivery } from './publishing';
+import { fontTheme, type ThemePack } from './themes';
 
 /** A font of the library or one the owner uploads, before its files are saved. */
 export type NewFont = {
@@ -98,7 +99,14 @@ export async function loadFonts(own: SiteFont[] | undefined, read: (id: string) 
     })
   );
 }
-export const loadSaved = (own: SiteFont[] | undefined) => loadFonts(own, (id) => api.getItem(fontLibrary, id));
+/** `pack` has the files of the fonts that came with a theme. Until it is here, those fonts wait. */
+export const loadSaved = (own: SiteFont[] | undefined, pack?: ThemePack) => {
+  const items = pack?.fonts.items ?? {};
+  return loadFonts(
+    own?.filter((f) => f.files.every(({ id }) => !fontTheme(id) || items[id])),
+    async (id) => (items[id] as unknown as Item) ?? api.getItem(fontLibrary, id)
+  );
+};
 
 export type SavedFont = SiteFont & { vietnamese: boolean; origin: string };
 /** Fonts that any website of this workspace already saved. */

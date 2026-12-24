@@ -108,7 +108,7 @@ export function pick(pages, files) {
 export function previewAssets(pages, assets) {
   const seen = (texts) =>
     texts.flatMap((text) =>
-      [...text.matchAll(/(?:\ssrc="|url\('|rel="stylesheet" href=")\/((?:font|img|site)-[a-f0-9]{16}\.(?!js\b)\w+)/g)].map((m) => m[1])
+      [...text.matchAll(/(?:\ssrc="|url\(['"]?|rel="stylesheet" href=")\/((?:font|img|site)-[a-f0-9]{16}\.(?!js\b)\w+)/g)].map((m) => m[1])
     );
   const names = seen(pages);
   const styles = names.filter((n) => n.endsWith('.css') && assets[n]).map((n) => Buffer.from(assets[n], 'base64').toString());

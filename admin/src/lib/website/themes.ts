@@ -1,0 +1,385 @@
+/**
+ * Themes that bring their own code (render/themes). This is what the editor and the website service both know
+ * about them: the theme.json of a package, what a section of a theme gets, and how a website changes its theme.
+ */
+import { actionsFor, address } from './buttons';
+import { defaults, legacy, type Theme } from './catalog';
+import { fontName, fonts as builtIn, replaceFont, weightPattern, type FontKind, type SiteFont } from './fontset';
+import { cells, remove, rows } from './grid';
+import type { Block, Kind, Site, WebPage } from './site';
+
+/** Widgets that a theme can draw. The others need scripts or content that a theme does not get. */
+export const replaceable = [
+  'Header', 'Logo', 'Menu', 'Footer', 'Social links', 'Heading', 'Text', 'Badge', 'Divider', 'Card', 'Button',
+  'Button group', 'Image', 'Gallery', 'Caption', 'Hero', 'Features', 'Logo strip', 'Testimonials', 'Stats', 'Pricing',
+  'Comparison table', 'Team', 'Timeline', 'FAQ', 'Call to action', 'Newsletter', 'Author'
+] as const satisfies Kind[];
+/** The kind of a section that only one theme has. */
+export const ownKind = 'Theme section';
+export const partNames = ['heading', 'text', 'image', 'buttons', 'entries'] as const;
+/** What the owner fills in for a section, with the controls that every widget has. */
+export type PartName = (typeof partNames)[number];
+export type FieldValue = string | boolean;
+/** A setting that only the theme has. */
+export type ThemeField = { type: 'text' | 'long' | 'choice' | 'switch'; label: string; start: FieldValue; options?: string[] };
+type Start = { heading?: string; text?: string; entries?: { label: string; detail: string }[] };
+export type ThemeSection = {
+  label: string;
+  /** The widget that the section draws. Without it, the section is a widget of its own. */
+  replaces?: Kind;
+  parts: PartName[];
+  fields: Record<string, ThemeField>;
+  start?: Start;
+};
+type ThemeFont = { name: string; kind: FontKind; files: { file: string; weight: string; letters?: string }[]; licence?: string };
+export type ThemeManifest = {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  license: string;
+  description: string;
+  colors: { main: string; paper: string; text: string };
+  /** A built-in font by its name, or one that the theme brings. */
+  fonts: { headings?: string | ThemeFont; text?: string | ThemeFont };
+  sections: Record<string, ThemeSection>;
+};
+/** What the document keeps about its theme. */
+export type SitePackage = {
+  id: string;
+  version: string;
+  name: string;
+  /** Colors and fonts from before the website had a theme. */
+  before?: Theme;
+};
+/** A section that only one theme can draw. */
+export type OwnPart = { theme: string; name: string };
+/** The settings of an element, by theme. They stay when the website changes to another theme. */
+export type Themed = Record<string, Record<string, FieldValue>>;
+/** An installed theme, as a list shows it. */
+export type ThemeCard = Omit<ThemeManifest, 'fonts'> & { preview?: string; fonts: number; pictures: number; font?: string; bytes: number };
+/** Why publishing stopped: the first section that the theme could not draw, and the pages that have it. */
+export type ThemeStop = {
+  name: string;
+  version: string;
+  title: string;
+  section: string;
+  node?: string;
+  reason: string;
+  pages: { id: string; name: string }[];
+};
+/** Everything that the editor needs to draw with a theme. */
+export type ThemePack = { manifest: ThemeManifest; css: string; files: Record<string, string>; fonts: PackFonts };
+export type PackFonts = { headings?: string; text?: string; list: SiteFont[]; items: Record<string, { parts: { data: string; range?: string }[]; licence?: string }> };
+
+const idPattern = /^[a-z][a-z0-9-]{1,39}$/;
+const versionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const sectionPattern = /^[A-Z][A-Za-z0-9]{0,40}$/;
+const fieldPattern = /^[a-z][A-Za-z0-9]{0,30}$/;
+const max = { sections: 40, fields: 20, options: 12, themes: 8 };
+export const themeRef = (id: unknown, version: unknown) =>
+  typeof id === 'string' && idPattern.test(id) && typeof version === 'string' && versionPattern.test(version);
+
+function record(v: unknown, what: string): Record<string, unknown> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw Error(what + ' must be an object, as in { "name": "value" }.');
+  return v as Record<string, unknown>;
+}
+function words(v: unknown, what: string, most: number, needed = true): string {
+  const text = typeof v === 'string' ? v.trim() : '';
+  if ((needed && !text) || (v !== undefined && typeof v !== 'string') || text.length > most)
+    throw Error(what + ' must be a text of up to ' + most + ' characters.');
+  return text;
+}
+/** Only names that this version knows, so that a typing mistake does not go unseen. */
+function only(data: Record<string, unknown>, names: readonly string[], what: string) {
+  const other = Object.keys(data).find((k) => !names.includes(k));
+  if (other) throw Error(what + ' cannot have "' + other.slice(0, 40) + '".');
+}
+function parseField(raw: unknown, what: string): ThemeField {
+  const data = record(raw, what);
+  only(data, ['type', 'label', 'default', 'options'], what);
+  const type = data.type as ThemeField['type'];
+  if (!['text', 'long', 'choice', 'switch'].includes(type)) throw Error(what + ' needs the type text, long, choice or switch.');
+  const label = words(data.label, 'The label of ' + what, 60);
+  if (type === 'switch') return { type, label, start: data.default === true };
+  if (type !== 'choice') return { type, label, start: words(data.default, 'The default of ' + what, 2000, false) };
+  if (!Array.isArray(data.options) || data.options.length < 2 || data.options.length > max.options)
+    throw Error(what + ' needs 2 to ' + max.options + ' options.');
+  const options = data.options.map((o) => words(o, 'An option of ' + what, 40));
+  if (data.default !== undefined && !options.includes(data.default as string)) throw Error('The default of ' + what + ' must be one of its options.');
+  return { type, label, options, start: (data.default as string) ?? options[0] };
+}
+function parseStart(raw: unknown, what: string): Start {
+  const data = record(raw, what);
+  only(data, ['heading', 'text', 'entries'], what);
+  const start: Start = {};
+  if (data.heading !== undefined) start.heading = words(data.heading, 'The heading in ' + what, 240);
+  if (data.text !== undefined) start.text = words(data.text, 'The text in ' + what, 2000);
+  if (data.entries !== undefined) {
+    if (!Array.isArray(data.entries) || data.entries.length > 12) throw Error(what + ' can have up to 12 entries.');
+    start.entries = data.entries.map((e) => {
+      const { label, detail } = record(e, 'An entry in ' + what);
+      return { label: words(label, 'The label of an entry in ' + what, 120), detail: words(detail, 'The detail of an entry in ' + what, 2000, false) };
+    });
+  }
+  return start;
+}
+function parseSection(name: string, raw: unknown): ThemeSection {
+  const what = 'The section ' + name;
+  if (!sectionPattern.test(name)) throw Error('Section names start with a capital letter, as in FieldLog. "' + name.slice(0, 40) + '" does not.');
+  const data = record(raw, what);
+  only(data, ['label', 'replaces', 'parts', 'fields', 'start'], what);
+  if (data.replaces !== undefined && !(replaceable as readonly unknown[]).includes(data.replaces))
+    throw Error(what + ' replaces a widget that themes cannot draw. Choose one of these: ' + replaceable.join(', ') + '.');
+  const fields = Object.entries(record(data.fields ?? {}, 'The fields of ' + name));
+  if (fields.length > max.fields) throw Error(what + ' can have up to ' + max.fields + ' fields.');
+  const parts = data.parts ?? ['heading', 'text'];
+  if (!Array.isArray(parts) || !parts.every((p) => partNames.includes(p))) throw Error('The parts of ' + name + ' can be ' + partNames.join(', ') + '.');
+  return {
+    label: words(data.label ?? data.replaces ?? name, 'The label of ' + name, 40),
+    ...(data.replaces ? { replaces: data.replaces as Kind } : {}),
+    parts: partNames.filter((p) => parts.includes(p)),
+    fields: Object.fromEntries(
+      fields.map(([key, field]) => {
+        if (!fieldPattern.test(key)) throw Error('Field names start with a small letter, as in kicker. "' + key.slice(0, 40) + '" does not.');
+        return [key, parseField(field, 'The field ' + key + ' of ' + name)];
+      })
+    ),
+    ...(data.start ? { start: parseStart(data.start, 'The start of ' + name) } : {})
+  };
+}
+function parseFont(raw: unknown, what: string): string | ThemeFont {
+  if (typeof raw === 'string') {
+    if (!builtIn.includes(raw)) throw Error(what + ' names a font that websites do not have. Bring its files, or choose one of these: ' + builtIn.join(', ') + '.');
+    return raw;
+  }
+  const data = record(raw, what);
+  only(data, ['name', 'kind', 'files', 'license'], what);
+  const kind = data.kind as FontKind;
+  if (!['sans-serif', 'serif', 'cursive', 'monospace'].includes(kind)) throw Error(what + ' needs the kind sans-serif, serif, cursive or monospace.');
+  if (!Array.isArray(data.files) || !data.files.length || data.files.length > 24) throw Error(what + ' needs 1 to 24 files.');
+  const files = data.files.map((raw) => {
+    const f = record(raw, 'A file of ' + what);
+    only(f, ['file', 'weight', 'letters'], 'A file of ' + what);
+    const weight = words(f.weight, 'The weight of a file of ' + what, 9);
+    if (!weightPattern.test(weight)) throw Error('Write the weight of a file of ' + what + ' as "400" or "200 800".');
+    return { file: words(f.file, 'A file of ' + what, 200), weight, ...(f.letters ? { letters: words(f.letters, 'The letters of ' + what, 2000) } : {}) };
+  });
+  return { name: fontName(data.name), kind, files, ...(data.license ? { licence: words(data.license, 'The license of ' + what, 200) } : {}) };
+}
+/** Reads a theme.json. The messages are for the author of the theme. */
+export function parseManifest(raw: unknown): ThemeManifest {
+  const data = record(raw, 'theme.json');
+  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'colors', 'fonts', 'sections'], 'theme.json');
+  const id = words(data.id, 'The id', 40);
+  if (!idPattern.test(id)) throw Error('The id has small letters, numbers and hyphens, as in field-notes.');
+  const version = words(data.version, 'The version', 14);
+  if (!versionPattern.test(version)) throw Error('The version has three numbers, as in 1.2.0.');
+  const colors = record(data.colors, 'The colors');
+  only(colors, ['main', 'paper', 'text'], 'The colors');
+  for (const key of ['main', 'paper', 'text'])
+    if (!/^#[0-9a-f]{6}$/i.test(String(colors[key]))) throw Error('The color ' + key + ' must be a value such as #1f5f8b.');
+  const fonts = record(data.fonts ?? {}, 'The fonts');
+  only(fonts, ['headings', 'text'], 'The fonts');
+  const sections = Object.entries(record(data.sections, 'The sections')).map(([name, s]) => [name, parseSection(name, s)] as const);
+  if (!sections.length || sections.length > max.sections) throw Error('A theme has 1 to ' + max.sections + ' sections.');
+  const drawn = sections.flatMap(([, s]) => s.replaces ?? []);
+  const twice = drawn.find((k, i) => drawn.indexOf(k) !== i);
+  if (twice) throw Error('Two sections replace the widget ' + twice + '.');
+  return {
+    id,
+    version,
+    name: words(data.name, 'The name', 40),
+    author: words(data.author, 'The author', 60),
+    license: words(data.license, 'The license', 60),
+    description: words(data.description, 'The description', 160, false),
+    colors: colors as ThemeManifest['colors'],
+    fonts: {
+      ...(fonts.headings ? { headings: parseFont(fonts.headings, 'the font for headings') } : {}),
+      ...(fonts.text ? { text: parseFont(fonts.text, 'the font for text') } : {})
+    },
+    sections: Object.fromEntries(sections)
+  };
+}
+
+export function parsePackage(raw: unknown, theme: (v: unknown) => Theme): SitePackage | undefined {
+  if (raw === undefined) return;
+  const { id, version, name, before } = record(raw, 'The website theme');
+  if (!themeRef(id, version)) throw Error('Choose an installed theme.');
+  return { id: id as string, version: version as string, name: words(name, 'The name of the theme', 40), ...(before ? { before: theme(before) } : {}) };
+}
+export function parseThemed(raw: unknown): Themed | undefined {
+  if (raw === undefined) return;
+  const themes = Object.entries(record(raw, 'Theme settings')).map(([id, value]) => {
+    const fields = Object.entries(record(value, 'Theme settings'));
+    if (!idPattern.test(id) || fields.length > max.fields) throw Error('Invalid theme settings.');
+    for (const [key, v] of fields)
+      if (!fieldPattern.test(key) || (typeof v !== 'boolean' && (typeof v !== 'string' || v.length > 2000)))
+        throw Error('Use up to 2000 characters.');
+    return [id, value] as [string, Record<string, FieldValue>];
+  });
+  if (themes.length > max.themes) throw Error('An element keeps the settings of up to ' + max.themes + ' themes.');
+  const kept = themes.filter(([, fields]) => Object.keys(fields).length);
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+export function parseOwn(raw: unknown): OwnPart | undefined {
+  if (raw === undefined) return;
+  const { theme, name } = record(raw, 'A theme section');
+  if (typeof theme !== 'string' || !idPattern.test(theme) || typeof name !== 'string' || !sectionPattern.test(name)) throw Error('Choose a section of the theme.');
+  return { theme, name };
+}
+
+/** The section of the theme that draws this element, if there is one. */
+export function sectionFor(block: Block, manifest?: ThemeManifest): { name: string; def: ThemeSection } | undefined {
+  if (!manifest) return;
+  const found =
+    block.kind === ownKind
+      ? block.own?.theme === manifest.id && Object.entries(manifest.sections).find(([name, s]) => name === block.own!.name && !s.replaces)
+      : Object.entries(manifest.sections).find(([, s]) => s.replaces === block.kind);
+  return found ? { name: found[0], def: found[1] } : undefined;
+}
+/** What the owner chose for the settings of a section, or how the theme starts. */
+export function valuesFor(def: ThemeSection, saved: Record<string, FieldValue> = {}) {
+  return Object.fromEntries(
+    Object.entries(def.fields).map(([key, f]) => {
+      const value = saved[key];
+      const fits = f.type === 'switch' ? typeof value === 'boolean' : typeof value === 'string' && (f.type !== 'choice' || f.options!.includes(value));
+      return [key, fits ? value : f.start];
+    })
+  );
+}
+/** The element with the main heading of a page. */
+export function titleAt(blocks: Block[]) {
+  const first = blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image');
+  return first < 0 ? blocks.findIndex((b) => b.kind === 'Entry list') : first;
+}
+export type Shot = { src: string; alt: string; srcset?: string };
+/** What a component of a theme gets in `Astro.props`. The README of the themes explains each of them. */
+export function propsOf(
+  i: number,
+  page: WebPage,
+  manifest: ThemeManifest,
+  def: ThemeSection,
+  { href, picture }: { href: (id: string) => string; picture: (id: string) => Shot | undefined }
+) {
+  const block = page.blocks[i];
+  const o = block.settings ?? {};
+  const shot = (id: string, alt = ''): Shot | null => {
+    const found = id ? picture(id) : undefined;
+    return found ? { ...found, alt: alt || found.alt } : null;
+  };
+  return {
+    level: i === titleAt(page.blocks) ? 1 : 2,
+    heading: block.heading,
+    text: block.text,
+    /** Formatted text of an entry. */
+    html: block.html ?? null,
+    image: shot(block.image, o.alt),
+    buttons: actionsFor(block, page).map((a) => ({ label: a.label, href: address(a, href), outline: !!a.outline })),
+    links: page.links.map((l) => ({ label: l.label, href: href(l.to) })),
+    entries: (o.entries ?? []).map((e) => ({ label: e.label, detail: e.detail, url: e.url, image: shot(e.image, e.label) })),
+    columns: o.heads ?? [],
+    highlight: o.pick === undefined ? null : { entry: o.pick, words: o.tag ?? '' },
+    fields: valuesFor(def, block.themed?.[manifest.id])
+  };
+}
+/** The elements of a page that the theme draws, with what each section gets. */
+export function drawnBy(manifest: ThemeManifest, page: WebPage, links: Parameters<typeof propsOf>[4]) {
+  return page.blocks.flatMap((b, i) => {
+    const found = sectionFor(b, manifest);
+    return found ? [{ i, node: b.nodeId, name: found.name, label: found.def.label, props: propsOf(i, page, manifest, found.def, links) }] : [];
+  });
+}
+/** Sections that this website cannot show, because they belong to a theme that it does not use. */
+export const hidden = (site: Pick<Site, 'package'>, b: Block, manifest?: ThemeManifest) =>
+  b.kind === ownKind && (b.own?.theme !== site.package?.id || (!!manifest && !sectionFor(b, manifest)));
+/** The page as visitors get it: without sections of other themes, and without the rows that held only those. */
+export function withoutHidden(site: Pick<Site, 'package'>, page: WebPage, manifest?: ThemeManifest): WebPage {
+  if (!page.blocks.some((b) => hidden(site, b, manifest))) return page;
+  const copy: WebPage = JSON.parse(JSON.stringify(page));
+  for (let i = copy.blocks.length - 1; i >= 0; i--)
+    if (hidden(site, copy.blocks[i], manifest)) {
+      const { r } = cells(copy.grids).flat().find((c) => i >= c.start && i < c.start + c.count)!;
+      const { siblings, index, grid } = rows(copy.grids)[r];
+      remove(copy, i);
+      if (!grid.children && grid.counts.every((n) => !n) && siblings.length > 1) siblings.splice(index, 1);
+    }
+  return copy;
+}
+
+const themeFont = /^theme--([a-z][a-z0-9-]*?)--[a-f0-9]{12}$/;
+/** The theme that a font file came with. */
+export const fontTheme = (id: string) => themeFont.exec(id)?.[1];
+/** Fonts that came with a theme. Their files belong to the theme, not to the workspace. */
+export const fromTheme = (f: SiteFont) => f.files.some((file) => fontTheme(file.id));
+/** Puts a theme on a website with the new design. Words, pictures and pages stay as they are. */
+export function useTheme(input: Site, manifest: ThemeManifest, fonts: PackFonts): Site {
+  const site: Site = JSON.parse(JSON.stringify(input));
+  const now = site.theme ?? { ...defaults, look: 2 as const };
+  const same = site.package?.id === manifest.id;
+  const before = site.package ? site.package.before : now;
+  if (!same) leaveFonts(site);
+  const others = (site.theme?.fonts ?? []).filter((f) => !fromTheme(f) && !fonts.list.some((n) => n.name === f.name));
+  const list = [...others, ...fonts.list];
+  site.theme = {
+    ...(site.theme ?? now),
+    ...(same ? {} : {
+      accent: manifest.colors.main,
+      paper: manifest.colors.paper,
+      ink: manifest.colors.text,
+      font: fonts.headings ?? now.font,
+      body: fonts.text ?? now.body,
+      text: undefined
+    }),
+    fonts: list.length ? list : undefined
+  };
+  site.engine = 'astro';
+  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}) };
+  return JSON.parse(JSON.stringify(site));
+}
+function leaveFonts(site: Site) {
+  for (const f of (site.theme?.fonts ?? []).filter(fromTheme)) replaceFont(site, f.name, site.package?.before?.font ?? defaults.font);
+}
+/** Back to the standard design, with the colors and fonts from before the theme. */
+export function useStandard(input: Site): Site {
+  const site: Site = JSON.parse(JSON.stringify(input));
+  leaveFonts(site);
+  const kept = site.theme?.fonts ?? [];
+  if (site.package?.before) {
+    // Fonts that the owner added since stay on the website.
+    const names = site.package.before.fonts?.map((f) => f.name) ?? [];
+    const fonts = [...(site.package.before.fonts ?? []), ...kept.filter((f) => !names.includes(f.name))];
+    site.theme = { ...site.package.before, ...(fonts.length ? { fonts } : {}) };
+  }
+  delete site.package;
+  return site;
+}
+/** The sections that only the theme with this ID can draw, by page. */
+export const onlyIn = (site: Site, theme?: string) =>
+  site.pages.flatMap((page) => page.blocks.filter((b) => b.kind === ownKind && b.own && b.own.theme === theme).map((block) => ({ page, block })));
+/** A new element for a section that only the theme has. */
+export function ownSection(manifest: ThemeManifest, name: string): Block {
+  const { label, parts, start } = manifest.sections[name];
+  return {
+    kind: ownKind,
+    own: { theme: manifest.id, name },
+    heading: start?.heading ?? label,
+    text: start?.text ?? '',
+    color: '#ffffff',
+    image: '',
+    ...(parts.includes('entries')
+      ? { settings: { entries: (start?.entries ?? [{ label: 'New item', detail: '' }]).map((e) => ({ ...e, url: '', image: '' })) } }
+      : {})
+  };
+}
+/** Page.svelte finds the theme of the website under this key, wherever Studio shows a page. */
+export const packKey = Symbol('theme');
+
+/** What the dialogs say about a theme: the widgets that it draws, and the sections that only it has. */
+export function partsOf(theme: Pick<ThemeManifest, 'sections'>) {
+  const all = Object.values(theme.sections);
+  return { drawn: all.flatMap((s) => s.replaces ?? []) as string[], extra: all.filter((s) => !s.replaces).map((s) => s.label) };
+}
+export const count = (n: number, what: string) => n + ' ' + what + (n === 1 ? '' : 's');
+/** "A", "A and B" or "A, B and C". */
+export const listed = (all: string[]) => (all.length < 2 ? (all[0] ?? '') : all.slice(0, -1).join(', ') + ' and ' + all.at(-1));

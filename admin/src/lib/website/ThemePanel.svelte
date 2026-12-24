@@ -4,12 +4,15 @@
   let {
     value,
     save,
-    typefaces = true
+    typefaces = true,
+    own
   }: {
     value?: Theme;
     save: (v?: Theme) => void;
     /** Off where the Fonts panel is next to this one */
     typefaces?: boolean;
+    /** The colors of the theme that the website uses. */
+    own?: { name: string; reset: () => void };
   } = $props();
   const t: Theme = $derived(value ?? defaults);
   const labels = {
@@ -78,4 +81,5 @@
     />
   </label>
 {/each}
-<button onclick={() => save(value?.look || value?.fonts ? { ...repaint(value, defaults), text: undefined } : undefined)}>Reset site theme</button>
+{#if own}<button onclick={own.reset}>Use the colors of {own.name}</button>
+{:else}<button onclick={() => save(value?.look || value?.fonts ? { ...repaint(value, defaults), text: undefined } : undefined)}>Reset site theme</button>{/if}

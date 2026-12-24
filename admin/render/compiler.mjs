@@ -26,6 +26,9 @@ import widget from '../src/lib/website/Widget.svelte?raw';
 import list from '../src/lib/website/DataWidget.svelte?raw';
 import picture from '../src/lib/website/Art.svelte?raw';
 import { classesIn, link, stylist } from './sheet.mjs';
+import { withoutHidden } from '../src/lib/website/themes';
+export { within } from './sheet.mjs';
+export { drawnBy, fontTheme, ownKind, ownSection, parseManifest, themeRef, useTheme } from '../src/lib/website/themes';
 import { valuesOf } from '../src/lib/website/own';
 export { own } from '../src/lib/website/own';
 /** The owner's values in finished HTML, for an engine that did not write it. */
@@ -35,7 +38,7 @@ export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { baseOf, contentPages, expand, fieldsFor, feedsOf, most, shotsOf, sorting, survey, toEntry } from '../src/lib/website/entries';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
-export { zipSync } from 'fflate';
+export { unzipSync, zipSync } from 'fflate';
 /** Gives a finished page its CSS file. */
 export const dress = stylist(classes, widget + list + picture);
 const registry = new Map(
@@ -135,14 +138,16 @@ export function offlinePage(tree, data, faces) {
 }
 /**
  * `stock` has the entries of each content page. Without it a content page stays one page, as it was designed.
+ * `theme` is the manifest of the website's theme.
  */
-export function plan(input, stock) {
+export function plan(input, stock, theme) {
   const site = parseSite(input);
   // Answers and scripts find their element by this name, and all pages of one design share it.
   for (const page of site.pages)
     page.blocks.forEach((b, i) => {
       if (forms.includes(b.kind) || b.code || b.events) b.nodeId ??= page.id + '-' + i;
     });
+  site.pages = site.pages.map((page) => withoutHidden(site, page, theme));
   const paths = pathsOf(site, stock);
   const places = new Map(site.pages.map((p, i) => [p.id, i]));
   const made = stock ? expand(site, stock) : site.pages;
@@ -444,11 +449,11 @@ export async function prepare(tree) {
   return { files, warnings, faults };
 }
 /** Everything around the content of one page. Both engines write the same page from it. */
-function parts(tree, { props, light }, data, faces, small, consent, island) {
+function parts(tree, { props, light, drawn }, data, faces, small, consent, island) {
   const { paths, connected } = tree;
   const services = Object.keys(connected?.services ?? {}).length;
   const [banner, again] = connected?.banner ?? ['', ''];
-  const { head, body: content } = render(Page, { props: { ...props, href: (id) => paths[id], island } });
+  const { head, body: content } = render(Page, { props: { ...props, href: (id) => paths[id], island, drawn: drawn && Object.keys(drawn).map(Number) } });
   const markup = content.replace(/(<contentera-box data-n="(\d+)">)/g, (start, _, n) => {
     const b = props.page.blocks[n];
     const waits = b.code.needs === 'necessary' || !connected.banner ? undefined : b.code.needs;
@@ -456,7 +461,9 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
     return start + render(CodeBox, { props: box }).body;
   });
   const script = '<script src="/' + small + '"></script>';
-  const body = light ? timed(markup, script) : markup;
+  const timely = light ? timed(markup, script) : markup;
+  // Last, because nothing above may take the HTML of a theme for its own.
+  const body = drawn ? timely.replace(/<contentera-theme data-n="(\d+)"><\/contentera-theme>/g, (_, n) => drawn[n]) : timely;
   const code = codeFor(props.page, tree);
   code.end += elementCode(props.page, tree);
   // Elements that run code, and boxes that tell their height.
@@ -488,7 +495,7 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
     body,
     end: '</' + tag + '>' + (tree.app?.offer ?? '') + again,
     // One copy is enough when a banner already loads it.
-    last: (light && body === markup ? script : '') + code.end
+    last: (light && timely === markup ? script : '') + code.end
   };
 }
 /** The pictures and collection items that widgets need in the browser. */

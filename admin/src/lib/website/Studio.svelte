@@ -1,6 +1,6 @@
 <script lang="ts">
   import { beforeNavigate } from '$app/navigation';
-  import { tick, untrack, type Snippet } from 'svelte';
+  import { setContext, tick, untrack, type Snippet } from 'svelte';
   import { api, describeError, type Item } from '../api';
   import { library } from '../studio/media';
   import { imageSource } from '../studio/content';
@@ -87,6 +87,11 @@
   import Handles from './Handles.svelte';
   import DesignControls from './DesignControls.svelte';
   import ThemePanel from './ThemePanel.svelte';
+  import ThemeChoice from './ThemeChoice.svelte';
+  import ThemeFields from './ThemeFields.svelte';
+  import WithTheme from './WithTheme.svelte';
+  import { OpenTheme } from './themed.svelte';
+  import { hidden, ownKind, packKey, sectionFor, type PartName } from './themes';
   import Answers from './Answers.svelte';
   import { hasForms } from './answers';
   import { forms } from './catalog';
@@ -193,7 +198,10 @@
     else delete responsive[device];
     update(part, { ...current, responsive });
   }
-  $effect(() => void loadSaved(site.theme?.fonts));
+  const opened = new OpenTheme();
+  setContext(packKey, opened);
+  $effect(() => void opened.use(site));
+  $effect(() => void loadSaved(site.theme?.fonts, opened.pack));
   let stopMotion = () => {};
   /** Shows one animation on the canvas, without waiting for its trigger or conditions. */
   async function perform(m: Motion) {
@@ -685,6 +693,13 @@
   let images = $state<Item[]>([]),
     versions = $state.raw<Awaited<ReturnType<typeof snapshots>>>([]);
   const current = $derived(page.blocks[part]);
+  /** The section of the theme that draws the selected element. */
+  const drawn = $derived(redesigned ? sectionFor(current, opened.pack?.manifest)?.def : undefined);
+  /** What people call an element. */
+  const nameOf = (b: Block) =>
+    b.kind === ownKind ? ((opened.pack?.manifest.id === b.own?.theme && opened.pack?.manifest.sections[b.own!.name]?.label) || b.own?.name || b.kind) : b.kind;
+  /** Whether people fill in this part of the selected element. A section of a theme lists its parts. */
+  const asks = (p: PartName) => current.kind !== ownKind || !!drawn?.parts.includes(p);
   const appearance = $derived(current.responsive?.[device] ?? {});
   const dirty = $derived(!loaded || JSON.stringify(site) !== JSON.stringify(loaded.site));
   const pending = $derived(loaded && (!loaded.published || loaded.version > 0));
@@ -1129,27 +1144,31 @@
       </PartSource>{/if}
     <small class="block text-xs text-muted">Search engines get the title, summary and cover of each entry.</small>
   {:else if current.kind !== 'Button'}
-    <label class={labelClass}>
+    {#if asks('heading')}<label class={labelClass}>
       {current.kind === 'Code' ? 'Name' : current.kind === 'Image' ? 'Image title' : current.kind === 'Animated drawing' ? 'Description for screen readers' : 'Heading'}<input class={fieldClass}
         value={current.heading}
         maxlength="240"
         onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
       />
-    </label>
-    {#if !['Image', 'Heading', 'Code'].includes(current.kind)}<label class={labelClass}>
+    </label>{/if}
+    {#if asks('text') && !['Image', 'Heading', 'Code'].includes(current.kind)}<label class={labelClass}>
         {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : current.kind === 'Animated drawing' ? 'SVG source' : 'Description'}<textarea class="[.options_&]:w-full [.shared_&]:w-full [.work_.inspector_&]:rounded-[9px] [.work_.inspector_&]:border-line-soft [.work_.inspector_&]:bg-page [.work_.inspector_.shared_&]:max-w-full"
           rows={['HTML and CSS', 'Animated drawing'].includes(current.kind) ? 10 : 3}
           value={current.text}
           onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
       </label>{/if}
   {/if}
-  {#if (redesigned || always.includes(current.kind)) && pushers.includes(current.kind)}{#key current.nodeId ?? part}<ButtonControls
+  {#if current.kind === ownKind && !drawn && !opened.busy}<p class="text-sm text-muted">
+      {hidden(site, current, opened.pack?.manifest) ? 'This section belongs to another theme. It stays in your draft and visitors do not see it.' : 'The theme cannot be shown now, so this section cannot be edited.'}
+    </p>{/if}
+  {#if drawn}<ThemeFields block={current} manifest={opened.pack!.manifest} section={drawn} save={(b) => update(part, b)} />{/if}
+  {#if (redesigned || always.includes(current.kind)) && (current.kind === ownKind ? asks('buttons') : pushers.includes(current.kind))}{#key current.nodeId ?? part}<ButtonControls
         block={current}
         {page}
         pages={site.pages}
         save={(buttons) => update(part, { ...current, buttons, action: undefined })}
       />{/key}{/if}
-  <WidgetSettings block={current} {page} pages={site.pages} save={(b) => update(part, b)} {media} fresh={redesigned} code={() => showDesign('Code')} />
+  <WidgetSettings block={current} {page} pages={site.pages} save={(b) => update(part, b)} {media} fresh={redesigned} code={() => showDesign('Code')} {drawn} />
   {#if ['Header', 'Footer', ...always].includes(current.kind)}
     <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => (dialog = 'share')}>
       {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
@@ -1164,7 +1183,7 @@
         Detach
       </button>{/if}
   {/if}
-  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}
+  {#if current.kind === ownKind ? asks('image') : ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}
     {#snippet pictures()}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => media()}>
         Choose cover
       </button>
@@ -1180,7 +1199,7 @@
         children={pictures}
       />{:else}{@render pictures()}{/if}
   {/if}
-  <details>
+  {#if !drawn}<details>
     <summary class="[.shared_&]:cursor-pointer [.shared_&]:font-semibold">Background</summary>
     <label class={labelClass}>
       Background<input class="h-9.5 w-full [.inspector_&]:h-10 [.work_.inspector_.shared_&]:max-w-full"
@@ -1204,7 +1223,7 @@
       >
         Use theme background
       </button>{/if}
-  </details>
+  </details>{/if}
   <details bind:open={filing}>
     <summary class="[.shared_&]:cursor-pointer [.shared_&]:font-semibold">Position and library</summary>
     <label class={labelClass}>
@@ -1263,7 +1282,7 @@
   {#if freeRect}<FreeHandles shape={shape(current.kind)} button={current.kind === 'Button'} />
   {:else}<Handles value={appearance} save={styleWidget} />{/if}
   <div class="floating fixed inset-auto max-w-[calc(100vw_-_32px)] [zoom:var(--inverse,1)] overflow-visible border-0 bg-transparent text-left font-sans text-control leading-[1.4] font-normal text-fg [--accent:var(--color-accent)] [--brand:var(--color-accent)] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:mt-1.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:box-border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:block [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:min-h-11 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:w-full [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:rounded-md [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:border-line [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:bg-panel [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:px-3 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:py-2.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:font-sans [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:text-field [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:leading-[1.35] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:font-normal [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:text-fg [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:border-accent [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:outline-3! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:outline-offset-0! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:outline-accent/25! [.free:where([data-live])_&]:invisible! [&.dragging]:pointer-events-none [&.dragging]:invisible!" class:dragging={drag !== null} popover="manual" use:float>
-    <div class="quick box-border flex w-max max-w-full flex-wrap items-center gap-0.5 rounded-[24px] border border-line-soft bg-panel p-1 shadow-raised" role="toolbar" aria-label={current.kind + ' tools'}>
+    <div class="quick box-border flex w-max max-w-full flex-wrap items-center gap-0.5 rounded-[24px] border border-line-soft bg-panel p-1 shadow-raised" role="toolbar" aria-label={nameOf(current) + ' tools'}>
       <button
         class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link"
         aria-expanded={settings}
@@ -1274,7 +1293,7 @@
       >
         <Icon name="settings" size={18} />Settings
       </button>
-      {#if lettered.includes(current.kind)}<button
+      {#if lettered.includes(current.kind) && !drawn}<button
           class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link [&:is(:hover,:focus-visible)]:after:pointer-events-none [&:is(:hover,:focus-visible)]:after:absolute [&:is(:hover,:focus-visible)]:after:bottom-[calc(100%_+_10px)] [&:is(:hover,:focus-visible)]:after:left-1/2 [&:is(:hover,:focus-visible)]:after:z-1 [&:is(:hover,:focus-visible)]:after:[translate:-50%] [&:is(:hover,:focus-visible)]:after:rounded-sm [&:is(:hover,:focus-visible)]:after:bg-ink-chip [&:is(:hover,:focus-visible)]:after:px-2.5 [&:is(:hover,:focus-visible)]:after:py-1.5 [&:is(:hover,:focus-visible)]:after:font-sans [&:is(:hover,:focus-visible)]:after:text-xs [&:is(:hover,:focus-visible)]:after:leading-[1.3] [&:is(:hover,:focus-visible)]:after:font-medium [&:is(:hover,:focus-visible)]:after:text-ink-text [&:is(:hover,:focus-visible)]:after:content-[attr(data-tip)]"
           aria-label="Format text"
           data-tip="Text style"
@@ -1356,8 +1375,8 @@
         <Icon name="close" size={18} />
       </button>
     </div>
-    {#if settings}{@render card(current.kind + ' settings', 'options', properties, () => (settings = false))}
-    {:else if popup === 'text' && lettered.includes(current.kind)}{@render card(
+    {#if settings}{@render card(nameOf(current) + ' settings', 'options', properties, () => (settings = false))}
+    {:else if popup === 'text' && lettered.includes(current.kind) && !drawn}{@render card(
         'Text style',
         'types',
         lettering,
@@ -1521,6 +1540,14 @@
         openSearch={() => (dialog = 'seo')}
         chooseIcon={() => media(targets.appIcon)}
         openChecks={() => (dialog = 'checks')}
+        openPart={(id, node) => {
+          edit(Math.max(0, site.pages.findIndex((p) => p.id === id)));
+          const i = page.blocks.findIndex((b) => node && b.nodeId === node);
+          if (i < 0) return;
+          choose(i);
+          showDesign();
+          void tick().then(() => document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' }));
+        }}
         bind:working={publishing}
         bind:badge
       />
@@ -1565,7 +1592,7 @@
         </button>
         {#if hasForms(site)}<button class={buttonClass3} disabled={busy || saving} onclick={() => (view = 'answers')}>Answers</button>{/if}
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
-        <Engine engine={site.engine} needed={contents} button={buttonClass3 + ' ml-auto'} disabled={busy || saving} save={(engine) => change((s) => (s.engine = engine))} />
+        <Engine engine={site.engine} needed={contents} theme={site.package?.name} button={buttonClass3 + ' ml-auto'} disabled={busy || saving} save={(engine) => change((s) => (s.engine = engine))} />
         <select class="pointer-events-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
@@ -1723,7 +1750,7 @@
                           panel = '';
                         }}
                       >
-                        <span class="max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto" title={b.heading}>{b.kind} · {b.heading.slice(0, 18)}</span>
+                        <span class="max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto" title={b.heading}>{nameOf(b)} · {b.heading.slice(0, 18)}</span>
                       </button>
                       <button class={buttonClass6}
                         aria-label={'Move section ' + (i + 1) + ' up'}
@@ -1935,7 +1962,13 @@
               </strong>{/if}
             {#if tab === 'Design'}
               {#if selected}
-                <strong>{current.kind} · {device}</strong>
+                {#if drawn}
+                  <h2 class="m-0 text-lg">{nameOf(current)}</h2>
+                  <small class="mb-3 block text-sm text-muted">Design from {opened.pack!.manifest.name}</small>
+                  {#if !settings}<div class="shared text-sm wrap-anywhere">{@render properties()}</div>{/if}
+                {:else}
+                <strong>{nameOf(current)} · {device}</strong>
+                {#if opened.pack}<small class="block text-xs text-muted">Standard design</small>{/if}
                 <small class="block text-xs text-muted">Only this device changes. Text and images are shared.</small>
                 {#key page.id + part + device + current.kind}<DesignControls
                     own={site.theme?.fonts}
@@ -1992,10 +2025,11 @@
                     {@render properties()}
                   </details>
                 {/if}
+                {/if}
               {:else}<small class="block text-xs text-muted">Select a widget on the canvas or in Layers to adjust its style.</small>{/if}
             {:else if tab === 'Animation'}
               {#if selected}
-                <strong>{current.kind}</strong>
+                <strong>{nameOf(current)}</strong>
                 {#key page.id + part + current.kind}<MotionPanel
                     block={current}
                     save={(b) => update(part, b)}
@@ -2024,12 +2058,20 @@
                     test={tryCode}
                   />{/key}
               {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to add code to it.</small>{/if}
-            {:else if tab === 'Theme'}{@render refresh()}<FontPanel {site} {change} />
+            {:else if tab === 'Theme'}<ThemeChoice {site} {name} {opened} {apply} />{@render refresh()}<FontPanel {site} {change} />
               <hr class={hrClass2} />
               <ThemePanel
                 typefaces={false}
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
+                own={opened.pack && {
+                  name: opened.pack.manifest.name,
+                  reset: () =>
+                    change((s) => {
+                      const { main: accent, paper, text: ink } = opened.pack!.manifest.colors;
+                      Object.assign(s.theme!, { accent, paper, ink });
+                    })
+                }}
               />
               <hr class={hrClass2} />
               <button class={buttonClass4} onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}
@@ -2191,7 +2233,7 @@
                 Widget library<input class={fieldClass2} type="search" placeholder="Search widgets" bind:value={search} />
               </label>
               <small class="block text-xs text-muted">Drag to a cell or click to insert here.</small>
-              <Library {search} {page} {insert} {beginDrag} {starter} />
+              <Library {search} {page} theme={redesigned ? opened.pack?.manifest : undefined} {insert} {beginDrag} {starter} />
               <strong>Saved widgets</strong>
               <small class="block text-xs text-muted">
                 Reusable copies for this site. Page links are set separately. Published definitions are
@@ -2402,7 +2444,7 @@
       <button class="primary" onclick={() => (dialog = '')}>Done</button>
     {:else if dialog === 'share'}
       <p>
-        Update the {current.kind} on {(current.settings?.shared
+        Update the {nameOf(current)} on {(current.settings?.shared
           ? sharedPages(current.settings.shared)
           : site.pages
         )
@@ -2453,7 +2495,7 @@
           Remove link
         </button>{/if}
     {:else if dialog === 'section'}
-      {#each kinds as kind, k (k)}<button onclick={() => add(kind)}>{kind}</button>{/each}
+      {#each kinds.filter((k) => k !== ownKind) as kind (kind)}<button onclick={() => add(kind)}>{kind}</button>{/each}
     {:else if dialog === 'image'}
       <p>Recent library images. Visitors need public read access to the selected image.</p>
       {#each images as image, k (k)}{#if imageSource(image.thumbnail)}<button
@@ -2493,11 +2535,11 @@
               />{:else}<p>Page not present</p>{/if}
           </div>
           <div class="min-w-0 flex-1">
-            <b>Selected revision</b><Page
+            <b>Selected revision</b><WithTheme site={snapshot}><Page
               theme={snapshot.theme}
               page={snapshot.pages[preview]}
               index={preview}
-            />
+            /></WithTheme>
           </div>
         </div>
         <p>Restoring replaces the entire canvas and pauses autosave. Review it before saving a draft.</p>

@@ -23,6 +23,7 @@
     type TextStyle
   } from './fontset';
   import type { Site } from './site';
+  import { fromTheme } from './themes';
 
   let { site, change }: { site: Site; change: (edit: (s: Site) => void) => void } = $props();
   const pairs = [
@@ -192,9 +193,9 @@
   {#each own as font (font.name)}<div class={row}>
       <span class="min-w-0 flex-1">
         <span class="block truncate text-body" style:font-family={fontStack(font.name, true, own)}>{font.name}</span>
-        <span class="block text-sm text-muted">{thicknesses(font)}{inUse(site, font.name) ? ', in use' : ''}</span>
+        <span class="block text-sm text-muted">{thicknesses(font)}{inUse(site, font.name) ? ', in use' : ''}{fromTheme(font) ? ', from the theme' : ''}</span>
       </span>
-      <button
+      {#if !fromTheme(font)}<button
         class="grid size-11 flex-none place-items-center rounded-full border-0 bg-transparent p-0"
         aria-label={'Remove ' + font.name}
         onclick={() => {
@@ -203,7 +204,7 @@
         }}
       >
         <Icon name="delete" size={18} />
-      </button>
+      </button>{/if}
     </div>
   {:else}<p class="text-sm text-muted">Add a free font from the library, or upload your own.</p>{/each}
 {/if}

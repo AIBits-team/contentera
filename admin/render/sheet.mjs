@@ -106,6 +106,27 @@ function write(tree, used) {
 function names(tree) {
   return tree.flatMap((r) => (r.inside ? names(r.inside) : (r.choices ?? []).flatMap((c) => c.needs ?? [])));
 }
+/**
+ * The styles of a theme, only for what the theme draws. Every selector starts below an element with the class
+ * `name`, without more weight, and rules for the whole page become rules for that element.
+ */
+export function within(css, name) {
+  const inside = ':where(.' + name + ')';
+  const place = (list) =>
+    list
+      .map(({ head, body }) => {
+        if (body === undefined) return head + ';';
+        if (/^@(media|supports|container|layer)\b/.test(head)) return head + '{' + place(statements(body)) + '}';
+        if (head.startsWith('@')) return head + '{' + body + '}';
+        const below = selectors(head).map((s) => {
+          const rest = s.trim().replace(/^(?:(?::root|:host|html|body)(?![\w-])\s*)+/, '');
+          return rest ? inside + ' ' + rest : inside;
+        });
+        return below.join(',') + '{' + body + '}';
+      })
+      .join('');
+  return place(statements(css.replace(/\/\*[^]*?\*\//g, '')));
+}
 export const link = '<link rel="stylesheet" href="/site.css">';
 /**
  * `whole` is the website sheet. `later` is the source of the components that visitors can change on the

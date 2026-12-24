@@ -2,6 +2,7 @@ import { build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { collectFonts } from './fonts.mjs';
 for (const ssr of [true, false]) {
   const name = ssr ? 'compiler' : 'runtime';
@@ -40,5 +41,8 @@ for (const name of ['site', 'consent', 'test', 'app', 'sw'])
     }
   });
 await import('./astro/build.mjs');
-const { webfonts } = await import(resolve('build-render/compiler.js'));
+const { webfonts, zipSync } = await import(resolve('build-render/compiler.js'));
 await collectFonts(Object.keys(webfonts), resolve('node_modules'), resolve('build-render/fonts'));
+// The theme that Contentera offers as a first one, as the file that an author would send.
+const { fieldNotes } = await import('./field-notes.mjs');
+await writeFile('build-render/field-notes.zip', zipSync(await fieldNotes(), { mtime: '2026-01-01' }));

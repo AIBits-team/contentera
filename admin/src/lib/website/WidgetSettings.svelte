@@ -21,6 +21,7 @@
   import { elementLimits } from './element';
   import { codeNeeds, type Need } from './snippets';
   import type { Block, WebPage } from './site';
+  import type { ThemeSection } from './themes';
   let {
     block,
     page,
@@ -28,7 +29,8 @@
     save,
     media,
     fresh = false,
-    code
+    code,
+    drawn
   }: {
     block: Block;
     page: WebPage;
@@ -38,6 +40,8 @@
     fresh?: boolean;
     /** Opens the Code tab. */
     code?: () => void;
+    /** The section of the theme that draws this element. Settings for the standard look have no effect then. */
+    drawn?: ThemeSection;
   } = $props();
   const styles = {
     split: 'Picture on the right',
@@ -120,7 +124,7 @@
 {/snippet}
 {#if nav.includes(k)}<small class="block leading-[1.4]">Uses this page’s storyboard links. Manage them under Page actions.</small>{/if}
 {#if k === 'Rich text'}<small class="block leading-[1.4]">Use **bold**, start a heading with ## or a list item with -.</small>{/if}
-{#if k === 'Hero' && fresh}
+{#if k === 'Hero' && fresh && !drawn}
   <label class="mx-0 my-2 block">
     Banner style<select class="block w-full min-w-0"
       value={o.variant ?? 'split'}
@@ -160,12 +164,12 @@
     </label>
     <small class="block leading-[1.4]">Visitors can pause it. It stays still for people who prefer less motion.</small>{/if}
 {/if}
-{#if k === 'Testimonials'}{@render toggle('slides', 'Show one after another as slides')}{/if}
-{#if k === 'Logo strip'}
+{#if k === 'Testimonials' && !drawn}{@render toggle('slides', 'Show one after another as slides')}{/if}
+{#if k === 'Logo strip' && !drawn}
   {@render toggle('marquee', 'Move the logos')}
   {#if o.marquee}<small class="block leading-[1.4]">Visitors can stop it. It stays still for people who prefer less motion.</small>{/if}
 {/if}
-{#if k === 'Gallery'}
+{#if k === 'Gallery' && !drawn}
   {@render toggle('zoom', 'Open pictures full screen')}
   {#if o.zoom}<small class="block leading-[1.4]">Works for entries with a picture from your library.</small>{/if}
 {/if}
@@ -198,8 +202,8 @@
         e.currentTarget.value = (o.heads ?? []).join('\n');
       }}></textarea>
   </label>{/if}
-{#if repeatable.includes(k)}
-  {#if !(k === 'Carousel' && fresh) && !['Comparison table', 'Timeline', 'Before and after'].includes(k)}<label class="mx-0 my-2 block">
+{#if repeatable.includes(k) || (k === 'Theme section' && drawn?.parts.includes('entries'))}
+  {#if !drawn && !(k === 'Carousel' && fresh) && !['Comparison table', 'Timeline', 'Before and after'].includes(k)}<label class="mx-0 my-2 block">
       Layout<select class="block w-full min-w-0" value={o.layout ?? 'Grid'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
         <option>Grid</option><option>Stack</option>
       </select>
@@ -244,18 +248,18 @@
       Add entry
     </button>{/if}
 {/if}
-{#if ['Image', 'Hero', 'Logo', 'Author', 'Card', 'Carousel', 'Gallery'].includes(k)}
+{#if ['Image', 'Hero', 'Logo', 'Author', 'Card', 'Carousel', 'Gallery'].includes(k) || (k === 'Theme section' && drawn?.parts.includes('image'))}
   {#if !['Gallery', 'Carousel'].includes(k)}<label class="mx-0 my-2 block">
       Image description<input class="block w-full" value={o.alt ?? ''} onchange={(e) => patch({ alt: e.currentTarget.value })} />
     </label>{/if}
-  <label class="mx-0 my-2 block">
+  {#if !drawn}<label class="mx-0 my-2 block">
     Vertical focal point<input class="block w-full min-w-0"
       type="range"
       value={o.focus ?? 50}
       onchange={(e) => patch({ focus: +e.currentTarget.value })}
     />
-  </label>
-  {#if k === 'Hero' || k === 'Image'}<label class="mx-0 my-2 block">
+  </label>{/if}
+  {#if !drawn && (k === 'Hero' || k === 'Image')}<label class="mx-0 my-2 block">
       Crop<select class="block w-full min-w-0" value={o.layout ?? 'Wide'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
         <option value="Wide">Fill</option><option>Contain</option>
       </select>

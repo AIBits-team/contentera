@@ -4,6 +4,7 @@ import { library } from '../studio/media';
 import { feeds, forms } from './catalog';
 import { fieldsOf, formSpec } from './form';
 import { fontLibrary, inUse } from './fontset';
+import { fromTheme } from './themes';
 import { visitorAccess } from './delivery';
 import { remove } from './grid';
 import { collection, parseSite, unreachable, type Site } from './site';
@@ -131,7 +132,8 @@ export async function delivery<T>(
   }
   if (r.ok && ['export', 'server-package'].includes(action)) return (await r.blob()) as T;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Error(data.error || 'The website service is busy. Try again in a moment.');
+  if (!r.ok)
+    throw Object.assign(Error(data.error || 'The website service is busy. Try again in a moment.'), { status: r.status, details: data.details });
   return data;
 }
 
@@ -208,7 +210,7 @@ export function needs(site: Site) {
     if (place) need.places.push(place);
   };
   for (const font of site.theme?.fonts ?? [])
-    if (inUse(site, font.name)) for (const { id } of font.files) read(fontLibrary, ['parts', 'licence'], undefined, id);
+    if (!fromTheme(font) && inUse(site, font.name)) for (const { id } of font.files) read(fontLibrary, ['parts', 'licence'], undefined, id);
   const picture = (id?: string, place?: Place) => id && read(library, ['picture', 'alt'], place, id);
   for (const page of site.pages) {
     page.blocks.forEach((b, block) => {

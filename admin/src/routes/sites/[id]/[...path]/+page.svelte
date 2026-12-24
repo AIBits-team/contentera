@@ -7,6 +7,7 @@
   import Page from '#lib/website/Page.svelte';
   import { fontItem, publishedSite } from '#lib/website/delivery.ts';
   import { loadFonts } from '#lib/website/fontfiles.ts';
+  import { fromTheme, withoutHidden } from '#lib/website/themes.ts';
   const id = $derived(page.params.id ?? '');
   let title = $state('Website');
   const site = $derived(publishedSite(id));
@@ -15,7 +16,7 @@
     let active = true;
     site
       .then((doc) => {
-        void loadFonts(doc.theme?.fonts, fontItem);
+        void loadFonts(doc.theme?.fonts?.filter((f) => !fromTheme(f)), fontItem);
         const found = doc.pages.find((p) => p.path === path);
         if (active) title = found ? preview(doc, found).title : 'Page not found';
       })
@@ -37,7 +38,7 @@
     <svelte:element this={modern(doc.theme) ? 'div' : 'main'}>
       <Page
         theme={doc.theme}
-        page={doc.pages[index]}
+        page={withoutHidden(doc, doc.pages[index])}
         {index}
         play={doc.visits ? { visitor: remember() } : {}}
         href={(target) => '/sites/' + id + doc.pages.find((p) => p.id === target)!.path}

@@ -1,0 +1,19 @@
+---
+const { heading, text, links } = Astro.props;
+---
+<div class="part">
+  <div class="foot">
+    <div><strong>{heading}</strong>{text && <p class="quiet">{text}</p>}</div>
+    {links.length > 0 && (
+      <nav aria-label="Footer">
+        {links.map(({ label, href }) => <a href={href}>{label}</a>)}
+      </nav>
+    )}
+  </div>
+</div>
+<style>
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 32px; padding: 20px 0 32px; border-top: 1px solid var(--rule); }
+  strong { font: var(--theme-weight-headings) 1.25rem/1.4 var(--theme-font-headings); }
+  nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
+  a { display: inline-flex; align-items: center; min-height: 44px; }
+</style>

@@ -1,5 +1,7 @@
 <!-- The Publish view of Website Studio: checks with fixes, one button to go live, and versions to go back to. -->
 <script lang="ts">
+  import ThemeStopped from './ThemeStopped.svelte';
+  import type { ThemeStop } from './themes';
   import { onMount, untrack } from 'svelte';
   import { api } from '../api';
   import type { Permission, WorkflowMode } from '../api/types';
@@ -83,6 +85,7 @@
     openSearch,
     chooseIcon,
     openChecks,
+    openPart,
     working = $bindable(false),
     badge = $bindable({ text: '', tone: '' })
   }: {
@@ -98,6 +101,8 @@
     /** Opens the library for the icon of the website. */
     chooseIcon: () => void;
     openChecks: () => void;
+    /** Shows a page in the editor, with this element selected. */
+    openPart: (page: string, node?: string) => void;
     working?: boolean;
     badge?: { text: string; tone: string };
   } = $props();
@@ -112,6 +117,10 @@
     workflows = $state.raw<Record<string, WorkflowMode | undefined>>({}),
     build = $state.raw<Build | null>(null),
     checkError = $state(''),
+    /** The theme could not draw a page: found by a check, or while publishing. */
+    checkStop = $state.raw<ThemeStop>(),
+    stopped = $state.raw<ThemeStop>(),
+    told = $state(false),
     error = $state(''),
     notice = $state('');
   let place = $state('here'),
@@ -280,6 +289,7 @@
   async function check() {
     const mine = ++round;
     checkError = '';
+    checkStop = undefined;
     try {
       const found = await findProblems(site);
       // Only what visitors can read can be counted.
@@ -293,7 +303,10 @@
       if (found.length || !local || !id) return;
       const result = await call<Build>('check', { document: editableSite(site) }).catch((e) => {
         // A missing service is shown under "Where it goes".
-        if (mine === round && status) checkError = message(e);
+        if (mine === round && status) {
+          checkError = message(e);
+          checkStop = stopOf(e);
+        }
         return null;
       });
       if (mine === round) build = result;
@@ -321,6 +334,12 @@
     } finally {
       busy = false;
     }
+  }
+  const stopOf = (e: unknown) => (e as { details?: { theme?: ThemeStop } }).details?.theme;
+  async function copyStop() {
+    const { name, version, section, reason, pages } = stopped!;
+    await navigator.clipboard.writeText([name + ' ' + version, 'Section: ' + section, reason, 'Pages: ' + pages.map((p) => p.name).join(', ')].join('\n'));
+    told = true;
   }
   function titleOf(p: Problem) {
     if (shared[p.source]) return shared[p.source].title;
@@ -477,6 +496,8 @@
         fixes = [];
       } catch (e) {
         const reason = message(e);
+        stopped = stopOf(e);
+        told = false;
         await refresh();
         throw Error(target ? reason : reason + ' Nothing changed for visitors.', { cause: e });
       } finally {
@@ -1052,7 +1073,7 @@
         {:else}Everything is ready. Your website can go live.{/if}
       </p>
     </div>
-    {#if error && !choosing && !timing}<Alert tone="danger" flush>{error}</Alert>{/if}
+    {#if error && !choosing && !timing && !stopped}<Alert tone="danger" flush>{error}</Alert>{/if}
     {#if notice}<p class="m-0 flex items-center gap-2 text-ok-fg" role="status"><Icon name="check-circle" size={20} />{notice}</p>{/if}
     <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-5 @max-[900px]:grid-cols-1">
       <div class={columnClass}>
@@ -1151,7 +1172,9 @@
                 {:else if unseen}<span class="tag warn">1 to review</span>
                 {:else if problems && !checkError}<span class="tag ok">Ready</span>{/if}
               </div>
-              {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
+              {#if checkStop}<ThemeStopped stop={checkStop} live={live ? when(live.at) : undefined} open={openPart} />
+              {:else if checkError}<Alert tone="danger" flush>{checkError}</Alert>{/if}
+              {#if checkError}
                 <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
               {#if !problems && !checkError}<p class={rowClass2} role="status">Checking as a visitor…</p>{/if}
               {@render problemRows()}
@@ -1213,7 +1236,9 @@
                   {:else if unseen}<span class="tag warn">1 to review</span>
                   {:else if problems && !checkError}<span class="tag ok">Checks passed</span>{/if}
                 </div>
-                {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
+                {#if checkStop}<ThemeStopped stop={checkStop} live={live ? when(live.at) : undefined} open={openPart} />
+              {:else if checkError}<Alert tone="danger" flush>{checkError}</Alert>{/if}
+              {#if checkError}
                   <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
                 {@render problemRows()}
                 {@render codeRow()}
@@ -1386,6 +1411,20 @@
     {#snippet footer()}
       <Button variant="link" onclick={() => (turning = false)}>Cancel</Button>
       <Button variant="primary" onclick={quiet}>Turn off</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+{#if stopped}
+  <Dialog open title="Publishing stopped" onclose={() => ((stopped = undefined), (error = ''))}>
+    <ThemeStopped stop={stopped} live={live ? when(live.at) : undefined} open={openPart} />
+    {#snippet footer()}
+      <Button onclick={copyStop}>{told ? 'Copied' : 'Copy details'}</Button>
+      <Button
+        variant="primary"
+        onclick={() => {
+          stopped = undefined;
+          publish();
+        }}>Publish again</Button>
     {/snippet}
   </Dialog>
 {/if}

@@ -1,0 +1,29 @@
+---
+import Title from '../parts/Title.astro';
+const { level, heading, text, entries, fields } = Astro.props;
+---
+<div class="part cards">
+  <Title level={level}>{heading}</Title>
+  {text && <p class="quiet">{text}</p>}
+  <ol class:list={['lines', { plain: !fields.numbers }]}>
+    {entries.map(({ label, detail, url, image }, i) => (
+      <li>
+        {fields.numbers && <span aria-hidden="true">{i + 1}</span>}
+        <h3>{url ? <a href={url}>{label}</a> : label}</h3>
+        <p class="quiet">{detail}</p>
+        {image && <img src={image.src} srcset={image.srcset} sizes="160px" loading="lazy" alt={image.alt} />}
+      </li>
+    ))}
+  </ol>
+</div>
+<style>
+  .cards { padding-block: clamp(24px, 3cqw, 48px); }
+  .cards > .quiet { margin-top: 8px; }
+  span { color: var(--theme-main); }
+  li { display: grid; gap: 4px 16px; }
+  img { width: 160px; aspect-ratio: 3 / 2; object-fit: cover; }
+  @container (min-width: 700px) {
+    li { grid-template-columns: 32px 1fr 1.6fr auto; align-items: baseline; }
+    .plain li { grid-template-columns: 1fr 1.6fr auto; }
+  }
+</style>

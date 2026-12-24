@@ -121,12 +121,15 @@ services:
       # Behind a proxy: the header that carries the visitor's address, for the form limits.
       FORMS_ADDRESS_HEADER: ${CONTENTERA_FORMS_ADDRESS_HEADER:-}
       ASTRO_URL: http://astro:8084
+      THEMES_SOCKET: /themes/builder.sock
     networks: [default, engine]
     ports:
       - "127.0.0.1:8082:8082"
       - "127.0.0.1:8083:8083"
     volumes:
       - contentera-sites:/releases
+      # Only the socket file of the theme builder is here.
+      - contentera-themes:/themes:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/').then(r=>process.exit(r.ok?0:1))"]
       interval: 5s
@@ -153,8 +156,8 @@ services:
       timeout: 4s
       retries: 10
 
-  # The closed builder for website themes, which run code of other people. It has no network at all. Services
-  # that need it will mount the volume with its socket file. Nothing in Studio uses it yet.
+  # The closed builder for website themes, which run code of other people. It has no network at all. Delivery
+  # reaches it through the socket file in the volume, and starts without it. Only websites with a theme need it.
   themes:
     profiles: ["app"]
     build:

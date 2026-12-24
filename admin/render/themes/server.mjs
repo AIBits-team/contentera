@@ -3,16 +3,21 @@
  * socket file, and it can reach nobody. It keeps nothing between two requests.
  */
 import { createServer } from 'node:http';
-import { rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
 import { compile, pages } from './builder.mjs';
 import { ThemeError } from './package.mjs';
 
 const path = process.env.THEMES_SOCKET ?? '/themes/builder.sock';
 const largest = 32000000;
+/** Changes with every version of this builder. A theme that another version compiled must be compiled again. */
+const parts = ['package.json', 'pnpm-lock.yaml', 'compile.mjs', 'entry.mjs', 'world.js'];
+const texts = await Promise.all(parts.map((name) => readFile(new URL(name, import.meta.url), 'utf8')));
+export const engine = createHash('sha256').update(texts.join('')).digest('hex').slice(0, 16);
 // One job at a time, so that the limits for memory hold for the whole container.
 let last = Promise.resolve();
 const queued = (job) => (last = last.then(job, job));
-const jobs = { '/compile': ({ files }) => compile(files), '/pages': async (job) => ({ pages: await pages(job) }) };
+const jobs = { '/compile': async ({ files }) => ({ ...(await compile(files)), engine }), '/pages': async (job) => ({ pages: await pages(job) }) };
 
 export const builder = createServer(async (req, res) => {
   const reply = (status, body) => {
@@ -25,7 +30,7 @@ export const builder = createServer(async (req, res) => {
     reply(status, {});
   };
   try {
-    if (req.method === 'GET' && req.url === '/health') return reply(200, {});
+    if (req.method === 'GET' && req.url === '/health') return reply(200, { engine });
     const job = req.method === 'POST' && Object.hasOwn(jobs, req.url) && jobs[req.url];
     if (!job) return unread(404);
     let bytes = 0;
