@@ -4,12 +4,14 @@
   import { followReviews } from '#lib/api/events.ts';
   import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, describeError, type ChangeSet, type ChangeSetFilter, type ChangeSetStatus, type PlanClass } from '#lib/api/index.ts';
   import ClassBadge from '#lib/components/ClassBadge.svelte';
   import StatusTag from '#lib/components/StatusTag.svelte';
   import { authorLabel, headlineOf } from '#lib/changesets/summary.ts';
   import { formatTimestamp } from '#lib/datetime.ts';
+  import { live } from '#lib/stores/live.svelte.ts';
+  import { isStore, newAnswers, type NewAnswers } from '#lib/website/bell.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
 
   const STATUSES: Array<{ value: ChangeSetStatus; label: string }> = [
@@ -58,6 +60,13 @@
     people = p;
     agents = a;
   }
+
+  let answered = $state.raw<NewAnswers[]>([]);
+  const storeNames = $derived(live.schema?.collections.filter(isStore).map((c) => c.name).join() ?? '');
+  $effect(() => {
+    void storeNames;
+    void newAnswers(untrack(() => live.schema?.collections.filter(isStore) ?? [])).then((list) => (answered = list));
+  });
 
   let seq = 0;
   async function load(quiet = false) {
@@ -110,6 +119,12 @@
     <button type="button" onclick={() => load()} data-testid="refresh">Refresh</button>
   {/snippet}
 </PageHeader>
+{#each answered as a (a.source)}
+  <Alert>
+    {a.name}: {a.count === 1 ? '1 new message' : (a.count > 99 ? 'more than 99' : a.count) + ' new messages'} from your website.
+    {#snippet actions()}<a class="button" href="/website?answers={a.source}">Open</a>{/snippet}
+  </Alert>
+{/each}
 <p class="mt-0 max-w-208 text-muted">
   Every change to the data model that an agent or a person proposes is a <strong>change set</strong>: it is reviewed first and applied
   only when someone allowed to approve it says yes.

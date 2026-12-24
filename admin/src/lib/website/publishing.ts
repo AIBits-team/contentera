@@ -1,6 +1,7 @@
 import { api, describeError, isMock, PUBLIC_ROLE_ID, type Permission } from '../api';
 import { library } from '../studio/media';
 import { feeds, forms } from './catalog';
+import { fieldsOf, formSpec } from './form';
 import { fontLibrary, inUse } from './fontset';
 import { visitorAccess } from './delivery';
 import { remove } from './grid';
@@ -135,7 +136,8 @@ type Need = {
 };
 export type Problem = {
   key: string;
-  reason: 'private' | 'missing' | 'setup' | 'form';
+  /** `send`: visitors cannot send answers yet. `exposed`: everyone can read them. */
+  reason: 'private' | 'missing' | 'setup' | 'form' | 'send' | 'exposed';
   source: string;
   fields: string[];
   places: Place[];
@@ -144,6 +146,7 @@ export type Problem = {
 /** Everything a published website reads from the CMS as a visitor, and widgets that cannot be published. */
 export function needs(site: Site) {
   const reads = new Map<string, Need>();
+  const sends = new Map<string, Need>();
   const problems: Problem[] = [];
   const read = (source: string, fields: string[], place?: Place, item?: string) => {
     const need = reads.get(source) ?? {
@@ -184,7 +187,17 @@ export function needs(site: Site) {
         if (!source || !title || [collection, library, fontLibrary].includes(source)) bad('setup');
         else read(source, [title, o.bodyField ?? 'summary', o.filterField ?? ''], place);
       }
-      if (forms.includes(b.kind)) bad('form');
+      if (forms.includes(b.kind)) {
+        const spec = formSpec(b);
+        if (!spec.source || [collection, library, fontLibrary].includes(spec.source) || spec.questions.some((q) => !q.field))
+          bad('form', spec.source);
+        else {
+          const need = sends.get(spec.source) ?? { source: spec.source, fields: [], items: [], places: [] };
+          need.fields = [...new Set([...need.fields, ...fieldsOf(spec)])];
+          need.places.push(place);
+          sends.set(spec.source, need);
+        }
+      }
       picture(b.image, place);
       for (const entry of b.settings?.entries ?? []) picture(entry.image, place);
     });
@@ -193,13 +206,13 @@ export function needs(site: Site) {
   }
   picture(site.seo?.image);
   picture(site.seo?.icon);
-  return { reads: [...reads.values()], problems };
+  return { reads: [...reads.values()], sends: [...sends.values()], problems };
 }
 
 const automatic = ['id', 'status', 'created_at', 'updated_at', 'published_at'];
 /** Ask the CMS as a visitor. Every problem returned here would stop the build. */
 export async function findProblems(site: Site): Promise<Problem[]> {
-  const { reads, problems } = needs(site);
+  const { reads, sends, problems } = needs(site);
   // Visitors get the same refusal for a collection that does not exist. Only an administrator sees them all.
   const collections = (await api.me()).admin ? (await api.getSchema()).collections : null;
   const exists = (source: string, fields: string[]) => {
@@ -217,6 +230,16 @@ export async function findProblems(site: Site): Promise<Problem[]> {
       return { key: source, reason: exists(source, fields) ? reason : 'missing', source, fields, places };
     })
   );
+  // Only an administrator can see what the Public role may write.
+  const allowed = collections && sends.length ? await api.getPermissions(PUBLIC_ROLE_ID) : null;
+  for (const { source, fields, places } of sends) {
+    const problem = (reason: Problem['reason']) =>
+      problems.push({ key: 'answers:' + source, reason, source, fields, places });
+    const rule = allowed?.find((p) => p.collection === source && p.action === 'create');
+    if (!exists(source, fields)) problem('missing');
+    else if (allowed && !(rule && (!rule.fields || fields.every((f) => rule.fields!.includes(f))))) problem('send');
+    else if ((await visitorAccess(source, ['id'])) === 'open') problem('exposed');
+  }
   return [...found.filter((p) => p !== null), ...problems];
 }
 
@@ -240,10 +263,18 @@ export async function letVisitorsRead(source: string, fields: string[]) {
   await api.setPermissions(PUBLIC_ROLE_ID, [...all.filter((p) => p !== before), next]);
   return before;
 }
-export async function takeBack(source: string, before: Permission | null) {
+export async function takeBack(source: string, before: Permission | null, action: 'read' | 'create' = 'read') {
   const all = await api.getPermissions(PUBLIC_ROLE_ID);
-  const rest = all.filter((p) => !(p.collection === source && p.action === 'read'));
+  const rest = all.filter((p) => !(p.collection === source && p.action === action));
   await api.setPermissions(PUBLIC_ROLE_ID, before ? [...rest, before] : rest);
+}
+
+/** Nobody without an account can read this collection any more. Returns what was allowed before. */
+export async function closeToVisitors(source: string) {
+  const all = await api.getPermissions(PUBLIC_ROLE_ID);
+  const before = all.find((p) => p.collection === source && p.action === 'read') ?? null;
+  await takeBack(source, null);
+  return before;
 }
 
 export function dropWidgets(site: Site, places: Place[]) {
@@ -286,6 +317,7 @@ export function changes(before: Site, after: Site): Change[] {
   const whole = [
     !same(before.theme, after.theme) && 'theme',
     !same(before.seo, after.seo) && 'search and sharing',
+    !same(before.forms, after.forms) && 'how forms work',
     !same(before.visits, after.visits) && 'returning visitors',
     !same(before.connections, after.connections) && 'connections',
     !same(before.banner, after.banner) && 'cookie banner'

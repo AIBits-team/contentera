@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkAccessibility } from './browser-checks.mjs';
 import { cloudFlow, cloudStandIn } from './cloud.mjs';
+import { formFlow } from './forms.mjs';
 import { serverFlow, serverStandIn } from './server.mjs';
 
 // A real font file, as the library would send it and as somebody would upload it.
@@ -26,6 +27,7 @@ async function websiteService(page) {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const action = new URL(route.request().url()).pathname.slice(1);
     if (action === 'font') return route.fulfill({ headers, json: libraryFont });
+    if (action === 'form-address') return route.fulfill({ headers, json: {} });
     const build = { files: { '/': '<h1>Built page</h1>' }, assets: {} };
     if (action === 'check') document = route.request().postDataJSON().document;
     if (action.startsWith('deploy')) {
@@ -500,7 +502,7 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Undo');
   await click('Starters');
   await click('Company');
-  await page.getByText('Choose a response collection in Settings.').waitFor();
+  await page.locator('.canvas [data-form]').waitFor();
   await click('Undo');
   await click('Header');
   await click('Header · 3');
@@ -514,13 +516,10 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Signup');
   await click('Signup · 3');
   await click('Settings');
-  await page.getByLabel('Response collection').selectOption({label:'Articles'});
   await click('Done');
   await page.locator('.canvas input[type=email]').fill('reader@example.com');
-  await page.locator('.canvas input[type=checkbox]').check();
   await page.locator('.canvas form button').click();
-  await page.getByText('Preview only. No response was sent.').waitFor();
-  await click('Undo');
+  await page.getByText('Preview only. Nothing was sent.').waitFor();
   await click('Undo');
   await click('Collection list');
   await click('Collection list · 3');
@@ -663,6 +662,7 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Publish');
   if (live) await page.getByRole('region', { name: 'Changes' }).getByText('1 change to publish').waitFor();
   await btn(live ? 'Publish changes' : 'Approve changes').waitFor();
+  if (live) await formFlow(page, shot);
   if (stop) await stop();
   await click('Back to websites');
   await page.getByRole('link', { name: /Contentera/ }).click();

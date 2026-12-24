@@ -16,6 +16,7 @@
     type Entry
   } from './catalog';
   import { vimeoVideo, youtubeVideo } from './video';
+  import FormSettings from './FormSettings.svelte';
   import { menuParts } from './menu';
   import type { Block, WebPage } from './site';
   let {
@@ -52,7 +53,7 @@
     items = $derived(o.entries ?? []);
   /** Always exactly two pictures. */
   const pair = $derived(k === 'Before and after');
-  const schema = $derived(feeds.includes(k) || forms.includes(k) ? api.getSchema().catch(() => null) : null);
+  const schema = $derived(feeds.includes(k) ? api.getSchema().catch(() => null) : null);
   function patch(delta: Options) {
     save({ ...block, settings: { ...o, ...delta } });
   }
@@ -404,10 +405,11 @@
       onchange={(e) => patch({ size: +e.currentTarget.value })}
     />
   </label>{/if}
-{#if feeds.includes(k) || forms.includes(k)}
+{#if forms.includes(k)}<FormSettings {block} {save} />{/if}
+{#if feeds.includes(k)}
   {#await schema}<small class="block leading-[1.4]">Loading collections…</small>{:then data}
     <label class="mx-0 my-2 block">
-      {forms.includes(k) ? 'Response collection' : 'Collection'}<select class="block w-full min-w-0"
+      Collection<select class="block w-full min-w-0"
         value={o.source ?? ''}
         onchange={(e) => patch({ source: e.currentTarget.value })}
       >
@@ -418,7 +420,6 @@
             </option>{/if}{/each}
       </select>
     </label>
-    {#if feeds.includes(k)}
       {@const fields = data?.collections.find((c) => c.name === o.source)?.fields ?? []}
       {#each ['titleField', 'bodyField', 'filterField'] as field (field)}
         <label class="mx-0 my-2 block">
@@ -451,27 +452,5 @@
         />
       </label>
       <small class="block leading-[1.4]">Only publicly readable content appears.</small>
-    {:else}
-      <small class="block leading-[1.4]">
-        Use a dedicated collection with public create permission for email, consent{[
-          'Contact',
-          'Registration'
-        ].includes(k)
-          ? ', name'
-          : ''}{k === 'Contact' ? ', message' : ''}. Keep responses private.
-      </small>
-      <label class="mx-0 my-2 block">
-        Consent text<input class="block w-full"
-          value={o.consent ?? ''}
-          onchange={(e) => patch({ consent: e.currentTarget.value })}
-        />
-      </label>
-      <label class="mx-0 my-2 block">
-        Success message<input class="block w-full"
-          value={o.success ?? ''}
-          onchange={(e) => patch({ success: e.currentTarget.value })}
-        />
-      </label>
-    {/if}
   {/await}
 {/if}

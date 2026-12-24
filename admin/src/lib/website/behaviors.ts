@@ -4,6 +4,7 @@
  * so a page with a carousel does not need the whole Studio runtime.
  * Everything here improves markup that already works without scripts.
  */
+import { fault, wordsFor, type Fault, type QuestionKind } from './questions';
 const day = 86_400_000;
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export type Stop = { destroy: () => void };
@@ -371,6 +372,90 @@ export function sections(node: HTMLElement): Stop {
   return { destroy: () => watch.disconnect() };
 }
 
+type Send = (values: Record<string, string>) => Promise<unknown>;
+/** Checks the answers beside each question, sends them, and then shows the thank-you message. */
+export function form(node: HTMLFormElement, send?: Send | 'preview'): Stop {
+  if (!claim(node)) return nothing;
+  const words = wordsFor(document.documentElement.lang);
+  const end = new AbortController();
+  const opened = Date.now();
+  const button = node.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const note = node.querySelector<HTMLElement>('[data-note]')!;
+  const parts = [...node.querySelectorAll<HTMLElement>('[data-question],[data-consent]')];
+  const control = (part: HTMLElement) => part.querySelector<HTMLInputElement>('input,select,textarea')!;
+  function show(part: HTMLElement, wrong: Fault | 'consent' | null) {
+    part.querySelector('[data-wrong]')!.textContent = wrong ? words[wrong] : '';
+    if (wrong) control(part).setAttribute('aria-invalid', 'true');
+    else control(part).removeAttribute('aria-invalid');
+    return !!wrong;
+  }
+  function check(part: HTMLElement) {
+    const input = control(part);
+    if (part.dataset.consent !== undefined) return show(part, input.checked ? null : 'consent');
+    // A half-typed date has no value, and only the browser knows that something was typed.
+    if (input.validity?.badInput) return show(part, 'date');
+    const required = part.dataset.required !== undefined || undefined;
+    return show(part, fault({ kind: part.dataset.kind as QuestionKind, required }, input.value));
+  }
+  const post: Send = async (values) => {
+    const response = await fetch(node.dataset.post!, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      body: JSON.stringify({
+        values,
+        trap: node.querySelector<HTMLInputElement>('[data-trap]')?.value ?? '',
+        after: Date.now() - opened
+      })
+    });
+    if (response.ok) return;
+    const { wrong } = await response.json().catch(() => ({}));
+    const marked = parts.filter((p) => wrong?.[p.dataset.question ?? ''] && show(p, wrong[p.dataset.question!]));
+    if (marked.length) return Promise.reject(marked[0]);
+    throw Error(response.status === 429 ? words.busy : words.failed);
+  };
+  async function submit(e: Event) {
+    e.preventDefault();
+    if (button.disabled) return;
+    note.textContent = '';
+    const [first] = parts.filter(check);
+    if (first) return control(first).focus();
+    if (send === 'preview') {
+      note.textContent = 'Preview only. Nothing was sent.';
+      return;
+    }
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = words.sending;
+    try {
+      await (send ?? post)(
+        Object.fromEntries(parts.filter((p) => p.dataset.question).map((p) => [p.dataset.question!, control(p).value]))
+      );
+      node.reset();
+      node.style.display = 'none';
+      const thanks = node.parentElement?.querySelector<HTMLElement>('[data-thanks]');
+      if (thanks) {
+        thanks.hidden = false;
+        thanks.focus();
+      }
+    } catch (reason) {
+      if (reason instanceof HTMLElement) control(reason).focus();
+      else note.textContent = reason instanceof Error && reason.message === words.busy ? words.busy : words.failed;
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+  const on = listen(end.signal);
+  on(node, 'submit', (e) => void submit(e));
+  // A mark goes away as soon as the answer is right.
+  for (const part of parts)
+    on(part, 'input', () => {
+      if (control(part).hasAttribute('aria-invalid')) check(part);
+    });
+  return { destroy: () => end.abort() };
+}
+
 const all: [string, (node: never) => Stop][] = [
   ['[data-banner]', banner],
   ['[data-carousel]', carousel],
@@ -381,6 +466,7 @@ const all: [string, (node: never) => Stop][] = [
   ['[data-marquee]', marquee],
   ['[data-gallery]', zoom],
   ['[data-sections]', sections],
+  ['[data-form]', (node: HTMLFormElement) => form(node)],
   ['video[data-autoplay]', playback]
 ];
 /** Only these are complete while the rest of the page still loads. */

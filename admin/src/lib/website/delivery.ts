@@ -2,6 +2,7 @@ import type { Options } from './catalog';
 import { ApiError, createClient, baseUrl, mockFetch, isMock } from '../api';
 import { imageSource } from '../studio/content';
 import { library } from '../studio/media';
+import { answerRow, type FormSpec } from './form';
 import { fontLibrary } from './fontset';
 import { collection, parseSite } from './site';
 
@@ -62,10 +63,12 @@ export async function records(o: Options, offset: number, query: string, categor
     }))
   };
 }
-export async function submitResponse(source: string, values: Record<string, unknown>) {
-  if (!/^[a-z][a-z0-9_]*$/i.test(source) || source === 'studio_sites')
-    throw Error('Choose a response collection.');
-  await guest.createItem(source, values);
+/** Published websites send answers to the website service. Pages shown by the admin app keep them here. */
+export const formPost: (id: string) => string = () => '';
+export const formLang = () => 'en';
+export async function submitAnswers(spec: FormSpec, values: Record<string, string>) {
+  if (!spec.source || [collection, library, fontLibrary].includes(spec.source)) throw Error('Choose where answers go.');
+  await guest.createItem(spec.source, answerRow(spec, values));
 }
 
 /** Whether a visitor may read these fields. A missing item or collection answers 'missing'. */

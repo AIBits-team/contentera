@@ -16,6 +16,7 @@
   import SectionMenu from './SectionMenu.svelte';
   import Viewer from './Viewer.svelte';
   import { float, marquee, zoom } from './behaviors';
+  import Form from './Form.svelte';
   import DataWidget from './DataWidget.svelte';
   let {
     block,
@@ -298,7 +299,9 @@
       srcdoc={staticDocument(block.text)}
       height={o.size ?? 180}
     ></iframe>
-  {:else if feeds.includes(kind) || forms.includes(kind)}
+  {:else if forms.includes(kind)}
+    {#key kind + JSON.stringify(o)}<Form {block} publicView={!!href} />{/key}
+  {:else if feeds.includes(kind)}
     {#key kind + JSON.stringify(o)}<DataWidget {block} publicView={!!href} />{/key}
   {:else if nav.includes(kind)}
     <div

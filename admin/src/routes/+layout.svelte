@@ -4,7 +4,7 @@
   import Alert from '#lib/components/kit/Alert.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, baseUrl, isMock, simulateRemoteChange, expireMockAccessTokens } from '#lib/api/index.ts';
   import ConnectionStatus from '#lib/components/ConnectionStatus.svelte';
   import ThemeToggle from '#lib/components/kit/ThemeToggle.svelte';
@@ -28,6 +28,7 @@
   } from '#lib/nav.ts';
   import { displayName, inMenu } from '#lib/collection-name.ts';
   import { clearConversations } from '#lib/agent/history.ts';
+  import { isStore, newAnswers, type NewAnswers } from '#lib/website/bell.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
   import '#lib/styles/app.css';
@@ -82,6 +83,26 @@
       });
     return () => (current = false);
   });
+
+  // New answers from website forms show at the bell too.
+  const storeNames = $derived(live.schema?.collections.filter(isStore).map((c) => c.name).join() ?? '');
+  let answered = $state.raw<NewAnswers[]>([]);
+  $effect(() => {
+    void path;
+    void storeNames;
+    const stores = signedIn && auth.hasAppAccess && !publicSite ? untrack(() => live.schema?.collections.filter(isStore) ?? []) : [];
+    let current = true;
+    void newAnswers(stores).then((list) => {
+      if (current) answered = list;
+    });
+    return () => (current = false);
+  });
+  const unread = $derived(answered.reduce((n, a) => n + a.count, 0));
+  const bell = $derived(
+    ['Reviews', waiting && waiting + ' waiting for you', unread && unread + (unread === 1 ? ' new website answer' : ' new website answers')]
+      .filter(Boolean)
+      .join(', ')
+  );
 
   // Close the mobile menu after navigating.
   $effect(() => {
@@ -321,8 +342,8 @@
           </span>
           <ConnectionStatus />
           <ThemeToggle />
-          <a class="grid size-11 place-items-center rounded-full text-fg hover:bg-line-soft" href="/change-sets" aria-label={waiting ? `Reviews, ${waiting} waiting for you` : 'Reviews'}>
-            <span class="relative grid"><Icon name="bell" />{#if waiting}<span class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" data-testid="reviews-waiting"></span>{/if}</span>
+          <a class="grid size-11 place-items-center rounded-full text-fg hover:bg-line-soft" href="/change-sets" aria-label={bell}>
+            <span class="relative grid"><Icon name="bell" />{#if waiting || unread}<span class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" data-testid="reviews-waiting"></span>{/if}</span>
           </a>
           <span class="max-sm:hidden" data-testid="current-user">
             <span class={avatarClass} aria-hidden="true">

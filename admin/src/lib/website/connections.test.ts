@@ -9,6 +9,7 @@ import {
   withoutOutside,
   wording
 } from './connections';
+import { defaults } from './catalog';
 import { editableSite, parseSite, starter, summary } from './site';
 
 describe('connections', () => {
@@ -58,5 +59,12 @@ describe('connections', () => {
     const bare = parseSite(withoutOutside(site));
     expect(signature(bare)).toEqual([]);
     expect(bare.connections).toEqual({ search });
+  });
+  it('is kept next to fonts and forms, which have higher versions', () => {
+    const site = { ...parseSite(starter()), connections: { meta: '1234567890' }, banner: { refuse: 'No' } };
+    const styled = parseSite({ ...site, theme: { ...defaults, text: { title: { weight: 300 } } } });
+    const asking = parseSite({ ...styled, forms: { email: 'hi@example.com' } });
+    expect([styled.version, asking.version]).toEqual([17, 18]);
+    expect(parseSite(asking)).toMatchObject({ connections: site.connections, banner: site.banner });
   });
 });

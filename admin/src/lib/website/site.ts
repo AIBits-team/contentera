@@ -4,6 +4,7 @@ import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
 import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
 import { parseBanner, parseConnections, type Banner, type Connections } from './connections';
+import { parseReach, type FormReach } from './form';
 import { checkFonts } from './fontset';
 import { parseMotions, parseRules, type Motion, type Rules } from './motion';
 import { rows, migrate, parseGrids, type Grid } from './grid';
@@ -52,7 +53,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 16 | 17;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 16 | 17 | 18;
   seo?: SiteSeo;
   /** The owner allows a marker in the browser that tells first and returning visitors apart. */
   visits?: true;
@@ -60,6 +61,8 @@ export type Site = {
   connections?: Connections;
   /** The cookie banner. It shows only when a connected service needs permission. */
   banner?: Banner;
+  /** How forms work on a server away from Contentera. */
+  forms?: FormReach;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -183,7 +186,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 13 ||
       site.version === 14 ||
       site.version === 16 ||
-      site.version === 17,
+      site.version === 17 ||
+      site.version === 18,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -269,6 +273,8 @@ export function parseSite(raw: unknown): Site {
   if (connections) result.connections = connections;
   const banner = parseBanner(site.banner, ids);
   if (banner) result.banner = banner;
+  const forms = parseReach(site.forms);
+  if (forms) result.forms = forms;
   // Prevent older editors from silently discarding templates on save.
   if (result.widgets || pages.some((p) => p.grids.some((g) => g.children))) result.version = 3;
   if (
@@ -314,6 +320,11 @@ export function parseSite(raw: unknown): Site {
   if (pages.some((p) => p.grids.some((g) => g.free))) result.version = 14;
   if (connections || banner) result.version = 16;
   if (result.theme?.fonts || result.theme?.text) result.version = 17;
+  if (
+    result.forms ||
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some((b) => b.settings?.questions)
+  )
+    result.version = 18;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'

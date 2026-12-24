@@ -118,6 +118,8 @@ services:
     restart: unless-stopped
     environment:
       STUDIO_ORIGINS: http://localhost:${CONTENTERA_ADMIN_PORT:-8081},http://127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}
+      # Behind a proxy: the header that carries the visitor's address, for the form limits.
+      FORMS_ADDRESS_HEADER: ${CONTENTERA_FORMS_ADDRESS_HEADER:-}
     ports:
       - "127.0.0.1:8082:8082"
       - "127.0.0.1:8083:8083"
