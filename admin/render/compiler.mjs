@@ -10,6 +10,7 @@ import { asks, codes, outside, signature, snippets, withoutOutside } from '../sr
 import { marked } from '../src/lib/website/snippets';
 import { preview } from '../src/lib/website/seo';
 import { row } from '../src/lib/website/grid';
+import { expand, feedsOf, pathsOf } from '../src/lib/website/entries';
 import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
@@ -17,9 +18,14 @@ import classes from '../src/lib/styles/website.css?inline';
 import widget from '../src/lib/website/Widget.svelte?raw';
 import list from '../src/lib/website/DataWidget.svelte?raw';
 import picture from '../src/lib/website/Art.svelte?raw';
-import { link, stylist } from './sheet.mjs';
+import { classesIn, link, stylist } from './sheet.mjs';
+import { valuesOf } from '../src/lib/website/own';
+export { own } from '../src/lib/website/own';
+/** The owner's values in finished HTML, for an engine that did not write it. */
+export const valuesIn = (html) => valuesOf(classesIn(html));
 export { starter, parseSite, upgrade, webfonts, groups, art, codes, outside, signature, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
+export { contentPages, expand, fieldsFor, feedsOf, most, shotsOf, sorting, survey, toEntry } from '../src/lib/website/entries';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
 export { zipSync } from 'fflate';
@@ -86,16 +92,27 @@ function missing({ pages, theme }) {
   };
 }
 /** The banner for the start of each page, and the button that opens it again for the end. */
-function cookies(site) {
-  const href = (id) => site.pages.find((p) => p.id === id).path;
+function cookies(site, paths) {
+  const href = (id) => paths[id];
   return [false, true].map((again) => render(CookieBanner, { props: { site, href, again } }).body);
 }
-export function plan(input) {
+/**
+ * `stock` has the entries of each content page. Without it a content page stays one page, as it was designed.
+ */
+export function plan(input, stock) {
   const site = parseSite(input);
-  const paths = Object.fromEntries(site.pages.map((p) => [p.id, p.path]));
+  // Answers find their form by this name, and all pages of one design share the form.
+  for (const page of site.pages)
+    page.blocks.forEach((b, i) => {
+      if (forms.includes(b.kind)) b.nodeId ??= page.id + '-' + i;
+    });
+  const paths = pathsOf(site, stock);
+  const places = new Map(site.pages.map((p, i) => [p.id, i]));
+  const made = stock ? expand(site, stock) : site.pages;
   const images = new Set();
   let articles = false;
-  const pages = site.pages.map((page, index) => {
+  const pages = made.map((page) => {
+    const index = places.get(page.of ?? page.id);
     const bindings = [];
     const media = new Set();
     let stories = false;
@@ -105,8 +122,6 @@ export function plan(input) {
     const nodes = page.blocks.map((block, i) => {
       const spec = registry.get(block.kind);
       if (!spec) throw Error('Unknown widget ' + block.kind + '.');
-      // Answers find their form by this name.
-      if (forms.includes(block.kind)) block.nodeId ??= page.id + '-' + i;
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
       const o = block.settings ?? {};
       interactive ||= runs(block, site.theme);
@@ -116,7 +131,8 @@ export function plan(input) {
         slides(block, site.theme) ||
         (block.kind === 'Video' && !!o.autoplay);
       stories ||= block.kind === 'Articles';
-      for (const id of [block.image, ...(block.settings?.entries ?? []).map((e) => e.image)])
+      const listed = block.listing?.items ?? [];
+      for (const id of [block.image, ...[...(block.settings?.entries ?? []), ...listed].map((e) => e.image)])
         if (id) {
           images.add(id);
           media.add(id);
@@ -139,6 +155,7 @@ export function plan(input) {
   return {
     engine: site.engine,
     pages,
+    feeds: stock ? feedsOf(site, stock) : [],
     paths,
     seo: site.seo ?? {},
     visits: !!site.visits,
@@ -148,7 +165,7 @@ export function plan(input) {
           services: Object.fromEntries(outside(site).map((s) => [s.id, s.code])),
           search: site.connections?.search,
           code: snippets(site),
-          banner: asks(site).length && !site.banner?.own ? cookies(site) : null
+          banner: asks(site).length && !site.banner?.own ? cookies(site, paths) : null
         }
       : null,
     reach: site.forms,
@@ -202,7 +219,7 @@ const escape = (s) =>
 const meta = (key, value, attribute = 'property') =>
   value ? '<meta ' + attribute + '="' + key + '" content="' + escape(value) + '">' : '';
 /** The title, description, social preview and icon of one page. */
-function about({ seo }, { page, theme }, data) {
+function about({ seo, feeds }, { page, theme }, data) {
   const { title, description, url } = preview({ seo }, page);
   const hidden = page.seo?.hidden;
   const picture = data.shared?.[page.id];
@@ -215,6 +232,9 @@ function about({ seo }, { page, theme }, data) {
     (url && !hidden ? '<link rel="canonical" href="' + escape(url) + '">' : '') +
     (data.icon ? '<link rel="icon" href="' + data.icon + '">' : '') +
     (data.icon?.endsWith('.png') ? '<link rel="apple-touch-icon" href="' + data.icon + '">' : '') +
+    (feeds ?? [])
+      .map((f) => '<link rel="alternate" type="application/rss+xml" title="' + escape(f.title) + '" href="' + f.path + '">')
+      .join('') +
     meta('theme-color', theme?.accent, 'name') +
     meta('og:type', 'website') +
     meta('og:title', title) +
@@ -238,6 +258,7 @@ export function listing(tree) {
     .filter((p) => !p.seo?.hidden && p.path !== '/404')
     .map((p) => p.path);
   return {
+    ...Object.fromEntries((tree.feeds ?? []).map((f) => [f.path.slice(1), f.xml])),
     'robots.txt': 'User-agent: *\nAllow: /\n' + (url ? 'Sitemap: ' + url + '/sitemap.xml\n' : ''),
     ...(url
       ? {
@@ -283,7 +304,7 @@ function timed(body, script) {
 function codeFor(page, { connected, test }) {
   const parts = { head: '', start: '', end: '' };
   for (const s of connected?.code ?? []) {
-    if (s.pages && !s.pages.includes(page.id)) continue;
+    if (s.pages && !s.pages.includes(page.of ?? page.id)) continue;
     const code = test ? marked(s) : s.code;
     // Without Contentera's banner the owner's own one asks, so nothing waits here.
     const now = s.needs === 'necessary' || !connected.banner;
@@ -353,7 +374,8 @@ function snapshot({ media, stories, bindings }, data) {
     ...(data.forms ? { forms: data.forms, lang: data.lang } : {})
   };
 }
-const limit = 24000000;
+/** The most HTML of one website. */
+export const limit = 64000000;
 /** The pages by path, and the CSS files that they use by name. */
 export function compile(tree, data, runtime, faces = {}, small = 'site.js', consent = 'consent.js') {
   const { paths } = tree;
@@ -393,7 +415,7 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js', cons
       html = tree.test ? numbered(dressed.html) : dressed.html;
       sheets[dressed.name] = dressed.css;
       bytes += Buffer.byteLength(html);
-      if (bytes > limit) throw Error('Release exceeds 24 MB.');
+      if (bytes > limit) throw Error('Release exceeds 64 MB.');
       files[props.page.path] = html;
     }
     return { files, sheets };

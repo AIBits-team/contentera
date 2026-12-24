@@ -1,10 +1,10 @@
 /**
- * The Astro engine as a service of its own. It gets the website and its public content in the request,
+ * The Astro engine as a service of its own. It gets planned pages and their public content in the request,
  * answers with finished pages, and has no keys, no access to the CMS and no way out to the internet.
  */
 import { createServer } from 'node:http';
 import { readdir, readFile } from 'node:fs/promises';
-import { plan, render } from '../../build-render/astro/server/entry.mjs';
+import { limit, own, render } from '../../build-render/astro/server/entry.mjs';
 
 const dir = new URL('../../build-render/astro/client/', import.meta.url);
 const scripts = Object.fromEntries(
@@ -19,21 +19,20 @@ function needed(text, found = new Set()) {
     }
   return found;
 }
-/** Builds the pages with the given IDs. The page for unknown addresses has the ID not-found. */
-export async function pages({ document, data, faces, small, consent, test, wanted }) {
-  const tree = plan(document);
-  if (test) tree.test = test;
+/** Builds the pages of `tree`, which the website service planned. Returns them by their IDs. */
+export async function pages({ tree, data, faces, small, consent }) {
   const files = {};
   const sheets = {};
+  // The website service wrote the cookie banner. Its values belong in the CSS files that are made here.
+  for (const value of tree.values ?? []) own(value);
   let bytes = 0;
-  for (const page of [...tree.pages, tree.missing]) {
+  for (const page of tree.pages) {
     const { id } = page.props.page;
-    if (!wanted.includes(id)) continue;
     const { html, name, css } = await render({ tree, page, data, faces, small, consent });
     files[id] = html;
     sheets[name] = css;
     bytes += Buffer.byteLength(files[id]);
-    if (bytes > 24000000) throw Error('Release exceeds 24 MB.');
+    if (bytes > limit) throw Error('Release exceeds 64 MB.');
   }
   const names = [...needed(Object.values(files).join(''))].sort();
   return { files, sheets, scripts: Object.fromEntries(names.map((n) => [n, Buffer.from(scripts[n]).toString('base64')])) };
@@ -54,7 +53,7 @@ export const engine = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > 16000000) {
+      if (bytes > 32000000) {
         res.writeHead(413);
         return res.end('{}');
       }

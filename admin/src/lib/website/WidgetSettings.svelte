@@ -22,12 +22,14 @@
   let {
     block,
     page,
+    pages = [],
     save,
     media,
     fresh = false
   }: {
     block: Block;
     page: WebPage;
+    pages?: WebPage[];
     save: (b: Block) => void;
     media: (i: number) => void;
     fresh?: boolean;
@@ -410,6 +412,21 @@
     />
   </label>{/if}
 {#if forms.includes(k)}<FormSettings {block} {save} />{/if}
+{#if k === 'Entry list'}
+  {@const content = pages.filter((p) => p.entries)}
+  {#if content.length}<label class="mx-0 my-2 block">
+      Entries of<select class="block w-full min-w-0" value={o.of ?? ''} onchange={(e) => patch({ of: e.currentTarget.value || undefined })}>
+        <option value="">Choose a content page</option>
+        {#each content as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+      </select>
+    </label>
+  {:else}<small class="block leading-[1.4]">Add a content page on the Storyboard first. Then choose it here.</small>{/if}
+  {#if content.some((p) => p.id === o.of && p.entries!.list === page.id)}
+    <small class="block leading-[1.4]">This page lists every entry. Change how many stand on each page under Change setup on the Storyboard.</small>
+  {:else}<label class="mx-0 my-2 block">
+      Entries to show<input class="block w-full" type="number" min="1" max="24" value={o.limit ?? 6} onchange={(e) => patch({ limit: +e.currentTarget.value })} />
+    </label>{/if}
+{/if}
 {#if feeds.includes(k)}
   {#await schema}<small class="block leading-[1.4]">Loading collections…</small>{:then data}
     <label class="mx-0 my-2 block">

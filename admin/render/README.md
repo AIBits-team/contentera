@@ -219,3 +219,16 @@ The **Website engine** card in the Publish tab chooses how a website is built. T
 - The `astro` container has no keys, no volumes and no way to the internet. The delivery service sends it the document and its public content, and gets finished pages back. Set `ASTRO_URL` for the delivery service. The port of the engine is `ENGINE_PORT`, 8084 by default.
 - When the engine is missing or does not answer, publishing stops with the reason and the live website stays.
 - Astro starts islands with short scripts inside the page. The security policy of the local website allows them by digest.
+
+## Content pages
+
+A page with `entries` is one design for every entry of a collection (document version 21, Astro engine only). `src/lib/website/entries.ts` holds the rules, and Studio, the checks and the build share them.
+
+- `entries.mjs` reads the entries as a visitor, 1,000 at a time, so drafts and private entries never reach a website. A collection holds at most 2,000 entries for a website.
+- `expand` turns the design into pages: `/stories/<slug>` for each entry, `/stories`, `/stories/page/2` and so on for the list, and `/stories/<field>/<category>` for the categories. Two pages with one address stop the build with the address.
+- Texts from Writing Studio keep their headings, lists, links and pictures. `richtext.ts` lets only known elements through. Other texts become paragraphs.
+- Pictures inside entries become files at 480 and 1280 pixels, shared by all pages that show them.
+- `/stories/rss.xml` has the 50 newest entries. It needs the web address of the website.
+- Studio previews and test frames read the first 24 entries. The review before publishing builds everything and returns one page per design with the totals.
+- Entry pages do not refresh by themselves. New and changed entries go live with the next publish.
+- 2,000 entries with 2,340 pages took 4 seconds in the build container, with three pictures. Limits: 64 MB of pages, 96 MB of pictures and fonts, 10,000 files for a server of your own.

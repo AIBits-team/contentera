@@ -16,6 +16,7 @@ import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { relationFlow } from './relations.mjs';
 import { websiteFlow } from './website.mjs';
+import { contentPagesFlow } from './content-pages.mjs';
 import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
@@ -598,6 +599,14 @@ await step('Website Studio connects pages, tests navigation and separates saved 
   await portal('User');
   await page.getByRole('link', { name: 'Website Studio' }).click();
   await websiteFlow(page, shot, true);
+});
+
+await step('Website Studio makes a page for every entry of a collection', async () => {
+  await portal('User');
+  await page.getByRole('link', { name: 'Website Studio' }).click();
+  await contentPagesFlow(page, shot);
+  await page.getByRole('link', { name: /Contentera/ }).click();
+  await page.getByRole('group', { name: 'Portal' }).waitFor();
 });
 
 await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
