@@ -26,12 +26,16 @@ export class LocalTarget {
   /** The releases of one website, newest first. The same content always has the same version number. */
   releases(site) {
     const numbers = new Map();
+    let newest = 0;
     return this.history
       .filter((r) => r.site === site)
       .reverse()
       .map((r) => {
-        if (!numbers.has(r.digest)) numbers.set(r.digest, numbers.size + 1);
-        return { ...r, number: numbers.get(r.digest) };
+        // Rows keep their number when older ones are deleted.
+        const number = r.number ?? numbers.get(r.digest) ?? newest + 1;
+        numbers.set(r.digest, number);
+        newest = Math.max(newest, number);
+        return { ...r, number };
       })
       .reverse();
   }
@@ -39,7 +43,8 @@ export class LocalTarget {
     if (!this.history.some((r) => r.id === id && r.site === site)) throw Error('Unknown release');
     await this.activate(await this.read(id), expected, { by });
   }
-  async activate(input, expected, { staged = false, by } = {}) {
+  /** `auto` says what changed when nobody published this version by hand. */
+  async activate(input, expected, { staged = false, by, auto } = {}) {
     if (this.busy || (this.current?.id ?? 'sample') !== expected)
       throw Object.assign(Error('Live release changed. Refresh first.'), { status: 409 });
     this.busy = true;
@@ -51,11 +56,31 @@ export class LocalTarget {
       const verified = await this.read(id);
       if (JSON.stringify(verified) !== JSON.stringify(release)) throw Error('Verification failed');
       const history = [
-        { id, staged, site: release.site, digest: release.digest, at: new Date().toISOString(), by },
+        { id, staged, site: release.site, digest: release.digest, at: new Date().toISOString(), by, auto },
         ...this.history
       ];
       await this.save(history);
       if (!staged) this.current = verified;
+      return id;
+    } finally {
+      this.busy = false;
+    }
+  }
+  /** Deletes old automatic versions, because each one is a whole website. Those in `needed` stay. */
+  async prune(site, needed, keep = 10) {
+    if (this.busy) return;
+    const old = this.history
+      .filter((r) => r.site === site && r.auto)
+      .slice(keep)
+      .filter((r) => !needed.includes(r.id) && r.id !== this.current?.id);
+    if (!old.length) return;
+    this.busy = true;
+    try {
+      const numbers = new Map(this.releases(site).map((r) => [r.id, r.number]));
+      await this.save(
+        this.history.filter((r) => !old.includes(r)).map((r) => (r.site === site ? { ...r, number: numbers.get(r.id) } : r))
+      );
+      for (const { id } of old) await rm(this.dir + '/' + id + '.json', { force: true });
     } finally {
       this.busy = false;
     }

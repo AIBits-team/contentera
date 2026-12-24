@@ -83,7 +83,11 @@ export async function loadEntries(site, get, fail, few = false) {
   }
   const { clashes } = survey(site, stock);
   if (clashes.length && !few)
-    fail(422, clashes.length === 1 ? 'Two pages have the address ' + clashes[0].path + '. Change one of them.' : clashes.length + ' addresses are used twice, such as ' + clashes[0].path + '. Change them first.');
+    fail(
+      422,
+      clashes.length === 1 ? 'Two pages have the address ' + clashes[0].path + '. Change one of them.' : clashes.length + ' addresses are used twice, such as ' + clashes[0].path + '. Change them first.',
+      { clash: { ...clashes[0], more: clashes.length - 1 } }
+    );
   // A sample shows the first of them.
   for (const { entries, fixed } of clashes)
     for (const id of Object.keys(stock)) stock[id] = stock[id].filter((e) => !entries.includes(e) || (!fixed && e === entries[0]));

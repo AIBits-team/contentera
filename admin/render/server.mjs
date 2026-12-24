@@ -9,6 +9,7 @@ import {
   art,
   boxStyles,
   codes,
+  contentPages,
   plan,
   prepare,
   compile,
@@ -32,7 +33,8 @@ import { LocalTarget } from './target.mjs';
 import { boxPolicy, inlineScripts, policyFor } from './policy.mjs';
 import { astroPages } from './astro.mjs';
 import { heaviest, loadEntries } from './entries.mjs';
-import { bundle, Hosting, robots } from './hosting.mjs';
+import { arrived, bundle, Hosting, robots } from './hosting.mjs';
+import { listStamps, readStamps, Updates } from './updates.mjs';
 import { Clouds } from './clouds.mjs';
 import { Servers } from './servers.mjs';
 const small = await readFile(new URL('../build-render/site.js', import.meta.url), 'utf8');
@@ -57,8 +59,6 @@ const cms = process.env.CMS_URL || 'http://contentera:8080';
 const origins = new Set(
   (process.env.STUDIO_ORIGINS || 'http://localhost:8081,http://127.0.0.1:8081').split(',')
 );
-/** The upload finished, whether or not its address answered yet. */
-const arrived = ['Verified', 'HTTPS unverified'];
 function fail(status, message, more) {
   throw Object.assign(Error(message), { status, ...more });
 }
@@ -105,6 +105,9 @@ const sheetOf = (html) => /<link rel="stylesheet" href="\/(site-[a-f0-9]{16}\.cs
  */
 async function build(doc, previewPath, site = '', test, few = previewPath !== undefined) {
   const designs = parseSite(doc).pages;
+  const whole = !few && !test;
+  // Before the lists themselves, so that a change in between is found later.
+  const lists = whole ? await listStamps(doc, get) : null;
   const known = await loadEntries(parseSite(doc), get, fail, few);
   const tree = plan(doc, known.stock);
   const first = Object.fromEntries(
@@ -273,6 +276,13 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     first,
     ...(Object.keys(away).length ? { away } : {}),
     warnings: [...tree.warnings, ...made.warnings],
+    // What this version was made from. Automatic updates compare it with the CMS.
+    ...(whole && {
+      stamps: {
+        pages: Object.fromEntries(Object.entries(known.stock).map(([page, list]) => [page, Object.fromEntries(list.map((e) => [e.id, e.edited]))])),
+        lists
+      }
+    }),
     digest: hash(JSON.stringify([files, extras, ...(tree.reach ? [away] : [])]) + asset)
   };
 }
@@ -315,6 +325,72 @@ hosting.shared = (release, t) =>
   [t.domain, ...(t.aliases ?? []), t.address?.domain].some((d) => signIn.includes(d)) &&
   !!release.document &&
   codes(parseSite(release.document)).length > 0;
+// The version of a website that visitors get in a place, without its files. Reading one takes a while.
+const briefs = new Map();
+async function liveIn(site, place) {
+  let id = target.current?.site === site && target.current.id;
+  if (place !== 'here') {
+    const t = (await hosting.list(site)).find((t) => t.name === place);
+    id = t?.events.find((e) => arrived.includes(e.state))?.release;
+  }
+  if (!id) return null;
+  if (!briefs.has(id)) {
+    const release = target.current?.id === id ? target.current : await target.read(id);
+    if (briefs.size >= 40) briefs.delete(briefs.keys().next().value);
+    briefs.set(id, {
+      id,
+      digest: release.digest,
+      document: release.document,
+      stamps: release.stamps,
+      refreshPaths: release.refreshPaths ?? [],
+      refresh: !!release.refreshPaths?.length,
+      paths: Object.keys(release.files)
+    });
+  }
+  return briefs.get(id);
+}
+export const updates = new Updates(target.dir, {
+  live: liveIn,
+  read: (document) => readStamps(document, get),
+  /** The live design with the entries of now. The draft is never read, so nothing unpublished gets out. */
+  async publish(entry, before, document, news) {
+    const { site, place } = entry;
+    const active = target.current?.id ?? 'sample';
+    const find = async () => (await hosting.list(site)).find((t) => t.name === place);
+    const there = place === 'here' ? null : await find();
+    const { files, extras, assets, away, digest, stamps } = await build(document, undefined, site);
+    if (digest === before.digest) return false;
+    // The place can have been changed, switched off or deleted while the pages were built.
+    const moved = there && (await find())?.events[0]?.id !== there.events[0]?.id;
+    if (moved || !updates.active(entry)) fail(409, 'The settings changed. Try again.');
+    // An upload that failed left its version here.
+    const waiting = there && target.history.find((r) => r.site === site);
+    const id =
+      waiting?.digest === digest
+        ? waiting.id
+        : await target.activate(
+            { site, files, away, extras, assets, asset, runtime, digest, document, stamps, refreshPaths: before.refreshPaths },
+            active,
+            { staged: !!there, auto: news }
+          );
+    if (there)
+      await hosting.deliver(
+        site,
+        await target.read(id),
+        { name: place, revision: there.revision, previous: there.events[0]?.id ?? null },
+        'automatic'
+      );
+    const needed = (await hosting.list(site)).flatMap((t) => [t.events[0]?.release, t.events.find((e) => arrived.includes(e.state))?.release]);
+    await target.prune(site, needed);
+    return true;
+  }
+});
+await updates.init();
+// Asks the CMS twice a minute. Nothing else tells this service about changes, so it needs no key and no message bus.
+setInterval(() => void updates.tick(), 30000).unref();
+/** Websites with content pages follow their entries from the first publish on, except where every update costs money. */
+const follows = (document, provider) =>
+  document && contentPages(parseSite(document)).length ? provider !== 'netlify' : undefined;
 // Only a website with outside code may load it, and only from the services it uses. Custom code can use any address.
 const used = (document) => uses(parseSite(document));
 const ownScripts = (document, files) => (document.engine === 'astro' ? inlineScripts(Object.values(files)) : []);
@@ -594,7 +670,8 @@ async function manage(req) {
             () => ''
           )
         : null,
-      history: releases
+      history: releases,
+      updates: updates.describe(id)
     };
   };
   if (req.url === '/history') return history();
@@ -613,6 +690,7 @@ async function manage(req) {
   }
   if (req.url === '/server-remove') {
     await servers.remove(id, options?.name);
+    await updates.forget(id, options?.name);
     return history();
   }
   if (req.url === '/cloud-accounts') return { accounts: await clouds.accounts(options) };
@@ -635,24 +713,40 @@ async function manage(req) {
   }
   if (req.url === '/cloud-remove') {
     await clouds.remove(id, options?.name);
+    await updates.forget(id, options?.name);
     return history();
   }
   if (req.url === '/site-remove') {
     await hosting.forget(id, options);
+    await updates.forget(id);
     await target.forget(id);
     for (const key of reviews.keys()) if (key.endsWith(':' + id)) reviews.delete(key);
     return {};
+  }
+  if (req.url === '/updates' || req.url === '/update') {
+    const place = options?.place;
+    if (place !== 'here' && !hosting.targets.some((t) => t.site === id && t.name === place))
+      fail(422, 'This place is no longer connected. Refresh the page.');
+    if (req.url === '/updates') await updates.set(id, place, options);
+    const sent = req.url === '/update' && (await updates.update(id, place, options));
+    return { ...(await history()), sent };
   }
   if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');
   if (req.url === '/external' || (req.url === '/export' && release)) {
     if (!target.history.some((r) => r.site === id && r.id === release)) fail(404, 'Unknown release.');
     const saved = await target.read(release);
     if (req.url === '/export') return bundle(saved, options);
+    const mine = () => hosting.targets.find((t) => t.site === id && t.name === options?.name);
+    const last = (await hosting.list(id)).find((t) => t.name === options?.name)?.events[0]?.release;
     await hosting.deliver(id, saved, options, user.id);
+    // Sending an older version is a step back. Sending the same one again is not.
+    if (release === target.history.find((r) => r.site === id).id) await updates.started(id, options.name, follows(saved.document, mine()?.provider));
+    else if (release !== last) await updates.off(id, options.name);
     return history();
   }
   if (req.url === '/rollback') {
     await target.rollback(id, release, active, by);
+    await updates.off(id, 'here');
     return history();
   }
   // The version that is live, without its outside code. Changes in the draft stay there.
@@ -661,12 +755,13 @@ async function manage(req) {
     const { document: before, refreshPaths = [] } = await target.read(release);
     if (!before) fail(409, 'This version is too old to change. Publish without outside code instead.');
     const plain = withoutOutside(parseSite(before));
-    const { files, extras, assets, away, digest } = await build(plain, undefined, id);
+    const { files, extras, assets, away, digest, stamps } = await build(plain, undefined, id);
     await target.activate(
-      { site: id, files, away, extras, assets, asset, runtime, digest, document: plain, refreshPaths },
+      { site: id, files, away, extras, assets, asset, runtime, digest, document: plain, stamps, refreshPaths },
       active,
       { staged: !!options?.staged, by }
     );
+    if (!options?.staged) await updates.started(id, 'here', follows(plain));
     return history();
   }
   const key = user.id + ':' + id;
@@ -704,7 +799,7 @@ async function manage(req) {
     review.result.digest !== digest
   )
     fail(409, 'Review expired or content changed. Review the build again.');
-  const { result: { files, extras, assets, away }, reviewed } = review;
+  const { result: { files, extras, assets, away, stamps }, reviewed } = review;
   // Other people's code goes live only if the administrator was shown exactly this code.
   if (JSON.stringify(signature(parseSite(reviewed))) !== JSON.stringify(options?.outside ?? []))
     fail(409, 'Look at the outside code of this website before you publish it.');
@@ -712,7 +807,7 @@ async function manage(req) {
   const refreshPaths = req.url === '/deploy-live'
     ? plan(reviewed)
         .pages.filter((p) => p.stories || p.bindings.length)
-        // Entries change with the next publish, so that a page and its lists always agree.
+        // Entries change with a new version, so that a page and its lists always agree.
         .filter(({ props: { page } }) => !page.entries && !page.blocks.some((b) => b.kind === 'Entry list'))
         .map((p) => p.props.page.path)
     : [];
@@ -728,11 +823,13 @@ async function manage(req) {
       digest,
       // Kept so the Studio can say what changed since this version.
       document: reviewed,
+      stamps,
       refreshPaths
     },
     active,
     { staged: req.url === '/stage', by }
   );
+  if (req.url !== '/stage') await updates.started(id, 'here', follows(reviewed));
   reviews.delete(key);
   return history();
 }

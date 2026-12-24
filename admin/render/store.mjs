@@ -2,6 +2,26 @@
 import { open, readFile, rename } from 'node:fs/promises';
 import { check, configured } from './hosting.mjs';
 
+/** The content of a JSON file, or nothing when it does not exist yet. */
+export async function stored(path) {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+}
+/** Replaces a file at once, so that a crash leaves the old or the new one. */
+export async function save(path, value) {
+  const file = await open(path + '.next', 'w', 0o600);
+  try {
+    await file.writeFile(JSON.stringify(value));
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  await rename(path + '.next', path);
+}
+
 /** Entries are `{ target, key, ... }`. A target never changes, because its deployment history depends on it. */
 export class Store {
   entries = [];
@@ -12,11 +32,8 @@ export class Store {
     this.file = file;
   }
   async init() {
-    try {
-      this.use(JSON.parse(await readFile(this.file, 'utf8')));
-    } catch (e) {
-      if (e.code !== 'ENOENT') throw e;
-    }
+    const entries = await stored(this.file);
+    if (entries) this.use(entries);
   }
   use(entries) {
     this.targets = configured(entries.map((e) => e.target));
@@ -27,14 +44,7 @@ export class Store {
     const next = this.saving.then(async () => {
       const entries = edit(this.entries);
       configured(entries.map((e) => e.target));
-      const file = await open(this.file + '.next', 'w', 0o600);
-      try {
-        await file.writeFile(JSON.stringify(entries));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(this.file + '.next', this.file);
+      await save(this.file, entries);
       this.use(entries);
     });
     this.saving = next.catch(() => {});

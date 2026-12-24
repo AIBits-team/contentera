@@ -22,7 +22,7 @@ const libraryFont = {
 export async function websiteService(page) {
   const url = /:8083\//;
   const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-  const status = { targets: [], active: '', live: null, other: null, history: [] };
+  const status = { targets: [], active: '', live: null, other: null, history: [], updates: {} };
   let document;
   // The test page is a page of the website service, so this one only reports what the real one would.
   const frames = /:8082\/_test\//;
@@ -55,6 +55,20 @@ export async function websiteService(page) {
       document = { ...status.live.document };
       for (const part of ['connections', 'banner', 'code']) delete document[part];
     }
+    const { options } = action === 'update' || action === 'updates' ? route.request().postDataJSON() : {};
+    if (action === 'updates') status.updates[options.place] = { on: options.on, when: options.when };
+    // The real service does this alone, a while after a change.
+    if (action === 'update') {
+      const auto = [{ name: 'Stories', added: 2, edited: 1, gone: 0 }];
+      const at = new Date().toISOString();
+      const release = { id: 'v' + (status.live.number + 1), number: status.live.number + 1, at, auto };
+      status.history.unshift(release);
+      Object.assign(status.live, release);
+      status.active = release.id;
+      status.updates[options.place] = { on: true, when: 'soon', last: { at, news: auto } };
+      status.asked = options;
+      return route.fulfill({ headers, json: { ...status, sent: true } });
+    }
     if (action.startsWith('deploy') || action === 'quiet') {
       const release = { id: 'one', number: 1, at: new Date().toISOString(), pages: document.pages.length };
       status.live = { ...release, refresh: true, document };
@@ -68,10 +82,11 @@ export async function websiteService(page) {
     const json = action === 'check' ? build : action === 'review' ? { ...build, digest: 'one', active: status.active } : status;
     await route.fulfill({ headers, json });
   });
-  return async () => {
+  const stop = async () => {
     await page.unroute(url);
     await page.unroute(frames);
   };
+  return Object.assign(stop, { status });
 }
 
 /** Deletes a website that is online in three places. One stays online, and one refuses at first. */

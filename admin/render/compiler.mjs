@@ -30,7 +30,7 @@ export { own } from '../src/lib/website/own';
 export const valuesIn = (html) => valuesOf(classesIn(html));
 export { starter, parseSite, upgrade, webfonts, groups, art, codes, outside, signature, uses, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
-export { contentPages, expand, fieldsFor, feedsOf, most, shotsOf, sorting, survey, toEntry } from '../src/lib/website/entries';
+export { baseOf, contentPages, expand, fieldsFor, feedsOf, most, shotsOf, sorting, survey, toEntry } from '../src/lib/website/entries';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
 export { zipSync } from 'fflate';
