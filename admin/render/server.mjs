@@ -25,7 +25,8 @@ import { libraryFont } from './library.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
-import { policyFor } from './policy.mjs';
+import { inlineScripts, policyFor } from './policy.mjs';
+import { astroPages } from './astro.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
 import { Clouds } from './clouds.mjs';
 import { Servers } from './servers.mjs';
@@ -149,11 +150,30 @@ async function build(doc, previewPath, site = '') {
   const files = Object.create(null);
   // The same pages for other servers, where forms need a full address or give way to an email button.
   const away = Object.create(null);
-  let total = 0;
+  const scripts = {};
+  /** The chosen engine turns these pages into HTML, by their path. */
+  const write = async (some, content) => {
+    if (tree.engine !== 'astro' || !some.length)
+      return compile({ ...tree, pages: some }, content, asset, allFaces, smallName, consentName);
+    const made = await astroPages({
+      document: doc,
+      data: content,
+      faces: allFaces,
+      small: smallName,
+      consent: consentName,
+      wanted: some.map((p) => p.props.page.id)
+    });
+    Object.assign(scripts, made.scripts);
+    return Object.fromEntries(some.map(({ props: { page } }) => [page.path, made.files[page.id]]));
+  };
+  const keys = new Map();
   for (const p of tree.pages) {
-    const path = p.props.page.path;
-    const key = keyOf([
+    // Pages with their own scripts are built each time, because the cache holds HTML only.
+    if (previewPath !== undefined || p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind))) continue;
+    if (tree.engine === 'astro' && p.interactive) continue;
+    keys.set(p, keyOf([
       asset,
+      tree.engine,
       smallName,
       tree.connected && [consentName, tree.connected],
       p.asks && site,
@@ -167,27 +187,31 @@ async function build(doc, previewPath, site = '') {
       [...p.media].map((id) => data.images[id]),
       p.stories ? data.stories : null,
       p.bindings.map((b) => data.tables[JSON.stringify(b)])
-    ]);
-    const cached = previewPath === undefined && !p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind));
-    files[path] =
-      (cached && pageCache.get(key)) ||
-      linked(compile({ ...tree, pages: [p] }, data, asset, allFaces, smallName, consentName)[path]);
+    ]));
+  }
+  const known = new Map(tree.pages.map((p) => [p, keys.has(p) && pageCache.get(keys.get(p))]));
+  const made = await write(tree.pages.filter((p) => !known.get(p)), data);
+  let total = 0;
+  for (const p of tree.pages) {
+    const { path } = p.props.page;
+    files[path] = known.get(p) || linked(made[path]);
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
-    if (cached) pageCache.set(key, files[path]);
-    if (p.asks && tree.reach) {
-      const there = { ...data, forms: { site, ...tree.reach } };
-      away[path] = linked(compile({ ...tree, pages: [p] }, there, asset, allFaces, smallName, consentName)[path]);
-    }
+    if (keys.has(p)) pageCache.set(keys.get(p), files[path]);
+  }
+  if (tree.reach) {
+    const asking = tree.pages.filter((p) => p.asks);
+    const there = await write(asking, { ...data, forms: { site, ...tree.reach } });
+    for (const [path, html] of Object.entries(there)) away[path] = linked(html);
   }
   const extras = {};
   if (tree.missing) {
-    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, allFaces, smallName, consentName));
+    const [html] = Object.values(await write([tree.missing], data));
     // A page the owner made at /404 replaces the built-in one.
     Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
   }
   const pages = [...Object.values(files), ...Object.values(extras)];
-  const assets = { ...pick(pages, found), ...(await fontAssets(pages, fontDir, own)) };
+  const assets = { ...pick(pages, found), ...scripts, ...(await fontAssets(pages, fontDir, own)) };
   if (Object.values(assets).reduce((n, s) => n + s.length, 0) > 48000000)
     fail(422, 'Pictures and fonts exceed 36 MB. Use fewer or smaller ones.');
   return {
@@ -234,7 +258,13 @@ const policies = new WeakMap();
 function policyOf(release) {
   if (!release?.document) return policyFor([]);
   if (!policies.has(release))
-    policies.set(release, policyFor(outside(parseSite(release.document)).map((s) => s.id)));
+    policies.set(
+      release,
+      policyFor(
+        outside(parseSite(release.document)).map((s) => s.id),
+        release.document.engine === 'astro' ? inlineScripts(Object.values(release.files)) : []
+      )
+    );
   return policies.get(release);
 }
 // Forms of the versions that visitors see now, here and on the other servers.

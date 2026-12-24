@@ -328,6 +328,7 @@ export function changes(before: Site, after: Site): Change[] {
     !same(before.theme, after.theme) && 'theme',
     !same(before.seo, after.seo) && 'search and sharing',
     !same(before.forms, after.forms) && 'how forms work',
+    before.engine !== after.engine && 'website engine',
     !same(before.visits, after.visits) && 'returning visitors',
     !same(before.connections, after.connections) && 'connections',
     !same(before.banner, after.banner) && 'cookie banner'

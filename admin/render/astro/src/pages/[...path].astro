@@ -1,0 +1,9 @@
+---
+import Island from '../Island.svelte';
+import { pieces } from '../../../compiler.mjs';
+const { tree, page, data, faces, small, consent } = Astro.locals as any;
+const { lang, visits, head, start, content, end, last } = pieces(tree, page, data, faces, small, consent);
+---
+
+<!doctype html>
+<html lang={lang} data-visits={visits ? '' : undefined}><head><Fragment set:html={head} /></head><body><Fragment set:html={start} />{content.map(({ html, widget }: any) => widget ? <Island client:visible {...widget} /> : <Fragment set:html={html} />)}<Fragment set:html={end + last} /></body></html>

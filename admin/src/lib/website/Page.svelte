@@ -36,7 +36,8 @@
     play,
     toolbar,
     append,
-    freeform
+    freeform,
+    island
   }: {
     theme?: Theme;
     page: WebPage;
@@ -65,6 +66,8 @@
     append?: Snippet;
     /** The editor's handles for a freeform row, by the number of its layout row. */
     freeform?: Snippet<[number]>;
+    /** Widgets that run in the browser. The Astro engine puts each of them in place of its marker. */
+    island?: (b: Block) => boolean;
   } = $props();
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
     let data = props;
@@ -625,7 +628,9 @@
           >
             {b.kind} · {i + 1}
           </button>{/if}
-        {#if !legacy.includes(b.kind)}
+        {#if island?.(b)}
+          <contentera-island data-n={i}></contentera-island>
+        {:else if !legacy.includes(b.kind)}
           <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} />
           {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
         {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}

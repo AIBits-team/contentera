@@ -13,7 +13,7 @@ import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
 import classes from '../src/lib/styles/website.css?inline';
-export { starter, parseSite, upgrade, webfonts, art, outside, signature, withoutOutside };
+export { starter, parseSite, upgrade, webfonts, groups, art, outside, signature, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
@@ -43,6 +43,10 @@ const registry = new Map(
     ])
   )
 );
+/** Carousels of the new design need only the small site script. */
+const slides = (block, theme) => block.kind === 'Carousel' && modern(theme);
+/** Widgets that need Svelte in the browser. */
+const runs = (block, theme) => !!registry.get(block.kind)?.interactive && !slides(block, theme);
 /** A page for addresses that do not exist, with the website's own navigation and theme. */
 function missing({ pages, theme }) {
   const [home] = pages;
@@ -100,12 +104,11 @@ export function plan(input) {
       if (forms.includes(block.kind)) block.nodeId ??= page.id + '-' + i;
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
       const o = block.settings ?? {};
-      const slides = block.kind === 'Carousel' && modern(site.theme);
-      interactive ||= spec.interactive && !slides;
+      interactive ||= runs(block, site.theme);
       light ||=
         [block.motions, block.show, o.slides, o.marquee, o.zoom].some(Boolean) ||
         spec.light ||
-        slides ||
+        slides(block, site.theme) ||
         (block.kind === 'Video' && !!o.autoplay);
       stories ||= block.kind === 'Articles';
       for (const id of [block.image, ...(block.settings?.entries ?? []).map((e) => e.image)])
@@ -129,6 +132,7 @@ export function plan(input) {
     if (image) shared.set(props.page.id, image);
   }
   return {
+    engine: site.engine,
     pages,
     paths,
     seo: site.seo ?? {},
@@ -249,71 +253,87 @@ function timed(body, script) {
       return needed ? tag + script : tag;
     });
 }
-export function compile(tree, data, runtime, faces = {}, small = 'site.js', consent = 'consent.js') {
+/** Everything around the content of one page. Both engines write the same page from it. */
+function parts(tree, { props, light }, data, faces, small, consent, island) {
   const { paths, connected } = tree;
   const services = Object.keys(connected?.services ?? {}).length;
   const [banner, again] = connected?.banner ?? ['', ''];
+  const { head, body: markup } = render(Page, { props: { ...props, href: (id) => paths[id], island } });
+  const script = '<script src="/' + small + '"></script>';
+  const body = light ? timed(markup, script) : markup;
+  // The redesigned page marks its own header, main and footer areas.
+  const tag = modern(props.theme) ? 'div' : 'main';
+  return {
+    lang: tree.seo.lang ?? 'en',
+    visits: tree.visits,
+    head:
+      '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      about(tree, props, data) +
+      // Google looks for this on the home page only.
+      (props.page.path === '/' ? meta('google-site-verification', connected?.search, 'name') : '') +
+      (services
+        ? '<script defer src="/' +
+          consent +
+          '" data-services="' +
+          escape(JSON.stringify(connected.services)) +
+          '"></script>'
+        : '') +
+      '<style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
+      (modern(props.theme)
+        ? 'html{background:' +
+          props.theme.paper +
+          ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
+        : '') +
+      (props.page.blocks.some((b) => b.motions) ? 'html[data-starting] [data-enter]{opacity:0}' : '') +
+      typefaces(props, faces) +
+      sheet +
+      '</style>' +
+      head,
+    start: banner + '<' + tag + ' id="site">',
+    body,
+    end: '</' + tag + '>' + again,
+    // One copy is enough when a banner already loads it.
+    last: light && body === markup ? script : ''
+  };
+}
+/** The pictures and collection items that widgets need in the browser. */
+function snapshot({ media, stories, bindings }, data) {
+  return {
+    images: Object.fromEntries([...media].map((id) => [id, data.images[id]])),
+    tables: Object.fromEntries(
+      bindings.map((b) => {
+        const k = JSON.stringify(b);
+        return [k, data.tables[k]];
+      })
+    ),
+    stories: stories ? data.stories : [],
+    ...(data.forms ? { forms: data.forms, lang: data.lang } : {})
+  };
+}
+const limit = 24000000;
+export function compile(tree, data, runtime, faces = {}, small = 'site.js', consent = 'consent.js') {
+  const { paths } = tree;
   const files = Object.create(null);
   let bytes = 0;
   useSnapshot(data);
   try {
-    for (const { props, interactive, light, media, stories, bindings } of tree.pages) {
-      const { head, body: markup } = render(Page, { props: { ...props, href: (id) => paths[id] } });
-      const script = '<script src="/' + small + '"></script>';
-      const body = light ? timed(markup, script) : markup;
+    for (const page of tree.pages) {
+      const { props, interactive } = page;
+      const p = parts(tree, page, data, faces, small, consent);
       const state = interactive
-        ? JSON.stringify({
-            props,
-            paths,
-            data: {
-              images: Object.fromEntries([...media].map((id) => [id, data.images[id]])),
-              tables: Object.fromEntries(
-                bindings.map((b) => {
-                  const k = JSON.stringify(b);
-                  return [k, data.tables[k]];
-                })
-              ),
-              stories: stories ? data.stories : [],
-              ...(data.forms ? { forms: data.forms, lang: data.lang } : {})
-            }
-          }).replaceAll('<', '\\u003c')
+        ? JSON.stringify({ props, paths, data: snapshot(page, data) }).replaceAll('<', '\\u003c')
         : '';
       const html =
         '<!doctype html><html lang="' +
-        (tree.seo.lang ?? 'en') +
+        p.lang +
         '"' +
-        (tree.visits ? ' data-visits' : '') +
-        '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-        about(tree, props, data) +
-        // Google looks for this on the home page only.
-        (props.page.path === '/' ? meta('google-site-verification', connected?.search, 'name') : '') +
-        (services
-          ? '<script defer src="/' +
-            consent +
-            '" data-services="' +
-            escape(JSON.stringify(connected.services)) +
-            '"></script>'
-          : '') +
-        '<style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
-        (modern(props.theme)
-          ? 'html{background:' +
-            props.theme.paper +
-            ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
-          : '') +
-        (props.page.blocks.some((b) => b.motions)
-          ? 'html[data-starting] [data-enter]{opacity:0}'
-          : '') +
-        typefaces(props, faces) +
-        sheet +
-        '</style>' +
-        head +
+        (p.visits ? ' data-visits' : '') +
+        '><head>' +
+        p.head +
         '</head><body>' +
-        banner +
-        // The redesigned page marks its own header, main and footer areas.
-        (modern(props.theme)
-          ? '<div id="site">' + body + '</div>'
-          : '<main id="site">' + body + '</main>') +
-        again +
+        p.start +
+        p.body +
+        p.end +
         (interactive
           ? '<script type="application/json" id="contentera-data">' +
             state +
@@ -321,15 +341,34 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js', cons
             runtime +
             '"></script>'
           : '') +
-        // One copy is enough when a banner already loads it.
-        (light && body === markup ? script : '') +
+        p.last +
         '</body></html>';
       bytes += Buffer.byteLength(html);
-      if (bytes > 24000000) throw Error('Release exceeds 24 MB.');
+      if (bytes > limit) throw Error('Release exceeds 24 MB.');
       files[props.page.path] = html;
     }
     return files;
   } finally {
     useSnapshot(null);
   }
+}
+/**
+ * One page for the Astro engine: finished HTML with the widgets that run in the browser between its pieces.
+ * The snapshot stays set, because Astro renders those widgets after this returns.
+ */
+export function pieces(tree, page, data, faces, small, consent) {
+  useSnapshot(data);
+  const { blocks } = page.props.page;
+  const { theme } = page.props;
+  const { body, ...around } = parts(tree, page, data, faces, small, consent, (b) => runs(b, theme));
+  const content = body
+    .split(/<contentera-island data-n="(\d+)"><\/contentera-island>/)
+    .map((piece, i) => {
+      if (i % 2 === 0) return { html: piece };
+      const block = blocks[Number(piece)];
+      const media = (block.settings?.entries ?? []).map((e) => e.image).filter(Boolean);
+      const bindings = feeds.includes(block.kind) ? [binding(block.settings)] : [];
+      return { widget: { block, fresh: modern(theme), data: snapshot({ media, bindings }, data) } };
+    });
+  return { ...around, content };
 }
