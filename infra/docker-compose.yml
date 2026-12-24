@@ -120,6 +120,8 @@ services:
       STUDIO_ORIGINS: http://localhost:${CONTENTERA_ADMIN_PORT:-8081},http://127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}
       # Behind a proxy: the header that carries the visitor's address, for the form limits.
       FORMS_ADDRESS_HEADER: ${CONTENTERA_FORMS_ADDRESS_HEADER:-}
+      ASTRO_URL: http://astro:8084
+    networks: [default, engine]
     ports:
       - "127.0.0.1:8082:8082"
       - "127.0.0.1:8083:8083"
@@ -127,6 +129,26 @@ services:
       - contentera-sites:/releases
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  # Builds the pages of websites that use the Astro engine. It has no keys, no volume and no way out: only
+  # delivery reaches it. Delivery starts without it, and websites on the Svelte engine do not need it.
+  astro:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: astro
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    networks: [engine]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8084/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s
       timeout: 4s
       retries: 10
@@ -175,6 +197,11 @@ services:
     ports:
       - "127.0.0.1:${CONTENTERA_HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}:8081"
+
+networks:
+  # No route to the internet or to the other services.
+  engine:
+    internal: true
 
 volumes:
   contentera-sites:

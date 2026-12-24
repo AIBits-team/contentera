@@ -197,3 +197,14 @@ Local delivery widens its Content Security Policy only for a release with outsid
 - `render/test.mjs` runs first on the test page and tells Studio about errors, with the piece and its line.
 
 `pnpm test:screens` runs the banner, custom code and the test page in Chrome with stand-ins for the services.
+
+## Two engines
+
+The **Website engine** card in the Publish tab chooses how a website is built. The choice is saved in the website document (`engine: 'astro'`, version 20). Without it the Svelte engine builds the website, as before.
+
+- Both engines render the same `Page.svelte` and the same head, styles, banner and custom code (`parts` in `compiler.mjs`), so pages look the same.
+- With Svelte, a page with a widget that runs in the browser loads the runtime for the whole page. With Astro, each such widget (tabs, modal, countdown, collection lists) is an island that loads its code when it comes into view. Other pages have no engine scripts.
+- `astro/build.mjs` builds the Astro app once, with everything it needs in one folder. Publishing only runs it, so no package is installed and no code of a website is compiled.
+- The `astro` container has no keys, no volumes and no way to the internet. The delivery service sends it the document and its public content, and gets finished pages back. Set `ASTRO_URL` for the delivery service. The port of the engine is `ENGINE_PORT`, 8084 by default.
+- When the engine is missing or does not answer, publishing stops with the reason and the live website stays.
+- Astro starts islands with short scripts inside the page. The security policy of the local website allows them by digest.

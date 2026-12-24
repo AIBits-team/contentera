@@ -402,7 +402,17 @@ jobs:
           tags: contentera-delivery:latest
           cache-from: type=gha
 
-      - name: Boot packaged admin, API, delivery and PostgreSQL
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          target: astro
+          push: false
+          load: true
+          tags: contentera-astro:latest
+          cache-from: type=gha
+
+      - name: Boot packaged admin, API, delivery, Astro engine and PostgreSQL
         run: docker compose -f infra/docker-compose.yml --profile app up -d --no-build --wait
       - uses: pnpm/action-setup@v4
         with:

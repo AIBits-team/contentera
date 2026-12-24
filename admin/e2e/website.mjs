@@ -326,6 +326,23 @@ async function freeformFlow(page, shot) {
   await click('Widgets');
 }
 
+/** The engine is chosen on the Publish view, and the draft keeps the choice. */
+async function engineFlow(page, shot) {
+  const card = page.getByRole('region', { name: 'Website engine' });
+  const dialog = page.getByRole('dialog', { name: 'Choose the website engine' });
+  for (const [name, other] of [['Astro', 'Svelte'], ['Svelte', 'Astro']]) {
+    await card.getByText(other, { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Change engine' }).click();
+    await dialog.getByRole('radio', { name: other }).and(page.locator(':checked')).waitFor();
+    await dialog.getByRole('radio', { name }).check();
+    if (name === 'Astro') {
+      await checkAccessibility(page);
+      await shot('website-engine');
+    }
+    await dialog.getByRole('button', { name: 'Use ' + name }).click();
+    await card.getByText(name, { exact: true }).waitFor();
+  }
+}
 /** `live`: the build can reach the website service. Elsewhere the Publish view only approves changes. */
 export async function websiteFlow(page, shot, live = false) {
   const btn = (name) => page.getByRole('button', { name, exact: true });
@@ -758,6 +775,7 @@ export async function websiteFlow(page, shot, live = false) {
   await page.getByText('Checking as a visitor…').waitFor({ state: 'detached' });
   await checkAccessibility(page);
   await shot('pbPublish');
+  await engineFlow(page, shot);
   if (live) await serverFlow(page, shot);
   if (live) await cloudFlow(page, shot);
   // Lists that visitors cannot read stop publishing until they are allowed or removed.

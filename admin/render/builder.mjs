@@ -38,5 +38,6 @@ for (const name of ['site', 'consent', 'test'])
       minify: true
     }
   });
+await import('./astro/build.mjs');
 const { webfonts } = await import(resolve('build-render/compiler.js'));
 await collectFonts(Object.keys(webfonts), resolve('node_modules'), resolve('build-render/fonts'));

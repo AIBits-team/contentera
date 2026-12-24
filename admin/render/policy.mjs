@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 /** What pages of the local live website may load. Other hosts send no such rules. */
 const base = {
   'default-src': ["'none'"],
@@ -48,6 +49,14 @@ const more = {
     'form-action': ['https:']
   }
 };
+/** Astro starts its widgets with short scripts inside the page. Each is allowed by its own digest. */
+export function inlineScripts(pages) {
+  const found = new Set();
+  for (const html of pages)
+    // Words that people typed stand in the attribute, so they are left out.
+    for (const [, code] of html.replace(/ props="[^"]*"/g, '').matchAll(/<script>(.*?)<\/script>/gs)) found.add(code);
+  return [...found].map((code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'").sort();
+}
 // Custom code can come from anywhere too, and chat tools keep a connection open.
 more.code = {
   ...more.gtm,
@@ -55,12 +64,14 @@ more.code = {
   'img-src': ['https:', 'blob:'],
   'media-src': ['blob:']
 };
-/** `frames` are the addresses that may show the page inside their own. */
-export function policyFor(services, frames = []) {
+/** `frames` are the addresses that may show the page inside their own. `scripts` come from `inlineScripts`. */
+export function policyFor(services, frames = [], scripts = []) {
   const own = { ...base, ...(frames.length && { 'frame-ancestors': frames }) };
   return Object.entries(own)
     .map(([name, always]) => {
       const added = [...new Set(services.flatMap((id) => more[id]?.[name] ?? []))];
+      // A digest would switch 'unsafe-inline' off, which Tag Manager needs.
+      if (name === 'script-src' && !added.includes("'unsafe-inline'")) added.push(...scripts);
       return name + ' ' + [...always.filter((v) => !added.length || v !== "'none'"), ...added].join(' ');
     })
     .join('; ');

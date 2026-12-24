@@ -55,7 +55,9 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+  /** Astro builds the published pages. Without it, the Svelte engine does. */
+  engine?: 'astro';
   seo?: SiteSeo;
   /** The owner allows a marker in the browser that tells first and returning visitors apart. */
   visits?: true;
@@ -196,7 +198,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 16 ||
       site.version === 17 ||
       site.version === 18 ||
-      site.version === 19,
+      site.version === 19 ||
+      site.version === 20,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -275,6 +278,10 @@ export function parseSite(raw: unknown): Site {
       Object.values(b.typography ?? {}).map((f) => f.font)
     )
   );
+  if (site.engine !== undefined) {
+    check(site.engine === 'astro', 'Choose an available website engine.');
+    result.engine = 'astro';
+  }
   const seo = parseSiteSeo(site.seo);
   if (seo) result.seo = seo;
   if (site.visits === true) result.visits = true;
@@ -343,6 +350,7 @@ export function parseSite(raw: unknown): Site {
   )
     result.version = 18;
   if (code) result.version = 19;
+  if (result.engine) result.version = 20;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -378,6 +386,7 @@ export function summary(a: Site, b: Site) {
   const changes: string[] = [];
   if (JSON.stringify(a.theme) !== JSON.stringify(b.theme)) changes.push('Update site theme');
   if (JSON.stringify(a.seo) !== JSON.stringify(b.seo)) changes.push('Update site search and sharing');
+  if (a.engine !== b.engine) changes.push('Build the website with ' + (b.engine ? 'Astro' : 'Svelte'));
   if (a.visits !== b.visits)
     changes.push(b.visits ? 'Remember returning visitors' : 'Stop remembering returning visitors');
   if (JSON.stringify(a.connections) !== JSON.stringify(b.connections)) changes.push('Update connections');

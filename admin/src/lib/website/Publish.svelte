@@ -11,6 +11,7 @@
   import Page from './Page.svelte';
   import Places, { type Choice } from './Places.svelte';
   import AnswerStore from './AnswerStore.svelte';
+  import Engine from './Engine.svelte';
   import FormReach from './FormReach.svelte';
   import { completeStore, letVisitorsSend } from './answers';
   import { feeds, forms } from './catalog';
@@ -1092,6 +1093,11 @@
             {@render versionList()}
           {/if}
         {/if}
+        {#if mode !== 'publishing'}<Engine
+            engine={site.engine}
+            disabled={busy}
+            save={(engine) => change((s) => (s.engine = engine))}
+          />{/if}
       </div>
     </div>
   </div>
