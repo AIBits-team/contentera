@@ -17,6 +17,8 @@ const base = {
     'https://player.vimeo.com',
     'https://www.openstreetmap.org'
   ],
+  'manifest-src': ["'self'"],
+  'worker-src': ["'self'"],
   'base-uri': ["'none'"],
   'form-action': ["'none'"],
   'frame-ancestors': ["'none'"]

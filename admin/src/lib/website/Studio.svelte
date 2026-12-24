@@ -375,7 +375,7 @@
     );
   }
   // Others are entries of the selected widget.
-  const targets = { cover: -1, section: -2, pageShare: -3, siteShare: -4, icon: -5 };
+  const targets = { cover: -1, section: -2, pageShare: -3, siteShare: -4, icon: -5, appIcon: -6 };
   let mediaEntry = targets.cover;
   function starter(types: Kind[]) {
     let first = 0;
@@ -983,6 +983,11 @@
       describe((s) => (s.pages[index].seo = { ...s.pages[index].seo, image }));
     else if (mediaEntry === targets.siteShare) describe((s) => (s.seo = { ...s.seo, image }));
     else if (mediaEntry === targets.icon) describe((s) => (s.seo = { ...s.seo, icon: image }));
+    else if (mediaEntry === targets.appIcon)
+      change((s) => {
+        s.seo = { ...s.seo, icon: image };
+        if (s.app) delete s.app.letter;
+      });
     else if (mediaEntry === targets.cover) update(part, { ...current, image });
     else
       update(part, {
@@ -1514,6 +1519,7 @@
           notice = '';
         }}
         openSearch={() => (dialog = 'seo')}
+        chooseIcon={() => media(targets.appIcon)}
         openChecks={() => (dialog = 'checks')}
         bind:working={publishing}
         bind:badge

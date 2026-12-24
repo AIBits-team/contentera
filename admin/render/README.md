@@ -260,3 +260,17 @@ A page with `entries` is one design for every entry of a collection (document ve
 - The 10 newest automatic versions of a website are kept, and every version that is online somewhere. Versions keep their number.
 - Lists of articles or collections count too, where nothing else refreshes them. A picture that changes in the media library without a change of its entry is not noticed.
 - Versions from before this feature have no list of entries. The first update after turning it on builds them once.
+
+## App and offline
+
+A website document with `app` (version 23) becomes a website that visitors can install and that works without a connection. Both engines use the same parts.
+
+- `installable.mjs` makes the icons (192, 512, a maskable one and one for Apple), `/manifest.webmanifest` and `/sw.js`. Without a picture the icon is the first letter of the name, from the outlines in `letters.json` (Inter SemiBold, SIL Open Font License), because the server has no fonts.
+- Pages come from the network first, so a new version replaces the old one at the next visit. Without a connection the saved page is shown, or an offline page that lists what is saved. Files with a digest in their name never change, so the saved one is used.
+- The chosen pages are saved on the first visit, with their styles, scripts and pictures. Beyond those, a browser keeps the 60 pages it opened last and 400 files.
+- Only `GET` requests of the website itself are saved. Form answers go straight to the network. Without a connection the form says so and keeps the text in its fields.
+- When a website is not an app, `/sw.js` deletes the saved pages and removes itself. Every version has one, so going back to an older version or turning the app off also cleans the browsers of visitors.
+- Closed Code boxes, outside code and videos need a connection. A font is saved when a page uses it.
+- Studio previews and test pages leave the app out, so nothing is saved while somebody edits.
+- Phones install a website only over HTTPS. A server of your own needs a package that accepts the manifest. For an older one, publishing stops with a message.
+- `app.test.mjs` publishes with both engines and checks this in Chrome, with the server stopped.

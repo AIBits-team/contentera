@@ -1,4 +1,5 @@
 import { assetName } from './images.mjs';
+import { farewell } from './installable.mjs';
 import { boxPolicy } from './policy.mjs';
 import { publish as sendNetlify } from './netlify.mjs';
 import { zipSync } from '../build-render/compiler.js';
@@ -26,7 +27,7 @@ export function validateDomain(domain) {
 export const robots = 'User-agent: *\nAllow: /\n';
 // Names contain a digest of the content, so browsers can keep these files.
 const forever = 'public, max-age=31536000, immutable';
-const listed = ['robots.txt', 'sitemap.xml', '404.html'];
+const listed = ['robots.txt', 'sitemap.xml', '404.html', 'manifest.webmanifest', 'sw.js'];
 /** `flat` names pages the way Cloudflare Pages and Netlify serve without a redirect: about.html answers /about. */
 export function publicFiles(release, flat = false) {
   const out = new Map();
@@ -48,6 +49,7 @@ export function publicFiles(release, flat = false) {
     out.set(name, Buffer.from(data, 'base64'));
   }
   out.set('robots.txt', robots);
+  out.set('sw.js', farewell);
   out.set('contentera-release.txt', release.digest);
   out.set(
     '404.html',
