@@ -153,6 +153,32 @@ services:
       timeout: 4s
       retries: 10
 
+  # The closed builder for website themes, which run code of other people. It has no network at all. Services
+  # that need it will mount the volume with its socket file. Nothing in Studio uses it yet.
+  themes:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: themes
+    restart: unless-stopped
+    # Ends the processes that a stopped theme leaves behind.
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 128
+    network_mode: none
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - contentera-themes:/themes
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/themes/builder.sock',path:'/health'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
   # --- profile: app ---------------------------------------------------------
   contentera:
     profiles: ["app"]
@@ -208,6 +234,7 @@ networks:
 
 volumes:
   contentera-sites:
+  contentera-themes:
   contentera-backups:
   contentera-pgdata:
     name: ${CONTENTERA_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-pgdata}

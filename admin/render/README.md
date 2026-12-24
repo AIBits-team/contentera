@@ -234,6 +234,21 @@ The **Website engine** card in the Publish tab chooses how a website is built. T
 - When the engine is missing or does not answer, publishing stops with the reason and the live website stays.
 - Astro starts islands with short scripts inside the page. The security policy of the local website allows them by digest.
 
+## Closed builder for themes
+
+A theme is a package of Astro components, so it is code of other people. `themes/` compiles it and writes pages with it in a container of its own, `themes`. This is the first step of website themes: nothing in Studio or delivery uses it yet.
+
+- **Compile, once per install** (`compile.mjs`). It reads the theme's code but does not run it. A theme has sections such as `sections/Header.astro`, and may have parts, Svelte components, CSS, TypeScript and JSON. It imports only its own files and Svelte. Packages, settings files, `import.meta`, source maps, and styles that read other files are refused. Pictures and fonts come with the package format, in the next step.
+- **Pages** (`closed.mjs`). For each request, up to 100 pages, the theme gets a new JavaScript engine (QuickJS) inside WebAssembly. That engine has no files, network, settings or modules besides the theme itself. It stops after 20 seconds or at 128 MB.
+- **Check** (`check.mjs`). The finished HTML may not hold inline styles, forms, frames, event attributes, files from other addresses, or scripts that are not in the package. Every script is left out unless the request says that a person allowed them.
+- **Container.** No network at all, a read-only disk and no keys. It is reached through a socket file, `/themes/builder.sock` (`THEMES_SOCKET`). `POST /compile` takes `{ files }`, and `POST /pages` takes `{ server, scripts, pages, allow }`. An error with status 422 is for the author of the theme.
+
+The limit for memory is the size of the WebAssembly memory. QuickJS has a limit of its own, which does not hold. Node's `--permission` is on as well, but its documentation says that it does not stop harmful code.
+
+`world.js` stands in for the few things that Astro expects from a server, such as `URL` and `Response`. `Intl` and the internet are missing on purpose, with an error that says so. After an update of Astro, change the version in `themes/package.json` and `package.json`, update both lock files and run the tests. They compare the closed engine with Astro itself.
+
+`themes.test.mjs` holds every way out that we know. Add a test there for each new idea.
+
 ## Content pages
 
 A page with `entries` is one design for every entry of a collection (document version 21, Astro engine only). `src/lib/website/entries.ts` holds the rules, and Studio, the checks and the build share them.
