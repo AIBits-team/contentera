@@ -1,7 +1,7 @@
 import { render } from 'svelte/server';
 import Page from '../src/lib/website/Page.svelte';
 import { parseSite, section, starter, unreachable } from '../src/lib/website/site';
-import { contrast, feeds, forms, groups, webfonts } from '../src/lib/website/catalog';
+import { contrast, feeds, forms, groups, staticDocument, webfonts } from '../src/lib/website/catalog';
 import { usedFonts } from '../src/lib/website/fontset';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
@@ -14,13 +14,17 @@ import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
 import classes from '../src/lib/styles/website.css?inline';
+import widget from '../src/lib/website/Widget.svelte?raw';
+import list from '../src/lib/website/DataWidget.svelte?raw';
+import picture from '../src/lib/website/Art.svelte?raw';
+import { link, stylist } from './sheet.mjs';
 export { starter, parseSite, upgrade, webfonts, groups, art, codes, outside, signature, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
 export { zipSync } from 'fflate';
-// Without a class in use the sheet is only a list of layers.
-const sheet = classes.includes('{') ? classes.trim() : '';
+/** Gives a finished page its CSS file. */
+export const dress = stylist(classes, widget + list + picture);
 const registry = new Map(
   Object.entries(groups).flatMap(([group, kinds]) =>
     kinds.map((kind) => [
@@ -169,6 +173,26 @@ const typefaces = (props, faces) =>
   fontsOf(props)
     .map((name) => faces[name] ?? '')
     .join('');
+/** What the CSS file of a page starts with, before the classes. */
+export function foundation(props, faces) {
+  return (
+    'body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
+    (modern(props.theme)
+      ? 'html{background:' +
+        props.theme.paper +
+        ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
+      : '') +
+    (props.page.blocks.some((b) => b.motions) ? 'html[data-starting] [data-enter]{opacity:0}' : '') +
+    typefaces(props, faces)
+  );
+}
+/** Style elements in the closed boxes of a website. A box follows the rules of the page around it. */
+export function boxStyles(site) {
+  return site.pages
+    .flatMap((p) => p.blocks)
+    .filter((b) => b.kind === 'HTML and CSS')
+    .flatMap((b) => [...staticDocument(b.text).matchAll(/<style>([^]*?)<\/style>/gi)].map((m) => m[1].replace(/\r\n?/g, '\n')));
+}
 const escape = (s) =>
   String(s)
     .replaceAll('&', '&amp;')
@@ -305,16 +329,7 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
           escape(JSON.stringify(connected.services)) +
           '"></script>'
         : '') +
-      '<style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
-      (modern(props.theme)
-        ? 'html{background:' +
-          props.theme.paper +
-          ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
-        : '') +
-      (props.page.blocks.some((b) => b.motions) ? 'html[data-starting] [data-enter]{opacity:0}' : '') +
-      typefaces(props, faces) +
-      sheet +
-      '</style>' +
+      link +
       head +
       code.head,
     start: banner + code.start + '<' + tag + ' id="site">',
@@ -339,9 +354,11 @@ function snapshot({ media, stories, bindings }, data) {
   };
 }
 const limit = 24000000;
+/** The pages by path, and the CSS files that they use by name. */
 export function compile(tree, data, runtime, faces = {}, small = 'site.js', consent = 'consent.js') {
   const { paths } = tree;
   const files = Object.create(null);
+  const sheets = {};
   let bytes = 0;
   useSnapshot(data);
   try {
@@ -372,12 +389,14 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js', cons
           : '') +
         p.last +
         '</body></html>';
-      if (tree.test) html = numbered(html);
+      const dressed = dress(html, foundation(props, faces), interactive);
+      html = tree.test ? numbered(dressed.html) : dressed.html;
+      sheets[dressed.name] = dressed.css;
       bytes += Buffer.byteLength(html);
       if (bytes > limit) throw Error('Release exceeds 24 MB.');
       files[props.page.path] = html;
     }
-    return files;
+    return { files, sheets };
   } finally {
     useSnapshot(null);
   }

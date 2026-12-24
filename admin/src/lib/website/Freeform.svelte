@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { leftward, shape, styles, type Free } from './free';
+  import { own } from './own';
   import type { Block } from './site';
   let {
     free,
@@ -102,15 +103,14 @@
 
 {#snippet element(i: number)}
   <div
-    class={elementClass(i)}
+    class={[elementClass(i), own(look.parts[i])]}
     data-el={i}
-    style={look.parts[i]}
   >
     {@render part(i)}
     {#each look.on as host, k (k)}{#if host === i}{@render element(k)}{/if}{/each}
   </div>
 {/snippet}
-<div class={rowClass} style={look.row} style:--between={gap + 4 + 'px'}>
+<div class={[rowClass, own(look.row, { '--between': gap + 4 + 'px' })]}>
   {#each look.on as host, i (i)}{#if host === undefined}{@render element(i)}{/if}{/each}
   {@render tools?.()}
 </div>

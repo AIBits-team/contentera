@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
+/** Browsers and proxies refuse very long headers. */
+const most = 60;
+const digest = (text) => "'sha256-" + createHash('sha256').update(text).digest('base64') + "'";
 /** What pages of the local live website may load. Other hosts send no such rules. */
 const base = {
   'default-src': ["'none'"],
   'connect-src': ["'self'"],
   'img-src': ["'self'", 'data:'],
   'media-src': ['https:'],
-  'style-src': ["'unsafe-inline'"],
+  'style-src': ["'self'"],
   'font-src': ["'self'"],
   'script-src': ["'self'"],
   'frame-src': [
@@ -43,7 +46,7 @@ const more = {
     'script-src': ["'unsafe-inline'", "'unsafe-eval'", 'https:'],
     'connect-src': ['https:'],
     'img-src': ['https:'],
-    'style-src': ['https:'],
+    'style-src': ["'unsafe-inline'", 'https:'],
     'font-src': ['https:', 'data:'],
     'frame-src': ['https:'],
     'form-action': ['https:']
@@ -55,7 +58,7 @@ export function inlineScripts(pages) {
   for (const html of pages)
     // Words that people typed stand in the attribute, so they are left out.
     for (const [, code] of html.replace(/ props="[^"]*"/g, '').matchAll(/<script>(.*?)<\/script>/gs)) found.add(code);
-  return [...found].map((code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'").sort();
+  return [...found].map(digest).sort();
 }
 // Custom code can come from anywhere too, and chat tools keep a connection open.
 more.code = {
@@ -64,9 +67,17 @@ more.code = {
   'img-src': ['https:', 'blob:'],
   'media-src': ['blob:']
 };
-/** `frames` are the addresses that may show the page inside their own. `scripts` come from `inlineScripts`. */
-export function policyFor(services, frames = [], scripts = []) {
+/**
+ * `frames` are the addresses that may show the page inside their own. `scripts` come from `inlineScripts`.
+ * `boxes` are the styles inside closed boxes, the only ones that are not in a file. Without a list every
+ * style is allowed.
+ */
+export function policyFor(services, frames = [], scripts = [], boxes = []) {
   const own = { ...base, ...(frames.length && { 'frame-ancestors': frames }) };
+  const digests = [...new Set((boxes ?? []).map(digest))];
+  // A browser ignores the exception for all styles as soon as there is one digest.
+  if (!services.some((id) => more[id]?.['style-src']))
+    own['style-src'] = ["'self'", ...(!boxes || digests.length > most ? ["'unsafe-inline'"] : digests)];
   return Object.entries(own)
     .map(([name, always]) => {
       const added = [...new Set(services.flatMap((id) => more[id]?.[name] ?? []))];

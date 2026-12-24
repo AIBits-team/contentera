@@ -16,11 +16,12 @@ export const types = {
   ttf: 'font/ttf',
   otf: 'font/otf',
   js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
   txt: 'text/plain; charset=utf-8'
 };
 /** File names for release assets. The digest changes with the content, so browsers can keep a file forever. */
-export const assetName = /^(?:(?:font|img|icon|site)-[a-f0-9]{16}\.(?:woff2?|ttf|otf|webp|png|jpg|svg|js)|font-licenses\.txt)$/;
-const used = /\/((?:img|icon|site)-[a-f0-9]{16}\.(?:webp|png|jpg|svg|js))/g;
+export const assetName = /^(?:(?:font|img|icon|site)-[a-f0-9]{16}\.(?:woff2?|ttf|otf|webp|png|jpg|svg|js|css)|font-licenses\.txt)$/;
+const used = /\/((?:img|icon|site)-[a-f0-9]{16}\.(?:webp|png|jpg|svg|js|css))/g;
 export function named(prefix, bytes, ext) {
   return prefix + '-' + createHash('sha256').update(bytes).digest('hex').slice(0, 16) + '.' + ext;
 }
@@ -95,12 +96,14 @@ export function pick(pages, files) {
   const names = new Set(pages.flatMap((html) => [...html.matchAll(used)].map((m) => m[1])));
   return Object.fromEntries([...names].sort().flatMap((n) => (files[n] ? [[n, files[n]]] : [])));
 }
-/** Files that Studio needs to show a page in its sandboxed preview: one size of each picture, and the fonts. */
+/** Files that Studio needs to show a page in its sandboxed preview: one size of each picture, the fonts and the CSS. */
 export function previewAssets(pages, assets) {
-  const names = new Set(
-    pages.flatMap((html) =>
-      [...html.matchAll(/(?:\ssrc="|url\(')\/((?:font|img)-[a-f0-9]{16}\.\w+)/g)].map((m) => m[1])
-    )
-  );
-  return Object.fromEntries(Object.entries(assets).filter(([name]) => names.has(name)));
+  const seen = (texts) =>
+    texts.flatMap((text) =>
+      [...text.matchAll(/(?:\ssrc="|url\('|rel="stylesheet" href=")\/((?:font|img|site)-[a-f0-9]{16}\.(?!js\b)\w+)/g)].map((m) => m[1])
+    );
+  const names = seen(pages);
+  const styles = names.filter((n) => n.endsWith('.css') && assets[n]).map((n) => Buffer.from(assets[n], 'base64').toString());
+  const wanted = new Set([...names, ...seen(styles)]);
+  return Object.fromEntries(Object.entries(assets).filter(([name]) => wanted.has(name)));
 }

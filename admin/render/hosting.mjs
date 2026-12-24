@@ -83,7 +83,7 @@ export const headers = Object.entries({
   img: ['webp', 'png', 'jpg', 'svg'],
   icon: ['png', 'svg'],
   font: ['woff2', 'woff', 'ttf', 'otf'],
-  site: ['js'],
+  site: ['js', 'css'],
   studio: ['mjs']
 })
   .flatMap(([kind, ends]) => ends.map((end) => '/' + kind + '-*.' + end))
@@ -196,8 +196,16 @@ async function sendRemote(t, release, token, request) {
       check(false, 'Could not reach ' + t.endpoint + '. Check that the server is running and its DNS is set.');
     }
   };
-  const accepted = async (response) =>
-    check(response.ok, 'The website server answered: ' + (await response.text()).slice(0, 200));
+  const accepted = async (response) => {
+    if (response.ok) return;
+    const answer = await response.text();
+    // A package from before pages had a CSS file refuses it.
+    check(
+      answer !== 'Unexpected file in the package.',
+      'The package on ' + new URL(t.endpoint).hostname + ' is too old for this version. Update it, then publish again.'
+    );
+    check(false, 'The website server answered: ' + answer.slice(0, 200));
+  };
   const activate = () =>
     call(
       'POST',

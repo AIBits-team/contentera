@@ -5,6 +5,7 @@
 <script lang="ts">
   import { asks, wording } from './connections';
   import { contrast, defaults, fontStack } from './catalog';
+  import { own } from './own';
   import type { Site } from './site';
   let {
     site,
@@ -29,13 +30,15 @@
 </script>
 
 <div
-  style:--accent={t.accent}
-  style:--paper={t.paper}
-  style:--ink-base={t.ink}
-  style:--line={'color-mix(in srgb, ' + t.ink + ' 18%, ' + t.paper + ')'}
-  style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
-  style:--round={t.radius + 'px'}
-  style:font-family={fontStack(t.body ?? 'system-ui', true, t.fonts)}
+  class={own({
+    '--accent': t.accent,
+    '--paper': t.paper,
+    '--ink-base': t.ink,
+    '--line': 'color-mix(in srgb, ' + t.ink + ' 18%, ' + t.paper + ')',
+    '--onbrand': contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black',
+    '--round': t.radius + 'px',
+    'font-family': fontStack(t.body ?? 'system-ui', true, t.fonts)
+  })}
 >
 {#if again}
   <div data-cookies-again hidden class="site:bg-paper site:text-ink site:text-center site:px-5 site:py-1 site:[&[hidden]]:hidden">

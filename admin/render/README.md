@@ -132,6 +132,17 @@ Publishing fetches data with guest permissions. Collection widgets include up to
 Exports and staged releases retain reviewed snapshots. For local delivery, **Keep article lists up to date** turns refresh on. Pages containing CMS lists or articles refresh on the first visit and again on demand after 60 seconds. Concurrent requests share the refresh. If a read fails or the installed runtime differs from the release, delivery serves the reviewed snapshot. Replace the release to remove previously published content, including copies in snapshots.
 
 Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. 
+
+## Styles
+
+Each page has one CSS file, `site-<digest>.css`, and no inline styles. Pages with the same styles share a file. Browsers keep it until its content changes.
+
+- `sheet.mjs` takes only the rules for classes that the page uses from the website sheet, in the same order. Pages with tabs or lists also get the classes that those can change to.
+- Values that the owner chose, such as a color or a width, become a short class (`src/lib/website/own.ts`). The same values give the same class on the server, in the browser and in both engines.
+- The security policy of the local website allows styles from files only. Exceptions: the closed box of the HTML and CSS widget, by digest, and websites with Google Tag Manager or custom code, which bring their own styles. Versions published before this change keep their styles inside the page.
+- Scripts still set a few values while a page runs, such as the position of a before and after slider.
+- Your own server needs a package that accepts CSS files. For an older one, publishing stops with a message. Copy the new files over the old ones and run `docker compose up -d --force-recreate`.
+
 ## Pictures
 
 Each library photo becomes WebP files at 480, 960, 1440 and up to 1920 pixels wide, next to the page instead of inside it. The browser downloads the size that fits the screen. Pictures below the first section load when a visitor scrolls near them. Animated pictures keep their original file. File names contain a digest of the content, so they are served with a one-year immutable cache header. A release can hold up to 36 MB of pictures and fonts. Releases saved by earlier versions still activate and roll back.
@@ -202,7 +213,7 @@ Local delivery widens its Content Security Policy only for a release with outsid
 
 The **Website engine** card in the Publish tab chooses how a website is built. The choice is saved in the website document (`engine: 'astro'`, version 20). Without it the Svelte engine builds the website, as before.
 
-- Both engines render the same `Page.svelte` and the same head, styles, banner and custom code (`parts` in `compiler.mjs`), so pages look the same.
+- Both engines render the same `Page.svelte` and the same head, styles, banner and custom code (`parts` in `compiler.mjs`), and `dress` gives both the same CSS file, so pages look the same.
 - With Svelte, a page with a widget that runs in the browser loads the runtime for the whole page. With Astro, each such widget (tabs, modal, countdown, collection lists) is an island that loads its code when it comes into view. Other pages have no engine scripts.
 - `astro/build.mjs` builds the Astro app once, with everything it needs in one folder. Publishing only runs it, so no package is installed and no code of a website is compiled.
 - The `astro` container has no keys, no volumes and no way to the internet. The delivery service sends it the document and its public content, and gets finished pages back. Set `ASTRO_URL` for the delivery service. The port of the engine is `ENGINE_PORT`, 8084 by default.
