@@ -1,48 +1,43 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { onMount, tick, untrack } from 'svelte';
   import { followReviews } from '#lib/api/events.ts';
+  import { ApiError, api, describeError, isMock, mcpEndpoint, mockAgentToken, mockAssistant, type Agent, type ChangeSet } from '#lib/api/index.ts';
+  import { Chat, type WatchedSet } from '#lib/agent/chat.svelte.ts';
+  import { loadAgentToken, looksLikeAgentToken, saveAgentToken } from '#lib/agent/connection.ts';
+  import { CHAT_TOOLS, reactionName } from '#lib/agent/dialogue.ts';
+  import { textTokens } from '#lib/agent/estimate.ts';
   import { takeHandoff } from '#lib/agent/handoff.ts';
-  import { getConversation, newConversationId, saveConversation, type StoredEntry } from '#lib/agent/history.ts';
-  import { auth } from '#lib/stores/auth.svelte.ts';
-  import PageHeader from '#lib/components/kit/PageHeader.svelte';
+  import { getConversation, newConversationId, saveConversation } from '#lib/agent/history.ts';
+  import { serverModel } from '#lib/agent/local.ts';
+  import { McpClient, McpError } from '#lib/agent/mcp.ts';
+  import { costText, count, loadModels, money, parseModels, requestCost, roughly, usable, type ModelOption } from '#lib/agent/models.ts';
+  import { AGENT_SYSTEM_PROMPT, getRunner, McpHttpRunner, type ModelAdapter } from '#lib/agent/runner.ts';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import LivingLogo from '#lib/components/assistant/LivingLogo.svelte';
+  import PlanCard from '#lib/components/assistant/PlanCard.svelte';
+  import ProposalCard from '#lib/components/assistant/ProposalCard.svelte';
+  import Questions from '#lib/components/assistant/Questions.svelte';
+  import Reactions from '#lib/components/assistant/Reactions.svelte';
   import Alert from '#lib/components/kit/Alert.svelte';
   import Button from '#lib/components/kit/Button.svelte';
+  import Dialog from '#lib/components/kit/Dialog.svelte';
   import EmptyState from '#lib/components/kit/EmptyState.svelte';
-  import { onMount, tick, untrack } from 'svelte';
-  import { ApiError, api, describeError, isMock, mcpEndpoint, mockAgentToken, type Agent, type ChangeSet } from '#lib/api/index.ts';
-  import { loadAgentToken, looksLikeAgentToken, saveAgentToken } from '#lib/agent/connection.ts';
-  import { McpClient, McpError } from '#lib/agent/mcp.ts';
-  import { availableModel, localModel } from '#lib/agent/local.ts';
-  import { t } from '#lib/overview.ts';
-  import { getRunner, McpHttpRunner, type AgentReply } from '#lib/agent/runner.ts';
-  import ClassBadge from '#lib/components/ClassBadge.svelte';
-  import StatusTag from '#lib/components/StatusTag.svelte';
+  import PageHeader from '#lib/components/kit/PageHeader.svelte';
   import { formatTimestamp } from '#lib/datetime.ts';
+  import { t } from '#lib/overview.ts';
+  import { auth } from '#lib/stores/auth.svelte.ts';
 
+  /** Answers when no AI model is connected. */
   const demo = getRunner();
-  const local = new McpHttpRunner({ model: localModel });
-  let model = $state<string | null>(null);
-  let live = $state(false);
-  const runner = $derived(live ? local : demo);
-  let active: AbortController | undefined;
-  let partial = $state('');
+  const live = new McpHttpRunner({ model: serverModel() });
+  let mockModelFor: ((option: ModelOption) => ModelAdapter) | null = null;
+  const adapter = (option: ModelOption) => mockModelFor?.(option) ?? serverModel(option.id);
 
-  function resetChat() {
-    demo.reset?.();
-    local.reset();
-    entries = [];
-    message = '';
-    partial = '';
-    sets = {};
-    conversationId = newConversationId();
-    pendingPrompt = '';
-  }
-  const EXAMPLES = ['Add a text field called subtitle to articles', 'Add a yes/no field called featured to articles'];
-
-  type Entry =
-    | { id: number; kind: 'me'; text: string }
-    | { id: number; kind: 'agent'; reply: AgentReply }
-    | { id: number; kind: 'problem'; text: string; code?: string };
+  const EXAMPLES = ['I want to show our workshops on the website', 'Add a text field called subtitle to articles', 'Add a new field to articles'];
+  /** The instructions and tools every request carries: the chat's own, and about as much again for the CMS. */
+  const BASE_TOKENS = textTokens(AGENT_SYSTEM_PROMPT + JSON.stringify(CHAT_TOOLS)) + 1700;
 
   let agents = $state<Agent[]>([]);
   let loading = $state(true);
@@ -50,21 +45,110 @@
   let selectedId = $state('');
   let token = $state('');
   let tokenOpen = $state(false);
+  let detailsOpen = $state(false);
   let message = $state('');
-  let sending = $state(false);
-  let entries = $state<Entry[]>([]);
+  let models = $state<ModelOption[]>([]);
+  let modelsKnown = $state(false);
+  let modelId = $state('');
   /** Live copies of the change sets the agent proposed, by id. */
-  let sets = $state<Record<string, { set: ChangeSet } | { failed: string }>>({});
-  let nextId = 0;
+  let sets = $state<Record<string, WatchedSet>>({});
+  let approving = $state('');
+  let approveError = $state<{ id: string; text: string } | null>(null);
+  /** The person is writing what should be different about a change that waits for them. */
+  let changing = $state(false);
+  let undoOpen = $state(false);
+  let undoing = $state(false);
+  let undoError = $state('');
   /** The conversation this screen is holding; saved in this browser so Home can list and reopen it. */
   let conversationId = newConversationId();
   /** The prompt Home handed over. It stays in the box until it is sent, so adding the token does not lose it. */
   let pendingPrompt = '';
   let log = $state<HTMLElement>();
+  let box = $state<HTMLTextAreaElement>();
   let demoToken = $state<string | null>(null);
+
+  const chat = new Chat({
+    watch,
+    report(tokens) {
+      // The agent's own daily token budget is counted by the server; a lost report never stops the work.
+      if (isMock || tokens <= 0) return;
+      void fetch(mcpEndpoint.url.replace(/\/mcp$/, '/agents/me/usage'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.trim()}` },
+        body: JSON.stringify({ tokens })
+      }).catch(() => {});
+    },
+    added: record,
+    moved: (follow) => void scroll(follow)
+  });
 
   const agent = $derived(agents.find((a) => a.id === selectedId) ?? null);
   const connected = $derived(looksLikeAgentToken(token));
+  const model = $derived(models.find((m) => m.id === modelId) ?? null);
+  const runner = $derived(model ? live : demo);
+  const plan = $derived(chat.plan);
+  const progress = $derived(plan?.started ? plan.at / plan.steps.length : 0);
+  const name = $derived(auth.user?.email.split('@')[0] ?? '');
+  const greeting = $derived.by(() => {
+    const hour = new Date().getHours();
+    return hour < 12 ? t('Good morning') : hour < 18 ? t('Good afternoon') : t('Good evening');
+  });
+
+  /** One line on what happens now, beside the logo. */
+  const status = $derived.by(() => {
+    switch (chat.phase) {
+      case 'thinking': return t('Thinking…');
+      case 'questions': return t('I need a little more from you.');
+      case 'plan': return t('Nothing changes until you press Start.');
+      case 'working': return plan && plan.at < plan.steps.length ? `${plan.steps[plan.at].title}…` : t('Finishing…');
+      case 'approval': return t('The change is ready for you to look at. I continue as soon as you decide.');
+      case 'paused': return chat.paused === 'limit' ? t('This takes more than I expected, so I stopped to ask you.') : t('No problem, I stopped.');
+      default: return '';
+    }
+  });
+  /** While the assistant waits with questions or a plan, its last message carries the logo and says why. */
+  const speaking = $derived.by(() => {
+    if (chat.phase !== 'questions' && chat.phase !== 'plan') return null;
+    const last = chat.entries.findLast((e) => e.kind === 'agent' || e.kind === 'me' || e.kind === 'answers');
+    return last?.kind === 'agent' ? last : null;
+  });
+  const hint = $derived(
+    changing ? t('What should be different?')
+      : chat.phase === 'questions' ? t('Or answer in your own words')
+      : chat.phase === 'plan' ? t('What should be different about the plan?')
+      : chat.entries.length ? t('Ask or change something') : t('What do you want to do?')
+  );
+  /** Writing is possible while the assistant waits for the person, not while it works. */
+  const writable = $derived(['idle', 'questions', 'plan'].includes(chat.phase) || (chat.phase === 'approval' && changing));
+  const spentText = $derived(`${count(chat.run.tokens)} ${t('tokens')}${chat.model ? `, ${costText(chat.model, chat.run.cost).toLowerCase()}` : ''}`);
+  const estimateText = $derived.by(() => {
+    if (!model) return '';
+    const input = (chat.context || BASE_TOKENS) + textTokens(message);
+    const cost = model.price ? requestCost(model.price, { input, cached: 0, output: 0 }) : null;
+    const used = chat.total.tokens ? ` ${count(chat.total.tokens)} ${t('used so far in this conversation')}, ${costText(model, chat.total.cost).toLowerCase()}.` : '';
+    return `${t('About')} ${roughly(input)} ${t('tokens to read this')}, ${costText(model, cost).toLowerCase()}.${used}`;
+  });
+  /** What the newest plan changed and may be taken back, newest first. */
+  const undoable = $derived.by(() => {
+    const since = chat.entries.findLastIndex((e) => e.kind === 'me' && !e.aside);
+    return chat.entries.slice(since + 1).flatMap((e) => {
+      const watched = e.kind === 'proposal' ? sets[e.changeSet] : undefined;
+      return watched && 'set' in watched && watched.set.status === 'applied' && watched.set.abilities?.undo.allowed ? [watched.set] : [];
+    }).reverse();
+  });
+
+  function resetChat() {
+    chat.reset();
+    demo.reset?.();
+    live.reset();
+    message = '';
+    sets = {};
+    changing = false;
+    approveError = null;
+    undoError = '';
+    conversationId = newConversationId();
+    pendingPrompt = '';
+  }
 
   async function loadAgents(quiet = false) {
     if (!quiet) loading = true;
@@ -76,6 +160,21 @@
       if (!quiet) loadError = describeError(e);
     } finally {
       loading = false;
+    }
+  }
+
+  async function findModels(signal: AbortSignal) {
+    try {
+      const mock = await mockAssistant();
+      if (mock) mockModelFor = mock.mockModel;
+      const found = mock ? parseModels(mock.MOCK_MODELS) : await loadModels(signal);
+      if (signal.aborted) return;
+      models = found;
+      modelId = (found.find((m) => m.preferred && usable(m)) ?? found.find(usable))?.id ?? '';
+    } catch {
+      /* no list: the demo agent answers, as it does without a connected model */
+    } finally {
+      modelsKnown = true;
     }
   }
 
@@ -91,15 +190,14 @@
   });
 
   onMount(() => {
-    void start();
-    void mockAgentToken().then((t) => (demoToken = t));
     const discovery = new AbortController();
-    if (!isMock) void availableModel(discovery.signal).then(name => model = name).catch(() => {});
+    void start(findModels(discovery.signal));
+    void mockAgentToken().then((demo) => (demoToken = demo));
     const stop = followReviews(refreshSets);
     return () => {
       discovery.abort();
-      active?.abort();
-      runner.reset?.();
+      chat.reset();
+      demo.reset?.();
       stop();
     };
   });
@@ -110,21 +208,27 @@
     }
   }
 
-  async function watch(id: string) {
+  async function watch(id: string): Promise<ChangeSet | null> {
     try {
-      sets[id] = { set: await api.getChangeSet(id) };
+      const set = await api.getChangeSet(id);
+      sets[id] = { set };
+      if (set.status !== 'proposed' && chat.deciding === id) changing = false;
+      chat.settled(set);
+      return set;
     } catch (e) {
-      sets[id] = { failed: e instanceof ApiError && e.status === 404 ? 'You can no longer see this change set.' : describeError(e) };
+      sets[id] = { failed: e instanceof ApiError && e.status === 404 ? t('You can no longer see this change set.') : describeError(e) };
+      return null;
     }
   }
 
   function saveToken() {
     if (!agent) return;
-    const keep = pendingPrompt;
+    const keep = pendingPrompt || message;
     resetChat();
     saveAgentToken(agent.id, token);
     tokenOpen = !looksLikeAgentToken(token);
-    if (keep) message = keep;
+    message = keep;
+    void tick().then(() => box?.focus());
   }
 
   function useDemoToken() {
@@ -133,31 +237,23 @@
     saveToken();
   }
 
-  /** Keep the transcript in this browser: no server stores conversations, and no token is written. */
+  /** Keep the transcript in this browser: no server stores conversations. */
   function record() {
     const ownerId = auth.user?.id;
-    // Without a signed-in person there is nobody to keep the conversation for.
-    if (!agent || !ownerId || entries.length === 0) return;
-    const stored: StoredEntry[] = entries.map((e) =>
-      e.kind === 'me'
-        ? { kind: 'me', text: e.text }
-        : e.kind === 'problem'
-          ? { kind: 'problem', text: e.text, ...(e.code ? { code: e.code } : {}) }
-          : { kind: 'agent', reply: e.reply }
-    );
+    if (!agent || !ownerId || chat.entries.length === 0) return;
     saveConversation({
       id: conversationId,
       ownerId,
       agentId: agent.id,
       title: '',
       updatedAt: new Date().toISOString(),
-      entries: stored
+      entries: chat.stored()
     });
   }
 
   /** Open the conversation Home asked for, or send the prompt Home handed over. */
-  async function start() {
-    await loadAgents();
+  async function start(found: Promise<void>) {
+    await Promise.all([loadAgents(), found]);
     const asked = page.url.searchParams.get('conversation');
     const stored = asked ? getConversation(asked) : null;
     // A conversation belongs to the person who held it: never reopen someone else's.
@@ -165,14 +261,14 @@
       if (agents.some((a) => a.id === stored.agentId)) selectedId = stored.agentId;
       await tick(); // the selection effect resets the chat and loads that agent's token
       conversationId = stored.id;
-      entries = stored.entries.map((e) =>
-        e.kind === 'me'
-          ? { id: nextId++, kind: 'me', text: e.text }
-          : e.kind === 'problem'
-            ? { id: nextId++, kind: 'problem', text: e.text, code: e.code }
-            : { id: nextId++, kind: 'agent', reply: e.reply }
-      );
-      for (const e of stored.entries) if (e.kind === 'agent' && e.reply.changeSet) void watch(e.reply.changeSet.id);
+      chat.reset(stored.entries);
+      live.restore(stored.entries.flatMap((e): { role: 'user' | 'assistant'; text: string }[] =>
+        e.kind === 'me' ? [{ role: 'user', text: e.text }] : e.kind === 'agent' ? [{ role: 'assistant', text: e.reply.text }] : []
+      ));
+      for (const e of stored.entries) {
+        if (e.kind === 'agent' && e.reply.changeSet) void watch(e.reply.changeSet.id);
+        if (e.kind === 'proposal') void watch(e.changeSet);
+      }
       void scroll();
       return;
     }
@@ -184,57 +280,106 @@
     await send();
   }
 
-  async function scroll() {
+  async function scroll(follow = false) {
+    const { documentElement: root } = document;
+    const away = root.scrollHeight - window.innerHeight - window.scrollY > 120;
     await tick();
-    log?.scrollTo?.({ top: log.scrollHeight });
+    if (!chat.entries.length || (follow && away)) return;
+    // A question or a plan can be taller than the screen: begin at its top.
+    if (chat.phase === 'questions' || chat.phase === 'plan') log?.lastElementChild?.scrollIntoView({ block: 'start' });
+    else window.scrollTo({ top: root.scrollHeight });
   }
 
   async function send(e?: Event) {
     e?.preventDefault();
     const text = message.trim();
-    if (!text || !agent || sending) return;
+    if (!text || !agent || !writable) return;
+    if (chat.phase === 'questions') {
+      message = '';
+      chat.write(text);
+      chat.next();
+      return;
+    }
+    if (chat.phase === 'plan') {
+      message = '';
+      chat.changePlan(text);
+      return;
+    }
+    if (chat.phase === 'approval') return askForChanges(text);
     if (!connected) {
       tokenOpen = true;
       return;
     }
     pendingPrompt = '';
-    sending = true;
-    active = new AbortController();
-    const signal = active.signal;
     message = '';
-    entries.push({ id: nextId++, kind: 'me', text });
-    void scroll();
-    try {
-      const mcp = new McpClient({ url: mcpEndpoint.url, token: token.trim(), fetch: mcpEndpoint.fetch });
-      const reply = await runner.run(text, {
-        mcp, signal,
-        onText(delta) {
-          partial += delta;
-          void scroll();
-        }
-      });
-      signal.throwIfAborted();
-      entries.push({ id: nextId++, kind: 'agent', reply });
-      if (reply.changeSet) await watch(reply.changeSet.id);
-      if (reply.error?.code === 'agent_budget_exceeded') {
-        entries.push({ id: nextId++, kind: 'problem', code: 'agent_budget_exceeded', text: budgetText(reply.error.details) });
-      }
-    } catch (err) {
-      if (signal.aborted) {
-        entries.push({ id: nextId++, kind: 'problem', text: 'Stopped. Check Reviews for any proposal already sent.' });
-        return;
-      }
-      const refused = err instanceof McpError && (err.status === 401 || err.status === 403);
-      entries.push({ id: nextId++, kind: 'problem', code: refused ? 'token' : undefined, text: err instanceof Error ? err.message : String(err) });
+    const id = conversationId;
+    const mcp = new McpClient({ url: mcpEndpoint.url, token: token.trim(), fetch: mcpEndpoint.fetch });
+    const { reply, error } = await chat.send(text, { runner, mcp, model, adapter });
+    // The person moved on to another conversation meanwhile.
+    if (id !== conversationId) return;
+    if (chat.model && model) modelId = chat.model.id;
+    if (reply?.error?.code === 'agent_budget_exceeded') chat.problem(budgetText(reply.error.details), 'agent_budget_exceeded');
+    if (error) {
+      const refused = error instanceof McpError && (error.status === 401 || error.status === 403);
+      chat.problem(error instanceof Error ? error.message : String(error), refused ? 'token' : undefined);
       if (refused) tokenOpen = true;
-    } finally {
-      partial = '';
-      active = undefined;
-      sending = false;
-      record();
-      void loadAgents(true);
-      void scroll();
     }
+    record();
+    void loadAgents(true);
+  }
+
+  async function approve(set: ChangeSet) {
+    approving = set.id;
+    approveError = null;
+    try {
+      await api.approveChangeSet(set.id);
+      changing = false;
+    } catch (e) {
+      approveError = { id: set.id, text: describeError(e) };
+    } finally {
+      // Somebody else may have decided meanwhile: show what is true now.
+      await watch(set.id);
+      approving = '';
+      record();
+    }
+  }
+
+  async function askForChanges(note: string) {
+    const id = chat.deciding;
+    if (!id) return;
+    approveError = null;
+    try {
+      const set = await api.rejectChangeSet(id, note);
+      message = '';
+      changing = false;
+      sets[id] = { set };
+      chat.settled(set, note);
+    } catch (e) {
+      approveError = { id, text: describeError(e) };
+      await watch(id);
+    }
+  }
+
+  async function undoAll() {
+    undoing = true;
+    undoError = '';
+    try {
+      for (const set of undoable) {
+        const { applied } = await api.undoChangeSet(set.id);
+        await watch(set.id);
+        if (!applied) undoError = t('The undo waits for someone who may approve it. See Reviews.');
+      }
+    } catch (e) {
+      undoError = describeError(e);
+    } finally {
+      undoing = false;
+      undoOpen = false;
+    }
+  }
+
+  async function focusBox() {
+    await tick();
+    box?.focus();
   }
 
   function budgetText(details: unknown): string {
@@ -246,17 +391,30 @@
   const pct = (used: number, max: number | null) => (max && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0);
 
   const budgetClass = 'mb-2 grid grid-cols-[6rem_1fr_auto] items-center gap-2';
-  const bubbleClass = 'max-w-full rounded-md border border-line bg-panel p-3';
 </script>
 
 <svelte:head>
   <title>Assistant · Contentera admin</title>
 </svelte:head>
 
-<PageHeader title="Assistant" />
-<p class="mt-0 max-w-208 text-muted">
-  {t('Ask an agent about your content or propose a change. Its permissions and autonomy determine whether a proposal needs review or takes effect immediately.')}
-</p>
+{#snippet proposal(id: string)}
+  <ProposalCard
+    watched={sets[id]}
+    busy={approving === id}
+    error={approveError?.id === id ? approveError.text : ''}
+    onapprove={approve}
+    onchange={chat.deciding === id ? () => { changing = true; void focusBox(); } : undefined}
+  />
+{/snippet}
+
+<PageHeader title="Assistant">
+  {#snippet actions()}
+    {#if agent}
+      <button type="button" class="flex items-center gap-2" aria-haspopup="dialog" onclick={() => (detailsOpen = true)} data-testid="agent-menu"><span data-testid="agent-name">{agent.name}</span><Icon name="chevron-down" size={16} /></button>
+      <button type="button" class="link" disabled={chat.entries.length === 0} onclick={() => { resetChat(); void focusBox(); }}>{t('New conversation')}</button>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if loadError}
   <Alert tone="danger" testid="agents-error">
@@ -278,19 +436,173 @@
     </EmptyState>
   </div>
 {:else if agent}
-  <div class="grid grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] items-start gap-5 max-[832px]:grid-cols-1">
-    <section class="card agent" aria-labelledby="agent-h" data-testid="agent-card">
-      <h2 class="mx-0 mt-0 mb-3 text-lg" id="agent-h">Your agent</h2>
+  <div class="mx-auto flex min-h-[calc(100dvh-14rem)] w-full max-w-190 flex-col gap-4.5">
+    {#if chat.entries.length === 0}
+      <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center" data-testid="chat-start">
+        <LivingLogo mood="listening" size={88} />
+        <h2 class="mx-0 mt-2 mb-0 text-xl">{greeting}{name ? `, ${name}` : ''}</h2>
+        <p class="m-0 text-muted">{t('Tell me what you want to do. I ask first, then show you a plan.')}</p>
+        <div class="flex flex-wrap justify-center gap-2 pt-2">
+          {#each EXAMPLES as example (example)}
+            <button type="button" onclick={() => { message = example; void focusBox(); }}>{example}</button>
+          {/each}
+        </div>
+      </div>
+    {:else}
+      <div class="flex flex-1 flex-col gap-4.5 [&>*]:scroll-mt-36" role="log" bind:this={log} aria-label="Conversation" data-testid="log">
+        {#each chat.entries as e, at (e.id)}
+          {#if e.kind === 'me'}
+            <div class="relative max-w-4/5 self-end rounded-lg bg-info-bg px-4.5 py-3 leading-snug" data-testid="msg-me">
+              <span class="sr-only">You:</span>
+              <p class="m-0 whitespace-pre-wrap wrap-anywhere">{e.text}</p>
+              {#if e.reaction}<span class="absolute -bottom-3 -left-2 grid size-8 place-items-center rounded-pill border border-line-soft bg-panel text-control shadow-card" role="img" aria-label="{agent.name} reacted: {reactionName(e.reaction)}" data-testid="agent-reaction">{e.reaction}</span>{/if}
+            </div>
+          {:else if e.kind === 'problem'}
+            <div class="flex items-start gap-3.5" role="alert" data-testid="msg-problem" data-code={e.code}>
+              <LivingLogo mood="stuck" /><p class="mx-0 mt-1.5 mb-0 min-w-0 wrap-anywhere">{e.text}</p>
+            </div>
+          {:else if e.kind === 'answers'}
+            <section class="card grid gap-2.5 px-6 py-4 max-sm:px-4" aria-label={t('Your answers')} data-testid="answers">
+              <div class="flex items-center justify-between gap-3">
+                <b class="text-md font-label">{t('Your answers')}</b>
+                {#if chat.canChangeAnswers}<button type="button" class="link -mr-3" onclick={() => chat.changeAnswers()} data-testid="change-answers">{t('Change')}</button>{/if}
+              </div>
+              <dl class="m-0 flex flex-wrap gap-2 text-control">
+                {#each e.answers as a, i (i)}<div class="rounded-md bg-page px-3 py-1.5"><dt class="text-sm text-muted">{a.question}</dt><dd class="m-0 wrap-anywhere">{a.answer || t('You decide')}</dd></div>{/each}
+              </dl>
+            </section>
+          {:else if e.kind === 'plan'}
+            {@const current = e.record === plan}
+            {#if !(chat.phase === 'questions' && current)}
+              <PlanCard record={e.record} {chat} {current} {models} onchange={focusBox} onundo={current && !chat.busy && undoable.length ? () => (undoOpen = true) : undefined} />
+              {#if current && undoError}<p class="field-error" role="alert">{undoError}</p>{/if}
+            {/if}
+          {:else if e.kind === 'proposal'}
+            {@render proposal(e.changeSet)}
+          {:else}
+            {@const r = e.reply}
+            {@const next = chat.entries[at + 1]}
+            {@const closing = next ? next.kind === 'me' && !next.aside : !chat.busy}
+            <div class="flex items-start gap-3.5" data-testid="msg-agent">
+              <LivingLogo mood={(closing && !next) || e === speaking ? chat.mood : 'rest'} />
+              <div class="min-w-0 flex-1 pt-1.5">
+                <span class="sr-only">{agent.name}:</span>
+                <p class="m-0 whitespace-pre-wrap wrap-anywhere" data-testid="agent-reply">{r.text}</p>
+                {#if r.actions.length}
+                  <details class="actions-detail mt-2 text-sm">
+                    <summary class="min-h-8 cursor-pointer text-muted">What the agent did ({r.actions.length})</summary>
+                    <ol>
+                      {#each r.actions as a, i (i)}
+                        <li class={a.ok ? '' : 'text-danger-fg'}><code>{a.tool}</code> {a.ok ? 'worked' : 'failed'}{a.summary ? `: ${a.summary}` : ''}</li>
+                      {/each}
+                    </ol>
+                  </details>
+                {/if}
+                {#if closing}<Reactions value={e.reaction} onpick={(emoji) => { chat.react(e, emoji); record(); }} />{/if}
+              </div>
+            </div>
+            {#if r.changeSet && !chat.entries.some((p) => p.kind === 'proposal' && p.changeSet === r.changeSet?.id)}{@render proposal(r.changeSet.id)}{/if}
+          {/if}
+        {/each}
+
+        {#if chat.busy && !speaking}
+          <div class="flex items-start gap-3.5" data-testid="working">
+            <LivingLogo mood={chat.mood} {progress} />
+            <div class="min-w-0 pt-1.5">
+              {#if chat.partial}<p class="m-0 whitespace-pre-wrap wrap-anywhere" data-testid="streaming">{chat.partial}</p>
+              {:else}<p class="m-0" role="status">{status}</p>{/if}
+            </div>
+          </div>
+        {/if}
+        {#if chat.phase === 'questions'}<Questions {chat} />{/if}
+        {#if chat.phase === 'paused'}
+          <section class="card grid gap-3 max-sm:p-4" aria-labelledby="paused-h" data-testid="paused" data-why={chat.paused}>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2 class="m-0 text-card" id="paused-h">{chat.paused === 'limit' && chat.limit
+                ? `Your limit of ${chat.limit.kind === 'money' ? money(chat.limit.value, chat.model?.price?.currency) : `${count(chat.limit.value)} tokens`} is reached`
+                : plan?.started ? `Stopped at step ${plan.at + 1}` : t('Stopped')}</h2>
+              <span class="tag warn">{t('Paused')}</span>
+            </div>
+            <p class="m-0 text-md text-fg-2">I used {spentText} so far. {t('Everything already done is kept.')}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="primary" onclick={() => chat.resume()} data-testid="resume">{chat.paused === 'limit' && chat.raised
+                ? `Allow up to ${chat.raised.kind === 'money' ? money(chat.raised.value, chat.model?.price?.currency) : `${count(chat.raised.value)} tokens`}`
+                : t('Continue')}</button>
+              <button type="button" onclick={() => chat.finish()} data-testid="finish">{t('Finish here')}</button>
+            </div>
+          </section>
+        {/if}
+      </div>
+    {/if}
+
+    {#if tokenOpen || !connected}
+      <form class="card grid gap-2 max-sm:p-4" onsubmit={(e) => { e.preventDefault(); saveToken(); }}>
+        <h2 class="m-0 text-card">Connect {agent.name}</h2>
+        <label for="agent-token">Agent token</label>
+        <input class="w-full" id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} disabled={chat.busy} placeholder="contentera_agt_…" data-testid="agent-token" />
+        <p class="m-0 text-sm text-muted">
+          An administrator mints it on the Agents page and it is shown once. It stays in this browser tab only and is sent only to this server, to act as the agent.
+        </p>
+        <div class="actions">
+          <button type="submit" class="primary" disabled={!looksLikeAgentToken(token)} data-testid="save-agent-token">Use this token</button>
+          {#if isMock && demoToken}<button type="button" onclick={useDemoToken} data-testid="use-demo-token">Use the demo token</button>{/if}
+        </div>
+      </form>
+    {/if}
+
+    <div class="sticky bottom-0 z-1 -mx-2 -mb-12 bg-page px-2 pt-1 pb-4">
+      <form class="rounded-xl border border-line bg-panel shadow-card focus-within:border-link" onsubmit={send}>
+        {#if writable}
+          <div class="flex items-end gap-2.5 pt-2 pr-2 pl-4.5">
+            <label class="sr-only" for="agent-message">Your message</label>
+            <textarea class="field-sizing-content max-h-48 flex-1 resize-none border-0 bg-transparent px-0 py-2.5 outline-none" id="agent-message" rows="1" bind:this={box} bind:value={message} placeholder={hint} data-testid="agent-message"
+              onkeydown={(ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) void send(ev); }}></textarea>
+            <button type="submit" class="primary grid size-11 flex-none place-items-center p-0" aria-label={t('Send')} disabled={!message.trim() || agent.status !== 'active'} data-testid="send"><Icon name="chevron-up" /></button>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-2 px-4.5 pb-2 text-sm text-muted">
+            {#if chat.phase === 'idle' && models.length}
+              <label class="sr-only" for="model">{t('Answer with')}</label>
+              <select class="max-w-full border-0 bg-transparent py-0 pr-1 pl-0 text-sm font-medium text-fg" id="model" bind:value={modelId}>
+                {#each models as m (m.id)}<option value={m.id} disabled={!usable(m)}>{m.name}{models.some((o) => o !== m && o.name === m.name) ? ` (${m.via})` : ''}</option>{/each}
+              </select>
+              <span data-testid="composer-estimate">{estimateText}</span>
+            {:else if chat.phase === 'idle' && modelsKnown}
+              <p class="my-2" data-testid="no-model">{t('No AI model is connected, so a scripted demo answers.')}{#if auth.isAdmin}<a class="ml-1" href="/developer/ai-models">{t('Connect one')}</a>{/if}</p>
+            {:else}
+              <p class="my-2">{spentText}</p>
+            {/if}
+            {#if agent.status !== 'active'}<span class="text-warn-fg">This agent is paused.</span>{/if}
+          </div>
+        {:else}
+          <div class="flex min-h-15 items-center gap-3.5 px-4.5 py-2" data-testid="run-strip">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap justify-between gap-x-3 text-control">
+                <b class="font-label">{plan?.started ? `Step ${Math.min(plan.at + 1, plan.steps.length)} of ${plan.steps.length}` : t('Thinking')}</b>
+                <span class="text-muted tabular-nums" data-testid="spent">{spentText}</span>
+              </div>
+              {#if plan?.started}
+                <div class="mt-2 h-1 rounded-xs bg-line-soft" role="progressbar" aria-label="Plan progress" aria-valuenow={Math.round(progress * 100)} aria-valuemin="0" aria-valuemax="100">
+                  <div class="h-1 rounded-xs bg-accent transition-[width] duration-500" style:width="{progress * 100}%"></div>
+                </div>
+              {/if}
+            </div>
+            {#if chat.phase === 'thinking' || chat.phase === 'working'}<button type="button" class="-mr-2.5" onclick={() => chat.stop()} data-testid="stop">{t('Stop')}</button>{/if}
+          </div>
+        {/if}
+      </form>
+    </div>
+  </div>
+
+  <Dialog open={detailsOpen} title="Your agent" onclose={() => (detailsOpen = false)}>
+    <div data-testid="agent-card">
       {#if agents.length > 1}
         <label for="agent-select">Agent</label>
-        <select id="agent-select" bind:value={selectedId} disabled={sending} data-testid="agent-select">
+        <select class="mb-3 w-full" id="agent-select" bind:value={selectedId} disabled={chat.busy} data-testid="agent-select">
           {#each agents as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
-      {:else}
-        <p class="m-0 font-semibold" data-testid="agent-name">{agent.name}</p>
       {/if}
       {#if agent.description}<p class="text-muted">{agent.description}</p>{/if}
-      <dl class="mx-0 mt-3 mb-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt>Autonomy</dt>
         <dd class="m-0"><span class="tag" data-testid="agent-autonomy">{agent.autonomy_level}</span></dd>
         <dt>Status</dt>
@@ -322,102 +634,16 @@
 
       <h3 class="mx-0 mt-4 mb-2 text-md">Connection</h3>
       {#if connected && !tokenOpen}
-        <p class="text-sm" data-testid="token-state">Token stored for this tab. <button type="button" class="link" disabled={sending} onclick={() => (tokenOpen = true)}>Change</button></p>
+        <p class="text-sm" data-testid="token-state">Token stored for this tab. <button type="button" class="link" disabled={chat.busy} onclick={() => { tokenOpen = true; detailsOpen = false; }}>Change</button></p>
       {:else}
-        <form class="grid gap-2" onsubmit={(e) => { e.preventDefault(); saveToken(); }}>
-          <label for="agent-token">Agent token</label>
-          <input class="w-full" id="agent-token" type="password" autocomplete="off" spellcheck="false" bind:value={token} disabled={sending} placeholder="contentera_agt_…" data-testid="agent-token" />
-          <p class="text-sm text-muted">
-            An administrator mints it on the Agents page and it is shown once. It stays in this browser tab only and is sent only to <code>/mcp</code> of this server.
-          </p>
-          <div class="actions flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={!looksLikeAgentToken(token)} data-testid="save-agent-token">Use this token</button>
-            {#if isMock && demoToken}<button type="button" onclick={useDemoToken} data-testid="use-demo-token">Use the demo token</button>{/if}
-          </div>
-        </form>
+        <p class="text-sm text-muted">Add the agent token in the conversation.</p>
       {/if}
-      {#if model}
-        <label for="model">{t('Answer with')}</label>
-        <select id="model" disabled={sending} bind:value={live} onchange={resetChat}>
-          <option value={false}>{demo.name}</option>
-          <option value={true}>{t('Local model')} · {model}</option>
-        </select>
-        {#if live}<p class="text-sm">{t('Messages and tool results go to Ollama on this server. Switching models clears this conversation.')}</p>{/if}
-      {/if}
-      <p class="mt-4 text-sm text-muted" data-testid="runner">Answered by: <strong>{runner.name}</strong>. {runner.description}</p>
-    </section>
+      <p class="mt-4 text-sm text-muted" data-testid="runner">Answered by: <strong>{model?.name ?? runner.name}</strong>. {model ? t('Your messages and what the agent reads go to this model.') : runner.description}</p>
+    </div>
+  </Dialog>
 
-    <section class="card" aria-labelledby="chat-h">
-      <div class="actions flex flex-wrap items-center gap-3">
-        <h2 class="mx-0 mt-0 mb-3 text-lg" id="chat-h">Ask {agent.name}</h2>
-        <button type="button" disabled={sending} onclick={resetChat}>{t('New conversation')}</button>
-      </div>
-      <div class="grid max-h-128 min-h-32 content-start gap-3 overflow-y-auto rounded-md border border-line bg-page p-2" bind:this={log} role="log" aria-live="polite" aria-label="Conversation" data-testid="log">
-        {#if entries.length === 0}
-          <p class="text-muted">Nothing yet. Describe what you want, for example:</p>
-          <ul class="m-0 pl-6">
-            {#each EXAMPLES as ex (ex)}
-              <li><button type="button" class="link" onclick={() => (message = ex)}>{ex}</button></li>
-            {/each}
-          </ul>
-        {/if}
-        {#each entries as e (e.id)}
-          {#if e.kind === 'me'}
-            <div class="max-w-full justify-self-end rounded-md border border-transparent bg-info-bg p-3 text-info-fg" data-testid="msg-me"><span class="text-sm font-semibold">You</span><p class="mx-0 mt-1 mb-0 wrap-anywhere">{e.text}</p></div>
-          {:else if e.kind === 'problem'}
-            <div class="banner err" role="alert" data-testid="msg-problem" data-code={e.code}><p>{e.text}</p></div>
-          {:else}
-            {@const r = e.reply}
-            <div class={['agent', bubbleClass]} data-testid="msg-agent">
-              <span class="text-sm font-semibold">{agent.name}</span>
-              <p class="mx-0 mt-1 mb-0 wrap-anywhere" data-testid="agent-reply">{r.text}</p>
-              {#if r.actions.length}
-                <details class="actions-detail mt-2 text-sm">
-                  <summary>What the agent did ({r.actions.length})</summary>
-                  <ol>
-                    {#each r.actions as a, i (i)}
-                      <li class="[&.failed]:text-danger-fg" class:failed={!a.ok}><code>{a.tool}</code> {a.ok ? 'worked' : 'failed'}{a.summary ? `: ${a.summary}` : ''}</li>
-                    {/each}
-                  </ol>
-                </details>
-              {/if}
-              {#if r.changeSet}
-                {@const cs = sets[r.changeSet.id]}
-                <div class="mt-3 rounded-md border border-line-soft bg-page p-3" data-testid="proposal">
-                  {#if !cs}
-                    <p class="mx-0 mt-1 mb-0 wrap-anywhere text-muted">Loading the change set…</p>
-                  {:else if 'failed' in cs}
-                    <p class="mx-0 mt-1 mb-0 wrap-anywhere text-warn-fg">{cs.failed}</p>
-                  {:else}
-                    {@const set = cs.set}
-                    <p class="mx-0 mt-1 mb-0 flex flex-wrap items-center gap-2 wrap-anywhere">
-                      <strong data-testid="proposal-title">{set.title}</strong>
-                      <ClassBadge cls={set.risk} />
-                      <StatusTag {set} />
-                    </p>
-                    <a class="button primary small" href="/change-sets/{set.id}" data-testid="review-link">Review this change set</a>
-                  {/if}
-                </div>
-              {/if}
-            </div>
-          {/if}
-        {/each}
-        {#if partial}<div class={['agent', bubbleClass]} data-testid="streaming">{partial}</div>{/if}
-        {#if sending}<p class="text-muted" role="status" data-testid="working">The agent is working…</p>{/if}
-      </div>
-
-      <form class="mt-3 grid gap-2 rounded-lg bg-ink p-6 text-ink-text" onsubmit={send}>
-        <label class="text-ink-text" for="agent-message">Your message</label>
-        <textarea class="w-full border-transparent bg-panel text-fg" id="agent-message" rows="3" bind:value={message} placeholder="Add a text field called subtitle to articles" disabled={sending} data-testid="agent-message"
-          onkeydown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) void send(ev); }}></textarea>
-        <div class="actions flex flex-wrap items-center gap-3">
-          <button type="submit" class="primary" disabled={sending || !message.trim() || agent.status !== 'active'} data-testid="send">{sending ? 'Sending…' : 'Send'}</button>
-          {#if sending}<button type="button" onclick={() => active?.abort()}>{t('Stop')}</button>{/if}
-          <span class="text-sm text-ink-muted">Ctrl+Enter sends.</span>
-          {#if agent.status !== 'active'}<span class="text-sm text-warn-fg">This agent is paused.</span>{/if}
-          {#if !connected}<span class="text-sm text-ink-muted">Add the agent token first.</span>{/if}
-        </div>
-      </form>
-    </section>
-  </div>
+  <ConfirmDialog open={undoOpen} title={t('Undo all changes?')} confirmLabel={t('Undo all changes')} danger busy={undoing} onconfirm={undoAll} oncancel={() => (undoOpen = false)}>
+    <p>{t('This takes back what the assistant changed with this plan:')}</p>
+    <ul>{#each undoable as set (set.id)}<li>{set.title}</li>{/each}</ul>
+  </ConfirmDialog>
 {/if}

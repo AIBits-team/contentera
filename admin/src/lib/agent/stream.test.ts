@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { conversation } from './local';
 import { readTurn } from './stream';
 import { McpHttpRunner, type ModelAdapter } from './runner';
 import { McpClient } from './mcp';
@@ -69,4 +70,40 @@ it('keeps a split local thinking block out of both the stream and history', asyn
   const sink = vi.fn();
   expect((await readTurn(stream(...frames, end), sink)).text).toBe('Answer');
   expect(sink.mock.calls).toEqual([['Answer']]);
+});
+
+it('reads the use, and lets the count of the server win', async () => {
+  const text = { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } };
+  const counted = [
+    { type: 'message_start', message: { usage: { input_tokens: 100, cache_read_input_tokens: 40, cache_creation_input_tokens: 10, output_tokens: 1 } } },
+    text, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 7 } }
+  ];
+  expect((await readTurn(stream(...counted, end))).usage).toEqual({ input: 150, cached: 40, output: 7 });
+  const own = { type: 'contentera_usage', model: 'm', input_tokens: 151, cached_input_tokens: 40, output_tokens: 8, cost: '0.0125' };
+  expect((await readTurn(stream(...counted, own, end))).usage).toEqual({ input: 151, cached: 40, output: 8, cost: 0.0125 });
+  expect((await readTurn(stream(...counted, { ...own, cost: null }, end))).usage?.cost).toBeNull();
+  expect((await readTurn(stream(text, end))).usage).toBeUndefined();
+});
+
+it('hands reasoning back first and unchanged, and never shows it', async () => {
+  const sink = vi.fn();
+  const turn = await readTurn(stream(
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Let me ' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'see' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'abc' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'content_block_start', index: 2, content_block: { type: 'redacted_thinking', data: 'xyz' } },
+    start, arg('{}'), { type: 'content_block_stop', index: 1 }, end
+  ), sink);
+  expect(sink).not.toHaveBeenCalled();
+  expect(conversation([{ role: 'assistant', ...turn }])[0].content).toEqual([
+    { type: 'thinking', thinking: 'Let me see', signature: 'abc' },
+    { type: 'redacted_thinking', data: 'xyz' },
+    { type: 'tool_use', id: 't', name: 'describe_collection', input: {} }
+  ]);
+});
+
+it('says when the model declined', async () => {
+  await expect(readTurn(stream({ type: 'message_delta', delta: { stop_reason: 'refusal' } }, end))).rejects.toThrow('declined');
 });

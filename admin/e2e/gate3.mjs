@@ -241,14 +241,17 @@ await step('the Editor signs in: the review menu is there, administration is not
 await step('agent panel: the Editor sees their agent, its autonomy and its budgets', async () => {
   await portal('User');
   await nav('Assistant').click();
+  await page.getByTestId('agent-menu').click();
   await page.getByTestId('agent-card').waitFor();
   expect((await text('agent-name')).includes('Content assistant'), 'agent name');
-  expect((await text('agent-autonomy')) === 'draft', 'autonomy');
+  const autonomy = await text('agent-autonomy');
+  expect(/^draft$/i.test(autonomy), `autonomy: ${autonomy}`);
   expect(/0 of 20/.test(await text('budget-proposals')), `proposal budget: ${await text('budget-proposals')}`);
   expect(/0 of 200/.test(await text('budget-calls')), `tool call budget: ${await text('budget-calls')}`);
-  expect((await text('runner')).includes('Scripted'), 'the scripted runner answers');
+  expect((await text('runner')).includes(real ? 'Scripted' : 'Claude'), 'who answers');
   await shot('01-agent-panel');
   await checkAccessibility(page);
+  await page.keyboard.press('Escape');
 });
 
 await step('the Editor gives the agent token and asks for a subtitle field', async () => {
@@ -258,12 +261,14 @@ await step('the Editor gives the agent token and asks for a subtitle field', asy
   } else {
     await page.getByTestId('use-demo-token').click();
   }
-  await page.getByTestId('token-state').waitFor();
+  await page.getByTestId('agent-token').waitFor({ state: 'detached' });
   await page.getByTestId('agent-message').fill('Please add a new text field called subtitle to articles');
   await page.getByTestId('send').click();
+  await page.getByTestId('start-plan').click();
   await page.getByTestId('proposal').waitFor();
   await page.waitForFunction(() => /Waiting for approval/.test(document.querySelector('[data-testid=proposal]')?.textContent ?? ''));
-  const reply = await text('agent-reply');
+  await page.getByText('What the agent did').waitFor();
+  const reply = await page.getByTestId('agent-reply').last().innerText();
   expect(/proposed adding the field "subtitle"/.test(reply) && /not live yet/.test(reply), `agent reply: ${reply}`);
   const proposal = await text('proposal');
   expect(/Instant/.test(proposal), `risk badge on the proposal card: ${proposal}`);
@@ -275,9 +280,11 @@ await step('the Editor gives the agent token and asks for a subtitle field', asy
 });
 
 await step('the budget meter moved: 1 proposal and 3 tool calls were counted', async () => {
+  await page.getByTestId('agent-menu').click();
   await page.waitForFunction(() => /1 of 20/.test(document.querySelector('[data-testid=budget-proposals]')?.textContent ?? ''));
   const calls = await text('budget-calls');
   expect(/[2-9] of 200/.test(calls), `tool calls: ${calls}`);
+  await page.keyboard.press('Escape');
 });
 
 if (real) {
@@ -285,35 +292,54 @@ if (real) {
     let turns = 0;
     let received = false;
     let leaked = false;
+    let model = '';
+    let reasoning = false;
     const endpoint = '**/agent/model';
+    const list = '**/ai/models';
+    const price = { currency: 'USD', per_tokens: 1000000, input: '4.00', cached_input: null, output: '20.00', above: null };
+    await page.route(list, route => {
+      const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+      return route.fulfill({ headers, json: { data: [{ id: 'one/fixture', name: 'fixture', default: true, tools: true, billing: 'per_token', price, connection: { name: 'Test', status: 'ready' } }] } });
+    });
     await page.route(endpoint, async route => {
       const request = route.request();
       const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type' };
       if (request.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
-      if (request.method() === 'GET') return route.fulfill({ headers, json: { model: 'fixture' } });
       const body = request.postDataJSON();
       leaked ||= JSON.stringify(body).includes(agentToken);
+      model = body.model;
+      const before = body.messages.at(-2)?.content[0];
+      reasoning ||= before?.type === 'thinking' && before.thinking === 'Look first' && before.signature === 'signed';
       const result = body.messages.at(-1).content[0];
       received ||= result.type === 'tool_result' && result.tool_use_id === 'one' && result.content.includes('title');
       const events = ++turns === 1 ? [
+        { type: 'content_block_start', index: 1, content_block: { type: 'thinking', thinking: '', signature: '' } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'thinking_delta', thinking: 'Look first' } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'signature_delta', signature: 'signed' } },
         { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'one', name: 'describe_collection', input: {} } },
         { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"collection":"articles"}' } },
         { type: 'content_block_stop', index: 0 }
       ] : [{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Found the title field.' } }];
-      events.push({ type: 'message_stop' });
+      events.push({ type: 'contentera_usage', model: body.model, input_tokens: 5000, cached_input_tokens: 0, output_tokens: 500, cost: '0.03' }, { type: 'message_stop' });
       await route.fulfill({ headers, contentType: 'text/event-stream', body: events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
     });
     try {
       await page.reload();
-      await page.getByLabel('Answer with').selectOption({ label: 'Local model · fixture' });
+      await page.getByLabel('Answer with').selectOption({ label: 'fixture' });
       await page.getByTestId('agent-message').fill('Describe articles');
       await page.getByTestId('send').click();
       await page.getByText('Found the title field.', { exact: true }).waitFor();
       expect(turns === 2 && received && !leaked, 'two turns with MCP output and no agent credentials');
+      expect(model === 'one/fixture' && reasoning, 'the chosen model, with its reasoning handed back unchanged');
+      expect(!(await text('log')).includes('Look first'), 'reasoning is not shown');
+      const spent = await text('composer-estimate');
+      expect(/11,000 used so far in this conversation, \$0\.06/.test(spent), `real use: ${spent}`);
       await page.getByRole('button', { name: 'New conversation' }).click();
       expect(await page.getByTestId('msg-agent').count() === 0, 'conversation cleared');
     } finally {
       await page.unroute(endpoint);
+      await page.unroute(list);
     }
   });
 }

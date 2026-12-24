@@ -79,6 +79,10 @@
   --ease-standard: cubic-bezier(0.28, 0, 0.22, 1);
   --animate-spin: spin 800ms linear infinite;
   --animate-appear: appear 400ms ease-out;
+  /* The living logo of the assistant: the dot circles, breathes, or sends out a ring */
+  --animate-orbit: spin 1.5s cubic-bezier(0.45, 0.1, 0.55, 0.9) infinite;
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+  --animate-halo: halo 1.8s ease-out infinite;
   --default-transition-duration: 150ms;
   --default-transition-timing-function: var(--ease-standard);
 
@@ -153,6 +157,21 @@
   @keyframes spin {
     to {
       transform: rotate(360deg);
+    }
+  }
+  @keyframes breathe {
+    50% {
+      transform: scale(1.35);
+    }
+  }
+  @keyframes halo {
+    from {
+      r: 58px;
+      opacity: 0.7;
+    }
+    to {
+      r: 150px;
+      opacity: 0;
     }
   }
   @keyframes appear {

@@ -44,8 +44,9 @@ export async function homeFlow(page, shot) {
   await page.getByTestId('use-demo-token').click();
   assert.equal(await page.getByTestId('agent-message').inputValue(), prompt, 'adding the token keeps the prompt');
   await page.getByTestId('send').click();
+  await page.getByTestId('start-plan').click();
   await page.getByTestId('proposal').waitFor();
-  assert.match(await page.getByTestId('agent-reply').first().innerText(), /proposed adding the field "subtitle"/);
+  await page.getByTestId('agent-reply').filter({ hasText: /proposed adding the field "subtitle"/ }).waitFor();
 
   // Back on Home the conversation is listed and can be reopened.
   await nav('Home').click();
