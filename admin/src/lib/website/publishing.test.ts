@@ -5,12 +5,16 @@ import {
   changes,
   cleanAddress,
   dropWidgets,
+  folded,
   framed,
   leaving,
   needs,
+  newsNote,
+  nextNote,
   pagesNote,
   projectFor,
   readable,
+  rhythmNote,
   serverFor,
   versions,
   type Target
@@ -119,6 +123,28 @@ describe('publishing', () => {
       row('b', 2, '2'),
       row('c', 1, '1')
     ]);
+  });
+  it('folds automatic versions in a row and keeps the live one apart', () => {
+    const row = (number: number, auto = true) => ({ id: String(number), number, at: '', ...(auto && { auto: [] }) });
+    const rows = [row(7), row(6), row(5), row(4, false), row(3), row(2, false)];
+    expect(folded(rows, 7).map((g) => g.map((r) => r.number))).toEqual([[7], [6, 5], [4], [3], [2]]);
+    expect(folded(rows, 4).map((g) => g.length)).toEqual([3, 1, 1, 1]);
+    expect(folded([])).toEqual([]);
+  });
+  it('says what an automatic update changed, what it costs and when the next one goes out', () => {
+    const news = { name: 'Stories', added: 2, edited: 1, gone: 0 };
+    expect(newsNote([news])).toBe('2 new and 1 changed in Stories.');
+    expect(newsNote([news, { name: 'Tips', added: 0, edited: 0, gone: 3 }])).toBe('2 new and 1 changed in Stories and 3 removed in Tips.');
+    expect(newsNote([])).toBe('Newest content.');
+    expect(rhythmNote('day', 'netlify', 'Netlify', 9)).toMatchObject({ warn: true });
+    expect(rhythmNote('week', 'netlify', 'Netlify', 9)).toMatchObject({ warn: false });
+    expect(rhythmNote('soon', 'pages', 'Cloudflare Pages', 280)).toEqual({
+      warn: false,
+      text: 'Goes to Cloudflare Pages, where the website is live now. A build of 280 pages takes a few seconds.'
+    });
+    expect(nextNote({ on: true, when: 'soon' })).toBe('Next: about 2 minutes after a change.');
+    expect(nextNote({ on: true, when: 'soon', waiting: { since: 0, count: 1 } })).toBe('1 change goes out in a few minutes.');
+    expect(nextNote({ on: true, when: 'week' })).toBe('Next: on Monday at 06:00, if something changed.');
   });
   it('names pages that no link reaches', () => {
     const s = site();
