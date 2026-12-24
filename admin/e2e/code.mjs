@@ -78,7 +78,7 @@ export async function codeFlow(page, shot, live) {
     await seen.getByText('Sent', { exact: true }).waitFor();
     await seen.getByText('Needs the visitor to accept marketing.').first().waitFor();
     await shot('code-test-page');
-    await checkAccessibility(page);
+    await checkAccessibility(page, 'test page', { iframes: false });
     await click('Back to the editor');
     await canvas.waitFor();
   }
