@@ -8,6 +8,7 @@
   import type { IconName } from '../components/icons.ts';
   import Dialog from '../components/kit/Dialog.svelte';
   import Environments from './Environments.svelte';
+  import Engine from './Engine.svelte';
   import Publish from './Publish.svelte';
   import Connections from './Connections.svelte';
   let environment = $state(false),
@@ -1425,7 +1426,8 @@
         <button class={buttonClass3} onclick={() => (view = 'connections')}>Connections</button>
         {#if hasForms(site)}<button class={buttonClass3} disabled={busy || saving} onclick={() => (view = 'answers')}>Answers</button>{/if}
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
-        <select class="pointer-events-auto ml-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>
+        <Engine engine={site.engine} button={buttonClass3 + ' ml-auto'} disabled={busy || saving} save={(engine) => change((s) => (s.engine = engine))} />
+        <select class="pointer-events-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
         <button class={buttonClass3} onclick={() => (boardAI = !boardAI)} aria-expanded={boardAI}><Icon name="spark" size={16} />Ask AI</button>
