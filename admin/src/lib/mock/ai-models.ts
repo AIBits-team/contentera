@@ -19,6 +19,10 @@ const MODELS: Record<Provider, Model[]> = {
     model('gpt-6.2-sol', 'GPT-6.2 Sol', 922_000, '2.00', '10.00'),
     model('gpt-6-luna', 'GPT-6 Luna', 922_000, '0.10', '0.50')
   ],
+  chatgpt: [
+    model('gpt-6.2-sol', 'GPT-6.2 Sol', 922_000),
+    model('gpt-6-luna', 'GPT-6 Luna', 922_000)
+  ],
   google: [model('gemini-3.8-flash', 'Gemini 3.8 Flash', 1_000_000, '0.75', '3.75')],
   openrouter: Array.from({ length: 60 }, (_, i) => model(`company-${i + 1}/chat`, `Company ${i + 1}: Chat`, 128_000, '1.00', '3.00')),
   ollama: [model('gpt-oss:20b', 'gpt-oss 20B', 128_000), model('qwen3.8:27b', 'Qwen 3.8 27B', 256_000)],
@@ -28,6 +32,7 @@ const MODELS: Record<Provider, Model[]> = {
 const NAMES: Record<Provider, [string, string]> = {
   anthropic: ['Claude', 'https://api.anthropic.com/v1'],
   openai: ['OpenAI', 'https://api.openai.com/v1'],
+  chatgpt: ['ChatGPT', 'https://api.openai.com/v1'],
   google: ['Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
   openrouter: ['OpenRouter', 'https://openrouter.ai/api/v1'],
   ollama: ['Ollama', 'http://127.0.0.1:11434/v1'],
@@ -87,6 +92,19 @@ export class MockAi {
 
   handle(method: string, path: string, body: Record<string, unknown>, fail: Fail): unknown {
     if (path === '/ai/local') return this.connections.some((c) => c.provider === 'ollama') ? null : { address: NAMES.ollama[1], models: 2 };
+    if (path === '/ai/sign-in') {
+      // Straight back, as if the person said yes.
+      const url = `${String(body.redirect)}?code=sample&state=sample&client_id=sample`;
+      return { url, state: 'sample', verifier: 'sample', nonce: 'sample' };
+    }
+    if (path === '/ai/sign-in/finish') {
+      const provider = body.provider as Provider;
+      const models = MODELS[provider].slice(0, 2).map((m) => m.model);
+      const plan = provider === 'chatgpt';
+      const made = this.#made({ provider, models, ...(!plan && { key: 'sample-77aa', monthly_limit: '50' }) }, plan ? { billing: 'plan', access: 'owner' } : {});
+      this.connections = [...this.connections, made];
+      return made;
+    }
     if (path === '/ai/connections') return method === 'GET' ? this.view() : this.connect(body as unknown as NewConnection, fail);
     if (path === '/ai/connections/try') return this.try(body, fail);
     const [, , , id, step] = path.split('/');

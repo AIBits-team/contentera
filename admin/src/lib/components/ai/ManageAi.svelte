@@ -1,9 +1,11 @@
 <!-- One connection: its name, who can use it, the limit, the key, a check, and the way out. -->
 <script lang="ts">
-  import { amount, changeAi, checkAi, disconnectAi, spent, state as stateOf, type Access, type Connection } from '#lib/ai-models.ts';
+  import { amount, changeAi, checkAi, disconnectAi, PLAN_USAGE, spent, state as stateOf, type Access, type Connection } from '#lib/ai-models.ts';
+  import { signIn } from '#lib/ai-sign-in.ts';
   import { api, type Role } from '#lib/api/index.ts';
   import { describeError } from '#lib/api/errors.ts';
   import { when } from '#lib/backups.ts';
+  import { auth } from '#lib/stores/auth.svelte.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import { Alert, Button, Dialog, Field } from '#lib/components/kit/index.ts';
 
@@ -33,7 +35,9 @@
   let busy = $state('');
   let leaving = $state(false);
 
-  const free = $derived(connection.billing === 'free');
+  const paid = $derived(connection.billing === 'per_token');
+  const plan = $derived(connection.billing === 'plan');
+  const own = $derived(connection.created_by === auth.user?.id);
   const month = new Date().toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
 
   $effect(() => {
@@ -58,7 +62,7 @@
     void act('save', async () => {
       const c = await changeAi(connection.id, {
         name: name.trim(), access, roles: chosen,
-        ...(!free && { monthly_limit: limit.trim() ? amount(limit) : null }),
+        ...(paid && { monthly_limit: limit.trim() ? amount(limit) : null }),
         ...(replacing && key.trim() && { key: key.trim() })
       });
       onchange('Saved', c);
@@ -86,6 +90,9 @@
     <Field label="Name" required>
       {#snippet control(a)}<input {...a} type="text" autocomplete="off" maxlength="80" bind:value={name} />{/snippet}
     </Field>
+    {#if plan}
+      <p class="m-0 text-muted">{own ? 'Only you can use it: it' : 'Only the person who connected it can use it: it'} counts against the ChatGPT plan. <a href={PLAN_USAGE} target="_blank" rel="noopener noreferrer">Manage usage</a></p>
+    {:else}
     <Field label="Who can use it">
       {#snippet control(a)}
         <select {...a} bind:value={access}>
@@ -95,6 +102,7 @@
         </select>
       {/snippet}
     </Field>
+    {/if}
     {#if access === 'roles' && roles}
       <fieldset class="m-0 grid gap-2.5 border-0 p-0">
         <legend class="mb-2 p-0 text-sm text-muted">Administrators can always use it.</legend>
@@ -105,12 +113,18 @@
         {/each}
       </fieldset>
     {/if}
-    {#if !free}
+    {#if paid}
       <Field label="Stop at this amount each month, in US dollars" hint="{spent(connection.spent)} used in {month}. It starts again on the first day of the month. Leave empty for no limit.">
         {#snippet control(a)}<input {...a} type="text" inputmode="decimal" autocomplete="off" bind:value={limit} />{/snippet}
       </Field>
     {/if}
     <div>
+      {#if plan}
+        <div class={rowClass}>
+          <div><b class="font-label">Sign-in</b><span class="block text-sm text-muted">{own ? `Since ${when(connection.key_set_at)}.` : 'Only the person who connected it can sign in again.'}</span></div>
+          {#if own}<Button busy={busy === 'sign'} disabled={!!busy} onclick={() => act('sign', () => signIn('chatgpt', connection.id))}>Sign in again</Button>{/if}
+        </div>
+      {/if}
       {#if connection.key_hint}
         <div class={rowClass}>
           {#if replacing}
@@ -133,7 +147,7 @@
       <div class={rowClass}>
         <div>
           <b class="font-label">Disconnect</b>
-          <span class="block text-sm text-muted">{connection.key_hint ? 'Deletes the key here. ' : ''}Conversations stay.</span>
+          <span class="block text-sm text-muted">{plan ? 'Ends the sign-in. ' : connection.key_hint ? 'Deletes the key here. ' : ''}Conversations stay.</span>
         </div>
         <Button disabled={!!busy} onclick={() => (leaving = true)}>Disconnect</Button>
       </div>
@@ -148,6 +162,7 @@
 <ConfirmDialog open={leaving} title="Disconnect {connection.name}?" confirmLabel="Disconnect" danger busy={busy === 'leave'} oncancel={() => (leaving = false)} onconfirm={leave}>
   <p>
     The Assistant can no longer answer with its models.
-    {#if connection.key_hint}The key is deleted here, but it still works elsewhere. To end it, delete it where you created it.{/if}
+    {#if plan}Contentera also asks OpenAI to end the sign-in. You can check that in your ChatGPT settings.
+    {:else if connection.key_hint}The key is deleted here, but it still works elsewhere. To end it, delete it where you created it.{/if}
   </p>
 </ConfirmDialog>

@@ -1181,6 +1181,7 @@ dependencies = [
  "getrandom 0.4.4",
  "http-body-util",
  "ipnet",
+ "jsonwebtoken",
  "mimalloc",
  "reqwest",
  "serde",

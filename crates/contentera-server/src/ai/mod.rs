@@ -13,6 +13,7 @@ mod price;
 mod relay;
 mod reply;
 mod request;
+mod sign_in;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -24,11 +25,14 @@ pub use models::{Found, choose};
 pub use price::{Price, dollars, micros};
 pub use relay::{Meter, relay, this_month};
 pub use request::Turn;
+pub use sign_in::{Account, Back, returns_to, start};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
     Anthropic,
     OpenAi,
+    /// OpenAI, paid by the ChatGPT plan of the person who signed in.
+    ChatGpt,
     Google,
     OpenRouter,
     Ollama,
@@ -63,9 +67,10 @@ impl Protocol {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 6] = [
+    pub const ALL: [Provider; 7] = [
         Provider::Anthropic,
         Provider::OpenAi,
+        Provider::ChatGpt,
         Provider::Google,
         Provider::OpenRouter,
         Provider::Ollama,
@@ -76,6 +81,7 @@ impl Provider {
         match self {
             Provider::Anthropic => "anthropic",
             Provider::OpenAi => "openai",
+            Provider::ChatGpt => "chatgpt",
             Provider::Google => "google",
             Provider::OpenRouter => "openrouter",
             Provider::Ollama => "ollama",
@@ -91,6 +97,7 @@ impl Provider {
         match self {
             Provider::Anthropic => "Claude",
             Provider::OpenAi => "OpenAI",
+            Provider::ChatGpt => "ChatGPT",
             Provider::Google => "Google Gemini",
             Provider::OpenRouter => "OpenRouter",
             Provider::Ollama => "Ollama",
@@ -101,7 +108,7 @@ impl Provider {
     pub fn protocol(self) -> Protocol {
         match self {
             Provider::Anthropic | Provider::Ollama => Protocol::Messages,
-            Provider::OpenAi => Protocol::Responses,
+            Provider::OpenAi | Provider::ChatGpt => Protocol::Responses,
             Provider::Google | Provider::OpenRouter | Provider::Custom => Protocol::Chat,
         }
     }
@@ -110,7 +117,7 @@ impl Provider {
     fn address(self) -> Option<&'static str> {
         match self {
             Provider::Anthropic => Some("https://api.anthropic.com/v1"),
-            Provider::OpenAi => Some("https://api.openai.com/v1"),
+            Provider::OpenAi | Provider::ChatGpt => Some("https://api.openai.com/v1"),
             Provider::Google => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
             Provider::OpenRouter => Some("https://openrouter.ai/api/v1"),
             Provider::Ollama | Provider::Custom => None,
@@ -147,6 +154,10 @@ pub fn recognize(key: &str) -> Option<(Provider, Option<(&'static str, &'static 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
     KeyRefused,
+    /// The person has to sign in again.
+    SignedOut,
+    /// The plan of the person has nothing left for now.
+    PlanUsed,
     Unreachable,
     /// The address may not be used.
     Address(&'static str),
@@ -162,10 +173,10 @@ impl Trouble {
     /// What is remembered about a connection. The rest passes.
     pub fn lasting(&self) -> Option<&'static str> {
         match self {
-            Trouble::KeyRefused => Some("key_refused"),
+            Trouble::KeyRefused | Trouble::SignedOut => Some("key_refused"),
             Trouble::Unreachable => Some("unreachable"),
             Trouble::Address(_) | Trouble::NotAnAi => Some("not_found"),
-            Trouble::Busy | Trouble::Said(_) => None,
+            Trouble::Busy | Trouble::PlanUsed | Trouble::Said(_) => None,
         }
     }
 }
@@ -204,6 +215,8 @@ pub struct AiOptions {
     pub keys: Option<Arc<dyn KeyStore>>,
     /// Other addresses for providers, for tests.
     pub addresses: HashMap<Provider, String>,
+    /// Another address for the sign-in of OpenAI, for tests.
+    pub accounts: Option<String>,
 }
 
 impl std::fmt::Debug for AiOptions {
@@ -321,7 +334,8 @@ impl Ai {
         } else {
             &said["error"]
         };
-        let message = error["message"].as_str().or(error.as_str()).unwrap_or("");
+        let message = error["message"].as_str().or(error.as_str());
+        let message = message.or(said["detail"].as_str()).unwrap_or("");
         Err(refusal(status, error["code"].as_str(), message))
     }
 
@@ -393,6 +407,11 @@ impl Ai {
     }
 }
 
+/// What OpenAI says when a ChatGPT plan has nothing left.
+const PLAN_USED: &str = "subscription_sharing_usage_limit_exceeded";
+pub const PLAN_USED_TEXT: &str =
+    "your ChatGPT plan has reached its limit; see Usage in the ChatGPT settings";
+
 /// The start of a body.
 async fn short(mut response: reqwest::Response) -> Vec<u8> {
     let mut body = Vec::new();
@@ -408,6 +427,7 @@ async fn short(mut response: reqwest::Response) -> Vec<u8> {
 fn refusal(status: StatusCode, code: Option<&str>, message: &str) -> Trouble {
     let bad_key = message.contains("API key not valid") || message.contains("API Key not found");
     match status.as_u16() {
+        429 if code == Some(PLAN_USED) => Trouble::PlanUsed,
         401 => Trouble::KeyRefused,
         400 if bad_key => Trouble::KeyRefused,
         404 if message.is_empty() => Trouble::NotAnAi,

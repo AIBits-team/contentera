@@ -27,8 +27,9 @@ use uuid::Uuid;
 use super::{change_sets::author_of, data, local_model, parse_uuid};
 use crate::{
     ai::{
-        Ai, Found, KeyStore, Meter, Price, Protocol, Provider, Target, Trouble, Turn, choose,
-        dollars, micros, recognize, relay, this_month,
+        Account, Ai, Back, Found, KeyStore, Meter, PLAN_USED_TEXT, Price, Protocol, Provider,
+        Target, Trouble, Turn, choose, dollars, micros, recognize, relay, returns_to, start,
+        this_month,
     },
     error::ApiError,
     extract::{ApiJson, Authed, HumanAdmin},
@@ -40,6 +41,8 @@ pub fn routes() -> Router<AppState> {
         .route("/ai/models", get(models))
         .route("/ai/connections", get(list).post(connect))
         .route("/ai/connections/try", post(attempt))
+        .route("/ai/sign-in", post(sign_in))
+        .route("/ai/sign-in/finish", post(signed_in))
         .route("/ai/connections/{id}", patch(change).delete(disconnect))
         .route("/ai/connections/{id}/check", post(check))
         .route("/ai/connections/{id}/models", put(set_models))
@@ -55,6 +58,16 @@ fn refused(name: &str, why: &Trouble) -> ApiError {
             StatusCode::BAD_REQUEST,
             "ai_key_refused",
             format!("{name} did not accept the key"),
+        ),
+        Trouble::SignedOut => ApiError::http(
+            StatusCode::BAD_REQUEST,
+            "ai_key_refused",
+            format!("the sign-in with {name} has ended; sign in again"),
+        ),
+        Trouble::PlanUsed => ApiError::http(
+            StatusCode::TOO_MANY_REQUESTS,
+            "ai_limit_reached",
+            PLAN_USED_TEXT,
         ),
         Trouble::Unreachable => ApiError::http(
             bad,
@@ -92,6 +105,8 @@ fn price_view(price: Option<&Value>) -> Value {
 fn billing(provider: &str) -> &'static str {
     if provider == Provider::Ollama.as_str() {
         "free"
+    } else if provider == Provider::ChatGpt.as_str() {
+        "plan"
     } else {
         "per_token"
     }
@@ -218,6 +233,12 @@ async fn try_way(st: &AppState, way: &Way) -> Result<Tried, ApiError> {
             provider
         }
     };
+    if provider == Provider::ChatGpt {
+        return Err(ApiError::invalid_value(
+            "provider",
+            "ChatGPT has no key; sign in",
+        ));
+    }
     if key.is_none() && !matches!(provider, Provider::Ollama | Provider::Custom) {
         return Err(ApiError::invalid_value("key", "paste the key"));
     }
@@ -303,11 +324,18 @@ fn no_store() -> ApiError {
 
 /// The key is stored with the address it is for, so that a changed row
 /// cannot send it anywhere else.
-async fn store_key(st: &AppState, id: Uuid, to: &Target) -> Result<Option<String>, ApiError> {
-    let Some(key) = &to.key else {
-        return Ok(None);
+async fn store_key(
+    st: &AppState,
+    id: Uuid,
+    to: &Target,
+    account: Option<&Account>,
+) -> Result<Option<String>, ApiError> {
+    let address = to.address.as_str();
+    let value = match (account, &to.key) {
+        (Some(account), _) => json!({ "account": account, "address": address }),
+        (None, Some(key)) => json!({ "key": key, "address": address }),
+        (None, None) => return Ok(None),
     };
-    let value = json!({ "key": key, "address": to.address.as_str() });
     let stored = keys(st)?.store(id, &value).await;
     stored.map(Some).map_err(|_| no_store())
 }
@@ -373,8 +401,32 @@ async fn connect(
     ApiJson(new): ApiJson<NewConnection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let monthly_limit = limit(new.monthly_limit.as_deref())?;
-    let Tried { name, to, models } = try_way(&st, &new.way).await?;
-    let chosen = new.models.unwrap_or_else(|| choose(to.provider, &models));
+    let tried = try_way(&st, &new.way).await?;
+    let made = add(
+        &st,
+        &who,
+        tried,
+        None,
+        monthly_limit,
+        new.models,
+        new.default,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, data(made)))
+}
+
+/// Store a connection that works. With an `account` it is for the person who
+/// signed in and nobody else.
+async fn add(
+    st: &AppState,
+    who: &Accountability,
+    Tried { name, to, models }: Tried,
+    account: Option<&Account>,
+    monthly_limit: Option<i64>,
+    chosen: Option<Vec<String>>,
+    default: Option<String>,
+) -> Result<Value, ApiError> {
+    let chosen = chosen.unwrap_or_else(|| choose(to.provider, &models));
     let id = Uuid::new_v4();
     let mut rows: Vec<ModelRow> = models.into_iter().map(|m| row(id, m)).collect();
     for m in &chosen {
@@ -383,9 +435,7 @@ async fn connect(
     }
     let db = st.auth.db();
     let first = !db.ai_models().await?.iter().any(|m| m.is_default);
-    let default = new
-        .default
-        .or_else(|| first.then(|| chosen.first().cloned()).flatten());
+    let default = default.or_else(|| first.then(|| chosen.first().cloned()).flatten());
     set_default(&mut rows, default.as_deref())?;
 
     let now = Utc::now();
@@ -395,9 +445,14 @@ async fn connect(
         name,
         address: to.address.to_string(),
         protocol: to.protocol.as_str().into(),
-        secret: store_key(&st, id, &to).await?,
-        key_hint: hint(to.key.as_ref()),
-        access: "everyone".into(),
+        secret: store_key(st, id, &to, account).await?,
+        key_hint: hint(to.key.as_ref().filter(|_| account.is_none())),
+        access: if account.is_some() {
+            "owner"
+        } else {
+            "everyone"
+        }
+        .into(),
         roles: Vec::new(),
         monthly_limit,
         trouble: None,
@@ -411,9 +466,157 @@ async fn connect(
     session.put_ai_connection(&c).await?;
     session.set_ai_models(id, &rows).await?;
     let summary = json!({ "models": chosen, "monthly_limit": c.monthly_limit.map(dollars) });
-    record(&mut session, &who, "ai.connect", &c, summary).await?;
+    record(&mut session, who, "ai.connect", &c, summary).await?;
     session.commit().await?;
-    Ok((StatusCode::CREATED, data(view(&c, &rows))))
+    Ok(view(&c, &rows))
+}
+
+// --- Signing in instead of a key -------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignIn {
+    provider: String,
+    /// Where the provider sends the browser back to.
+    redirect: String,
+    /// Sign in again for this connection.
+    connection: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SignedIn {
+    provider: String,
+    connection: Option<String>,
+    monthly_limit: Option<String>,
+    #[serde(flatten)]
+    back: Back,
+}
+
+type Existing = (ConnectionRow, Vec<ModelRow>, Option<Account>);
+
+/// What a sign-in is about: the provider, and the connection that gets new
+/// access. An account can be renewed only by the person it belongs to.
+async fn sign_in_for(
+    st: &AppState,
+    who: &Accountability,
+    provider: &str,
+    redirect: &str,
+    connection: Option<&str>,
+) -> Result<(Provider, Option<Existing>), ApiError> {
+    keys(st)?;
+    let provider = Provider::parse(provider)
+        .ok_or_else(|| ApiError::invalid_value("provider", "unknown provider"))?;
+    returns_to(provider, redirect).map_err(|why| ApiError::invalid_value("redirect", why))?;
+    let Some(id) = connection else {
+        return Ok((provider, None));
+    };
+    let (c, models) = one(st.auth.db(), id).await?;
+    if c.provider != provider.as_str() {
+        return Err(ApiError::invalid_value(
+            "provider",
+            "this is not its provider",
+        ));
+    }
+    if provider != Provider::ChatGpt {
+        return Ok((provider, Some((c, models, None))));
+    }
+    if c.created_by != who.user_id {
+        return Err(ApiError::forbidden(
+            "only the person who connected this account can sign in again",
+        ));
+    }
+    let account = account(&secret(st, &c).await?)?;
+    Ok((provider, Some((c, models, Some(account)))))
+}
+
+async fn sign_in(
+    HumanAdmin(who): HumanAdmin,
+    State(st): State<AppState>,
+    ApiJson(b): ApiJson<SignIn>,
+) -> Result<Json<Value>, ApiError> {
+    let (provider, existing) =
+        sign_in_for(&st, &who, &b.provider, &b.redirect, b.connection.as_deref()).await?;
+    let host = st.auth.db().ai_host().await?;
+    let earlier = existing.as_ref().and_then(|(_, _, a)| a.as_ref());
+    let start = start(provider, &b.redirect, host, earlier);
+    Ok(data(json!(
+        start.map_err(|e| refused(provider.name(), &e))?
+    )))
+}
+
+/// The browser is back. The code works once, so the connection is stored
+/// now, with the models we would choose; the person can change them after.
+async fn signed_in(
+    HumanAdmin(who): HumanAdmin,
+    State(st): State<AppState>,
+    ApiJson(b): ApiJson<SignedIn>,
+) -> Result<Json<Value>, ApiError> {
+    let monthly_limit = limit(b.monthly_limit.as_deref())?;
+    let (provider, existing) = sign_in_for(
+        &st,
+        &who,
+        &b.provider,
+        &b.back.redirect,
+        b.connection.as_deref(),
+    )
+    .await?;
+    let name = existing
+        .as_ref()
+        .map_or(provider.name(), |(c, _, _)| &c.name)
+        .to_string();
+    let no = |e: Trouble| refused(&name, &e);
+    let earlier = existing.as_ref().and_then(|(_, _, a)| a.as_ref());
+    let (key, account) = if provider == Provider::ChatGpt {
+        let a = st.ai.chatgpt_account(&b.back, earlier).await.map_err(no)?;
+        (a.access.clone(), Some(a))
+    } else {
+        (st.ai.openrouter_key(&b.back).await.map_err(no)?, None)
+    };
+    let (to, found) = st
+        .ai
+        .find_out(provider, None, Some(&key))
+        .await
+        .map_err(no)?;
+    let Some((mut c, models, _)) = existing else {
+        let tried = Tried {
+            name,
+            to,
+            models: found,
+        };
+        let limit = monthly_limit.filter(|_| account.is_none());
+        let made = add(&st, &who, tried, account.as_ref(), limit, None, None).await?;
+        return Ok(data(made));
+    };
+    let models = new_key(&st, &mut c, models, found, &to, account.as_ref()).await?;
+    let db = st.auth.db();
+    let mut session = db.session().await?;
+    session.put_ai_connection(&c).await?;
+    session.set_ai_models(c.id, &models).await?;
+    record(
+        &mut session,
+        &who,
+        "ai.change",
+        &c,
+        json!({ "key": "replaced" }),
+    )
+    .await?;
+    session.commit().await?;
+    Ok(data(view(&c, &models)))
+}
+
+/// Give a connection a key that works.
+async fn new_key(
+    st: &AppState,
+    c: &mut ConnectionRow,
+    models: Vec<ModelRow>,
+    found: Vec<Found>,
+    to: &Target,
+    account: Option<&Account>,
+) -> Result<Vec<ModelRow>, ApiError> {
+    c.secret = store_key(st, c.id, to, account).await?;
+    c.key_hint = hint(to.key.as_ref().filter(|_| account.is_none()));
+    (c.key_set_at, c.checked_at, c.trouble) = (Utc::now(), Utc::now(), None);
+    Ok(renewed(c.id, models, found))
 }
 
 fn unknown_model(m: &str) -> ApiError {
@@ -472,6 +675,13 @@ async fn change(
     let db = st.auth.db();
     let (mut c, mut models) = one(db, &id).await?;
     let mut summary = json!({});
+    let own = c.provider == Provider::ChatGpt.as_str();
+    if own && (b.key.is_some() || b.access.as_deref().is_some_and(|a| a != "owner")) {
+        return Err(ApiError::invalid_value(
+            "access",
+            "a ChatGPT plan is only for the person who signed in",
+        ));
+    }
     if let Some(name) = named(b.name.as_deref())? {
         c.name = name;
     }
@@ -501,10 +711,7 @@ async fn change(
         let mut to = without_key(&c)?;
         to.key = Some(key);
         let found = st.ai.models(&to).await.map_err(|e| refused(&c.name, &e))?;
-        models = renewed(c.id, models, found);
-        c.secret = store_key(&st, c.id, &to).await?;
-        c.key_hint = hint(to.key.as_ref());
-        (c.key_set_at, c.checked_at, c.trouble) = (Utc::now(), Utc::now(), None);
+        models = new_key(&st, &mut c, models, found, &to, None).await?;
         summary["key"] = json!("replaced");
     }
     summary["access"] = json!(c.access);
@@ -543,9 +750,12 @@ async fn check(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let db = st.auth.db();
-    let (c, models) = one(db, &id).await?;
-    let to = target(&st, &c).await?;
-    let found = st.ai.models(&to).await;
+    let (mut c, models) = one(db, &id).await?;
+    let found = call(&st, &mut c, |to| {
+        let ai = &st.ai;
+        async move { ai.models(&to).await }
+    })
+    .await?;
     remember(db, &c, found.as_ref().err()).await;
     match found {
         Err(e) if e.lasting().is_none() => return Err(refused(&c.name, &e)),
@@ -644,6 +854,12 @@ async fn disconnect(
 ) -> Result<StatusCode, ApiError> {
     let db = st.auth.db();
     let (c, _) = one(db, &id).await?;
+    let account = if c.provider == Provider::ChatGpt.as_str() {
+        // A secret that cannot be read must not keep the connection here.
+        secret(&st, &c).await.and_then(|v| account(&v)).ok()
+    } else {
+        None
+    };
     let mut session = db.session().await?;
     session.drop_ai_connection(c.id).await?;
     record(&mut session, &who, "ai.disconnect", &c, json!({})).await?;
@@ -653,6 +869,11 @@ async fn disconnect(
         && keys.retire(c.id).await.is_err()
     {
         tracing::error!(connection = %c.id, "the key of a removed AI connection is still in the Secret Manager");
+    }
+    if let Some(account) = account
+        && let Err(e) = st.ai.sign_out(&account).await
+    {
+        tracing::warn!(why = ?e, "OpenAI did not confirm the end of a ChatGPT sign-in");
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -669,18 +890,102 @@ fn without_key(c: &ConnectionRow) -> Result<Target, ApiError> {
     })
 }
 
-async fn target(st: &AppState, c: &ConnectionRow) -> Result<Target, ApiError> {
-    let mut to = without_key(c)?;
-    if let Some(secret) = &c.secret {
-        let value = keys(st)?.load(c.id, secret).await;
-        let value = value.map_err(|_| no_store())?;
-        if value["address"] != json!(to.address.as_str()) {
-            tracing::error!(connection = %c.id, "an AI key was stored for another address and is not sent");
-            return Err(no_store());
-        }
-        to.key = value["key"].as_str().map(str::to_string);
+/// What is kept for a connection.
+async fn secret(st: &AppState, c: &ConnectionRow) -> Result<Value, ApiError> {
+    let stored = c.secret.as_deref().ok_or_else(no_store)?;
+    let value = keys(st)?.load(c.id, stored).await;
+    let value = value.map_err(|_| no_store())?;
+    if value["address"] != json!(without_key(c)?.address.as_str()) {
+        tracing::error!(connection = %c.id, "an AI key was stored for another address and is not sent");
+        return Err(no_store());
     }
-    Ok(to)
+    Ok(value)
+}
+
+fn account(secret: &Value) -> Result<Account, ApiError> {
+    serde_json::from_value(secret["account"].clone()).map_err(|_| no_store())
+}
+
+async fn target(st: &AppState, c: &mut ConnectionRow) -> Result<Result<Target, Trouble>, ApiError> {
+    let mut to = without_key(c)?;
+    if c.secret.is_some() {
+        let value = secret(st, c).await?;
+        if to.provider == Provider::ChatGpt {
+            let mut now = account(&value)?;
+            if !now.fresh() {
+                now = match renew(st, c, &now.access).await? {
+                    Ok(renewed) => renewed,
+                    Err(e) => return Ok(Err(e)),
+                };
+            }
+            to.key = Some(now.access);
+        } else {
+            to.key = value["key"].as_str().map(str::to_string);
+        }
+    }
+    Ok(Ok(to))
+}
+
+/// New tokens in place of the ones with this access token. A refresh token
+/// works once, so requests and servers that want this at the same time take
+/// turns, and the later ones find it done.
+async fn renew(
+    st: &AppState,
+    c: &mut ConnectionRow,
+    access: &str,
+) -> Result<Result<Account, Trouble>, ApiError> {
+    let mut session = st.auth.db().session().await?;
+    let now = session.lock_ai_secret(c.id).await?;
+    c.secret = now.ok_or_else(|| ApiError::not_found("no such connection"))?;
+    let old = account(&secret(st, c).await?)?;
+    if old.access != access && old.fresh() {
+        return Ok(Ok(old));
+    }
+    let new = match st.ai.renew(&old).await {
+        Ok(new) => new,
+        Err(e) => return Ok(Err(e)),
+    };
+    let stored = store_key(st, c.id, &without_key(c)?, Some(&new)).await?;
+    session
+        .set_ai_secret(c.id, stored.as_deref().unwrap_or_default())
+        .await?;
+    session.commit().await?;
+    c.secret = stored;
+    Ok(Ok(new))
+}
+
+/// Call the provider of a connection. ChatGPT can refuse a token before its
+/// time; then once more with a new one.
+async fn call<T, F>(
+    st: &AppState,
+    c: &mut ConnectionRow,
+    with: impl Fn(Arc<Target>) -> F,
+) -> Result<Result<T, Trouble>, ApiError>
+where
+    F: Future<Output = Result<T, Trouble>>,
+{
+    let to = match target(st, c).await? {
+        Ok(to) => Arc::new(to),
+        Err(e) => return Ok(Err(e)),
+    };
+    let answer = with(to.clone()).await;
+    if to.provider != Provider::ChatGpt || !matches!(answer, Err(Trouble::KeyRefused)) {
+        return Ok(answer);
+    }
+    let new = match renew(st, c, to.key.as_deref().unwrap_or_default()).await? {
+        Ok(new) => new,
+        Err(e) => return Ok(Err(e)),
+    };
+    let answer = with(Arc::new(Target {
+        key: Some(new.access),
+        ..without_key(c)?
+    }))
+    .await;
+    // The sign-in is fine, so it is not the person who can help.
+    Ok(answer.map_err(|e| match e {
+        Trouble::KeyRefused => Trouble::Said("this account cannot be used right now".into()),
+        e => e,
+    }))
 }
 
 async fn remember(db: &Database, c: &ConnectionRow, trouble: Option<&Trouble>) {
@@ -852,7 +1157,7 @@ async fn ask(
             (response, to.protocol, meter)
         }
         Answers::Connected(found) => {
-            let (c, m) = *found;
+            let (mut c, m) = *found;
             if over_limit(&c) {
                 return Err(ApiError::http(
                     StatusCode::TOO_MANY_REQUESTS,
@@ -863,8 +1168,12 @@ async fn ask(
                     ),
                 ));
             }
-            let to = target(&st, &c).await?;
-            let response = st.ai.ask(&to, &turn, &m.model, m.max_output_tokens).await;
+            let protocol = without_key(&c)?.protocol;
+            let response = call(&st, &mut c, |to| {
+                let (ai, turn, m) = (&st.ai, &turn, &m);
+                async move { ai.ask(&to, turn, &m.model, m.max_output_tokens).await }
+            })
+            .await?;
             let trouble = response.as_ref().err();
             if c.trouble.is_some() || trouble.is_some_and(|t| t.lasting().is_some()) {
                 remember(st.auth.db(), &c, trouble).await;
@@ -874,11 +1183,11 @@ async fn ask(
                 connection: Some(c.id),
                 id: model_id(&m),
                 price: m.price.clone().and_then(|p| serde_json::from_value(p).ok()),
-                asked: turn.body(to.protocol, &m.model).to_string().len(),
+                asked: turn.body(protocol, &m.model).to_string().len(),
                 model: m.model,
             };
             let response = response.map_err(|e| refused(&c.name, &e))?;
-            (response, to.protocol, meter)
+            (response, protocol, meter)
         }
     };
     Ok((
@@ -900,10 +1209,13 @@ async fn count(
     ApiJson(turn): ApiJson<Turn>,
 ) -> Result<Json<Value>, ApiError> {
     if let Answers::Connected(found) = answers(&st, &who, &headers, turn.model.as_deref()).await? {
-        let (c, m) = *found;
-        let to = target(&st, &c).await?;
-        if Ai::counts(to.provider) {
-            let counted = st.ai.count(&to, &turn, &m.model).await;
+        let (mut c, m) = *found;
+        if Provider::parse(&c.provider).is_some_and(Ai::counts) {
+            let counted = call(&st, &mut c, |to| {
+                let (ai, turn, m) = (&st.ai, &turn, &m);
+                async move { ai.count(&to, turn, &m.model).await }
+            })
+            .await?;
             let input_tokens = counted.map_err(|e| refused(&c.name, &e))?;
             return Ok(Json(json!({ "input_tokens": input_tokens })));
         }

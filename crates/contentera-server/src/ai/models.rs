@@ -49,7 +49,7 @@ const NO_CHAT: [&str; 24] = [
 fn seller(to: &Target) -> Option<&'static str> {
     match to.provider {
         Provider::Anthropic => Some("anthropic"),
-        Provider::OpenAi => Some("openai"),
+        Provider::OpenAi | Provider::ChatGpt => Some("openai"),
         Provider::Google => Some("google"),
         Provider::OpenRouter | Provider::Ollama => None,
         Provider::Custom => match to.address.host_str()? {
@@ -118,7 +118,11 @@ fn time(v: &Value) -> i64 {
 }
 
 fn found(to: &Target, entry: &Value) -> Option<Found> {
-    let id = entry["id"].as_str()?;
+    // For ChatGPT it is called a slug, and not every model is for apps.
+    if entry["visibility"].as_str().is_some_and(|v| v != "list") {
+        return None;
+    }
+    let id = entry["id"].as_str().or(entry["slug"].as_str())?;
     let model = id.strip_prefix("models/").unwrap_or(id).to_string();
     let known = seller(to).and_then(|s| listed(s, &model));
     let lower = model.to_lowercase();
@@ -132,6 +136,8 @@ fn found(to: &Target, entry: &Value) -> Option<Found> {
     };
     let price = match to.provider {
         Provider::OpenRouter => reported(&entry["pricing"]),
+        // The plan pays.
+        Provider::ChatGpt => None,
         _ => known.map(|k| k.price()),
     };
     let tools = match entry["supported_parameters"].as_array() {
@@ -190,7 +196,8 @@ impl Ai {
         };
         for _ in 0..10 {
             let page = Self::json(self.request(to, &path, None).await?).await?;
-            let entries = page["data"].as_array().ok_or(Trouble::NotAnAi)?;
+            let entries = page["data"].as_array().or(page["models"].as_array());
+            let entries = entries.ok_or(Trouble::NotAnAi)?;
             all.extend(entries.iter().filter_map(|e| found(to, e)));
             match (page["has_more"].as_bool(), page["last_id"].as_str()) {
                 (Some(true), Some(last)) if to.provider == Provider::Anthropic => {
@@ -305,7 +312,9 @@ pub fn choose(provider: Provider, all: &[Found]) -> Vec<String> {
             ("claude-sonnet-", ""),
             ("claude-haiku-", ""),
         ],
-        Provider::OpenAi => &[("gpt-", "-sol"), ("gpt-", "-astra"), ("gpt-", "-luna")],
+        Provider::OpenAi | Provider::ChatGpt => {
+            &[("gpt-", "-sol"), ("gpt-", "-astra"), ("gpt-", "-luna")]
+        }
         Provider::Google => &[
             ("gemini-", "-flash"),
             ("gemini-", "-pro"),

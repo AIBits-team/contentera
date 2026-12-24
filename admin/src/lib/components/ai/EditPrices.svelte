@@ -8,7 +8,7 @@
 
   interface Row { connection: string; from: string; model: string; name: string; input: string; cached: string; output: string }
   // svelte-ignore state_referenced_locally
-  let rows = $state<Row[]>(connections.filter((c) => c.billing !== 'free').flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({
+  let rows = $state<Row[]>(connections.filter((c) => c.billing === 'per_token').flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({
     connection: c.id, from: c.name, model: m.model, name: m.name,
     input: m.price?.input ?? '', cached: m.price?.cached_input ?? '', output: m.price?.output ?? ''
   }))));

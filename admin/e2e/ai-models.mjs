@@ -1,6 +1,21 @@
 import { checkAccessibility } from './browser-checks.mjs';
 import assert from 'node:assert/strict';
 
+/** Screenshots in both themes and on a phone, each with an accessibility check. */
+const looks = (page, shot) => async (name) => {
+  const theme = page.getByTestId('theme-toggle');
+  const viewport = page.viewportSize();
+  for (const mode of ['light', 'dark']) {
+    await theme.evaluate((el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); }, mode);
+    await shot(`${name}-${mode}`);
+    await checkAccessibility(page);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(`${name}-mobile`);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: mobile overflow`);
+  await page.setViewportSize(viewport);
+};
+
 /** Connect AI with a key and with an address, manage a connection, models and prices, both themes, a phone and axe. */
 export async function aiModelsFlow(page, shot) {
   const viewport = page.viewportSize();
@@ -11,17 +26,7 @@ export async function aiModelsFlow(page, shot) {
   const dialog = page.getByTestId('connect-ai');
   const manage = page.getByTestId('manage-ai');
   const button = (name) => dialog.getByRole('button', { name, exact: true });
-  const look = async (name) => {
-    for (const mode of ['light', 'dark']) {
-      await theme.evaluate((el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); }, mode);
-      await shot(`ai-${name}-${mode}`);
-      await checkAccessibility(page);
-    }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await shot(`ai-${name}-mobile`);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: mobile overflow`);
-    await page.setViewportSize(viewport);
-  };
+  const look = looks(page, (name) => shot(`ai-${name}`));
 
   try {
     await page.getByRole('group', { name: 'Portal' }).getByRole('link', { name: 'Developer' }).click();
@@ -53,6 +58,7 @@ export async function aiModelsFlow(page, shot) {
     // One of many, chosen while a search hides the others.
     await button('Connect another').click();
     await dialog.getByRole('button', { name: /^OpenRouter/ }).click();
+    await button('Paste a key instead').click();
     await dialog.getByLabel('2. Paste the key').fill('sk-or-0123456789');
     await button('Check and connect').click();
     await dialog.getByLabel('Find a model').fill('company 57');
@@ -122,5 +128,56 @@ export async function aiModelsFlow(page, shot) {
   } finally {
     await page.setViewportSize(viewport);
     await theme.selectOption(original);
+  }
+}
+
+/**
+ * Signing in instead of a key, in a browser of its own: the tab leaves for the provider, and the mock backend forgets
+ * everything when a page loads again. So this also signs in to Contentera a second time on the way back.
+ */
+export async function aiSignInFlow(browser, origin, shots) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const look = looks(page, (name) => page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }));
+  const dialog = page.getByTestId('connect-ai');
+  const manage = page.getByTestId('manage-ai');
+  const connections = page.getByTestId('ai-connections').getByRole('listitem');
+  const button = (name) => dialog.getByRole('button', { name, exact: true });
+  const enter = async () => {
+    await page.getByLabel('Email').fill('admin@example.com');
+    await page.getByLabel('Password').fill('contentera-admin');
+    await page.locator('button[type=submit]').click();
+  };
+  const signIn = async (provider, action) => {
+    await page.getByRole('button', { name: 'Connect AI' }).click();
+    await dialog.getByRole('button', { name: provider }).click();
+    await button(action).waitFor();
+    await look(`ai-sign-in-${action.split(' ').at(-1).toLowerCase()}`);
+    await button(action).click();
+    await enter();
+    await dialog.getByRole('heading', { name: 'Choose your models' }).waitFor();
+    assert.equal(new URL(page.url()).search, '');
+  };
+  try {
+    await page.goto(`${origin}/developer/ai-models`);
+    await enter();
+    await signIn(/^ChatGPT/, 'Continue with ChatGPT');
+    await dialog.getByText('In your plan').first().waitFor();
+    await button('Finish').click();
+    await dialog.getByText("You're using your ChatGPT plan").waitFor();
+    await look('ai-signed-in');
+    await button('Close').click();
+    await connections.filter({ hasText: 'Uses a ChatGPT plan. Only the person who connected it.' }).getByText('In the ChatGPT plan').waitFor();
+    await page.getByRole('button', { name: 'Manage ChatGPT' }).click();
+    await manage.getByRole('link', { name: 'Manage usage' }).waitFor();
+    assert.equal(await manage.getByLabel('Who can use it').count(), 0);
+    await look('ai-manage-plan');
+    await manage.getByRole('button', { name: 'Cancel' }).click();
+    await signIn(/^OpenRouter/, 'Sign in with OpenRouter');
+    await button('Finish').click();
+    await dialog.getByText('2 models are ready in the Assistant. It stops at $50 each month.').waitFor();
+  } finally {
+    await context.close();
   }
 }
