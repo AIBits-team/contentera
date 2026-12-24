@@ -6,6 +6,8 @@
   let {
     site,
     current,
+    show = (p) => p,
+    notes = {},
     pick,
     open,
     settings,
@@ -15,6 +17,10 @@
   }: {
     site: Site;
     current: number;
+    /** A page with the parts that come from entries. */
+    show?: (p: WebPage) => WebPage;
+    /** What content pages and their lists are, by the ID of the page. */
+    notes?: Record<string, string>;
     pick: (i: number) => void;
     open: (i: number) => void;
     settings: (i: number) => void;
@@ -113,13 +119,22 @@
   }
   const wires = $derived(
     pages.flatMap((p, i) =>
-      p.links.flatMap((l, j) => {
+      // Content pages and their lists have the menu of the whole website, so their links show once chosen.
+      (notes[p.id] && i !== current ? [] : p.links).flatMap((l, j) => {
         const q = pages.find((t) => t.id === l.to);
         return q
           ? [{ ...edge(p, q, j), i, j, label: l.label, title: `Edit ${p.name} → ${q.name}: ${l.label}` }]
           : [];
       })
     )
+  );
+
+  /** A list leads to its entries without a link of its own. */
+  const lists = $derived(
+    pages.flatMap((p) => {
+      const list = pages.find((q) => q.id === p.entries?.list);
+      return list && !list.links.some((l) => l.to === p.id) ? [edge(list, p, 0).path] : [];
+    })
   );
 
   const buttonClass = 'border-0 bg-panel px-2 py-1.5 text-sm hover:not-disabled:bg-line-soft';
@@ -155,6 +170,7 @@
           <path d="M0 0L8 4L0 8" fill="var(--color-link)" />
         </marker>
       </defs>
+      {#each lists as d (d)}<path class="fill-none stroke-link stroke-2 opacity-45" stroke-dasharray="6 6" {d} marker-end="url(#arrow)" />{/each}
       {#each wires as w, k (k)}
         <path class="fill-none stroke-link stroke-2 opacity-45 [&.lit]:opacity-100" class:lit={w.i === current} d={w.path} marker-end="url(#arrow)" />
         <path class="hit [pointer-events:stroke] cursor-pointer fill-none stroke-transparent stroke-20 opacity-45 [vector-effect:non-scaling-stroke] hover:stroke-link hover:opacity-15" d={w.path} role="presentation" onclick={() => connect(w.i, w.j)} />
@@ -188,8 +204,9 @@
     {#each pages as p, i (p.id)}
       <div
         data-node={p.id}
-        class="node absolute h-55.5 w-64.5 rounded-[17px] border border-line bg-panel p-2 shadow-card [&.active]:outline-2 [&.active]:-outline-offset-1 [&.active]:outline-link"
+        class="node absolute h-55.5 w-64.5 rounded-[17px] border border-line bg-panel p-2 shadow-card [&.active]:outline-2 [&.active]:-outline-offset-1 [&.active]:outline-link [&.many]:shadow-[5px_5px_0_-1px_var(--color-panel),5px_5px_0_0_var(--color-line),10px_10px_0_-1px_var(--color-panel),10px_10px_0_0_var(--color-line)]"
         class:active={current === i}
+        class:many={!!p.entries}
         style:left={p.x + 'px'}
         style:top={p.y + 'px'}
       >
@@ -206,15 +223,16 @@
         </div>
         <div class="relative mt-0.75 mb-1.5 h-30 overflow-hidden rounded-sm bg-white">
           <!-- shortcut: each card renders live widgets (fetches and timers); use static previews if large boards get slow -->
-          <div inert class="pointer-events-none w-250 [transform-origin:0_0] scale-[0.24]"><Page page={site.pages[i]} index={i} theme={site.theme} /></div>
+          <div inert class="pointer-events-none w-250 [transform-origin:0_0] scale-[0.24]"><Page page={show(site.pages[i])} index={i} theme={site.theme} /></div>
           <button class="absolute inset-0 size-full border-0 bg-transparent px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-link" aria-label={'Open ' + p.name} onclick={() => open(i)}></button>
         </div>
         <div class="flex items-center justify-between">
-          <button class={footClass} onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} {p.links.length === 1 ? 'link' : 'links'}</button><button
+          {#if notes[p.id]}<span class="min-w-0 truncate px-2 text-sm text-muted">{notes[p.id]}</span>
+          {:else}<button class={footClass} onclick={() => connect(i)}><Icon name="link" size={16} />{p.links.length} {p.links.length === 1 ? 'link' : 'links'}</button>{/if}<button
             class={[footClass, 'text-link']}
             onclick={() => open(i)}
           >
-            Edit page<Icon name="chevron-right" size={16} />
+            {p.entries ? 'Edit' : 'Edit page'}<Icon name="chevron-right" size={16} />
           </button>
         </div>
         <button

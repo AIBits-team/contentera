@@ -5,8 +5,10 @@
   import EngineOptions, { engines, type EngineId } from './EngineOptions.svelte';
   import type { Site } from './site';
 
-  let { engine, disabled = false, button, save }: {
+  let { engine, needed = false, disabled = false, button, save }: {
     engine: Site['engine'];
+    /** Content pages exist only with Astro. */
+    needed?: boolean;
     disabled?: boolean;
     /** The classes of the toolbar button. Without them it is a card. */
     button?: string;
@@ -37,8 +39,12 @@
 {/if}
 {#if open}<Dialog open title="Choose the website engine" onclose={() => (open = false)}>
   <p class="mt-0">The engine turns your pages into the website that visitors open. Your pages look the same with both.</p>
-  <div class="pb-4"><EngineOptions bind:picked /></div>
-  <p class="mb-0 text-sm text-muted">Visitors get the change when you publish. You can switch back at any time.</p>
+  <div class="pb-4"><EngineOptions bind:picked {needed} /></div>
+  <p class="mb-0 text-sm text-muted">
+    {needed
+      ? 'This website has content pages, which need Astro. Remove them first to use Svelte.'
+      : 'Visitors get the change when you publish. You can switch back at any time.'}
+  </p>
   {#snippet footer()}
     <Button variant="link" onclick={() => (open = false)}>Cancel</Button>
     <Button

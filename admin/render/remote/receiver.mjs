@@ -31,9 +31,9 @@ const types = {
   ttf: 'font/ttf',
   otf: 'font/otf'
 };
-const maxUpload = 80_000_000;
-const maxExpanded = 120_000_000;
-const maxFiles = 5000;
+const maxUpload = 160_000_000;
+const maxExpanded = 240_000_000;
+const maxFiles = 10_000;
 const keep = 10;
 
 function fail(status, message) {

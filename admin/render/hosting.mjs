@@ -53,7 +53,7 @@ export function publicFiles(release, flat = false) {
     '<!doctype html><title>Page unavailable</title><h1>Page not found</h1><a href="/">Home</a>'
   );
   for (const [name, text] of Object.entries(release.extras ?? {})) {
-    check(listed.includes(name));
+    check(listed.includes(name) || /^(?:[a-z0-9-]+\/)*rss\.xml$/.test(name));
     out.set(name, text);
   }
   return out;

@@ -57,6 +57,8 @@ export function own(text?: string | Record<string, Value>, values?: Record<strin
   } else if ('adoptedStyleSheets' in document) show(name, css);
   return name;
 }
+/** The values behind classes. Another process that calls `own` with each of them gets the same classes. */
+export const valuesOf = (names: Iterable<string>) => [...names].flatMap((name) => rules.get(name) ?? []);
 /** The rules of the classes that a rendered page uses. */
 export function ownRules(names: Iterable<string>) {
   return [...names].flatMap((name) => (rules.has(name) ? ['.' + name + '{' + rules.get(name) + '}'] : [])).join('');

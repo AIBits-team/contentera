@@ -1,6 +1,6 @@
 import { createApp } from 'astro/app/entrypoint';
-import { dress, foundation, numbered, plan } from '../compiler.mjs';
-export { plan };
+import { dress, foundation, limit, numbered, own } from '../compiler.mjs';
+export { limit, own };
 const app = createApp({ streaming: false });
 /** One finished page and its CSS file. `locals` is what src/pages/[...path].astro reads. */
 export async function render(locals) {

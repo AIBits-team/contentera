@@ -1,3 +1,4 @@
+import { baseOf, contentPages, fieldsFor, survey, used, type Clash, type Stock } from './entries';
 import { api, describeError, isMock, PUBLIC_ROLE_ID, type Permission } from '../api';
 import { library } from '../studio/media';
 import { feeds, forms } from './catalog';
@@ -16,6 +17,8 @@ export type Release = {
   staged?: boolean;
 };
 export type LiveVersion = {
+  /** Every address of the version, when it has content pages. */
+  paths?: string[];
   id: string;
   number: number;
   at: string;
@@ -62,7 +65,7 @@ export type Build = {
   files: Record<string, string>;
   assets?: Record<string, string>;
 };
-export type Review = Build & { digest: string; active: string };
+export type Review = Build & { digest: string; active: string; total?: { pages: number; files: number; bytes: number } };
 
 // Delivery accepts requests only from the admin on this computer.
 export const local =
@@ -149,25 +152,28 @@ type Need = {
 export type Problem = {
   key: string;
   /** `send`: visitors cannot send answers yet. `exposed`: everyone can read them. */
-  reason: 'private' | 'missing' | 'setup' | 'form' | 'send' | 'exposed';
+  reason: 'private' | 'missing' | 'setup' | 'form' | 'send' | 'exposed' | 'clash';
+  /** Entries with the same address, for `clash`. */
+  clash?: Clash;
   source: string;
   fields: string[];
   places: Place[];
 };
 
+export const contentKind = 'Content pages';
 /** Everything a published website reads from the CMS as a visitor, and widgets that cannot be published. */
 export function needs(site: Site) {
   const reads = new Map<string, Need>();
   const sends = new Map<string, Need>();
   const problems: Problem[] = [];
-  const read = (source: string, fields: string[], place?: Place, item?: string) => {
-    const need = reads.get(source) ?? {
+  const read = (source: string, fields: string[], place?: Place, item?: string, key = source) => {
+    const need = reads.get(key) ?? {
       source,
       fields: [],
       items: [],
       places: []
     };
-    reads.set(source, need);
+    reads.set(key, need);
     need.fields = [...new Set([...need.fields, ...fields.filter(Boolean)])];
     if (item && !need.items.includes(item)) need.items.push(item);
     if (place) need.places.push(place);
@@ -191,6 +197,7 @@ export function needs(site: Site) {
           fields: [],
           places: [place]
         });
+      if (b.kind === 'Entry list' && !b.settings?.of) bad('setup');
       if (b.kind === 'Articles') read('articles', ['title', 'summary'], place);
       if (feeds.includes(b.kind)) {
         const o = b.settings ?? {};
@@ -216,6 +223,11 @@ export function needs(site: Site) {
     for (const { band } of page.grids) picture(band?.image);
     picture(page.seo?.image);
   }
+  // A widget that names a field too many must not stop the pages, so they are read apart.
+  for (const page of contentPages(site)) {
+    const { source } = page.entries!;
+    read(source, fieldsFor(page), { page: page.name, kind: contentKind, id: page.id, block: -1 }, undefined, page.id);
+  }
   picture(site.seo?.image);
   picture(site.seo?.icon);
   return { reads: [...reads.values()], sends: [...sends.values()], problems };
@@ -239,7 +251,9 @@ export async function findProblems(site: Site): Promise<Problem[]> {
         : [await visitorAccess(source, fields)];
       const reason = (['private', 'missing'] as const).find((r) => answers.includes(r));
       if (!reason) return null;
-      return { key: source, reason: exists(source, fields) ? reason : 'missing', source, fields, places };
+      const [first] = places;
+      const key = first?.kind === contentKind ? 'pages:' + first.id : source;
+      return { key, reason: exists(source, fields) ? reason : 'missing', source, fields, places };
     })
   );
   // Only an administrator can see what the Public role may write.
@@ -252,7 +266,55 @@ export async function findProblems(site: Site): Promise<Problem[]> {
     else if (allowed && !(rule && (!rule.fields || fields.every((f) => rule.fields!.includes(f))))) problem('send');
     else if ((await visitorAccess(source, ['id'])) === 'open') problem('exposed');
   }
-  return [...found.filter((p) => p !== null), ...problems];
+  const listed: Problem[] = [];
+  for (const p of found) {
+    if (!p) continue;
+    // Letting visitors read a collection is one decision, whatever shows it.
+    const same = p.reason === 'private' && listed.find((q) => q.reason === 'private' && q.source === p.source);
+    if (!same) listed.push(p);
+    else {
+      same.fields = [...new Set([...same.fields, ...p.fields])];
+      same.places.push(...p.places);
+    }
+  }
+  return [...listed, ...problems];
+}
+
+/** Entries that cannot have a page of their own, because their address is taken. */
+export const clashes = (site: Site, stock: Stock): Problem[] =>
+  survey(site, stock).clashes.map((clash) => {
+    const page = site.pages.find((p) => p.id === clash.page)!;
+    const place = { page: page.name, kind: contentKind, id: page.id, block: -1 };
+    return { key: 'address:' + clash.path, reason: 'clash', source: page.entries!.source, fields: [], places: [place], clash };
+  });
+const some = (n: number, one: string, many = one + 's') => n.toLocaleString('en') + ' ' + (n === 1 ? one : many);
+/** What each content page becomes, such as "248 pages, 21 list pages and 6 categories". */
+export function contentNote(site: Site, stock: Stock) {
+  return survey(site, stock).counts.map(({ page, entries, lists, topics, topicPages }) => {
+    const parts = [some(entries, 'entry', 'entries'), lists && some(lists + topicPages, 'list page'), topics && some(topics, 'category', 'categories')].filter(
+      (v) => !!v
+    );
+    return page.name + ': ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0]) + '.';
+  });
+}
+/** Entries that are new, changed or gone since a version went live. */
+export function entryChanges(site: Site, stock: Stock, live: LiveVersion | null): Change[] {
+  const before = readable(live?.document);
+  if (!live?.paths || !before) return [];
+  const known = new Set(live.paths);
+  return contentPages(site).flatMap((page) => {
+    const old = before.pages.find((p) => p.id === page.id);
+    // With another address or collection every entry is new, and the change of the setup says so.
+    if (!old?.entries || !stock[page.id] || old.path !== page.path || old.entries.source !== page.entries!.source) return [];
+    const base = baseOf(page);
+    const entries = used(page, stock);
+    const paths = new Set(entries.map((e) => base + '/' + e.slug));
+    const added = entries.filter((e) => !known.has(base + '/' + e.slug)).length;
+    const edited = entries.filter((e) => known.has(base + '/' + e.slug) && Date.parse(e.edited) > Date.parse(live.at ?? '')).length;
+    const gone = live.paths!.filter((p) => baseOf({ path: p }) === base && !paths.has(p) && !site.pages.some((q) => q.path === p)).length;
+    const note = [added && added + ' new', edited && edited + ' changed', gone && gone + ' removed'].filter((v) => !!v).join(', ');
+    return note ? [{ title: 'Entries of ' + page.name, note: note + '.', tag: 'Edited' as const }] : [];
+  });
 }
 
 /** Give visitors read access to these fields only. Returns what `takeBack` needs to undo it. */
@@ -357,7 +419,8 @@ export function changes(before: Site, after: Site): Change[] {
       !same(old.blocks, page.blocks) && 'content',
       !same(old.grids, page.grids) && 'layout',
       !same(old.links, page.links) && 'links',
-      !same(old.seo, page.seo) && 'search and sharing'
+      !same(old.seo, page.seo) && 'search and sharing',
+      !same(old.entries, page.entries) && 'content page setup'
     ].filter((v) => v !== false);
     if (parts.length)
       list.push({
@@ -394,13 +457,13 @@ export function versions(history: Release[]) {
   return [...rows.values()].sort((a, b) => b.number - a.number);
 }
 
-export function pagesNote(site: Site) {
+export function pagesNote(site: Site, total = site.pages.length) {
   const lost = unreachable(site).map((p) => p.name);
-  const count = site.pages.length === 1 ? '1 page' : site.pages.length + ' pages';
+  const count = some(total, 'page');
   if (!lost.length)
     return {
       ok: true,
-      text: site.pages.length === 1 ? '1 page.' : count + '. Every page can be reached from Home.'
+      text: total === 1 ? '1 page.' : count + '. Every page can be reached from Home.'
     };
   return {
     ok: false,
