@@ -14,6 +14,7 @@
   import { PLAN_USAGE } from '#lib/ai-models.ts';
   import { costText, count, loadModels, money, parseModels, requestCost, roughly, usable, type ModelOption } from '#lib/agent/models.ts';
   import { AGENT_SYSTEM_PROMPT, getRunner, McpHttpRunner, type ModelAdapter } from '#lib/agent/runner.ts';
+  import { serviceAvailable, ServiceRunner } from '#lib/agent/service.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import LivingLogo from '#lib/components/assistant/LivingLogo.svelte';
@@ -33,6 +34,9 @@
   /** Answers when no AI model is connected. */
   const demo = getRunner();
   const live = new McpHttpRunner({ model: serverModel() });
+  /** Stands for the agent service among the models: it brings a model of its own. */
+  const SERVICE = 'contentera-agent';
+  let mockService: typeof mcpEndpoint.fetch;
   let mockModelFor: ((option: ModelOption) => ModelAdapter) | null = null;
   const adapter = (option: ModelOption) => mockModelFor?.(option) ?? serverModel(option.id);
 
@@ -51,6 +55,8 @@
   let models = $state<ModelOption[]>([]);
   let modelsKnown = $state(false);
   let modelId = $state('');
+  /** An administrator connected the agent service. */
+  let service = $state(false);
   /** Live copies of the change sets the agent proposed, by id. */
   let sets = $state<Record<string, WatchedSet>>({});
   let approving = $state('');
@@ -68,12 +74,14 @@
   let box = $state<HTMLTextAreaElement>();
   let demoToken = $state<string | null>(null);
 
+  const server = mcpEndpoint.url.replace(/\/mcp$/, '');
   const chat = new Chat({
     watch,
     report(tokens) {
       // The agent's own daily token budget is counted by the server; a lost report never stops the work.
-      if (isMock || tokens <= 0) return;
-      void fetch(mcpEndpoint.url.replace(/\/mcp$/, '/agents/me/usage'), {
+      // The agent service, which has no model here, counts its own.
+      if (isMock || tokens <= 0 || !chat.model) return;
+      void fetch(`${server}/agents/me/usage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.trim()}` },
         body: JSON.stringify({ tokens })
@@ -87,6 +95,9 @@
   const connected = $derived(looksLikeAgentToken(token));
   const model = $derived(models.find((m) => m.id === modelId) ?? null);
   const runner = $derived(model ? live : demo);
+  const withService = $derived(service && modelId === SERVICE);
+  /** The service and the models do not know what was said to the other, so a conversation stays with one of them. */
+  const begun = $derived(chat.entries.length > 0);
   const plan = $derived(chat.plan);
   const progress = $derived(plan?.started ? plan.at / plan.steps.length : 0);
   const name = $derived(auth.user?.email.split('@')[0] ?? '');
@@ -167,11 +178,16 @@
   async function findModels(signal: AbortSignal) {
     try {
       const mock = await mockAssistant();
-      if (mock) mockModelFor = mock.mockModel;
+      if (mock) {
+        mockModelFor = mock.mockModel;
+        mockService = mock.mockService;
+      }
+      service = mock ? true : await serviceAvailable(signal).catch(() => false);
+      if (service) modelId = SERVICE;
       const found = mock ? parseModels(mock.MOCK_MODELS) : await loadModels(signal);
       if (signal.aborted) return;
       models = found;
-      modelId = (found.find((m) => m.preferred && usable(m)) ?? found.find(usable))?.id ?? '';
+      modelId = (found.find((m) => m.preferred && usable(m)) ?? found.find(usable))?.id ?? (service ? SERVICE : '');
     } catch {
       /* no list: the demo agent answers, as it does without a connected model */
     } finally {
@@ -247,6 +263,7 @@
       ownerId,
       agentId: agent.id,
       title: '',
+      ...(withService ? { service: true } : {}),
       updatedAt: new Date().toISOString(),
       entries: chat.stored()
     });
@@ -263,6 +280,8 @@
       await tick(); // the selection effect resets the chat and loads that agent's token
       conversationId = stored.id;
       chat.reset(stored.entries);
+      if (service && stored.service) modelId = SERVICE;
+      else if (withService) modelId = models.find(usable)?.id ?? SERVICE;
       live.restore(stored.entries.flatMap((e): { role: 'user' | 'assistant'; text: string }[] =>
         e.kind === 'me' ? [{ role: 'user', text: e.text }] : e.kind === 'agent' ? [{ role: 'assistant', text: e.reply.text }] : []
       ));
@@ -315,7 +334,8 @@
     message = '';
     const id = conversationId;
     const mcp = new McpClient({ url: mcpEndpoint.url, token: token.trim(), fetch: mcpEndpoint.fetch });
-    const { reply, error } = await chat.send(text, { runner, mcp, model, adapter });
+    const by = withService ? new ServiceRunner({ baseUrl: server, token: token.trim(), thread: id, fetch: mockService }) : runner;
+    const { reply, error } = await chat.send(text, { runner: by, mcp, model, adapter });
     // The person moved on to another conversation meanwhile.
     if (id !== conversationId) return;
     if (chat.model && model) modelId = chat.model.id;
@@ -475,7 +495,7 @@
           {:else if e.kind === 'plan'}
             {@const current = e.record === plan}
             {#if !(chat.phase === 'questions' && current)}
-              <PlanCard record={e.record} {chat} {current} {models} onchange={focusBox} onundo={current && !chat.busy && undoable.length ? () => (undoOpen = true) : undefined} />
+              <PlanCard record={e.record} {chat} {current} models={withService ? [] : models} onchange={focusBox} onundo={current && !chat.busy && undoable.length ? () => (undoOpen = true) : undefined} />
               {#if current && undoError}<p class="field-error" role="alert">{undoError}</p>{/if}
             {/if}
           {:else if e.kind === 'proposal'}
@@ -561,12 +581,13 @@
             <button type="submit" class="primary grid size-11 flex-none place-items-center p-0" aria-label={t('Send')} disabled={!message.trim() || agent.status !== 'active'} data-testid="send"><Icon name="chevron-up" /></button>
           </div>
           <div class="flex flex-wrap items-center gap-x-2 px-4.5 pb-2 text-sm text-muted">
-            {#if chat.phase === 'idle' && models.length}
+            {#if chat.phase === 'idle' && (models.length || service)}
               <label class="sr-only" for="model">{t('Answer with')}</label>
               <select class="max-w-full border-0 bg-transparent py-0 pr-1 pl-0 text-sm font-medium text-fg" id="model" bind:value={modelId}>
-                {#each models as m (m.id)}<option value={m.id} disabled={!usable(m)}>{m.name}{models.some((o) => o !== m && o.name === m.name) ? ` (${m.via})` : ''}</option>{/each}
+                {#each models as m (m.id)}<option value={m.id} disabled={!usable(m) || (begun && withService)}>{m.name}{models.some((o) => o !== m && o.name === m.name) ? ` (${m.via})` : ''}</option>{/each}
+                {#if service}<option value={SERVICE} disabled={begun && !withService}>{t('Contentera agent')}</option>{/if}
               </select>
-              <span data-testid="composer-estimate">{estimateText}</span>
+              <span data-testid="composer-estimate">{withService && chat.total.tokens ? `${count(chat.total.tokens)} ${t('tokens')} ${t('used so far in this conversation')}` : estimateText}</span>
               {#if chat.model?.billing === 'plan'}<span>{t('Using ChatGPT plan')}. <a href={PLAN_USAGE} target="_blank" rel="noopener noreferrer">{t('Manage usage')}</a></span>{/if}
             {:else if chat.phase === 'idle' && modelsKnown}
               <p class="my-2" data-testid="no-model">{t('No AI model is connected, so a scripted demo answers.')}{#if auth.isAdmin}<a class="ml-1" href="/developer/ai-models">{t('Connect one')}</a>{/if}</p>

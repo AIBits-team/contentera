@@ -96,6 +96,14 @@ const EXCLUDED: &[(&str, &str)] = &[
         "the model that answers in the admin assistant, not an action on content",
     ),
     (
+        "GET /agent/service",
+        "whether the admin assistant can use the agent service, not an action on content",
+    ),
+    (
+        "POST /agent/service/threads/{thread}/{action}",
+        "a message to the agent service, which uses the capabilities itself",
+    ),
+    (
         "GET /ai/models",
         "what a person can choose in the assistant; an agent brings its own model",
     ),
