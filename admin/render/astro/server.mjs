@@ -20,8 +20,9 @@ function needed(text, found = new Set()) {
   return found;
 }
 /** Builds the pages with the given IDs. The page for unknown addresses has the ID not-found. */
-export async function pages({ document, data, faces, small, consent, wanted }) {
+export async function pages({ document, data, faces, small, consent, test, wanted }) {
   const tree = plan(document);
+  if (test) tree.test = test;
   const files = {};
   let bytes = 0;
   for (const page of [...tree.pages, tree.missing]) {

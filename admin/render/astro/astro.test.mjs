@@ -56,7 +56,7 @@ function website(kinds, look) {
     grids: blocks.map(() => ({ spans: [12], counts: [1], gap: 16 }))
   });
   return {
-    version: 19, engine: 'astro', theme: look ? { ...theme, look } : theme,
+    version: 20, engine: 'astro', theme: look ? { ...theme, look } : theme,
     pages: [page('home', '/', kinds.map(widget)), page('other', '/other', [widget('Text', 99)])]
   };
 }
@@ -82,7 +82,7 @@ after(async () => {
 
 test('the engine is part of the document, and only a known one is accepted', () => {
   const site = parseSite({ ...starter(), engine: 'astro' });
-  assert.deepEqual([site.engine, site.version], ['astro', 19]);
+  assert.deepEqual([site.engine, site.version], ['astro', 20]);
   assert.equal(parseSite(starter()).engine, undefined);
   assert.throws(() => parseSite({ ...starter(), engine: 'other' }), /engine/);
   assert.equal(upgrade(site, 'Walks').engine, 'astro');
@@ -99,7 +99,7 @@ test('every template and every other widget gives the same page in both engines'
   };
   const made = pageTemplates.map((t, i) => templatePage(t, t.name, i ? '/' + i : '/', i, 'Kyoto guide'));
   for (const [i, page] of made.entries()) page.links = [{ label: 'Next', to: made[(i + 1) % made.length].id }];
-  await same({ version: 19, engine: 'astro', theme: { ...theme, look: 2 }, pages: made });
+  await same({ version: 20, engine: 'astro', theme: { ...theme, look: 2 }, pages: made });
   await same({ ...starter(), engine: 'astro' });
   const still = Object.values(groups).flat().filter((k) => !['Tabs', 'Modal', 'Carousel', 'Countdown'].includes(k))
     .filter((k) => !groups.Content.includes(k) || k === 'Articles' || k === 'Author');
@@ -107,6 +107,21 @@ test('every template and every other widget gives the same page in both engines'
   // A page holds up to 40 rows.
   for (const look of [2, undefined])
     for (const some of [still.slice(0, 30), still.slice(30)]) await same(website(some, look));
+});
+
+test('custom code stands in the same places, and a test page counts its lines', async () => {
+  const code = ['head', 'start', 'end'].map((place, i) => ({
+    id: 'c' + i, name: place, place, needs: i ? 'marketing' : 'necessary', code: '<script>\nsay(' + i + ');\n</script>'
+  }));
+  const document = { ...upgrade(starter(), 'Walks'), engine: 'astro', code, connections: { ga: 'G-ABC1234567' } };
+  const [{ id }] = document.pages;
+  const own = await pages(options(document));
+  const tree = plan(document);
+  assert.equal(bare(own.files[id]), bare(compile(tree, facts(), 'r.mjs')['/']));
+  const { files } = await pages({ ...options(document), test: { key: 'k', script: 't.js' } });
+  assert.match(files[id], /<html[^>]* data-test="k"/);
+  const [, line] = files[id].match(/ data-code="c0:\d+:(\d+)"/);
+  assert.match(files[id].split('\n')[line - 1], /data-code="c0:/);
 });
 
 test('pages with widgets that run in the browser look the same on every screen', async () => {
@@ -233,6 +248,6 @@ test('a website on Astro is reviewed, published and works for visitors', async (
 });
 
 test('scripts of the engine are allowed by digest, except where Tag Manager needs more', () => {
-  assert.match(policyFor([], ["'sha256-x'"]), /script-src 'self' 'sha256-x';/);
-  assert.doesNotMatch(policyFor(['gtm'], ["'sha256-x'"]), /sha256/);
+  assert.match(policyFor([], [], ["'sha256-x'"]), /script-src 'self' 'sha256-x';/);
+  assert.doesNotMatch(policyFor(['gtm'], [], ["'sha256-x'"]), /sha256/);
 });

@@ -11,6 +11,8 @@ import {
   fontsOf,
   initialIcon,
   listing,
+  parseSite,
+  signature,
   starter,
   upgrade,
   withoutOutside
@@ -448,6 +450,52 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.equal(back.history.length, 4);
   const elsewhere = await request('history', { id: 'another' });
   assert.deepEqual([elsewhere.live, elsewhere.other, elsewhere.history], [null, 'Walks', []]);
+  /** Custom code: the review, its places, the test page, and turning it off while the draft has other changes. */
+  async function customCode() {
+    site.code = [
+      { id: 'chat', name: 'Chat', code: '<script>chat()</script>', place: 'end', needs: 'marketing' },
+      { id: 'look', name: 'Look', code: '<meta name="look" content="1">', place: 'head', needs: 'necessary', pages: [site.pages[1].id] },
+      { id: 'gone', name: 'Gone', code: '<script>gone()</script>', place: 'end', needs: 'necessary', off: true }
+    ];
+    const seen = await request('review');
+    const given = { active: seen.active, digest: seen.digest };
+    assert.equal((await send('deploy', { ...given, options: { outside: [] } })).status, 409);
+    const put = await request('deploy', { ...given, options: { outside: signature(parseSite(site)) } });
+    assert.deepEqual(put.signIn, []);
+    const home = await fetch(url);
+    assert.match(home.headers.get('content-security-policy'), /connect-src [^;]*wss:.*; script-src [^;]*https:/);
+    const html = await home.text();
+    assert.match(html, /<template data-wait="marketing"><script>chat\(\)<\/script><\/template><\/body>/);
+    assert.match(html, /data-cookies-banner/);
+    assert.doesNotMatch(html, /gone\(|name="look"|data-test|data-code/);
+    assert.match(await (await fetch(url + '/guides')).text(), /<meta name="look" content="1">\n?<\/head>/);
+    // The test page opens only inside Studio and never becomes part of the website.
+    const { key } = await request('test', { document: site });
+    const frame = (path, dest = 'iframe') => fetch(url + '/_test/' + key + path, { headers: { 'sec-fetch-dest': dest } });
+    assert.equal((await frame('/', 'document')).status, 404);
+    const shown = await frame('/');
+    assert.equal(shown.headers.get('cache-control'), 'no-store');
+    assert.match(shown.headers.get('content-security-policy'), /frame-ancestors http:\/\/localhost:/);
+    const page = await shown.text();
+    assert.match(page, new RegExp('data-test="' + key + '"'));
+    assert.match(page, /<script data-code="chat:1:\d+">/);
+    const [, first] = page.match(/<script src="(\/site-[a-f0-9]{16}\.js)"><\/script>/);
+    assert.equal((await fetch(url + first)).status, 200);
+    assert.equal(await (await fetch(url)).text(), html);
+    // Off: the live version stays, without its code. The unpublished heading does not go live.
+    const heading = site.pages[0].blocks[0].heading;
+    site.pages[0].blocks[0].heading = 'Not ready yet';
+    assert.equal((await send('quiet', { release: 'nope', active: put.active })).status, 404);
+    const off = await request('quiet', { release: put.live.id, active: put.active });
+    assert.equal(off.live.document.code, undefined);
+    const calm = await fetch(url);
+    assert.match(calm.headers.get('content-security-policy'), /script-src 'self'; /);
+    const plain = await calm.text();
+    assert.ok(plain.includes(heading));
+    assert.doesNotMatch(plain, /chat\(|data-cookies|Not ready yet/);
+    site.pages[0].blocks[0].heading = heading;
+    delete site.code;
+  }
   const target = new LocalTarget(dir);
   await target.init();
   assert.equal(target.current.files['/'], review.files['/']);
@@ -477,6 +525,7 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.match(quiet.headers.get('content-security-policy'), /script-src 'self'; /);
   assert.doesNotMatch(await quiet.text(), /<script defer|data-cookies/);
   delete site.connections;
+  await customCode();
   // Only the version that is live takes answers, and other servers need to be told how forms work.
   site.pages[3].blocks[0] = {
     ...site.pages[3].blocks[0],

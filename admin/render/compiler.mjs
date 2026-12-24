@@ -6,14 +6,15 @@ import { usedFonts } from '../src/lib/website/fontset';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
 import CookieBanner from '../src/lib/website/CookieBanner.svelte';
-import { asks, outside, signature, withoutOutside } from '../src/lib/website/connections';
+import { asks, codes, outside, signature, snippets, withoutOutside } from '../src/lib/website/connections';
+import { marked } from '../src/lib/website/snippets';
 import { preview } from '../src/lib/website/seo';
 import { row } from '../src/lib/website/grid';
 import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
 import classes from '../src/lib/styles/website.css?inline';
-export { starter, parseSite, upgrade, webfonts, groups, art, outside, signature, withoutOutside };
+export { starter, parseSite, upgrade, webfonts, groups, art, codes, outside, signature, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
@@ -138,10 +139,11 @@ export function plan(input) {
     seo: site.seo ?? {},
     visits: !!site.visits,
     // Everything that the cookie banner and the connected services need.
-    connected: site.connections
+    connected: site.connections || site.code
       ? {
           services: Object.fromEntries(outside(site).map((s) => [s.id, s.code])),
-          search: site.connections.search,
+          search: site.connections?.search,
+          code: snippets(site),
           banner: asks(site).length && !site.banner?.own ? cookies(site) : null
         }
       : null,
@@ -253,6 +255,27 @@ function timed(body, script) {
       return needed ? tag + script : tag;
     });
 }
+/** Custom code of one page, by its place. Code that needs permission waits in templates, where nothing runs. */
+function codeFor(page, { connected, test }) {
+  const parts = { head: '', start: '', end: '' };
+  for (const s of connected?.code ?? []) {
+    if (s.pages && !s.pages.includes(page.id)) continue;
+    const code = test ? marked(s) : s.code;
+    // Without Contentera's banner the owner's own one asks, so nothing waits here.
+    const now = s.needs === 'necessary' || !connected.banner;
+    parts[s.place] += now ? code + '\n' : '<template data-wait="' + s.needs + '">' + code + '</template>';
+  }
+  return parts;
+}
+/** Adds the line of the page where each marked script starts, because a browser counts its errors from there. */
+export function numbered(html) {
+  let at = 0;
+  let line = 1;
+  return html.replace(/ data-code="[\w-]+:\d+(?=")/g, (mark, offset) => {
+    for (; at < offset; at++) if (html[at] === '\n') line++;
+    return mark + ':' + line;
+  });
+}
 /** Everything around the content of one page. Both engines write the same page from it. */
 function parts(tree, { props, light }, data, faces, small, consent, island) {
   const { paths, connected } = tree;
@@ -261,17 +284,21 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
   const { head, body: markup } = render(Page, { props: { ...props, href: (id) => paths[id], island } });
   const script = '<script src="/' + small + '"></script>';
   const body = light ? timed(markup, script) : markup;
+  const code = codeFor(props.page, tree);
+  const waits = Object.values(code).some((part) => part.includes('<template data-wait='));
   // The redesigned page marks its own header, main and footer areas.
   const tag = modern(props.theme) ? 'div' : 'main';
   return {
     lang: tree.seo.lang ?? 'en',
     visits: tree.visits,
+    test: tree.test?.key,
     head:
       '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      (tree.test ? '<script src="/' + tree.test.script + '"></script>' : '') +
       about(tree, props, data) +
       // Google looks for this on the home page only.
       (props.page.path === '/' ? meta('google-site-verification', connected?.search, 'name') : '') +
-      (services
+      (services || waits || banner
         ? '<script defer src="/' +
           consent +
           '" data-services="' +
@@ -288,12 +315,13 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
       typefaces(props, faces) +
       sheet +
       '</style>' +
-      head,
-    start: banner + '<' + tag + ' id="site">',
+      head +
+      code.head,
+    start: banner + code.start + '<' + tag + ' id="site">',
     body,
     end: '</' + tag + '>' + again,
     // One copy is enough when a banner already loads it.
-    last: light && body === markup ? script : ''
+    last: (light && body === markup ? script : '') + code.end
   };
 }
 /** The pictures and collection items that widgets need in the browser. */
@@ -323,11 +351,12 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js', cons
       const state = interactive
         ? JSON.stringify({ props, paths, data: snapshot(page, data) }).replaceAll('<', '\\u003c')
         : '';
-      const html =
+      let html =
         '<!doctype html><html lang="' +
         p.lang +
         '"' +
         (p.visits ? ' data-visits' : '') +
+        (p.test ? ' data-test="' + p.test + '"' : '') +
         '><head>' +
         p.head +
         '</head><body>' +
@@ -343,6 +372,7 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js', cons
           : '') +
         p.last +
         '</body></html>';
+      if (tree.test) html = numbered(html);
       bytes += Buffer.byteLength(html);
       if (bytes > limit) throw Error('Release exceeds 24 MB.');
       files[props.page.path] = html;

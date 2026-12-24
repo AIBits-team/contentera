@@ -6,10 +6,11 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { compile, outside, plan, starter, upgrade } from '../build-render/compiler.js';
+import { codes, compile, plan, starter, upgrade } from '../build-render/compiler.js';
 import { policyFor } from './policy.mjs';
 
 const script = await readFile(new URL('../build-render/consent.js', import.meta.url), 'utf8');
+const tester = await readFile(new URL('../build-render/test.js', import.meta.url), 'utf8');
 const all = { gtm: 'GTM-ABC1234', ga: 'G-ABC1234567', meta: '123456789012345', tiktok: 'C4ABCDEFGHIJKLMNOP12' };
 const origin = 'https://kyoto.example.com';
 let browser;
@@ -19,10 +20,12 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function visit(t, { connections = all, banner, size = [1280, 800] } = {}) {
-  const site = { ...upgrade(starter(), 'Kyoto'), connections, banner };
-  const files = compile(plan(site), { images: {}, stories: [] }, 'r.mjs', {}, 's.js', 'ask.js');
-  const policy = policyFor(outside(site).map((s) => s.id));
+async function visit(t, { connections = all, banner, code, key, size = [1280, 800] } = {}) {
+  const site = { ...upgrade(starter(), 'Kyoto'), connections, banner, code };
+  const tree = plan(site);
+  if (key) tree.test = { key, script: 'test.js' };
+  const files = compile(tree, { images: {}, stories: [] }, 'r.mjs', {}, 's.js', 'ask.js');
+  const policy = policyFor(codes(site).map((s) => s.service ?? 'code'));
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
   t.after(() => context.close());
   const asked = [];
@@ -31,17 +34,22 @@ async function visit(t, { connections = all, banner, size = [1280, 800] } = {}) 
     const url = new URL(route.request().url());
     if (url.origin !== origin) {
       asked.push(url.hostname + url.pathname);
-      return route.fulfill({ contentType: 'text/javascript', body: '' });
+      return route.fulfill({ contentType: 'text/javascript', body: url.pathname === '/first.js' ? 'window.order = ["first"]' : '' });
     }
     if (url.pathname === '/ask.js') return route.fulfill({ contentType: 'text/javascript', body: script });
+    if (url.pathname === '/test.js') return route.fulfill({ contentType: 'text/javascript', body: tester });
     const body = files[url.pathname];
     return route.fulfill({ status: body ? 200 : 404, contentType: 'text/html', headers: { 'content-security-policy': policy }, body: body ?? '' });
   });
   const page = await context.newPage();
+  // The test page tells the window around it. Here that is the page itself.
+  const heard = [];
+  await page.exposeFunction('hear', (m) => void heard.push(m));
+  await page.addInitScript(() => addEventListener('message', (e) => e.data?.test && window.hear(e.data)));
   page.on('console', (m) => m.text().includes('Content Security Policy') && blocked.push(m.text()));
   page.on('pageerror', (e) => blocked.push(String(e)));
   await page.goto(origin);
-  return { page, asked, blocked, press: (name) => page.getByRole('button', { name, exact: true }).click() };
+  return { page, asked, blocked, heard, press: (name) => page.getByRole('button', { name, exact: true }).click() };
 }
 const google = ['www.googletagmanager.com/gtm.js', 'www.googletagmanager.com/gtag/js'];
 const ads = ['connect.facebook.net/en_US/fbevents.js', 'analytics.tiktok.com/i18n/pixel/events.js'];
@@ -123,4 +131,60 @@ test('the banner fits small screens and works with the keyboard', async (t) => {
   if (!process.env.SHOTS) return;
   const { page } = await visit(t);
   await page.screenshot({ path: process.env.SHOTS + '/wide.png' });
+});
+
+const piece = (id, needs, code, more) => ({ id, name: id, needs, code, place: 'end', ...more });
+test('custom code waits for its permission, then runs in order and still sees the page load', async (t) => {
+  const code = [
+    piece('now', 'necessary', '<script>window.now = document.readyState</script>', { place: 'head' }),
+    piece(
+      'chat',
+      'marketing',
+      `<div id="chat"></div>
+<script src="https://chat.example/first.js"></script>
+<script>
+  order.push('second', document.currentScript.parentNode === document.body);
+  addEventListener('DOMContentLoaded', () => order.push('ready'));
+  window.addEventListener('load', () => order.push('load'));
+</script>`
+    ),
+    piece('count', 'statistics', '<script>window.counted = true</script>', { place: 'start' })
+  ];
+  const { page, asked, blocked, press } = await visit(t, { connections: undefined, code });
+  assert.deepEqual(await page.evaluate(() => [window.now, window.order, window.counted, document.getElementById('chat')]), ['loading', undefined, undefined, null]);
+  assert.deepEqual(asked, []);
+  await press('Choose');
+  await page.getByLabel('Marketing').check();
+  await press('Save my choice');
+  await page.waitForFunction(() => window.order?.length === 5);
+  assert.deepEqual(await page.evaluate(() => [window.order, window.counted]), [['first', 'second', true, 'ready', 'load'], undefined]);
+  // The next page runs it without asking, only once.
+  await page.reload();
+  await page.waitForFunction(() => window.order?.length === 5);
+  assert.deepEqual(blocked, []);
+});
+test('the test page says which code failed and on which line', async (t) => {
+  const broken = '<p>a</p>\n<script>\n  var a = 1;\n  booking.open();\n</script>';
+  const code = [
+    piece('now', 'necessary', broken, { place: 'start' }),
+    piece('late', 'marketing', '\n' + broken),
+    piece('timer', 'necessary', '<script>\n\nsetTimeout(() => {\n  timer.open();\n});</script>')
+  ];
+  const { page, heard, press } = await visit(t, { connections: { meta: all.meta }, code, key: 'k1' });
+  await page.waitForTimeout(100);
+  await press('Accept all');
+  await page.waitForTimeout(200);
+  const faults = heard.filter((m) => m.kind === 'error').map((m) => [m.id, m.line, m.text]);
+  assert.deepEqual(faults, [
+    ['now', 4, 'ReferenceError: booking is not defined'],
+    ['timer', 4, 'ReferenceError: timer is not defined'],
+    ['late', 4, 'ReferenceError: booking is not defined']
+  ]);
+  assert.equal(heard[0].kind, 'ready');
+  assert.deepEqual(heard.find((m) => m.kind === 'choice').choice, { marketing: true });
+  // The real choice of this browser stays as it was.
+  assert.equal(await page.evaluate(() => localStorage.length), 0);
+  await page.evaluate(() => document.querySelector('a[href="/guides"]').click());
+  await page.waitForTimeout(50);
+  assert.equal(heard.at(-1).path, '/guides');
 });

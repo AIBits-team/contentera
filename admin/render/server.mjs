@@ -3,17 +3,17 @@ const pageCache = new ByteCache(24000000);
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
   art,
+  codes,
   plan,
   compile,
   fontsOf,
   formsIn,
   listing,
   initialIcon,
-  outside,
   parseSite,
   signature,
   starter,
@@ -35,9 +35,12 @@ const smallName = named('site', small, 'js');
 // The cookie banner and the connected services. The name starts like the other script, so every host caches it.
 const consent = await readFile(new URL('../build-render/consent.js', import.meta.url), 'utf8');
 const consentName = named('site', consent, 'js');
+const tester = await readFile(new URL('../build-render/test.js', import.meta.url), 'utf8');
+const testerName = named('site', tester, 'js');
 const smallFile = {
   [smallName]: Buffer.from(small).toString('base64'),
-  [consentName]: Buffer.from(consent).toString('base64')
+  [consentName]: Buffer.from(consent).toString('base64'),
+  [testerName]: Buffer.from(tester).toString('base64')
 };
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
@@ -88,8 +91,9 @@ function letterIcon(tree) {
   const name = named('icon', svg, 'svg');
   return { src: '/' + name, files: { [name]: Buffer.from(svg).toString('base64') } };
 }
-async function build(doc, previewPath, site = '') {
+async function build(doc, previewPath, site = '', test) {
   const tree = plan(doc);
+  if (test) tree.test = { key: test, script: testerName };
   if (previewPath !== undefined) {
     const page = tree.pages.find((p) => p.props.page.path === previewPath);
     if (!page) fail(404, 'Page unavailable.');
@@ -161,6 +165,7 @@ async function build(doc, previewPath, site = '') {
       faces: allFaces,
       small: smallName,
       consent: consentName,
+      test: tree.test,
       wanted: some.map((p) => p.props.page.id)
     });
     Object.assign(scripts, made.scripts);
@@ -169,7 +174,7 @@ async function build(doc, previewPath, site = '') {
   const keys = new Map();
   for (const p of tree.pages) {
     // Pages with their own scripts are built each time, because the cache holds HTML only.
-    if (previewPath !== undefined || p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind))) continue;
+    if (test || previewPath !== undefined || p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind))) continue;
     if (tree.engine === 'astro' && p.interactive) continue;
     keys.set(p, keyOf([
       asset,
@@ -253,18 +258,19 @@ const hosting = new Hosting(
   servers,
   clouds
 );
-// Only a website with connected services may load outside code, and only from those services.
+const signIn = [...origins, cms].map((o) => new URL(o).hostname).filter((h) => !['localhost', '127.0.0.1'].includes(h));
+hosting.shared = (release, t) =>
+  [t.domain, ...(t.aliases ?? []), t.address?.domain].some((d) => signIn.includes(d)) &&
+  !!release.document &&
+  codes(parseSite(release.document)).length > 0;
+// Only a website with outside code may load it, and only from the services it uses. Custom code can use any address.
+const used = (document) => codes(parseSite(document)).map((s) => s.service ?? 'code');
+const ownScripts = (document, files) => (document.engine === 'astro' ? inlineScripts(Object.values(files)) : []);
 const policies = new WeakMap();
 function policyOf(release) {
   if (!release?.document) return policyFor([]);
   if (!policies.has(release))
-    policies.set(
-      release,
-      policyFor(
-        outside(parseSite(release.document)).map((s) => s.id),
-        release.document.engine === 'astro' ? inlineScripts(Object.values(release.files)) : []
-      )
-    );
+    policies.set(release, policyFor(used(release.document), [], ownScripts(release.document, release.files)));
   return policies.get(release);
 }
 // Forms of the versions that visitors see now, here and on the other servers.
@@ -341,6 +347,23 @@ async function serve(req, res, owner, path, body, fixed) {
   res.setHeader('Content-Length', Buffer.byteLength(payload));
   res.end(req.method === 'HEAD' ? undefined : payload);
 }
+/**
+ * Test pages of Studio run unpublished code. They have this address instead of Studio's, so that the code cannot
+ * use anybody's account, and open only inside Studio. They are gone after a while.
+ */
+const tests = new Map();
+function serveTest(req, res, path) {
+  const [, key, page] = /^\/_test\/([\w-]{36})(\/.*)$/.exec(path) ?? [];
+  const test = tests.get(key);
+  if (!test || test.expires < Date.now() || req.headers['sec-fetch-dest'] !== 'iframe') fail(404, 'Page not found');
+  const html = Object.hasOwn(test.files, page) ? test.files[page] : test.missing;
+  if (!html) fail(404, 'Page not found');
+  res.setHeader('Content-Security-Policy', test.policy);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(req.method === 'HEAD' ? undefined : html);
+}
 export const live = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -350,6 +373,7 @@ export const live = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
     if (path.startsWith('/_forms/')) return await receive(req, res, path);
     if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
+    if (path.startsWith('/_test/')) return serveTest(req, res, path);
     const release = target.current;
     const extras = release ? (release.extras ?? {}) : sampleExtras;
     if (path === '/robots.txt' || (path === '/sitemap.xml' && extras['sitemap.xml'])) {
@@ -359,7 +383,7 @@ export const live = createServer(async (req, res) => {
     }
     const name = path.slice(1);
     const stored = release ? (release.assets ?? release.fonts) : sampleAssets;
-    const file = [stored, release?.document && recent.get(release.document)].find(
+    const file = [stored, release?.document && recent.get(release.document), ...[...tests.values()].map((t) => t.assets)].find(
       (set) => set && Object.hasOwn(set, name)
     )?.[name];
     if (file) {
@@ -373,9 +397,11 @@ export const live = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       return res.end(req.method === 'HEAD' ? undefined : bytes);
     }
-    const js = path === '/' + (release?.asset ?? asset);
+    const saved = path === '/' + (release?.asset ?? asset);
+    // Test pages use the newest runtime.
+    const js = saved || (tests.size > 0 && path === '/' + asset);
     let body = js
-      ? (release?.runtime ?? runtime)
+      ? ((saved && release?.runtime) || runtime)
       : Object.hasOwn(release?.files ?? sample, path)
         ? (release?.files ?? sample)[path]
         : null;
@@ -441,6 +467,21 @@ async function manage(req) {
     const result = await build(document, undefined, id);
     return { files: result.files, assets: previewAssets(Object.values(result.files), result.assets) };
   }
+  // The website with its unpublished code, for a frame in Studio. Nothing is stored on disk.
+  if (req.url === '/test') {
+    const key = randomUUID();
+    const { files, extras, assets } = await build(document, undefined, id, key);
+    for (const [old, t] of tests) if (t.expires < Date.now()) tests.delete(old);
+    if (tests.size >= 6) tests.delete(tests.keys().next().value);
+    tests.set(key, {
+      files,
+      missing: extras['404.html'],
+      assets,
+      policy: policyFor(used(document), [...origins], ownScripts(document, files)),
+      expires: Date.now() + 1800000
+    });
+    return { key };
+  }
   if (!user.admin) fail(403, 'Only an administrator can put a website live.');
   await get(endpoint + '/publish', auth);
   const by = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
@@ -466,6 +507,7 @@ async function manage(req) {
     return {
       targets,
       servers: servers.hosts(),
+      signIn,
       active: current?.id ?? 'sample',
       live: current && !other ? live(current) : null,
       // Another website uses the live place now. It may be deleted since.
@@ -534,6 +576,20 @@ async function manage(req) {
   }
   if (req.url === '/rollback') {
     await target.rollback(id, release, active, by);
+    return history();
+  }
+  // The version that is live, without its outside code. Changes in the draft stay there.
+  if (req.url === '/quiet') {
+    if (!target.history.some((r) => r.site === id && r.id === release)) fail(404, 'Unknown release.');
+    const { document: before, refreshPaths = [] } = await target.read(release);
+    if (!before) fail(409, 'This version is too old to change. Publish without outside code instead.');
+    const plain = withoutOutside(parseSite(before));
+    const { files, extras, assets, away, digest } = await build(plain, undefined, id);
+    await target.activate(
+      { site: id, files, away, extras, assets, asset, runtime, digest, document: plain, refreshPaths },
+      active,
+      { staged: !!options?.staged, by }
+    );
     return history();
   }
   const key = user.id + ':' + id;

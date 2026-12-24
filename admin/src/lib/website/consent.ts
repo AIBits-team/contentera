@@ -121,21 +121,21 @@ export function loadAll(connections: Connections) {
   }
 }
 
-const key = 'cookie-choice';
+const name = 'cookie-choice';
 const year = 365 * 86_400_000;
 /** The saved choice, if it answers everything the banner asks and is less than a year old. */
-export function saved(asked: Purpose[]): Choice | null {
+export function saved(asked: Purpose[], area = () => localStorage, key = name): Choice | null {
   try {
-    const { at, ...choice } = JSON.parse(localStorage.getItem(key) ?? '{}') as Choice & { at?: number };
+    const { at, ...choice } = JSON.parse(area().getItem(key) ?? '{}') as Choice & { at?: number };
     const fresh = typeof at === 'number' && Date.now() - at < year;
     return fresh && asked.every((p) => typeof choice[p] === 'boolean') ? choice : null;
   } catch {
     return null;
   }
 }
-export function save(choice: Choice) {
+export function save(choice: Choice, area = () => localStorage, key = name) {
   try {
-    localStorage.setItem(key, JSON.stringify({ ...choice, at: Date.now() }));
+    area().setItem(key, JSON.stringify({ ...choice, at: Date.now() }));
   } catch {
     // Without storage the banner asks again on the next page.
   }

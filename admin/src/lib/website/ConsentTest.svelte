@@ -3,7 +3,7 @@
   import Button from '../components/kit/Button.svelte';
   import CookieBanner from './CookieBanner.svelte';
   import Page from './Page.svelte';
-  import { nameOf, outside, reasons, services } from './connections';
+  import { codes } from './connections';
   import { ask, type Choice } from './consent';
   import type { Site } from './site';
   let { site, close }: { site: Site; close: () => void } = $props();
@@ -15,7 +15,7 @@
 <div class="flex flex-wrap items-center gap-3">
   <div class="flex-[1_1_300px]">
     <h1 class="m-0 text-xl">As a visitor</h1>
-    <p class="mx-0 mt-1.5 mb-0 text-sm text-muted">Nothing is sent to the services in this test.</p>
+    <p class="mx-0 mt-1.5 mb-0 text-sm text-muted">Nothing runs and nothing is sent in this test.</p>
   </div>
   <button
     onclick={() => {
@@ -40,12 +40,12 @@
 <section class="rounded-lg bg-panel p-6 shadow-card @max-[900px]:p-4" aria-label="What loads now">
   <h2 class="mx-0 mt-0 mb-2 text-lg">What loads now</h2>
   <div aria-live="polite">
-    {#each outside(site) as { id } (id)}
-      {@const loads = services[id].needs.some((p) => choice[p])}
+    {#each codes(site) as { key, name, needs } (key)}
+      {@const loads = !needs.length || needs.some((p) => choice[p])}
       <div class="flex items-center gap-3.5 border-t border-line-soft py-4">
         <div class="min-w-0 flex-1">
-          <b class="font-label">{nameOf(id)}</b>
-          <p class="m-0 text-sm text-muted">Needs {reasons(id)}</p>
+          <b class="font-label">{name}</b>
+          <p class="m-0 text-sm text-muted">{needs.length ? 'Needs ' + needs.join(' or ') : 'Needs no permission'}</p>
         </div>
         <span class={['tag', loads && 'ok']}>{loads ? 'Loads' : 'Waits'}</span>
       </div>

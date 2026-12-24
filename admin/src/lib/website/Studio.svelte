@@ -1403,7 +1403,7 @@
         bind:working={publishing}
         bind:badge
       />
-    {:else if view === 'connections'}<Connections {site} {change} />
+    {:else if view === 'connections'}<Connections {site} {change} id={loaded?.id ?? ''} />
     {:else if view === 'board'}
       <Board
         {site}

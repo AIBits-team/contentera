@@ -26,7 +26,8 @@ for (const ssr of [true, false]) {
 }
 // Plain scripts. `site` has slides, players and timed messages, and a banner runs it before the page is
 // complete. `consent` has the cookie banner and the connected services, only for websites that use them.
-for (const name of ['site', 'consent'])
+// `test` runs only on the test page of Studio.
+for (const name of ['site', 'consent', 'test'])
   await build({
     configFile: false,
     build: {
