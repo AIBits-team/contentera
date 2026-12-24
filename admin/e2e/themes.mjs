@@ -16,11 +16,26 @@ async function themeService(page) {
   if (!builder.listening) await once(builder, 'listening');
   const themes = new Themes(dir);
   await themes.init();
-  const sample = await readFile(new URL('../build-render/field-notes.zip', import.meta.url));
+  const read = (id) => readFile(new URL('../build-render/' + id + '.zip', import.meta.url));
+  const samples = JSON.parse(await readFile(new URL('../build-render/samples.json', import.meta.url)));
+  // The version before this one had no design for Call to action, and a setting that is gone now.
+  const files = unzipSync(await read('field-notes'));
+  const json = JSON.parse(new TextDecoder().decode(files['theme.json']));
+  json.version = '1.0.0';
+  delete json.changes;
+  delete json.sections.Invitation;
+  delete files['sections/Invitation.astro'];
+  files['sections/Itinerary.astro'] = new TextEncoder().encode(new TextDecoder().decode(files['sections/Itinerary.astro']) + '\n<style>\n  h2 { letter-spacing: 0.01em }\n</style>\n');
+  json.sections.Hero.fields.season = { type: 'text', label: 'Season' };
+  files['theme.json'] = new TextEncoder().encode(JSON.stringify(json));
+  const old = Buffer.from(zipSync(files));
   const say = { stop: undefined, used: [], broken: undefined };
   const answers = {
-    themes: () => ({ themes: themes.list(), sample: !themes.list().length }),
-    'theme-check': (o) => themes.check(o.sample ? sample : Buffer.from(o.zip, 'base64')),
+    themes: () => ({ themes: themes.list(), samples: samples.filter((s) => !themes.has(s)) }),
+    'theme-check': async (o) => {
+      const found = await themes.check(o.sample ? await read(o.sample) : Buffer.from(o.zip, 'base64'));
+      return { ...found, used: found.versions.length ? say.used : [] };
+    },
     'theme-install': async (o) => ({ theme: await themes.install(o.token) }),
     'theme-remove': async (o) => {
       if (!say.used.length) await themes.remove(o);
@@ -51,7 +66,7 @@ async function themeService(page) {
   });
   return {
     say,
-    sample,
+    old,
     stop: async () => {
       await page.unroute(url);
       builder.close();
@@ -83,13 +98,27 @@ export async function themesFlow(page, shot) {
   const choice = page.getByRole('region', { name: 'Theme', exact: true });
   await choice.getByText('Made by Contentera').waitFor();
   await click('Change theme');
-  await dialog.getByText('Install a theme to give this website another design.').waitFor();
+  const gallery = page.getByRole('dialog', { name: 'Themes', exact: true });
+  await gallery.getByText('This is the look of your draft now.').waitFor();
+  assert.ok(await inside('Use theme').isDisabled());
+  // A ready-made look is tried on the page first, and the colors can stay.
+  const preview = gallery.getByRole('region', { name: 'Preview of your page' });
+  const paint = () => preview.locator('.site').first().evaluate((n) => getComputedStyle(n).getPropertyValue('--accent').trim());
+  const mine = await paint();
+  await inside('Indigo').click();
+  assert.notEqual(await paint(), mine);
+  await gallery.getByRole('checkbox', { name: /^Colors/ }).check();
+  assert.equal(await paint(), mine);
+  await gallery.getByRole('checkbox', { name: /^Colors/ }).uncheck();
+  await checkAccessibility(page);
+  await shot('theme-looks');
+  await inside('Yours').click();
 
   // A broken file tells the author where to look, and installs nothing.
   await inside('Install a theme').click();
   await shot('theme-install');
   await checkAccessibility(page);
-  const files = unzipSync(service.sample);
+  const files = unzipSync(service.old);
   const hero = "<p>Hi</p>\n<style>\n  p { background: url('https://example.com/hero.jpg') }\n</style>";
   const broken = Buffer.from(zipSync({ ...files, 'sections/Hero.astro': new TextEncoder().encode(hero) }));
   await dialog.getByLabel('Theme file').setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: broken });
@@ -98,20 +127,36 @@ export async function themesFlow(page, shot) {
   await checkAccessibility(page);
   await shot('theme-broken');
   await inside('Choose another file').click();
-  await inside('Try Field Notes').click();
+  await inside('Try Signboard 1.0.0').click();
+  await dialog.getByText('Opening hours, in your widget library').waitFor();
+  await inside('Install').click();
+  await inside('Done').click();
+  await inside('Install a theme').click();
+  await dialog.getByLabel('Theme file').setInputFiles({ name: 'field-notes.zip', mimeType: 'application/zip', buffer: service.old });
   await dialog.getByText('Own design for 6 widgets').waitFor();
   await dialog.getByText('Itinerary and Field log, in your widget library').waitFor();
   await checkAccessibility(page);
   await shot('theme-ready');
   await inside('Install').click();
   await dialog.getByText('Field Notes is installed').waitFor();
-  await inside('Done').click();
+  await inside('Try on your pages').click();
 
   // This website uses Svelte, so the change of the engine needs a yes.
-  await dialog.getByRole('button', { name: /^Field Notes/ }).click();
-  await dialog.getByText('Your words, pictures and pages stay.').waitFor();
+  assert.equal(await gallery.getByRole('button', { name: /^Field Notes/ }).getAttribute('aria-pressed'), 'true');
+  await preview.locator('h1.big').waitFor();
+  await gallery.getByText('Your words, pictures and pages stay.').waitFor();
+  await page.waitForFunction(() => [...document.fonts].some((f) => f.family.includes('Newsreader') && f.status === 'loaded'));
   await checkAccessibility(page);
-  await shot('theme-choose');
+  await shot('theme-gallery');
+  await gallery.getByRole('button', { name: /^Signboard/ }).click();
+  await preview.locator('h1').waitFor();
+  await shot('theme-gallery-signboard');
+  await inside('Phone').click();
+  await shot('theme-gallery-phone-preview');
+  await inside('Desktop').click();
+  await inside('Today').click();
+  await gallery.getByRole('button', { name: /^Field Notes/ }).click();
+  await preview.locator('h1.big').waitFor();
   await inside('Use theme').click();
   await dialog.getByText('This website uses Svelte.').waitFor();
   await checkAccessibility(page);
@@ -141,6 +186,9 @@ export async function themesFlow(page, shot) {
   await checkEditor();
   await shot('theme-fields');
 
+  await page.getByLabel('Season').fill('Autumn');
+  await page.getByLabel('Season').press('Tab');
+
   // The extra sections are in the library.
   await click('Close toolbar');
   await page.locator('.tabs').getByRole('button', { name: 'Widgets' }).click();
@@ -167,29 +215,77 @@ export async function themesFlow(page, shot) {
   await page.getByRole('button', { name: 'Open Home' }).first().click();
   await canvas.waitFor();
 
-  // Another theme keeps the sections that it cannot draw, but says so first.
+  // A newer version shows what it changes before it goes into the draft, and there is a way back.
   await page.locator('.tabs').getByRole('button', { name: 'Theme' }).click();
+  service.say.used = [{ id: 'a', name: 'Kyoto Walks', live: true, version: '1.0.0' }];
+  await click('Change theme');
+  await inside('Install a theme').click();
+  await inside('Try Field Notes 1.1.0').click();
+  await dialog.getByText('Newer than your version 1.0.0').waitFor();
+  await dialog.getByText('1 website stays on 1.0.0').waitFor();
+  await checkAccessibility(page);
+  await shot('theme-install-newer');
+  await inside('Install').click();
+  await inside('Done').click();
+  await gallery.getByText('Version 1.1.0 is ready').waitFor();
+  await inside('Close').click();
+  await choice.getByText('Version 1.1.0 is ready').waitFor();
+  await checkEditor();
+  await shot('theme-update-ready');
+  await choice.getByRole('button', { name: 'See what changes' }).click();
+  await dialog.getByText('Own design for Call to action').waitFor();
+  await dialog.getByText('Hero loses a setting').waitFor();
+  const pages = dialog.getByRole('group', { name: 'Your pages' });
+  await pages.getByText('Comparing…').first().waitFor({ state: 'detached' });
+  await pages.getByRole('button', { name: /^Home Has changes/ }).waitFor();
+  await pages.getByRole('button', { name: /^Newsletter Looks the same/ }).waitFor();
+  await checkAccessibility(page);
+  await shot('theme-update');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-update-phone');
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await inside('Use 1.1.0 in my draft').click();
+  await dialog.waitFor({ state: 'detached' });
+  await choice.getByText('Version 1.1.0, by Contentera').waitFor();
+  await choice.getByText('You updated from 1.0.0 on').waitFor();
+  await shot('theme-updated');
+  await choice.getByRole('button', { name: 'Go back to 1.0.0' }).click();
+  await choice.getByText('Version 1.0.0, by Contentera').waitFor();
+  await choice.getByText('Version 1.1.0 is ready').waitFor();
+  service.say.used = [];
+
+  // Another theme keeps the sections that it cannot draw, but says so first.
   await click('Change theme');
   await dialog.getByRole('button', { name: /^Standard/ }).click();
   await inside('Use theme').click();
   await dialog.getByText('1 section that only Field Notes can draw').waitFor();
   await checkAccessibility(page);
   await shot('theme-leave');
-  await inside('Use theme').click();
+  await page.getByRole('dialog', { name: 'Use Standard?' }).getByRole('button', { name: 'Use theme' }).click();
   await choice.getByText('Made by Contentera').waitFor();
   await canvas.getByText('Only another theme can draw this section').waitFor();
   await click('Change theme');
   service.say.used = [{ id: 'a', name: 'Kyoto Walks', live: true }];
   await dialog.getByRole('button', { name: /^Field Notes/ }).click();
-  await inside('Remove Field Notes 1.0.0 from Contentera').click();
+  await inside('Remove Field Notes 1.0.0').click();
   await dialog.getByText('1 website uses Field Notes 1.0.0').waitFor();
   await checkAccessibility(page);
   await shot('theme-used');
   service.say.used = [];
+  await page.getByRole('dialog', { name: 'Field Notes is in use' }).getByRole('button', { name: 'Close' }).last().click();
+  await inside('Remove Field Notes 1.0.0').click();
+  await inside('Remove Field Notes 1.0.0').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await preview.locator('h1.big').waitFor();
+  await shot('theme-gallery-phone');
+  await inside('Keep colors, fonts or shapes').click();
+  await gallery.getByRole('checkbox', { name: /^Colors/ }).check();
+  await inside('Keep your colors').waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-gallery-phone-keep');
+  await page.setViewportSize({ width: 1280, height: 860 });
   await inside('Close').click();
-  await inside('Remove Field Notes 1.0.0 from Contentera').click();
-  await dialog.getByRole('button', { name: /^Field Notes/ }).waitFor({ state: 'detached' });
-  await inside('Cancel').click();
 
   // Undo brings the theme back in one step. It is gone now, so the editor says that and keeps working.
   await click('Undo');

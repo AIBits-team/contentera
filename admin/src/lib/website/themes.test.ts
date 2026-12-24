@@ -3,8 +3,9 @@ import { defaults } from './catalog';
 import { row } from './grid';
 import { parseSite, section, starter, type Site } from './site';
 import { upgrade } from './upgrade';
+import { themes } from './visual';
 import {
-  drawnBy, onlyIn, ownSection, parseManifest, parsePackage, useStandard, useTheme, withoutHidden, type PackFonts, type ThemeManifest
+  borrowed, drawnBy, lostIn, newer, onlyIn, ownSection, parseManifest, parsePackage, useStandard, useTheme, withoutHidden, type PackFonts, type ThemeManifest
 } from './themes';
 
 const json = {
@@ -38,10 +39,19 @@ const site = () => upgrade(starter(), 'Kyoto');
 const links = { href: (id: string) => '/' + id, picture: (id: string) => ({ src: '/media/' + id, alt: 'Library' }) };
 
 describe('theme.json', () => {
+  it('may say what is new and bring shapes', () => {
+    const read = parseManifest({ ...json, changes: ['Larger pictures'], shapes: { corners: 0, shadow: 12 } });
+    expect(read).toMatchObject({ changes: ['Larger pictures'], shapes: { corners: 0, shadow: 12 } });
+    expect(manifest).toMatchObject({ changes: [], shapes: {} });
+  });
   it('names what is wrong for the author', () => {
     const wrong = (change: object, message: RegExp) => expect(() => parseManifest({ ...json, ...change })).toThrow(message);
     wrong({ id: 'Field Notes' }, /small letters/);
     wrong({ version: '1.2' }, /three numbers/);
+    wrong({ shapes: { corners: 41 } }, /shape corners must be a number from 0 to 40/);
+    wrong({ shapes: { round: 1 } }, /cannot have "round"/);
+    wrong({ changes: 'New' }, /list of up to 12 texts/);
+    wrong({ changes: ['x'.repeat(161)] }, /up to 160/);
     wrong({ colour: 1 }, /cannot have "colour"/);
     wrong({ colors: { ...json.colors, main: 'blue' } }, /color main/);
     wrong({ fonts: { text: 'Comic Sans' } }, /font that websites do not have/);
@@ -74,6 +84,57 @@ describe('a website with a theme', () => {
     const next = useTheme(used, { ...manifest, version: '1.3.0' }, fonts);
     expect(next.theme!.accent).toBe('#00aa00');
     expect(next.package).toMatchObject({ version: '1.3.0', before: { accent: defaults.accent } });
+  });
+  it('keeps colors, fonts and shapes that the owner wants to keep', () => {
+    const before = site();
+    before.theme = { ...before.theme!, accent: '#aa0000', font: 'Lora', radius: 21 };
+    const square = { ...manifest, shapes: { corners: 0 } };
+    expect(useTheme(before, square, fonts).theme).toMatchObject({ accent: '#1f5f8b', font: 'Newsreader', radius: 0, space: before.theme.space });
+    const used = parseSite(useTheme(before, square, fonts, { colors: true, fonts: true, shapes: true }));
+    expect(used.theme).toMatchObject({ accent: '#aa0000', font: 'Lora', radius: 21 });
+    expect([borrowed(used.theme), borrowed(useTheme(before, square, fonts).theme)]).toEqual([false, true]);
+    used.theme!.accent = '#00aa00';
+    expect(useStandard(used, { colors: true }).theme).toMatchObject({ accent: '#00aa00', font: 'Lora', radius: 21 });
+    // The font belongs to the theme, so it cannot stay.
+    expect(useStandard(useTheme(before, square, fonts), { fonts: true }).theme!.font).toBe('Lora');
+  });
+  it('gives the standard design another look and leaves sizes alone', () => {
+    const before = site();
+    before.theme = { ...before.theme!, width: 1300, accent: '#aa0000' };
+    const { Indigo } = themes;
+    const next = parseSite(useStandard(useTheme(before, manifest, fonts), {}, Indigo));
+    expect(next.package).toBeUndefined();
+    expect(next.theme).toMatchObject({ accent: Indigo.accent, paper: Indigo.paper, font: Indigo.font, radius: Indigo.radius, width: 1300 });
+    expect(useStandard(before, { colors: true }, Indigo).theme).toMatchObject({ accent: '#aa0000', radius: Indigo.radius });
+  });
+  it('knows the version before an update, and forgets it on the way back', () => {
+    expect([newer('1.10.0', '1.9.9'), newer('1.2.0', '1.2.0'), newer('1.2.0', '2.0.0')]).toEqual([true, false, false]);
+    const used = useTheme(site(), manifest, fonts);
+    const updated = parseSite(useTheme(used, { ...manifest, version: '1.3.0' }, fonts));
+    expect(updated.package!.from).toMatchObject({ version: '1.2.0', on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
+    expect(parseSite(useTheme(updated, manifest, fonts))).toEqual(parseSite(used));
+    expect(() => parseSite({ ...updated, package: { ...updated.package!, from: { version: 'x', on: 'y' } } })).toThrow(/Invalid update/);
+  });
+  it('replaces a font that the next version no longer brings', () => {
+    const used = useTheme(site(), manifest, fonts);
+    const next = parseSite(useTheme(used, { ...manifest, version: '1.3.0' }, { headings: 'Lora', text: 'Inter', list: [], items: {} }));
+    expect(next.theme!.font).toBe('Lora');
+    expect(next.theme!.fonts).toBeUndefined();
+  });
+  it('names settings and sections that the next version drops, only when somebody used them', () => {
+    const used = useTheme(site(), manifest, fonts);
+    const { Hero } = manifest.sections;
+    const next = { ...manifest, version: '2.0.0', sections: { Hero: { ...Hero, fields: { picture: Hero.fields.picture } } } };
+    expect(lostIn(used, manifest, next)).toEqual([]);
+    const [home] = used.pages;
+    home.blocks.find((b) => b.kind === 'Hero')!.themed = { 'field-notes': { kicker: 'No. 12' } };
+    home.blocks.push(ownSection(manifest, 'Itinerary'));
+    home.grids.push(row([12], 1));
+    expect(lostIn(used, manifest, next)).toEqual([
+      { section: 'Hero', setting: 'Small line above', pages: ['Home'] },
+      { section: 'Itinerary', pages: ['Home'] }
+    ]);
+    expect(lostIn(used, manifest, manifest)).toEqual([]);
   });
   it('gives each section its words and settings', () => {
     const page = useTheme(site(), manifest, fonts).pages[0];

@@ -255,6 +255,8 @@ An administrator installs a theme in the Theme tab of Studio, from a `.zip` file
 
 - **Install.** `pack.mjs` reads the file: names, sizes, `theme.json`, pictures (decoded and written again), drawings without scripts, and fonts. `themed.mjs` asks the closed builder to compile it and to draw every section once. A mistake is reported with its file and line, and nothing is installed. Themes are files in `themes/` of the release volume, with their sources, so a newer builder compiles them again by itself.
 - **Versions.** A version never changes: another file with the same number is refused. A website stays on its version until somebody chooses another one. A theme that a draft or a live website uses is not removed.
+- **Gallery.** "Change theme" opens a full-screen gallery with every installed theme and the six looks of the standard design. It shows them on a page of the website before anything changes. The owner can keep the colors, fonts or shapes of the website. Fonts that came with a theme leave with it.
+- **Updates.** An update is a newer version that an administrator installed. Contentera does not look for updates on the internet. The Theme tab says that a version is ready, and the update screen shows the author's list of changes, which pages look different, and settings or sections that the new version no longer has. Pages are compared by the HTML of their theme sections and the styles that reach them (`themeupdate.ts`), so a page can count as changed when people hardly see a difference. The change goes into the draft. `package.from` keeps the version before, so the owner can go back while that version is installed.
 - **Draw.** `Page.svelte` leaves a marker for each section that the theme draws, and `parts` in `compiler.mjs` puts the checked HTML there. Widgets without a design in the theme stay as they are. The styles of the theme apply only inside its own sections (`within` in `sheet.mjs`).
 - **Studio** draws each section with the same builder (`theme-draw`) and shows it in a shadow root, so what people see is what visitors get.
 - **When a section cannot be drawn**, publishing stops with the page, the section and the reason. The live website stays.
@@ -262,10 +264,10 @@ An administrator installs a theme in the Theme tab of Studio, from a `.zip` file
 
 ### The theme file
 
-`field-notes/` is a complete example. The build writes it to `build-render/field-notes.zip`, and Studio offers it when no theme is installed.
+`sample-themes/` has two complete examples, `field-notes/` and `signboard/`. The build writes them to `build-render/` as `.zip` files, and the install dialog offers those that are not installed. After a change to a sample, raise its version, because a version never changes.
 
 ```
-theme.json        name, version, colors, fonts and sections
+theme.json        name, version, changes, colors, shapes, fonts and sections
 LICENSE
 styles.css        shared styles, loaded by itself
 preview.png       a picture for the theme list
@@ -274,7 +276,7 @@ parts/*.astro     components that sections import
 assets/           pictures and fonts of the theme
 ```
 
-In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
+In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. `changes` lists what is new in this version, as up to 12 short texts. `shapes` can set `corners` (0 to 40), `spacing` (0 to 64) and `shadow` (0 to 24); without them, the website keeps its own. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
 
 Each section gets these in `Astro.props`:
 
@@ -290,7 +292,7 @@ Each section gets these in `Astro.props`:
 | `columns`, `highlight` | For comparison tables and pricing |
 | `fields` | The values of the section's own fields |
 
-Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text` and `--theme-weight-headings`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.
+Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text`, `--theme-weight-headings`, `--theme-on-main` (words on the main color), `--theme-corners` and `--theme-shadow`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.
 
 ## Content pages
 

@@ -23,7 +23,7 @@ const { level, heading, text, html, image, buttons, fields } = Astro.props;
   .kicker { margin-bottom: 8px; color: var(--theme-main); }
   .big { margin-bottom: 14px; font-size: clamp(2.3rem, 1.4rem + 4cqw, 5rem); line-height: 1.04; }
   .quiet { font-size: 1.1em; }
-  img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+  img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--theme-corners); }
   @container (min-width: 700px) {
     .right { grid-template-columns: 1.1fr 1fr; }
     .left { grid-template-columns: 1fr 1.1fr; }

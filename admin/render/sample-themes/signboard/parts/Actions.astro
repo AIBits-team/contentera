@@ -1,0 +1,16 @@
+---
+/** The buttons of a section, as solid blocks. */
+interface Props { buttons: { label: string; href: string; outline: boolean }[] }
+const { buttons } = Astro.props;
+---
+{buttons.length > 0 && (
+  <p class="actions">
+    {buttons.map(({ label, href, outline }) => <a class:list={{ outline }} href={href}>{label}</a>)}
+  </p>
+)}
+<style>
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+  a { display: inline-flex; align-items: center; min-height: 52px; padding: 0 24px; border: 2px solid var(--button, var(--theme-paper)); border-radius: var(--theme-corners); background: var(--button, var(--theme-paper)); color: var(--button-words, var(--theme-text)); font-weight: 650; text-decoration: none; }
+  .outline { border-color: currentColor; background: transparent; color: inherit; }
+  a:hover { text-decoration: underline; }
+</style>

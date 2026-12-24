@@ -3,7 +3,7 @@
  * about them: the theme.json of a package, what a section of a theme gets, and how a website changes its theme.
  */
 import { actionsFor, address } from './buttons';
-import { defaults, legacy, type Theme } from './catalog';
+import { defaults, legacy, ranges, type Theme } from './catalog';
 import { fontName, fonts as builtIn, replaceFont, weightPattern, type FontKind, type SiteFont } from './fontset';
 import { cells, remove, rows } from './grid';
 import type { Block, Kind, Site, WebPage } from './site';
@@ -40,6 +40,10 @@ export type ThemeManifest = {
   license: string;
   description: string;
   colors: { main: string; paper: string; text: string };
+  /** Corners, spacing and shadow of the website, for a theme that wants its own. */
+  shapes: { corners?: number; spacing?: number; shadow?: number };
+  /** What is new in this version, in the words of the author. */
+  changes: string[];
   /** A built-in font by its name, or one that the theme brings. */
   fonts: { headings?: string | ThemeFont; text?: string | ThemeFont };
   sections: Record<string, ThemeSection>;
@@ -49,8 +53,10 @@ export type SitePackage = {
   id: string;
   version: string;
   name: string;
-  /** Colors and fonts from before the website had a theme. */
+  /** Colors, fonts and shapes from before the website had a theme. */
   before?: Theme;
+  /** The version before the last update, and the day of that update. */
+  from?: { version: string; on: string };
 };
 /** A section that only one theme can draw. */
 export type OwnPart = { theme: string; name: string };
@@ -58,6 +64,8 @@ export type OwnPart = { theme: string; name: string };
 export type Themed = Record<string, Record<string, FieldValue>>;
 /** An installed theme, as a list shows it. */
 export type ThemeCard = Omit<ThemeManifest, 'fonts'> & { preview?: string; fonts: number; pictures: number; font?: string; bytes: number };
+/** A theme that comes with Contentera and is not installed yet. */
+export type SampleTheme = { id: string; name: string; version: string };
 /** Why publishing stopped: the first section that the theme could not draw, and the pages that have it. */
 export type ThemeStop = {
   name: string;
@@ -170,7 +178,7 @@ function parseFont(raw: unknown, what: string): string | ThemeFont {
 /** Reads a theme.json. The messages are for the author of the theme. */
 export function parseManifest(raw: unknown): ThemeManifest {
   const data = record(raw, 'theme.json');
-  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'colors', 'fonts', 'sections'], 'theme.json');
+  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'changes', 'colors', 'fonts', 'shapes', 'sections'], 'theme.json');
   const id = words(data.id, 'The id', 40);
   if (!idPattern.test(id)) throw Error('The id has small letters, numbers and hyphens, as in field-notes.');
   const version = words(data.version, 'The version', 14);
@@ -181,6 +189,14 @@ export function parseManifest(raw: unknown): ThemeManifest {
     if (!/^#[0-9a-f]{6}$/i.test(String(colors[key]))) throw Error('The color ' + key + ' must be a value such as #1f5f8b.');
   const fonts = record(data.fonts ?? {}, 'The fonts');
   only(fonts, ['headings', 'text'], 'The fonts');
+  const shapes = record(data.shapes ?? {}, 'The shapes');
+  only(shapes, ['corners', 'spacing', 'shadow'], 'The shapes');
+  for (const [key, [least, most]] of [['corners', ranges.radius], ['spacing', ranges.space], ['shadow', ranges.shadow]] as const) {
+    const n = shapes[key] as number | undefined;
+    if (n !== undefined && (!Number.isInteger(n) || n < least || n > most)) throw Error('The shape ' + key + ' must be a number from ' + least + ' to ' + most + '.');
+  }
+  const changes = data.changes ?? [];
+  if (!Array.isArray(changes) || changes.length > 12) throw Error('The changes must be a list of up to 12 texts.');
   const sections = Object.entries(record(data.sections, 'The sections')).map(([name, s]) => [name, parseSection(name, s)] as const);
   if (!sections.length || sections.length > max.sections) throw Error('A theme has 1 to ' + max.sections + ' sections.');
   const drawn = sections.flatMap(([, s]) => s.replaces ?? []);
@@ -193,6 +209,8 @@ export function parseManifest(raw: unknown): ThemeManifest {
     author: words(data.author, 'The author', 60),
     license: words(data.license, 'The license', 60),
     description: words(data.description, 'The description', 160, false),
+    changes: changes.map((c) => words(c, 'A change', 160)),
+    shapes,
     colors: colors as ThemeManifest['colors'],
     fonts: {
       ...(fonts.headings ? { headings: parseFont(fonts.headings, 'the font for headings') } : {}),
@@ -204,9 +222,17 @@ export function parseManifest(raw: unknown): ThemeManifest {
 
 export function parsePackage(raw: unknown, theme: (v: unknown) => Theme): SitePackage | undefined {
   if (raw === undefined) return;
-  const { id, version, name, before } = record(raw, 'The website theme');
+  const { id, version, name, before, from } = record(raw, 'The website theme');
   if (!themeRef(id, version)) throw Error('Choose an installed theme.');
-  return { id: id as string, version: version as string, name: words(name, 'The name of the theme', 40), ...(before ? { before: theme(before) } : {}) };
+  const last = from === undefined ? undefined : record(from, 'The update of the theme');
+  if (last && (!themeRef(id, last.version) || !/^\d{4}-\d\d-\d\d$/.test(String(last.on)))) throw Error('Invalid update of the theme.');
+  return {
+    id: id as string,
+    version: version as string,
+    name: words(name, 'The name of the theme', 40),
+    ...(before ? { before: theme(before) } : {}),
+    ...(last ? { from: { version: last.version as string, on: last.on as string } } : {})
+  };
 }
 export function parseThemed(raw: unknown): Themed | undefined {
   if (raw === undefined) return;
@@ -312,47 +338,101 @@ const themeFont = /^theme--([a-z][a-z0-9-]*?)--[a-f0-9]{12}$/;
 export const fontTheme = (id: string) => themeFont.exec(id)?.[1];
 /** Fonts that came with a theme. Their files belong to the theme, not to the workspace. */
 export const fromTheme = (f: SiteFont) => f.files.some((file) => fontTheme(file.id));
+/** Whether version `a` is newer than version `b`. */
+export function newer(a: string, b: string) {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  const at = x.findIndex((n, i) => n !== y[i]);
+  return at >= 0 && x[at] > y[at];
+}
+/** What a website keeps when it gets another look. */
+export type Keep = { colors?: boolean; fonts?: boolean; shapes?: boolean };
+const colorsOf = ({ accent, paper, ink }: Theme) => ({ accent, paper, ink });
+const shapesOf = ({ radius, space, shadow }: Theme) => ({ radius, space, shadow });
+const fontsOf = ({ font, body, text }: Theme) => ({ font, body, text });
+/** The main fonts came with a theme, so they cannot stay without it. */
+export const borrowed = (theme?: Theme) => !!theme?.fonts?.some((f) => fromTheme(f) && (f.name === theme.font || f.name === theme.body));
 /** Puts a theme on a website with the new design. Words, pictures and pages stay as they are. */
-export function useTheme(input: Site, manifest: ThemeManifest, fonts: PackFonts): Site {
+export function useTheme(input: Site, manifest: ThemeManifest, fonts: PackFonts, keep: Keep = {}): Site {
   const site: Site = JSON.parse(JSON.stringify(input));
   const now = site.theme ?? { ...defaults, look: 2 as const };
-  const same = site.package?.id === manifest.id;
-  const before = site.package ? site.package.before : now;
+  const old = site.package;
+  const same = old?.id === manifest.id;
+  const before = old ? old.before : now;
   if (!same) leaveFonts(site);
+  // A font that the new version no longer brings.
+  else
+    for (const f of (site.theme?.fonts ?? []).filter(fromTheme))
+      if (!fonts.list.some((n) => n.name === f.name)) replaceFont(site, f.name, fonts.headings ?? defaults.font);
   const others = (site.theme?.fonts ?? []).filter((f) => !fromTheme(f) && !fonts.list.some((n) => n.name === f.name));
   const list = [...others, ...fonts.list];
+  const { corners, spacing, shadow } = manifest.shapes;
   site.theme = {
     ...(site.theme ?? now),
-    ...(same ? {} : {
-      accent: manifest.colors.main,
-      paper: manifest.colors.paper,
-      ink: manifest.colors.text,
-      font: fonts.headings ?? now.font,
-      body: fonts.text ?? now.body,
-      text: undefined
-    }),
+    ...(same || keep.colors ? {} : { accent: manifest.colors.main, paper: manifest.colors.paper, ink: manifest.colors.text }),
+    ...(same || keep.fonts ? {} : { font: fonts.headings ?? now.font, body: fonts.text ?? now.body, text: undefined }),
+    ...(same || keep.shapes ? {} : { radius: corners ?? now.radius, space: spacing ?? now.space, shadow: shadow ?? now.shadow }),
     fonts: list.length ? list : undefined
   };
+  const updated = same && newer(manifest.version, old.version);
+  const from = updated ? { version: old.version, on: new Date().toLocaleDateString('sv') } : same && old.version === manifest.version ? old.from : undefined;
   site.engine = 'astro';
-  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}) };
+  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}), ...(from ? { from } : {}) };
   return JSON.parse(JSON.stringify(site));
 }
 function leaveFonts(site: Site) {
   for (const f of (site.theme?.fonts ?? []).filter(fromTheme)) replaceFont(site, f.name, site.package?.before?.font ?? defaults.font);
 }
-/** Back to the standard design, with the colors and fonts from before the theme. */
-export function useStandard(input: Site): Site {
+/** Back to the standard design, with the colors, fonts and shapes from before the theme, or those of a ready-made look. */
+export function useStandard(input: Site, keep: Keep = {}, look?: Theme): Site {
   const site: Site = JSON.parse(JSON.stringify(input));
+  const now = site.theme;
+  const stay = !borrowed(now);
   leaveFonts(site);
   const kept = site.theme?.fonts ?? [];
   if (site.package?.before) {
     // Fonts that the owner added since stay on the website.
     const names = site.package.before.fonts?.map((f) => f.name) ?? [];
-    const fonts = [...(site.package.before.fonts ?? []), ...kept.filter((f) => !names.includes(f.name))];
+    const fonts = [...(site.package.before.fonts ?? []), ...kept.filter((f) => !names.includes(f.name) && !fromTheme(f))];
     site.theme = { ...site.package.before, ...(fonts.length ? { fonts } : {}) };
   }
   delete site.package;
-  return site;
+  if (look) site.theme = { ...(site.theme ?? defaults), ...colorsOf(look), ...shapesOf(look), font: look.font };
+  if (now && site.theme) {
+    if (keep.colors) Object.assign(site.theme, colorsOf(now));
+    if (keep.fonts && stay) Object.assign(site.theme, fontsOf(now));
+    if (keep.shapes) Object.assign(site.theme, shapesOf(now));
+  }
+  return JSON.parse(JSON.stringify(site));
+}
+/** Something the owner made that the next version of the theme does not show. */
+export type Loss = { section: string; setting?: string; pages: string[] };
+/** Settings and sections that people used and the next version no longer has. */
+export function lostIn(site: Site, old: ThemeManifest, next: ThemeManifest): Loss[] {
+  const found = new Map<string, Loss>();
+  for (const page of site.pages)
+    for (const block of page.blocks) {
+      const a = sectionFor(block, old);
+      if (!a) continue;
+      const b = sectionFor(block, next);
+      const lose = (setting?: string) => {
+        const key = a.name + ' ' + (setting ?? '');
+        const loss = found.get(key) ?? { section: a.def.label, ...(setting ? { setting } : {}), pages: [] };
+        if (!loss.pages.includes(page.name)) loss.pages.push(page.name);
+        found.set(key, loss);
+      };
+      if (!b) {
+        // A widget gets the standard design again. Only a section of the theme disappears.
+        if (block.kind === ownKind) lose();
+        continue;
+      }
+      const chosen = valuesFor(a.def, block.themed?.[old.id]);
+      const later = valuesFor(b.def, block.themed?.[old.id]);
+      for (const [key, value] of Object.entries(chosen)) {
+        const f = a.def.fields[key];
+        if (value !== f.start && later[key] !== value) lose(f.label);
+      }
+    }
+  return [...found.values()];
 }
 /** The sections that only the theme with this ID can draw, by page. */
 export const onlyIn = (site: Site, theme?: string) =>
