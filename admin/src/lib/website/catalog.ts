@@ -48,7 +48,7 @@ export const groups = {
   ],
   Forms: ['Contact', 'Signup', 'Registration', 'Consent'],
   Interactive: ['Tabs', 'Accordion', 'Modal', 'Countdown'],
-  Custom: ['HTML and CSS']
+  Custom: ['HTML and CSS', 'Code']
 } as const;
 export type WidgetKind = (typeof groups)[keyof typeof groups][number];
 export const legacy = ['Hero', 'Text', 'Articles', 'Newsletter', 'Heading', 'Button', 'Image'];
@@ -78,7 +78,7 @@ export const feeds = [
   'Pagination'
 ];
 /** People set these up by hand, so AI does not propose them. */
-export const manual = ['HTML and CSS', 'Animated drawing', 'Entry list'];
+export const manual = ['HTML and CSS', 'Code', 'Animated drawing', 'Entry list'];
 export const forms = ['Contact', 'Signup', 'Registration', 'Consent'];
 export const nav = ['Header', 'Menu', 'Footer', 'Button group', 'Call to action'];
 export const defaults = {

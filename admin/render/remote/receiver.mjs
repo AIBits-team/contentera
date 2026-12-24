@@ -14,7 +14,7 @@ const digest = /^[a-f0-9]{64}$/;
 const siteId = /^[a-zA-Z0-9_-]{1,90}$/;
 // No empty, "." or ".." segments and only the file types that Contentera writes.
 const fileName = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(html|txt|xml|webp|png|jpg|svg|woff2|woff|ttf|otf|js|mjs|css)$/;
-const hashed = /^(img|icon|font|site|studio)-[a-f0-9]+\.[a-z0-9]+$/;
+const hashed = /^(img|icon|font|site|studio|box)-[a-f0-9]+\.[a-z0-9]+$/;
 const types = {
   html: 'text/html; charset=utf-8',
   txt: 'text/plain; charset=utf-8',
@@ -31,6 +31,9 @@ const types = {
   ttf: 'font/ttf',
   otf: 'font/otf'
 };
+// The same rules as in policy.mjs. This file must work alone.
+const boxPolicy =
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'";
 const maxUpload = 160_000_000;
 const maxExpanded = 240_000_000;
 const maxFiles = 10_000;
@@ -264,6 +267,7 @@ function visit(req, res, sites, host) {
   const fixed = hashed.test(name);
   const tag = 'W/"' + (fixed ? name : active + name) + '"';
   res.setHeader('Content-Type', types[name.split('.').pop()]);
+  if (name.startsWith('box-')) res.setHeader('Content-Security-Policy', boxPolicy);
   res.setHeader('Cache-Control', fixed ? 'public, max-age=31536000, immutable' : 'no-cache');
   res.setHeader('ETag', tag);
   if (res.statusCode === 200 && req.headers['if-none-match']?.split(/,\s*/).includes(tag)) {

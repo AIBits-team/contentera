@@ -9,7 +9,7 @@ const most = 50000;
 export const ownClass = /^e-[0-9a-z]+$/;
 
 /** 53 bits of the text (cyrb53). Browsers offer SHA-256 only as a promise. */
-function digest(text: string) {
+export function digest(text: string) {
   let a = 0xdeadbeef,
     b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {

@@ -1,22 +1,43 @@
 <!-- The test page: the website service shows the draft with its outside code, and this lists what ran and what failed. -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
-  import { codes, type Purpose } from './connections';
+  import { codes, nameOf, signals, type Placed, type Purpose, type Service } from './connections';
   import { address, type Choice } from './consent';
   import { delivery, liveHost, local, message } from './publishing';
   import { editableSite, type Site } from './site';
   import type { Snippet } from './snippets';
 
-  let { site, id, close, edit }: { site: Site; id: string; close: () => void; edit: (s: Snippet) => void } = $props();
+  let {
+    site,
+    id,
+    first = '/',
+    editor = false,
+    close,
+    edit,
+    open
+  }: {
+    site: Site;
+    id: string;
+    /** The page to start with. */
+    first?: string;
+    /** The person came from the editor and goes back there. */
+    editor?: boolean;
+    close: () => void;
+    edit: (s: Snippet) => void;
+    open: (page: string, index: number, tab: 'Actions' | 'Code') => void;
+  } = $props();
   type Fault = { id?: string; file?: string; line?: number; text: string };
   let key = $state(''),
-    path = $state('/'),
+    path = $state(untrack(() => first)),
     ready = $state(false),
     problem = $state(''),
     choice = $state.raw<Choice>({}),
     faults = $state.raw<Fault[]>([]),
+    /** Elements whose code started, and events that arrived, on the page that shows now. */
+    ran = $state.raw<string[]>([]),
+    sent = $state.raw<Record<string, Service[]>>({}),
     frame = $state<HTMLIFrameElement>();
   const controller = new AbortController();
   const page = $derived(site.pages.find((p) => p.path === path));
@@ -27,6 +48,8 @@
     ready = false;
     choice = {};
     faults = [];
+    ran = [];
+    sent = {};
     if (!local) return void (problem = 'The test page opens on the computer that runs Contentera, at localhost.');
     if (!id) return void (problem = 'Save the website first. Then the test page can open.');
     try {
@@ -51,6 +74,12 @@
     if (d.kind === 'ready') {
       ready = true;
       faults = [];
+      ran = [];
+      sent = {};
+    } else if (d.kind === 'ran') ran = [...new Set([...ran, String(d.id)])];
+    else if (d.kind === 'sent' && Array.isArray(d.to)) {
+      const name = String(d.name);
+      sent = { ...sent, [name]: [...new Set([...(sent[name] ?? []), ...(d.to as unknown[]).filter((s): s is Service => s === 'gtm' || s === 'ga' || s === 'meta' || s === 'tiktok')])] };
     } else if (d.kind === 'choice') choice = { ...(d.choice as Choice) };
     else if (d.kind === 'go') show(String(d.path));
     else if (d.kind === 'error' && faults.length < 50)
@@ -64,9 +93,44 @@
         }
       ];
   }
+  const pageName = (id: string) => site.pages.find((p) => p.id === id)?.name;
+  const tryIt = { click: 'Click it to try it.', view: 'Scroll to it to try it.', load: 'It starts with the page.' };
+  function elementRow(element: Placed, name: string, needs: readonly Purpose[]) {
+    const { page: on, node, box, block } = element;
+    const here = on === page?.id;
+    const found = here ? faults.filter((f) => f.id === node) : [];
+    const free = allowed(needs);
+    const started = here && ran.includes(node);
+    const state = found.length ? 'Error' : started ? 'Ran' : 'Waits';
+    const note = found.length
+      ? 'The code stopped with an error. The rest of the page still works.'
+      : !here
+        ? 'Only on ' + pageName(on) + '. Choose that page to try it.'
+        : started
+          ? 'No errors.'
+          : !free
+            ? 'Needs the visitor to accept ' + needs.join(' or ') + '.'
+            : box
+              ? 'Scroll to it to try it.'
+              : tryIt[block.code?.on ?? 'click'];
+    return { key: 'element:' + on + node, name, state, note, snippet: undefined, element, code: block.code?.js ?? '', found };
+  }
   const allowed = (needs: readonly Purpose[]) => !needs.length || !!site.banner?.own || needs.some((p) => choice[p]);
   const rows = $derived([
+    ...signals(site).map((e) => {
+      const here = e.page === page?.id;
+      const to = here ? (sent[e.name] ?? []) : [];
+      const note = !here
+        ? 'Only on ' + pageName(e.page) + '. Choose that page to try it.'
+        : to.length
+          ? new Intl.ListFormat('en').format(to.map(nameOf)) + ' received it.'
+          : used.some((c) => c.service && c.service !== 'search')
+            ? tryIt[e.on] + ' It is sent only after the visitor accepts.'
+            : 'No service is connected, so nothing is sent.';
+      return { key: 'event:' + e.key, name: 'Event ' + e.name, state: to.length ? 'Sent' : 'Waits', note, snippet: undefined, element: undefined, code: '', found: [] as Fault[] };
+    }),
     ...used.map((c) => {
+      if (c.element) return elementRow(c.element, c.name, c.needs);
       const { snippet } = c;
       const found = faults.filter((f) =>
         snippet ? f.id === snippet.id : !!f.file && c.service !== 'search' && f.file === address[c.service!](c.code)
@@ -84,7 +148,7 @@
             : state === 'Ran'
               ? 'No errors.'
               : '';
-      return { key: c.key, name: c.name, state, note, snippet, found };
+      return { key: c.key, name: c.name, state, note, snippet, element: undefined, code: snippet?.code ?? '', found };
     }),
     ...(site.code ?? [])
       .filter((s) => !used.some((c) => c.key === 'code:' + s.id))
@@ -94,6 +158,8 @@
         state: 'Off',
         note: s.off ? 'You turned this code off.' : 'It has no page to run on.',
         snippet: s,
+        element: undefined,
+        code: s.code,
         found: [] as Fault[]
       }))
   ]);
@@ -114,7 +180,7 @@
     <p class="mx-0 mt-1.5 mb-0 text-sm text-muted">Your code really runs here, so its provider may count this visit. Visitors do not see this page.</p>
   </div>
   <button onclick={() => void start()}>Start again</button>
-  <Button variant="link" onclick={close}>Back to connections</Button>
+  <Button variant="link" onclick={close}>{editor ? 'Back to the editor' : 'Back to connections'}</Button>
 </div>
 {#if problem}<Alert tone="danger" flush>{problem}</Alert>{/if}
 <div class="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start gap-5 @max-[900px]:grid-cols-1">
@@ -143,11 +209,12 @@
         <div class="border-t border-line-soft py-4">
           <div class="flex flex-wrap items-center gap-2">
             <b class="min-w-0 flex-[1_1_110px] font-label wrap-anywhere">{r.name}</b>
-            <span class={['tag', r.state === 'Ran' && 'ok', r.state === 'Error' && 'warn']}>{r.state}</span>
+            <span class={['tag', (r.state === 'Ran' || r.state === 'Sent') && 'ok', r.state === 'Error' && 'warn']}>{r.state}</span>
           </div>
           {#if r.note}<p class="mx-0 mt-1 mb-0 text-sm text-muted">{r.note}</p>{/if}
-          {#each r.found.slice(0, 5) as f, i (i)}{@render detail(f, r.snippet?.code)}{/each}
-          {#if r.found.length && r.snippet}<Button variant="link" class="mt-1.5 -ml-3" onclick={() => edit(r.snippet!)}>Edit code</Button>{/if}
+          {#each r.found.slice(0, 5) as f, i (i)}{@render detail(f, r.code)}{/each}
+          {#if r.found.length && r.snippet}<Button variant="link" class="mt-1.5 -ml-3" onclick={() => edit(r.snippet!)}>Edit code</Button>
+          {:else if r.found.length && r.element}<Button variant="link" class="mt-1.5 -ml-3" onclick={() => open(r.element!.page, r.element!.index, 'Code')}>Edit code</Button>{/if}
         </div>
       {/each}
       {#if others.length}

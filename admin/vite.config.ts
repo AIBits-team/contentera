@@ -23,7 +23,9 @@ export default defineConfig(({ mode }) => {
     resolve: mode === 'test' ? { conditions: ['browser'] } : undefined,
     test: {
       include: ['src/**/*.{test,spec}.ts'],
-      environment: 'node'
+      environment: 'node',
+      // Element styles read Tailwind's own files. Otherwise they are empty in tests.
+      css: { include: [/tailwindcss/] }
     }
   };
 });

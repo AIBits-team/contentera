@@ -116,9 +116,9 @@ export function stylist(whole, later) {
   const waiting = [...new Set(names(tree))].filter((name) => later.includes(name));
   /**
    * Puts the address of its CSS file into a finished page. `start` comes before the rules of the website.
-   * `rules` finds the owner's values by class.
+   * `more` holds the owner's own styles for elements, `rules` finds the owner's values by class.
    */
-  return function dress(html, start = '', changes = false, rules = ownRules) {
+  return function dress(html, start = '', changes = false, more = '', rules = ownRules) {
     const used = classesIn(html);
     const own = [...used].filter((name) => ownClass.test(name));
     if (changes) for (const name of waiting) used.add(name);
@@ -128,7 +128,7 @@ export function stylist(whole, later) {
     const initial = tree
       .map((r) => r.initial?.replace(/(--tw-[\w-]+):[^;}]*;?/g, (line, name) => (read.has(name) ? line : '')) ?? '')
       .join('');
-    const css = start + initial + rest + variables.join('') + rules(own);
+    const css = start + initial + rest + variables.join('') + rules(own) + more;
     // The name starts like the script's, so every host caches it.
     const name = 'site-' + createHash('sha256').update(css).digest('hex').slice(0, 16) + '.css';
     return { html: html.replace(link, link.replace('site.css', name)), name, css };

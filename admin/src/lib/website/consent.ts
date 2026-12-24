@@ -113,11 +113,43 @@ export function load(connections: Connections, choice: Choice) {
     start[id](code);
   }
 }
+/** Names that Meta knows. It keeps all others apart as custom events. */
+const standard =
+  'AddPaymentInfo AddToCart AddToWishlist CompleteRegistration Contact CustomizeProduct Donate FindLocation InitiateCheckout Lead Purchase Schedule Search StartTrial SubmitApplication Subscribe ViewContent'.split(
+    ' '
+  );
+const pass: Record<Exclude<Service, 'search'>, (event: string) => void> = {
+  gtm: (event) => ((window as Outside).dataLayer ??= []).push({ event }),
+  ga: (event) => google('event', event),
+  meta: (event) => (window as Outside).fbq?.(standard.includes(event) ? 'track' : 'trackCustom', event),
+  tiktok: (event) => (window as Outside).ttq && ((window as Outside).ttq!.track as (e: string) => void)(event)
+};
+const happened: string[] = [];
+const passed: Partial<Record<Service, number>> = {};
+/**
+ * Sends the events of this page to every service that runs, once each. A service that the visitor allows
+ * later gets the earlier events of this page too. `sent` hears which services got an event.
+ */
+export function sendEvents(event?: string, sent: (event: string, to: Service[]) => void = () => {}) {
+  if (event) happened.push(event);
+  const got = happened.map(() => [] as Service[]);
+  for (const id of Object.keys(pass) as (keyof typeof pass)[]) {
+    if (!loaded.has(id)) continue;
+    for (let i = passed[id] ?? 0; i < happened.length; i++) {
+      pass[id](happened[i]);
+      got[i].push(id);
+    }
+    passed[id] = happened.length;
+  }
+  got.forEach((to, i) => to.length && sent(happened[i], to));
+}
 /** The owner's own banner asks, so nothing waits and Google gets no answer from here. */
 export function loadAll(connections: Connections) {
   for (const id of Object.keys(start) as (keyof typeof start)[]) {
     const code = connections[id];
-    if (code) start[id](code);
+    if (!code) continue;
+    loaded.add(id);
+    start[id](code);
   }
 }
 
@@ -157,7 +189,7 @@ export function forget(refused: Choice) {
 
 export type Asking = { value: Choice | null; decide: (choice: Choice) => void };
 /** Makes the banner work. `node` contains the banner and, elsewhere, the button that opens it again. */
-export function ask(node: HTMLElement, { value, decide }: Asking): Stop {
+export function ask(node: HTMLElement, { value, decide }: Asking): Stop & { accept?: (purpose: Purpose) => void } {
   const find = (name: string) => node.querySelector<HTMLElement>('[data-cookies-' + name + ']');
   const banner = find('banner'),
     again = find('again'),
@@ -202,5 +234,12 @@ export function ask(node: HTMLElement, { value, decide }: Asking): Stop {
   });
   expand(false);
   show(!value);
-  return { destroy: () => end.abort() };
+  return {
+    destroy: () => end.abort(),
+    /** Allows one purpose, from a place on the page that needs it. The other answers stay. */
+    accept(purpose) {
+      const answers = { ...current };
+      finish((b) => b.name === purpose || !!answers[b.name as Purpose]);
+    }
+  };
 }
