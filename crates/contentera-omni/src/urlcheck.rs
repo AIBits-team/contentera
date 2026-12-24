@@ -53,7 +53,7 @@ pub(crate) fn origin(url: &Url) -> String {
     origin
 }
 
-pub(crate) fn is_private(ip: IpAddr) -> bool {
+pub fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4.is_loopback()
@@ -78,7 +78,7 @@ pub(crate) fn is_private(ip: IpAddr) -> bool {
 
 /// The IPv4 address that an IPv6 address stands for: mapped
 /// (`::ffff:0:0/96`), NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`).
-fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+pub fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let from = |hi: u16, lo: u16| Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
     match ip.segments() {
         [0, 0, 0, 0, 0, 0xffff, hi, lo] => Some(from(hi, lo)),
