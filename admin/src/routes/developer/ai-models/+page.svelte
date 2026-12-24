@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { untrack } from 'svelte';
   import {
     CHOICES, findLocal, getAi, money, price, prices, setModels, size, spent, state as stateOf, used,
     type AiState, type Choice, type Connection, type OwnModel
   } from '#lib/ai-models.ts';
+  import { cameBack, returned, type Returned } from '#lib/ai-sign-in.ts';
   import { describeError } from '#lib/api/errors.ts';
   import AdminOnly from '#lib/components/AdminOnly.svelte';
   import ConnectAi from '#lib/components/ai/ConnectAi.svelte';
@@ -17,7 +20,7 @@
   let found = $state(0);
   let failed = $state('');
   let saving = $state(false);
-  let dialog = $state.raw<{ kind: 'connect'; start?: Choice } | { kind: 'manage'; id: string; renew: boolean } | { kind: 'prices' } | null>(null);
+  let dialog = $state.raw<{ kind: 'connect'; start?: Choice; back?: Returned } | { kind: 'manage'; id: string; renew: boolean } | { kind: 'prices' } | null>(null);
 
   async function load() {
     try {
@@ -31,8 +34,22 @@
   }
 
   $effect(() => {
-    if (auth.isAdmin) void load();
+    if (!auth.isAdmin) return;
+    void load();
+    untrack(arrive);
   });
+
+  /** Back from signing in at a provider. */
+  function arrive() {
+    const url = new URL(location.href);
+    if (!cameBack(url)) return;
+    const back = returned(url);
+    // The code works once, so a reload must not send it again.
+    void goto(url.pathname, { replace: true });
+    if (typeof back === 'string') toasts.error(back);
+    else if (!back.connection) dialog = { kind: 'connect', back };
+    else void save(back.finish, `${back.choice.name} is connected again`);
+  }
 
   const connections = $derived(view?.connections ?? []);
   const managed = $derived.by(() => {
@@ -129,12 +146,13 @@
                 </div>
                 <div class="w-52 text-control text-muted">
                   {#if c.billing === 'free'}No charge
+                  {:else if c.billing === 'plan'}In the ChatGPT plan
                   {:else if c.monthly_limit}
                     {spent(c.spent)} of {money(c.monthly_limit)} this month
                     <span class="mt-2 block h-1 w-38 overflow-hidden rounded-full bg-line-soft" aria-hidden="true"><span class="block h-full rounded-full bg-accent" style:width="{(share ?? 0) * 100}%"></span></span>
                   {:else}{spent(c.spent)} this month{/if}
                 </div>
-                {#if c.trouble === 'key_refused'}
+                {#if c.trouble === 'key_refused' && c.billing !== 'plan'}
                   <Button class="min-w-30" aria-label="Replace key for {c.name}" onclick={() => (dialog = { kind: 'manage', id: c.id, renew: true })}>Replace key</Button>
                 {:else}
                   <Button class="min-w-30" aria-label="Manage {c.name}" onclick={() => (dialog = { kind: 'manage', id: c.id, renew: false })}>Manage</Button>
@@ -150,7 +168,7 @@
               <h2 class="m-0 text-lg">Models</h2>
               <p class="mt-1 mb-0 text-control text-muted">Prices in US dollars for 1 million tokens. A page of text is roughly 1,000 tokens.</p>
             </div>
-            {#if inUse.some((r) => r.c.billing !== 'free')}<Button variant="link" onclick={() => (dialog = { kind: 'prices' })}>Edit prices</Button>{/if}
+            {#if inUse.some((r) => r.c.billing === 'per_token')}<Button variant="link" onclick={() => (dialog = { kind: 'prices' })}>Edit prices</Button>{/if}
           </div>
           {#if inUse.length}
             <div class="mt-4 max-w-96">
@@ -217,7 +235,7 @@
 
     {#if dialog?.kind === 'connect'}
       <ConnectAi
-        start={dialog.start} keys={view.can_store_keys} secretManager={view.secret_manager} {found} first={first?.m.name}
+        start={dialog.start} back={dialog.back} keys={view.can_store_keys} secretManager={view.secret_manager} {found} first={first?.m.name}
         onclose={() => (dialog = null)} ondone={() => load()}
       />
     {:else if managed && dialog?.kind === 'manage'}

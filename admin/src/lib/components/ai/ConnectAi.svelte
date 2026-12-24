@@ -4,8 +4,9 @@
 -->
 <script lang="ts">
   import {
-    amount, connectAi, prices, size, tryAi, whose, type Choice, type Connection, type Tried, type Way
+    amount, changeAi, connectAi, PLAN_USAGE, prices, setModels, size, tryAi, whose, type Choice, type Connection, type Tried, type Way
   } from '#lib/ai-models.ts';
+  import { noSignIn, signIn, type Returned } from '#lib/ai-sign-in.ts';
   import { ApiError } from '#lib/api/index.ts';
   import { describeError } from '#lib/api/errors.ts';
   import { Alert, Button, Dialog, Field, Spinner } from '#lib/components/kit/index.ts';
@@ -16,6 +17,8 @@
   interface Props {
     /** Go straight to this provider. */
     start?: Choice;
+    /** The person is back from signing in at a provider. */
+    back?: Returned;
     keys: boolean;
     secretManager: boolean;
     /** Models of the Ollama that was found next to the server. */
@@ -26,9 +29,9 @@
     ondone: (c: Connection) => void;
   }
 
-  let { start, keys, secretManager, found, first, onclose, ondone }: Props = $props();
+  let { start, back, keys, secretManager, found, first, onclose, ondone }: Props = $props();
 
-  let step = $state<'choose' | 'way' | 'busy' | 'models' | 'done'>('choose');
+  let step = $state<'choose' | 'sign' | 'way' | 'busy' | 'models' | 'done'>('choose');
   let choice = $state.raw<Choice>();
   let key = $state('');
   let address = $state('');
@@ -37,6 +40,8 @@
   let refused = $state(false);
 
   let way: Way = {};
+  /** After a sign-in it is stored already; the last step only changes it. */
+  let made = $state.raw<Connection>();
   let tried = $state.raw<Tried>();
   let chosen = $state<string[]>([]);
   let answers = $state('');
@@ -63,17 +68,50 @@
     failed = '';
     refused = false;
     if (c.id === 'ollama' && found) void check({ provider: 'ollama' });
-    else step = 'way';
+    else step = c.signIn && !noSignIn(c.id) ? 'sign' : 'way';
   }
 
   function home() {
     turn += 1;
+    made = undefined;
     choice = undefined;
     tried = undefined;
     failed = '';
     refused = false;
     key = '';
     step = 'choose';
+  }
+
+  async function leave() {
+    saving = true;
+    failed = '';
+    try {
+      // The page goes away now, so the button stays busy.
+      await signIn(choice!.id);
+    } catch (e) {
+      failed = describeError(e);
+      saving = false;
+    }
+  }
+
+  async function arrive(from: Returned) {
+    const mine = ++turn;
+    choice = from.choice;
+    step = 'busy';
+    try {
+      const c = await from.finish();
+      ondone(c);
+      if (mine !== turn) return;
+      made = c;
+      chosen = c.models.filter((m) => m.enabled).map((m) => m.model);
+      tried = { provider: c.provider, name: c.name, address: c.address, billing: c.billing, models: c.models, chosen };
+      answers = c.models.find((m) => m.default)?.model ?? '';
+      step = 'models';
+    } catch (e) {
+      if (mine !== turn) return;
+      failed = describeError(e);
+      step = 'sign';
+    }
   }
 
   async function check(next: Way) {
@@ -119,16 +157,19 @@
     saving = true;
     failed = '';
     try {
-      const made = await connectAi({
-        ...way,
-        models: chosen,
-        ...(chosen.includes(answers) && { default: answers }),
-        ...(paid && limit.trim() && { monthly_limit: amount(limit) })
-      });
+      const answering = chosen.includes(answers) ? answers : undefined;
+      const most = paid && limit.trim() ? amount(limit) : undefined;
+      let c: Connection;
+      if (made) {
+        if (paid) await changeAi(made.id, { monthly_limit: most ?? null });
+        c = await setModels(made.id, made.models.map((m) => ({ model: m.model, enabled: chosen.includes(m.model) })), answering);
+      } else {
+        c = await connectAi({ ...way, models: chosen, ...(answering && { default: answering }), ...(most && { monthly_limit: most }) });
+      }
       key = '';
       way = {};
       step = 'done';
-      ondone(made);
+      ondone(c);
     } catch (e) {
       failed = describeError(e);
     } finally {
@@ -146,7 +187,8 @@
   );
 
   // svelte-ignore state_referenced_locally
-  if (start) choose(start);
+  if (back) void arrive(back);
+  else if (start) choose(start);
 </script>
 
 {#snippet outside(label: string, url: string)}
@@ -179,6 +221,18 @@
         <h3 class="mx-0 mt-0 mb-3 text-control font-label">{keys ? 'Or choose a provider' : 'Choose a provider'}</h3>
         <ProviderList {keys} {found} onchoose={choose} />
       </div>
+    </div>
+  {:else if step === 'sign' && choice?.signIn}
+    <div class="grid gap-4.5">
+      {#if failed}<Alert tone="warn" flush>{failed}</Alert>{/if}
+      <p class="m-0">{choice.signIn.text}</p>
+      <ul class="m-0 grid list-none gap-3 p-0">
+        {#each choice.signIn.facts as fact (fact)}
+          <li class="flex gap-2.5"><span class="text-ok-fg [--color-icon-accent:currentColor]"><Icon name="check-circle" /></span><span>{fact}</span></li>
+        {/each}
+      </ul>
+      <p class="m-0 text-sm text-muted">{choice.signIn.note}</p>
+      {#if choice.site}<p class="m-0"><Button variant="link" class="px-0!" onclick={() => { failed = ''; step = 'way'; }}>Paste a key instead</Button></p>{/if}
     </div>
   {:else if step === 'way' && choice}
     <form id="connect-ai" class="grid gap-4.5" onsubmit={submit}>
@@ -252,7 +306,7 @@
             <span class="min-w-0 flex-1 wrap-anywhere">
               <span class="block text-field font-medium">{m.name}</span>
               <span class="mt-0.5 block text-sm text-muted">
-                {paid && !m.price ? 'Price not known. Add it later in Edit prices.' : m.context_tokens ? `Can read ${size(m.context_tokens)} tokens` : m.model}
+                {tried.billing === 'plan' ? m.model : paid && !m.price ? 'Price not known. Add it later in Edit prices.' : m.context_tokens ? `Can read ${size(m.context_tokens)} tokens` : m.model}
               </span>
             </span>
             <span class="text-right text-control text-muted tabular-nums">{prices(m, tried.billing)}</span>
@@ -282,12 +336,18 @@
       <span>
         {chosen.length} {chosen.length === 1 ? 'model is' : 'models are'} ready in the Assistant.
         {#if paid && limit.trim()}It stops at ${amount(limit)} each month.{/if}
+        {#if tried?.billing === 'plan'}
+          You're using your ChatGPT plan: what the Assistant does for you counts against it. <a href={PLAN_USAGE} target="_blank" rel="noopener noreferrer">Manage usage</a>
+        {/if}
       </span>
     </p>
   {/if}
 
   {#snippet footer()}
-    {#if step === 'way'}
+    {#if step === 'sign' && choice}
+      <Button variant="link" disabled={saving} onclick={home}>Back</Button>
+      <Button variant="primary" busy={saving} onclick={leave}>{choice.id === 'chatgpt' ? 'Continue with ChatGPT' : `Sign in with ${choice.name}`}</Button>
+    {:else if step === 'way'}
       <Button variant="link" onclick={home}>Back</Button>
       {#if refused && choice?.site}{@render outside(`Open ${choice.site.name}`, choice.site.url)}{/if}
       <Button type="submit" form="connect-ai" variant="primary" disabled={choice?.site ? !key.trim() : choice?.id === 'custom' && !address.trim()}>
@@ -296,7 +356,7 @@
     {:else if step === 'busy'}
       <Button onclick={home}>Cancel</Button>
     {:else if step === 'models'}
-      <Button variant="link" disabled={saving} onclick={home}>Back</Button>
+      {#if !made}<Button variant="link" disabled={saving} onclick={home}>Back</Button>{/if}
       <Button type="submit" form="connect-ai" variant="primary" busy={saving} disabled={!chosen.length}>Finish</Button>
     {:else if step === 'done'}
       <Button variant="link" onclick={home}>Connect another</Button>
