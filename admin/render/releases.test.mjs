@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -577,6 +577,29 @@ test('private render, publication checks, activation, stale builds, recovery and
     assert.match(Buffer.from(page).toString(), /<script defer src="\/site-[a-f0-9]{16}\.js" data-services=/);
   }
   assert.equal((await send('form-address', { options: { address: 'http://localhost' } })).status, 422);
+  // Deleting a website takes it offline here. An earlier website must not come back, not even after a restart.
+  delete site.connections;
+  const files = async () => (await readdir(dir)).filter((f) => /^[\w]{8}-.*\.json$/.test(f)).length;
+  const own = await files();
+  const next = await request('review', { id: 'another' });
+  await request('deploy', { id: 'another', active: next.active, digest: next.digest });
+  assert.equal((await send('site-remove', { id: 'another' }, 'viewer')).status, 403);
+  await request('site-remove', { id: 'another' });
+  assert.equal((await fetch(url)).headers.get('x-contentera-release'), 'sample');
+  assert.equal(await files(), own);
+  const restarted = new LocalTarget(dir);
+  await restarted.init();
+  assert.equal(restarted.current, null);
+  const left = await request('history');
+  assert.deepEqual([left.live, left.active], [null, 'sample']);
+  assert.ok(left.history.length);
+  // An earlier version of the other website still goes live again.
+  await request('rollback', { release: left.history[0].id, active: 'sample' });
+  await request('site-remove', { id: 'another' });
+  assert.equal((await request('history')).live.number, left.history[0].number);
+  await request('site-remove');
+  assert.equal(await files(), 0);
+  assert.equal((await write({ a: 'Mai' })).status, 404);
 });
 
 import { unzipSync } from 'fflate';

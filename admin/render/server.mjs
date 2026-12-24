@@ -534,6 +534,12 @@ async function manage(req) {
     await clouds.remove(id, options?.name);
     return history();
   }
+  if (req.url === '/site-remove') {
+    await hosting.forget(id, options);
+    await target.forget(id);
+    for (const key of reviews.keys()) if (key.endsWith(':' + id)) reviews.delete(key);
+    return {};
+  }
   if (item.status !== 'published') fail(409, 'Publish the site in Studio before deploying.');
   if (req.url === '/external' || (req.url === '/export' && release)) {
     if (!target.history.some((r) => r.site === id && r.id === release)) fail(404, 'Unknown release.');

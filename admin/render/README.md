@@ -6,6 +6,16 @@ In Website Studio open the **Publish** tab. It checks the website as a visitor a
 - **Where it goes** starts with this computer, port 8082. That place holds one website at a time, so publishing a second website replaces the first one after a warning. Configured destinations are listed here too.
 - **Download** gives the newest version as a static ZIP with the website at its root. Before the first publish it saves version 1 without putting it live. Extract to a dedicated domain root with directory index support. Serve `404.html` for unknown addresses if the host allows it.
 
+**Delete a website** with the bin on its card in Website Studio. This removes its pages, its versions and its connections, and port 8082 shows the sample again if the website was live there.
+
+- For each connected place the administrator chooses: take the website offline, or leave it. Taking it offline deletes the Pages project or Netlify site with everything in it, or the website's files on your own server.
+- Nothing is deleted in Contentera until every chosen place is offline. After an error the remaining places keep their connection, so it can be tried again.
+- A website that stays online keeps its pages, but its forms stop working.
+- Destinations from a settings file are not changed. Take the website offline there yourself.
+- Your own server needs a package that knows how to delete websites. For an older one, copy the new files over the old ones and run `docker compose up -d --force-recreate`. The websites stay.
+- Pictures, fonts and form answers stay in the CMS.
+- From another address than localhost:8081 Studio cannot see where a website is online. It says so, and a version that is online stays there.
+
 The tab works from the admin at localhost:8081. From another address publishers can only approve changes.
 
 The Docker package includes Caddy and a Compose file. Extract into a fresh directory on the VPS. With a hostname configured, point DNS to the VPS and allow inbound ports 80 and 443 for certificate management. Run `docker compose up -d`. Without a hostname it binds to loopback port 8090 for testing. Workers packages include Wrangler configuration. Pages packages target an existing project. Both include upload instructions. Never upload the whole provider bundle as a public directory. Only serve the public subdirectory.

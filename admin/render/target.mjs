@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 export class LocalTarget {
   current = null;
@@ -54,10 +54,29 @@ export class LocalTarget {
         { id, staged, site: release.site, digest: release.digest, at: new Date().toISOString(), by },
         ...this.history
       ];
-      await writeFile(this.dir + '/next.json', JSON.stringify(history));
-      await rename(this.dir + '/next.json', this.dir + '/index.json');
-      this.history = history;
+      await this.save(history);
       if (!staged) this.current = verified;
+    } finally {
+      this.busy = false;
+    }
+  }
+  async save(history) {
+    await writeFile(this.dir + '/next.json', JSON.stringify(history));
+    await rename(this.dir + '/next.json', this.dir + '/index.json');
+    this.history = history;
+  }
+  /** Deletes every version of a website. If it was live, the sample takes its place. */
+  async forget(site) {
+    if (this.busy) throw Object.assign(Error('A website is being published. Try again shortly.'), { status: 409 });
+    this.busy = true;
+    try {
+      const gone = this.history.filter((r) => r.site === site);
+      const live = this.current?.site === site;
+      // The newest version that is not staged goes live after a restart, and it would be an earlier website.
+      const rest = this.history.filter((r) => r.site !== site).map((r) => (live ? { ...r, staged: true } : r));
+      if (gone.length) await this.save(rest);
+      if (live) this.current = null;
+      for (const { id } of gone) await rm(this.dir + '/' + id + '.json', { force: true });
     } finally {
       this.busy = false;
     }

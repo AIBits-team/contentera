@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Clouds } from './clouds.mjs';
@@ -30,6 +30,11 @@ function cloudflare() {
       return answer(200, (state.projects[wanted] = made));
     }
     if (!state.projects[name]) return answer(404, null, [{ message: 'Project not found' }]);
+    if (!path.includes('/domains') && method === 'DELETE') {
+      if (Object.keys(state.domains).length) return answer(400, null, [{ message: 'Project has custom domains' }]);
+      delete state.projects[name];
+      return answer(200, null);
+    }
     if (!path.includes('/domains')) return answer(200, state.projects[name]);
     if (method === 'POST') state.domains[wanted] = 'initializing';
     if (method === 'PATCH') state.domains[domain] = state.next;
@@ -157,4 +162,36 @@ test('a failed upload says when the key is the reason', async (t) => {
   // A release without pages fails before Wrangler would start.
   const send = hosting.deliver('one', { site: 'one', id: 'r1', files: {} }, { name, revision, previous: null }, 'me');
   await assert.rejects(send, /Invalid hosting settings|does not accept/);
+});
+
+test('a deleted website leaves Cloudflare only where that was asked', async (t) => {
+  const { dir, state, clouds } = await setup(t);
+  const one = await clouds.add('one', first);
+  const two = await clouds.add('one', { ...first, project: 'copy' });
+  await clouds.add('other', { ...first, project: 'shop' });
+  await clouds.setAddress('one', one, 'www.example.org');
+  await writeFile(join(dir, one + '.log'), '');
+  const hosting = new Hosting(dir, [], clouds);
+  // A place that the administrator was not asked about stops everything.
+  for (const options of [undefined, { offline: [one] }, { offline: [one, two], keep: [two] }, { offline: 'x' }])
+    await assert.rejects(hosting.forget('one', options), /changed|Invalid/);
+  hosting.locks.add(two);
+  await assert.rejects(hosting.forget('one', { offline: [one], keep: [two] }), /being published/);
+  hosting.locks.delete(two);
+  assert.equal(clouds.entries.length, 3);
+  // A refused key keeps the connection, so that a new key can finish the work.
+  state.key = 'the-second-key';
+  await assert.rejects(hosting.forget('one', { offline: [one], keep: [two] }), /does not accept/);
+  assert.equal(clouds.entry(one).refused, true);
+  assert.equal(hosting.locks.size, 0);
+  state.key = key;
+  await hosting.forget('one', { offline: [one], keep: [two] });
+  assert.deepEqual(Object.keys(state.projects), ['copy', 'shop']);
+  assert.deepEqual(state.domains, {});
+  assert.deepEqual(clouds.targets.map((v) => v.site), ['other']);
+  await assert.rejects(stat(join(dir, one + '.log')));
+  // Somebody deleted the project at Cloudflare before.
+  delete state.projects.shop;
+  await hosting.forget('other', { offline: [clouds.targets[0].name] });
+  assert.equal(clouds.entries.length, 0);
 });
