@@ -31,6 +31,8 @@
   import { elementName, styleClass } from './element';
   import { address } from './consent';
   import { compareCode } from './snippets';
+  import { contentPages, survey, type Clash, type Stock } from './entries';
+  import { loadBrief } from './stock.svelte.ts';
   import { stateField } from './form';
   import { diagnose } from './checks';
   import { editableSite, type Block, type Site } from './site';
@@ -38,6 +40,10 @@
   import {
     addressOf,
     changes,
+    clashes,
+    contentKind,
+    contentNote,
+    entryChanges,
     closeToVisitors,
     credits,
     delivery,
@@ -127,7 +133,11 @@
   // Without the website service or administrator rights a publisher can still approve.
   const canGoLive = $derived(local && admin && !!status);
   // Releases made before versions kept their content are compared with the approved website.
-  const diff = $derived(live ? changes(readable(live.document) ?? loaded?.published ?? site, site) : []);
+  let stock = $state.raw<Stock>({});
+  const contents = $derived(contentPages(site));
+  const total = $derived(contents.every((p) => stock[p.id]) ? survey(site, stock).total : site.pages.length);
+  const entryNews = $derived(entryChanges(site, stock, live));
+  const diff = $derived(live ? [...changes(readable(live.document) ?? loaded?.published ?? site, site), ...entryNews] : []);
   // Code of other companies. What visitors already get was reviewed before.
   const running = $derived(codes(site));
   const reviewed = $derived(live ? codes(readable(live.document) ?? {}) : []);
@@ -164,11 +174,11 @@
   const todo = $derived((problems?.length ?? 0) + (cut ? 1 : 0) + (unsafe ? 1 : 0));
   let storing = $state.raw<Problem | null>(null);
   const rows = $derived(versions(status?.history ?? []));
-  const pages = $derived(pagesNote(site));
+  const pages = $derived(pagesNote(site, total));
   const pictures = $derived(problems?.find((p) => p.source === library));
   const others = $derived(diagnose(site).filter((f) => !['seo', 'map'].includes(f.target ?? '')).length);
   const steps = $derived([
-    'Build ' + (site.pages.length === 1 ? '1 page' : site.pages.length + ' pages'),
+    'Build ' + (total === 1 ? '1 page' : total.toLocaleString('en') + ' pages'),
     'Check what visitors see',
     target ? 'Send it to ' + target.domain : 'Switch to the new version'
   ]);
@@ -239,7 +249,12 @@
     checkError = '';
     try {
       const found = await findProblems(site);
+      // Only what visitors can read can be counted.
+      const open = contents.filter((p) => !found.some((f) => f.places.some((v) => v.kind === contentKind && v.id === p.id)));
+      const lists = await Promise.all(open.map((p) => loadBrief(p, true)));
       if (mine !== round) return;
+      stock = Object.fromEntries(open.map((p, i) => [p.id, lists[i]]));
+      found.push(...clashes(site, stock));
       problems = found;
       build = null;
       if (found.length || !local || !id) return;
@@ -275,11 +290,20 @@
   }
   function titleOf(p: Problem) {
     if (shared[p.source]) return shared[p.source].title;
+    if (p.clash) return p.places[0].page;
     const kinds = [...new Set(p.places.map((v) => v.kind))];
     return kinds.join(', ') + ' on ' + [...new Set(p.places.map((v) => v.page))].join(', ');
   }
   function reasonOf(p: Problem) {
     const more = p.places.length > 1;
+    if (p.clash)
+      return p.clash.fixed
+        ? 'An entry has the address of another page, ' + p.clash.path + '. Give it another slug, or leave it out.'
+        : p.clash.entries.length + ' entries have the same address, ' + p.clash.path + '. Give one of them another slug, or leave it out.';
+    if (p.places.every((v) => v.kind === contentKind))
+      return p.reason === 'missing'
+        ? 'The collection ' + p.source + ' or one of its fields does not exist any more. Change the setup on the Storyboard.'
+        : 'These pages show ' + p.source + ', but visitors are not allowed to read them yet.';
     if (p.reason === 'form')
       return p.source ? 'A question has no place for its answers yet.' : 'Choose where the answers go before you publish.';
     if (p.reason === 'send') return 'Visitors are not allowed to send answers yet.';
@@ -354,6 +378,19 @@
     fixes = [
       ...fixes.filter((f) => f.key !== p.key),
       { key: p.key, title, text: 'Removed from the website.', after: key, undo }
+    ];
+  }
+  /** Takes the newest of the entries with one address off the website. It stays in the collection. */
+  function leaveOut(p: Problem, { page: at, entries, fixed }: Clash) {
+    const newest = [...entries].sort((a, b) => b.at.localeCompare(a.at))[0];
+    const gone = fixed ? entries.map((e) => e.id) : [newest.id];
+    change((s) => {
+      const target = s.pages.find((v) => v.entries && v.id === at)!.entries!;
+      target.without = [...(target.without ?? []), ...gone];
+    });
+    fixes = [
+      ...fixes.filter((f) => f.key !== p.key),
+      { key: p.key, title: titleOf(p), text: newest.title + ' is left out. It stays in the collection.', after: key, undo }
     ];
   }
   function reverse(fix: Fix) {
@@ -645,7 +682,11 @@
           {#if p.reason === 'private' && admin}<button disabled={busy} onclick={() => allow(p)}>
               {shared[p.source]?.allow ?? 'Let visitors read ' + p.source}
             </button>{/if}
-          {#if !shared[p.source]}<Button variant="link" disabled={busy} onclick={() => drop(p)}>
+          {#if p.clash}
+            <a class="button" href={'/content/' + p.source} target="_blank">Open the entries</a>
+            <Button variant="link" disabled={busy} onclick={() => leaveOut(p, p.clash!)}>{p.clash.fixed ? 'Leave it out' : 'Leave the newer one out'}</Button>
+          {/if}
+          {#if !shared[p.source] && !p.places.some((v) => v.kind === contentKind)}<Button variant="link" disabled={busy} onclick={() => drop(p)}>
               Remove the {p.places.length > 1 ? 'widgets' : 'widget'}
             </Button>{/if}
         </div>
@@ -673,6 +714,16 @@
       </div>
     </div>
   {/each}
+{/snippet}
+
+{#snippet contentRows()}
+  {#if contents.length && contents.every((p) => stock[p.id])}
+    {@render checked(true, contentKind, contentNote(site, stock).join(' '))}
+    {@render checked(total < 20000, 'Website size', total.toLocaleString('en') + ' pages. Cloudflare Pages takes up to 20,000 files.')}
+    {#if !site.seo?.url && contents.some((p) => p.entries!.feed)}
+      {@render checked(false, 'RSS feed', 'Add a web address under Search and sharing. Without it, the website has no feed. You can still publish.')}
+    {/if}
+  {/if}
 {/snippet}
 
 {#snippet refusedKey()}
@@ -967,6 +1018,7 @@
                     : 'Statistics and marketing wait until the visitor accepts.'
                 )}{/if}
               {@render checked(pages.ok, 'Pages and links', pages.text)}
+              {@render contentRows()}
               {#if problems && !pictures}{@render checked(true, 'Pictures', 'All pictures are ready for visitors.')}{/if}
               <div class={rowClass}>
                 <span class="later text-muted"><Icon name="globe" size={22} /></span>
@@ -1007,6 +1059,7 @@
                   <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
                 {@render problemRows()}
                 {@render codeRow()}
+                {@render contentRows()}
                 {#each diff as c, i (i)}
                   <div class={rowClass}>
                     <div class={growClass}><b class="font-label">{c.title}</b><p class="m-0 text-sm text-muted">{c.note}</p></div>
@@ -1127,6 +1180,7 @@
         {/if}
         {#if mode !== 'publishing'}<Engine
             engine={site.engine}
+            needed={contents.length > 0}
             disabled={busy}
             save={(engine) => change((s) => (s.engine = engine))}
           />{/if}

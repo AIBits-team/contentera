@@ -47,7 +47,8 @@
     active?: number;
     select?: (i: number) => void;
     update?: (i: number, b: Block, merge: boolean) => void;
-    follow?: (id: string) => void;
+    /** `path` is the address of an entry, for a content page. */
+    follow?: (id: string, path?: string) => void;
     editLink?: (i: number) => void;
     href?: (id: string) => string;
     device?: string;
@@ -110,9 +111,10 @@
       ? '#173930'
       : '#ffffff';
   }
-  const titleIndex = $derived(
-    page.blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image')
-  );
+  const titleIndex = $derived.by(() => {
+    const first = page.blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image');
+    return first < 0 ? page.blocks.findIndex((b) => b.kind === 'Entry list') : first;
+  });
   // The first large picture near the top decides how fast a page feels, so it never waits.
   const firstPicture = $derived(page.blocks.slice(0, 4).findIndex((b) => b.kind === 'Hero' || b.kind === 'Image'));
   const owned = $derived(page.blocks.map((b) => b.action));
@@ -504,6 +506,9 @@
             : 'site:aspect-[4/3] site:short:aspect-[16/9] site:short:max-h-[62svh]')
     );
   }
+  /** Formatted text of an entry. The website's own rules reset the space around its parts. */
+  const prose =
+    'prose site:whitespace-normal! site:[&>*]:my-0 site:[&>*+*]:mt-[1em] site:[&>h2]:mt-[1.6em]! site:[&>h3]:mt-[1.4em]! site:[&_:is(h2,h3)]:font-display site:[&_:is(h2,h3)]:font-title site:[&_:is(h2,h3)]:leading-[1.25] site:[&_h2]:text-[1.5em] site:[&_h3]:text-[1.2em] site:[&_:is(ul,ol)]:pl-[1.4em] site:[&_ul]:list-disc site:[&_ol]:list-decimal site:[&_li+li]:mt-[0.4em] site:[&_a]:text-inherit site:[&_a]:underline site:[&_a]:underline-offset-4 site:[&_figure]:mx-0 site:[&_img]:block site:[&_img]:max-w-full site:[&_img]:h-auto site:[&_img]:rounded-theme site:[&_figcaption]:mt-2 site:[&_figcaption]:text-[0.85em] site:[&_blockquote]:mx-0 site:[&_blockquote]:pl-[1em] site:[&_blockquote]:border-0 site:[&_blockquote]:border-l-3 site:[&_blockquote]:border-solid site:[&_blockquote]:border-brand site:[&_pre]:overflow-x-auto site:[&_pre]:p-4 site:[&_pre]:rounded-theme site:[&_pre]:bg-[#80808022] site:[&_code]:text-[0.9em] site:[&_table]:block site:[&_table]:overflow-x-auto site:[&_table]:border-collapse site:[&_:is(td,th)]:px-3 site:[&_:is(td,th)]:py-2 site:[&_:is(td,th)]:text-left site:[&_:is(td,th)]:border-b site:[&_:is(td,th)]:border-[#80808055]';
   const cta = $derived(
     'cta site:inline-block site:px-4 site:py-[11px] site:border site:border-[#ffffff85] site:text-[length:var(--sz,14px)] site:no-underline site:whitespace-normal ' +
       (theme && !fresh
@@ -642,7 +647,7 @@
                   : 'Code does not run while you edit. Try it on the test page.'}
             </div>{/if}
         {:else if !legacy.includes(b.kind)}
-          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} />
+          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} top={i === titleIndex} />
           {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
         {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
           <Buttons block={b} {page} {href} {follow} {editLink} own={hasPart(b, page) ? ownStyle(b) : undefined} part={hasPart(b, page) ? mark(b) : undefined} />
@@ -654,7 +659,7 @@
               Choose an action
             </button>{/if}
         {:else if b.kind !== 'Image'}
-          {#if update}
+          {#if update && !b.fields?.heading}
             <div
               role="textbox"
               aria-label={'Heading ' + (i + 1)}
@@ -664,16 +669,7 @@
               onfocus={() => select?.(i)}
               use:edit={{ i, key: 'heading', value: b.heading }}
             ></div>
-            {#if b.kind !== 'Heading'}<div
-                role="textbox"
-                aria-label={'Description ' + (i + 1)}
-                tabindex="0"
-                class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}
-                contenteditable="plaintext-only"
-                onfocus={() => select?.(i)}
-                use:edit={{ i, key: 'text', value: b.text }}
-              ></div>{/if}
-          {:else}
+          {:else if b.heading || !b.fields?.heading}
             <svelte:element
               this={i === titleIndex ? 'h1' : 'h2'}
               class={[headingClass(b), own(faceStyle(b.typography?.heading, t.fonts))]}
@@ -685,6 +681,21 @@
                   {b.heading}
                 </a>{:else}{b.heading}{/if}
             </svelte:element>
+          {/if}
+          {#if b.html}
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- richHtml wrote it from a short list of tags. -->
+            <div class={[copyClass(b), prose, own(faceStyle(b.typography?.text, t.fonts))]}>{@html b.html}</div>
+          {:else if update && !b.fields?.text}
+            {#if b.kind !== 'Heading'}<div
+                role="textbox"
+                aria-label={'Description ' + (i + 1)}
+                tabindex="0"
+                class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}
+                contenteditable="plaintext-only"
+                onfocus={() => select?.(i)}
+                use:edit={{ i, key: 'text', value: b.text }}
+              ></div>{/if}
+          {:else}
             {#if b.text && b.kind !== 'Heading'}<p class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}>
                 {#if b.typography?.text?.href}<a class="site:text-inherit" href={b.typography.text.href}>
                     {b.text}
@@ -726,7 +737,7 @@
             1
           )}{/if}
       </div>
-      {#if b.kind === 'Hero' || b.kind === 'Image'}
+      {#if (b.kind === 'Hero' || b.kind === 'Image') && !b.bare}
         {#if b.image}
           {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
               class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]}

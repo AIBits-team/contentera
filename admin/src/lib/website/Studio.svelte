@@ -9,6 +9,11 @@
   import Dialog from '../components/kit/Dialog.svelte';
   import Environments from './Environments.svelte';
   import Engine from './Engine.svelte';
+  import ContentPages from './ContentPages.svelte';
+  import ContentInfo from './ContentInfo.svelte';
+  import PartSource from './PartSource.svelte';
+  import { baseOf, fieldsFor, survey, type Fields } from './entries';
+  import { Shelf } from './stock.svelte.ts';
   import Publish from './Publish.svelte';
   import Connections from './Connections.svelte';
   let environment = $state(false),
@@ -84,6 +89,7 @@
   import ThemePanel from './ThemePanel.svelte';
   import Answers from './Answers.svelte';
   import { hasForms } from './answers';
+  import { forms } from './catalog';
   import FontPanel from './FontPanel.svelte';
   import { loadSaved } from './fontfiles';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -436,6 +442,50 @@
 
   const spans = $derived(custom.trim().split(/[ ,]+/).map(Number));
   const page = $derived(site.pages[index]);
+  /** The entries that fill content pages and lists on the canvas. */
+  const shelf = new Shelf();
+  $effect(() => shelf.load(site));
+  $effect(() => shelf.detail(site));
+  const filled = (p: Site['pages'][number]) => shelf.show(site, p);
+  const shown = $derived(filled(page));
+  const contents = $derived(site.pages.some((p) => p.entries));
+  /** What the cards of content pages and their lists say on the Storyboard. */
+  const notes = $derived.by(() => {
+    if (!contents) return {};
+    const { counts } = survey(site, shelf.stock);
+    const many = (n: number) => (n === 1 ? '1 page' : n.toLocaleString('en') + ' pages');
+    const found: Record<string, string> = {};
+    for (const { page: p, entries, lists, topicPages } of counts) {
+      const known = !!shelf.stock[p.id];
+      found[p.id] = known ? many(entries) + ', one design' : 'One design';
+      if (p.entries!.list) found[p.entries!.list] = known ? 'List, ' + many(lists + topicPages) : 'List';
+    }
+    return found;
+  });
+  /** The fields that the entry on the canvas has, the usual ones first. */
+  let fieldNames = $state.raw<Record<string, string[]>>({});
+  $effect(() => {
+    if (contents)
+      api.getSchema().then(
+        (s) => (fieldNames = Object.fromEntries(s.collections.map((c) => [c.name, c.fields.map((f) => f.name)]))),
+        () => {}
+      );
+  });
+  const bindable = $derived(page.entries ? [...new Set([...fieldsFor(page), ...(fieldNames[page.entries.source] ?? [])])] : []);
+  /** These have words or a picture of their own that an entry can replace. */
+  const fixed = ['Header', 'Footer', 'Button', 'HTML and CSS', 'Animated drawing', 'Entry list', 'Spacer', 'Divider'];
+  const fills = $derived(!!page.entries && !fixed.includes(page.blocks[part]?.kind) && !forms.includes(page.blocks[part]?.kind));
+  const dialogField = 'mb-4 grid gap-1.5 text-sm font-label';
+  function bindPart(key: keyof Fields, bound?: Fields[typeof key]) {
+    const fields = { ...current.fields, [key]: bound };
+    if (!bound) delete fields[key];
+    update(part, { ...current, fields: Object.keys(fields).length ? fields : undefined });
+  }
+  /** The canvas shows the entry. What it fills in is not part of the design. */
+  function typed(i: number, b: Block, merge: boolean) {
+    const { heading, text, image, settings, fields } = page.blocks[i];
+    update(i, { ...b, settings, heading: fields?.heading ? heading : b.heading, text: fields?.text ? text : b.text, image }, merge);
+  }
   const layoutRows = $derived(rows(page.grids));
   const entry = $derived(layoutRows[Math.min(r, layoutRows.length - 1)]);
   const grid = $derived(entry.grid);
@@ -855,8 +905,8 @@
   function openPage(i = -1) {
     source = i;
     title = i < 0 ? '' : site.pages[i].name;
-    path = i < 0 ? '' : site.pages[i].path;
-    dialog = 'page';
+    path = i < 0 ? '' : site.pages[i].entries ? baseOf(site.pages[i]) : site.pages[i].path;
+    dialog = i < 0 ? 'kind' : 'page';
     error = '';
   }
   function submitPage() {
@@ -867,7 +917,9 @@
       next.pages[index].links.push({ label: title.trim(), to: p.id });
     } else {
       next.pages[source].name = title.trim();
-      next.pages[source].path = path.trim();
+      const p = next.pages[source];
+      // Only the shared part of the address can change. The entry gives the rest.
+      p.path = p.entries ? path.trim() + p.path.slice(p.path.lastIndexOf('/')) : path.trim();
     }
     apply(next);
     if (!error && source < 0) {
@@ -1053,6 +1105,24 @@
     <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => connect(index, current.action ?? -1, undefined, true)}>
       {current.action === undefined ? 'Add link' : 'Edit link'}
     </button>
+  {:else if fills}
+    <PartSource
+      name={current.kind === 'Image' ? 'Image title' : 'Heading'}
+      bound={current.fields?.heading}
+      fields={bindable}
+      save={(bound) => bindPart('heading', bound)}
+    >
+      <input class={fieldClass} aria-label="Heading text" value={current.heading} maxlength="240" onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })} />
+    </PartSource>
+    {#if !['Image', 'Heading'].includes(current.kind)}<PartSource
+        name="Description"
+        bound={current.fields?.text}
+        fields={bindable}
+        save={(bound) => bindPart('text', bound)}
+      >
+        <textarea class={fieldClass} aria-label="Description text" rows="3" value={current.text} onchange={(e) => update(part, { ...current, text: e.currentTarget.value })}></textarea>
+      </PartSource>{/if}
+    <small class="block text-xs text-muted">Search engines get the title, summary and cover of each entry.</small>
   {:else if current.kind !== 'Button'}
     <label class={labelClass}>
       {current.kind === 'Code' ? 'Name' : current.kind === 'Image' ? 'Image title' : current.kind === 'Animated drawing' ? 'Description for screen readers' : 'Heading'}<input class={fieldClass}
@@ -1074,7 +1144,7 @@
         pages={site.pages}
         save={(buttons) => update(part, { ...current, buttons, action: undefined })}
       />{/key}{/if}
-  <WidgetSettings block={current} {page} save={(b) => update(part, b)} {media} fresh={redesigned} code={() => showDesign('Code')} />
+  <WidgetSettings block={current} {page} pages={site.pages} save={(b) => update(part, b)} {media} fresh={redesigned} code={() => showDesign('Code')} />
   {#if ['Header', 'Footer', ...always].includes(current.kind)}
     <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => (dialog = 'share')}>
       {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
@@ -1089,12 +1159,22 @@
         Detach
       </button>{/if}
   {/if}
-  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => media()}>
-      Choose cover
-    </button>
-    {#if current.image}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => update(part, { ...current, image: '' })}>
-        Default cover
-      </button>{/if}{/if}
+  {#if ['Hero', 'Image', 'Logo', 'Author', 'Card', 'Video', 'YouTube', 'Vimeo', 'Map', 'Popup'].includes(current.kind)}
+    {#snippet pictures()}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => media()}>
+        Choose cover
+      </button>
+      {#if current.image}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => update(part, { ...current, image: '' })}>
+          Default cover
+        </button>{/if}{/snippet}
+    {#if fills && ['Hero', 'Image'].includes(current.kind)}<PartSource
+        name="Picture"
+        picture
+        bound={current.fields?.image}
+        fields={[...new Set([page.entries!.cover, ...bindable].filter((v) => v !== undefined))]}
+        save={(bound) => bindPart('image', bound)}
+        children={pictures}
+      />{:else}{@render pictures()}{/if}
+  {/if}
   <details>
     <summary class="[.shared_&]:cursor-pointer [.shared_&]:font-semibold">Background</summary>
     <label class={labelClass}>
@@ -1177,7 +1257,7 @@
 {#snippet toolbar()}
   {#if freeRect}<FreeHandles shape={shape(current.kind)} button={current.kind === 'Button'} />
   {:else}<Handles value={appearance} save={styleWidget} />{/if}
-  <div class="floating fixed inset-auto max-w-[calc(100vw_-_32px)] [zoom:var(--inverse,1)] overflow-visible border-0 bg-transparent text-left font-sans text-control leading-[1.4] font-normal text-fg [--accent:var(--color-accent)] [--brand:var(--color-accent)] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:mt-1.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:box-border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:block [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:min-h-11 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:w-full [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:rounded-md [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:border-line [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:bg-panel [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:px-3 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:py-2.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-sans [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-field [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:leading-[1.35] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:font-normal [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea)]:text-fg [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:border-accent [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-3! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-offset-0! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color]),select,textarea):focus-visible]:outline-accent/25! [.free:where([data-live])_&]:invisible! [&.dragging]:pointer-events-none [&.dragging]:invisible!" class:dragging={drag !== null} popover="manual" use:float>
+  <div class="floating fixed inset-auto max-w-[calc(100vw_-_32px)] [zoom:var(--inverse,1)] overflow-visible border-0 bg-transparent text-left font-sans text-control leading-[1.4] font-normal text-fg [--accent:var(--color-accent)] [--brand:var(--color-accent)] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:mt-1.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:box-border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:block [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:min-h-11 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:w-full [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:rounded-md [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:border [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:border-line [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:bg-panel [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:px-3 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:py-2.5 [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:font-sans [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:text-field [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:leading-[1.35] [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:font-normal [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea)]:text-fg [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:border-accent [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:outline-3! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:outline-offset-0! [&_:is(.options,.moves)_:is(input:not([type=checkbox],[type=color],[type=radio]),select,textarea):focus-visible]:outline-accent/25! [.free:where([data-live])_&]:invisible! [&.dragging]:pointer-events-none [&.dragging]:invisible!" class:dragging={drag !== null} popover="manual" use:float>
     <div class="quick box-border flex w-max max-w-full flex-wrap items-center gap-0.5 rounded-[24px] border border-line-soft bg-panel p-1 shadow-raised" role="toolbar" aria-label={current.kind + ' tools'}>
       <button
         class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-expanded:bg-selected aria-expanded:text-link"
@@ -1453,6 +1533,8 @@
       <Board
         {site}
         current={index}
+        show={filled}
+        {notes}
         pick={(i) => (index = i)}
         open={edit}
         settings={openPage}
@@ -1477,7 +1559,7 @@
         </button>
         {#if hasForms(site)}<button class={buttonClass3} disabled={busy || saving} onclick={() => (view = 'answers')}>Answers</button>{/if}
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
-        <Engine engine={site.engine} button={buttonClass3 + ' ml-auto'} disabled={busy || saving} save={(engine) => change((s) => (s.engine = engine))} />
+        <Engine engine={site.engine} needed={contents} button={buttonClass3 + ' ml-auto'} disabled={busy || saving} save={(engine) => change((s) => (s.engine = engine))} />
         <select class="pointer-events-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
         </select>
@@ -1485,7 +1567,7 @@
         <button class={buttonClass3} onclick={() => openPage()}><Icon name="add" size={16} />Page</button>
       </div>
       <aside class="pageinfo absolute top-14 right-0 bottom-0 left-auto w-70.5 overflow-auto border-y-0 border-r-0 border-l border-l-line-soft bg-panel p-5.25 text-control wrap-anywhere max-[950px]:hidden max-[920px]:hidden">
-        <small class="block text-sm text-muted">Page {index + 1} of {site.pages.length}</small>
+        <small class="block text-sm text-muted">{page.entries ? 'Content page' : 'Page ' + (index + 1) + ' of ' + site.pages.length}</small>
         <h2 class="mx-0 mt-0.5 mb-5 text-lg">{page.name}</h2>
         <label class="my-3 block">
           Page name<input class="mt-1.75 w-full"
@@ -1507,7 +1589,16 @@
             }}
           />
         </label>
-        <button class={['primary', buttonClass4]} onclick={() => edit(index)}>Edit page</button>
+        {#if page.entries}<ContentInfo
+            {page}
+            pages={site.pages}
+            count={shelf.stock[page.id] && survey(site, shelf.stock).counts.find((c) => c.page.id === page.id)?.entries}
+            error={shelf.failed[page.id]}
+            edit={() => edit(index)}
+            change={() => (dialog = 'content')}
+            refresh={() => shelf.load(site, true)}
+          />
+        {:else}<button class={['primary', buttonClass4]} onclick={() => edit(index)}>Edit page</button>{/if}
         {@render refresh()}
         <hr class={hrClass} />
         <strong>Navigation links</strong>
@@ -1701,6 +1792,19 @@
               ☷
             </button>
           </div>
+          {#if page.entries}
+            {@const list = shelf.stock[page.id]}
+            {@const entry = shelf.entry(page)}
+            <div class="mx-auto mb-3.5 flex w-fit max-w-full items-center gap-2 rounded-[14px] border border-line-soft bg-panel py-1.5 pr-1.5 pl-4 text-sm shadow-card" role="group" aria-label="Entry on the canvas">
+              {#if entry && list}
+                <span class="flex-none text-muted max-[600px]:hidden">Shown with</span>
+                <b class="min-w-0 truncate font-label">{entry.title}</b>
+                <span class="flex-none text-muted">{(list.indexOf(entry) + 1).toLocaleString('en')} of {list.length.toLocaleString('en')}</span>
+                <button class="grid size-9 min-h-9 flex-none place-items-center rounded-full border-0 bg-transparent p-0 hover:bg-page" aria-label="Previous entry" onclick={() => shelf.step(page, -1)}><Icon name="chevron-left" size={18} /></button>
+                <button class="grid size-9 min-h-9 flex-none place-items-center rounded-full border-0 bg-transparent p-0 hover:bg-page" aria-label="Next entry" onclick={() => shelf.step(page, 1)}><Icon name="chevron-right" size={18} /></button>
+              {:else}<span class="py-1.5 pr-2.5 text-muted">{shelf.failed[page.id] || (list ? 'No published entries yet. The page shows its design.' : 'Loading entries…')}</span>{/if}
+            </div>
+          {/if}
           <div class="min-w-0" bind:clientWidth={available}>
             <div
               class="m-auto"
@@ -1712,7 +1816,7 @@
             >
               <Page
                 theme={site.theme}
-                {page}
+                page={shown}
                 {index}
                 advanced={mode === 'C'}
                 dragging={drag !== null}
@@ -1733,7 +1837,7 @@
                 start={beginDrag}
                 {drop}
                 target={cell.r + '-' + cell.c}
-                {update}
+                update={typed}
                 {device}
                 sideways={extra?.sideways}
                 editLink={(i) => connect(index, i)}
@@ -2167,14 +2271,14 @@
             }}
           />
         </div>
-        {#key page.id + replays + JSON.stringify(audience)}<div
+        {#key page.id + (shelf.chosen[page.id] ?? '') + replays + JSON.stringify(audience)}<div
             class="mx-auto max-w-full [&.phone]:w-97.5 [&.tablet]:w-180"
             class:phone={audience.screen === 'Phone'}
             class:tablet={audience.screen === 'Tablet'}
           >
             <Page
               theme={site.theme}
-              {page}
+              page={shown}
               {index}
               device={audience.screen === 'Desktop' ? '' : audience.screen}
               play={{
@@ -2183,7 +2287,9 @@
                 ...audience,
                 visitor: site.visits ? (audience.visitor ?? 'first') : undefined
               }}
-              follow={(id) => {
+              follow={(id, path) => {
+                const entry = path && shelf.stock[id]?.find((e) => path.endsWith('/' + e.slug));
+                if (entry) shelf.chosen[id] = entry.id;
                 history = [...history, index];
                 index = site.pages.findIndex((p) => p.id === id);
                 visitor?.scrollTo(0, 0);
@@ -2200,7 +2306,21 @@
     {index}
     close={() => (environment = false)}
   />{/if}
-{#if dialog}
+{#if dialog === 'kind' || dialog === 'content'}
+  <ContentPages
+    {site}
+    from={index}
+    page={dialog === 'content' ? page : undefined}
+    plain={() => (dialog = 'page')}
+    close={() => (dialog = '')}
+    save={(next, first) => {
+      apply(next);
+      if (error || first === undefined) return;
+      if (view === 'editor') edit(site.pages.length - 1);
+      else index = site.pages.length - 1;
+    }}
+  />
+{:else if dialog}
   <Dialog
     open
     title={{
@@ -2288,8 +2408,8 @@
       <Page page={{ ...page, blocks: [current], grids: [row([12], 1)] }} {index} theme={site.theme} />
       <button class="primary" onclick={share}>Apply shared component</button>
     {:else if dialog === 'page'}
-      <label>Page name<input maxlength="60" bind:value={title} /></label>
-      <label>Page path<input placeholder="/about" disabled={source === 0} bind:value={path} /></label>
+      <label class={dialogField}>Page name<input maxlength="60" bind:value={title} /></label>
+      <label class={dialogField}>{site.pages[source]?.entries ? 'Address starts with' : 'Page path'}<input placeholder="/about" disabled={source === 0} bind:value={path} /></label>
       {#if source < 0}<p>Add a link from {page.name}.</p>{/if}
       <button class="primary" onclick={submitPage}>{source < 0 ? 'Create page' : 'Save settings'}</button>
       {#if source > 0}<button

@@ -1,5 +1,5 @@
 import { ByteCache, keyOf, loadFeeds, refresher } from './content.mjs';
-const pageCache = new ByteCache(24000000);
+const pageCache = new ByteCache(64000000);
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
@@ -16,6 +16,7 @@ import {
   formsIn,
   listing,
   initialIcon,
+  limit,
   parseSite,
   signature,
   starter,
@@ -30,6 +31,7 @@ import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
 import { boxPolicy, inlineScripts, policyFor } from './policy.mjs';
 import { astroPages } from './astro.mjs';
+import { heaviest, loadEntries } from './entries.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
 import { Clouds } from './clouds.mjs';
 import { Servers } from './servers.mjs';
@@ -57,8 +59,8 @@ const origins = new Set(
 );
 /** The upload finished, whether or not its address answered yet. */
 const arrived = ['Verified', 'HTTPS unverified'];
-function fail(status, message) {
-  throw Object.assign(Error(message), { status });
+function fail(status, message, more) {
+  throw Object.assign(Error(message), { status, ...more });
 }
 async function get(path, authorization) {
   const r = await fetch(cms + path, {
@@ -73,7 +75,8 @@ async function get(path, authorization) {
       422,
       [401, 403].includes(r.status)
         ? 'Visitors cannot read ' + source + '. Give the Public role Read access to it.'
-        : 'Could not load ' + source + ' for visitors (' + r.status + ').'
+        : 'Could not load ' + source + ' for visitors (' + r.status + ').',
+      { answer: r.status }
     );
   }
   return r.status === 204 ? null : (await r.json()).data;
@@ -96,11 +99,25 @@ function letterIcon(tree) {
 }
 /** The name of the CSS file that a page uses. */
 const sheetOf = (html) => /<link rel="stylesheet" href="\/(site-[a-f0-9]{16}\.css)">/.exec(html)[1];
-async function build(doc, previewPath, site = '', test) {
-  const tree = plan(doc);
+/**
+ * `few` builds content pages from a small sample of their entries. `first` says where the first page of each
+ * page of the document is, because a content page has no address of its own.
+ */
+async function build(doc, previewPath, site = '', test, few = previewPath !== undefined) {
+  const designs = parseSite(doc).pages;
+  const known = await loadEntries(parseSite(doc), get, fail, few);
+  const tree = plan(doc, known.stock);
+  const first = Object.fromEntries(
+    designs.flatMap(({ id, path }) => {
+      const made = tree.pages.find(({ props: { page } }) => (page.of ?? page.id) === id);
+      return made ? [[path, made.props.page.path]] : [];
+    })
+  );
   if (test) tree.test = { key: test, script: testerName };
   if (previewPath !== undefined) {
-    const page = tree.pages.find((p) => p.props.page.path === previewPath);
+    const at = (path) => (p) => p.props.page.path === path;
+    // A content page without entries shows its design.
+    const page = tree.pages.find(at(first[previewPath] ?? previewPath)) ?? plan(doc).pages.find(at(previewPath));
     if (!page) fail(404, 'Page unavailable.');
     tree.pages = [page];
     tree.images = [...page.media];
@@ -111,13 +128,13 @@ async function build(doc, previewPath, site = '', test) {
   // The test page shows where a mistake is, and a preview runs no code.
   if (made.faults.length && !test && previewPath === undefined) fail(422, made.faults[0]);
   const data = {
-    images: Object.create(null),
+    images: known.images,
     stories: [],
     tables: await loadFeeds(tree, get),
     forms: { site },
     lang: tree.seo.lang
   };
-  const found = { ...drawn, ...smallFile, ...made.files };
+  const found = { ...drawn, ...smallFile, ...known.files, ...made.files };
   const use = ({ files, ...rest }) => {
     Object.assign(found, files);
     return rest;
@@ -135,16 +152,26 @@ async function build(doc, previewPath, site = '', test) {
     return item;
   };
   for (const id of tree.images) {
+    if (data.images[id]) continue;
     const item = await load(id);
     data.images[id] = { ...use(await responsive(item.picture)), alt: String(item.alt ?? '') };
   }
   data.icon = use(tree.seo.icon ? await icon((await load(tree.seo.icon)).picture) : letterIcon(tree)).src;
   data.shared = Object.create(null);
   if (tree.seo.url)
-    for (const { props } of tree.pages) {
-      const id = tree.shared.get(props.page.id);
-      if (id) data.shared[props.page.id] = use(await social((await load(id)).picture)).src;
-    }
+    for (let i = 0; i < tree.pages.length; i += 8)
+      await Promise.all(
+        tree.pages.slice(i, i + 8).map(async ({ props: { page } }) => {
+          const id = tree.shared.get(page.id);
+          if (!id) return;
+          // The picture of an entry is a file already.
+          const name = known.images[id]?.src.slice(1);
+          const picture = known.files[name]
+            ? 'data:' + types[name.split('.').pop()] + ';base64,' + known.files[name]
+            : (await load(id)).picture;
+          data.shared[page.id] = use(await social(picture)).src;
+        })
+      );
   if (tree.articles) {
     const rows = await get('/items/articles?limit=3&sort=-created_at&fields=title,summary');
     data.stories = rows.map((r) => ({
@@ -171,14 +198,10 @@ async function build(doc, previewPath, site = '', test) {
       Object.assign(sheets, styles);
       return files;
     }
-    const answer = await astroPages({
-      document: doc,
-      data: content,
+    const answer = await astroPages({ ...tree, pages: some }, content, {
       faces: allFaces,
       small: smallName,
-      consent: consentName,
-      test: tree.test,
-      wanted: some.map((p) => p.props.page.id)
+      consent: consentName
     });
     Object.assign(scripts, answer.scripts);
     Object.assign(sheets, answer.sheets);
@@ -194,12 +217,13 @@ async function build(doc, previewPath, site = '', test) {
       tree.engine,
       smallName,
       tree.connected && [consentName, tree.connected],
-      tree.styles[p.props.page.id],
+      tree.styles[p.props.page.of ?? p.props.page.id],
       p.nodes.map((n) => tree.boxes[n.key]),
       p.asks && site,
       p.props,
       tree.seo,
       tree.visits,
+      tree.feeds.map((f) => [f.path, f.title]),
       own.faces,
       data.icon,
       data.shared[p.props.page.id],
@@ -209,18 +233,18 @@ async function build(doc, previewPath, site = '', test) {
       p.bindings.map((b) => data.tables[JSON.stringify(b)])
     ]));
   }
-  const known = new Map(tree.pages.map((p) => [p, keys.has(p) && pageCache.get(keys.get(p))]));
-  const fresh = await write(tree.pages.filter((p) => !known.get(p)), data);
+  const saved = new Map(tree.pages.map((p) => [p, keys.has(p) && pageCache.get(keys.get(p))]));
+  const fresh = await write(tree.pages.filter((p) => !saved.get(p)), data);
   let total = 0;
   for (const p of tree.pages) {
     const { path } = p.props.page;
     // The cache holds a page together with its CSS file.
-    const [html, css] = known.get(p) ? JSON.parse(known.get(p)) : [linked(fresh[path])];
+    const [html, css] = saved.get(p) ? JSON.parse(saved.get(p)) : [linked(fresh[path])];
     const name = sheetOf(html);
     files[path] = html;
     sheets[name] ??= css;
     total += Buffer.byteLength(files[path]);
-    if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
+    if (total > limit) fail(422, 'The pages exceed 64 MB. Shorten texts, or leave entries out.');
     if (keys.has(p)) pageCache.set(keys.get(p), JSON.stringify([html, sheets[name]]));
   }
   if (tree.reach) {
@@ -240,12 +264,13 @@ async function build(doc, previewPath, site = '', test) {
   // A box names its own CSS file.
   const inside = Object.entries(chosen).flatMap(([name, file]) => (name.startsWith('box-') ? [Buffer.from(file, 'base64').toString()] : []));
   const assets = { ...chosen, ...pick(inside, found), ...scripts, ...(await fontAssets(Object.values(sheets), fontDir, own)) };
-  if (Object.values(assets).reduce((n, s) => n + s.length, 0) > 48000000)
-    fail(422, 'Pictures and fonts exceed 36 MB. Use fewer or smaller ones.');
+  if (Object.values(assets).reduce((n, s) => n + s.length, 0) > heaviest)
+    fail(422, 'Pictures and fonts exceed 96 MB. Use fewer or smaller ones.');
   return {
     files,
     extras,
     assets,
+    first,
     ...(Object.keys(away).length ? { away } : {}),
     warnings: [...tree.warnings, ...made.warnings],
     digest: hash(JSON.stringify([files, extras, ...(tree.reach ? [away] : [])]) + asset)
@@ -413,6 +438,10 @@ export const live = createServer(async (req, res) => {
     if (path.startsWith('/_test/')) return serveTest(req, res, path);
     const release = target.current;
     const extras = release ? (release.extras ?? {}) : sampleExtras;
+    if (path.endsWith('/rss.xml') && Object.hasOwn(extras, path.slice(1))) {
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      return res.end(extras[path.slice(1)]);
+    }
     if (path === '/robots.txt' || (path === '/sitemap.xml' && extras['sitemap.xml'])) {
       const xml = path === '/sitemap.xml';
       res.setHeader('Content-Type', xml ? 'application/xml; charset=utf-8' : 'text/plain; charset=utf-8');
@@ -467,6 +496,11 @@ export const live = createServer(async (req, res) => {
 // including time-sensitive widgets. Keep only a bounded set of short-lived approvals.
 const reviews = new Map();
 let jobs = 0;
+/** One page of each design, by the address it has in the document, and the files that Studio needs to show them. */
+function samples({ files, assets, first }) {
+  const some = Object.fromEntries(Object.entries(first).map(([path, real]) => [path, files[real]]));
+  return { files: some, assets: previewAssets(Object.values(some), assets) };
+}
 async function manage(req) {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) fail(401, 'Sign in required.');
@@ -495,20 +529,20 @@ async function manage(req) {
     if (typeof path !== 'string') fail(400, 'Choose a page.');
     const result = await build(document, path, id);
     return {
-      html: result.files[path],
+      html: Object.values(result.files)[0],
       assets: previewAssets(Object.values(result.files), result.assets),
       warnings: result.warnings
     };
   }
   // The whole website as visitors would get it. Nothing is stored.
   if (req.url === '/check') {
-    const result = await build(document, undefined, id);
-    return { files: result.files, assets: previewAssets(Object.values(result.files), result.assets) };
+    return samples(await build(document, undefined, id, undefined, true));
   }
   // The website with its unpublished code, for a frame in Studio. Nothing is stored on disk.
   if (req.url === '/test') {
     const key = randomUUID();
-    const { files, extras, assets } = await build(document, undefined, id, key);
+    const { files, extras, assets, first } = await build(document, undefined, id, key, true);
+    for (const [path, real] of Object.entries(first)) files[path] ??= files[real];
     for (const [old, t] of tests) if (t.expires < Date.now()) tests.delete(old);
     if (tests.size >= 6) tests.delete(tests.keys().next().value);
     tests.set(key, {
@@ -525,15 +559,20 @@ async function manage(req) {
   const by = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
   const history = async () => {
     const releases = target.releases(id);
-    const live = (release) =>
-      release && {
+    const live = (release) => {
+      if (!release) return release;
+      const paths = Object.keys(release.files).filter((path) => !path.endsWith('.xml'));
+      return {
         id: release.id,
         number: releases.find((r) => r.id === release.id)?.number,
         at: releases.find((r) => r.id === release.id)?.at,
-        pages: Object.keys(release.files).length,
+        pages: paths.length,
         refresh: !!release.refreshPaths?.length,
+        // Tells which entries have a page already.
+        paths: release.document?.pages.some((p) => p.entries) ? paths : undefined,
         document: release.document ?? null
       };
+    };
     const targets = await hosting.list(id);
     for (const t of targets) {
       // The newest upload that finished, whether or not its address answered yet.
@@ -640,7 +679,20 @@ async function manage(req) {
     reviews.delete(key);
     if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
     reviews.set(key, { result, reviewed, active, stamp, expires: Date.now() + 600000 });
-    return { ...result, assets: previewAssets(Object.values(result.files), result.assets), active };
+    const { warnings, digest } = result;
+    const all = [...Object.values(result.files), ...Object.values(result.extras)];
+    const bytes =
+      all.reduce((n, text) => n + Buffer.byteLength(text), 0) +
+      Object.values(result.assets).reduce((n, data) => n + Buffer.byteLength(data, 'base64'), 0);
+    // Studio shows one page of each design, not all of them.
+    return {
+      ...samples(result),
+      extras: result.extras,
+      warnings,
+      digest,
+      active,
+      total: { pages: Object.keys(result.files).length, files: all.length + Object.keys(result.assets).length, bytes }
+    };
   }
   const review = reviews.get(key);
   if (
@@ -660,6 +712,8 @@ async function manage(req) {
   const refreshPaths = req.url === '/deploy-live'
     ? plan(reviewed)
         .pages.filter((p) => p.stories || p.bindings.length)
+        // Entries change with the next publish, so that a page and its lists always agree.
+        .filter(({ props: { page } }) => !page.entries && !page.blocks.some((b) => b.kind === 'Entry list'))
         .map((p) => p.props.page.path)
     : [];
   await target.activate(

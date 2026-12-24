@@ -4,7 +4,7 @@ import { ByteCache, keyOf } from './content.mjs';
 // Phones, tablets and desktops each download a file close to the size they show.
 const widths = [480, 960, 1440];
 const largest = 1920;
-const cache = new ByteCache(48000000);
+const cache = new ByteCache(96000000);
 const kinds = { webp: 'webp', png: 'png', jpeg: 'jpg' };
 export const types = {
   webp: 'image/webp',
@@ -34,9 +34,14 @@ async function cached(kind, src, make) {
   cache.set(key, JSON.stringify(result));
   return result;
 }
-/** Turn a library picture into files of several sizes with the attributes that let a browser choose one. */
-export function responsive(src) {
-  return cached('responsive', src, async (image) => {
+/**
+ * Turn a library picture into files of several sizes with the attributes that let a browser choose one. A website
+ * can have thousands of entries with pictures, so those get fewer and lighter files with `many`.
+ */
+export function responsive(src, many = false) {
+  const top = many ? 1280 : largest;
+  const less = many ? [480] : widths;
+  return cached(many ? 'many' : 'responsive', src, async (image) => {
     const raw = Buffer.from(src.split(',')[1], 'base64');
     const original = () => {
       const name = named('img', raw, kinds[src.slice(11, src.indexOf(';'))]);
@@ -48,12 +53,12 @@ export function responsive(src) {
       image
         .clone()
         .rotate()
-        .resize({ width: n, height: n === largest ? largest : undefined, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 80 })
+        .resize({ width: n, height: n === top ? top : undefined, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: many ? 74 : 80 })
         .toBuffer({ resolveWithObject: true });
-    const full = await size(largest);
+    const full = await size(top);
     if (full.data.length >= raw.length && full.info.width <= widths[0]) return original();
-    const steps = await Promise.all(widths.filter((n) => n < full.info.width * 0.85).map(size));
+    const steps = await Promise.all(less.filter((n) => n < full.info.width * 0.85).map(size));
     const files = {};
     const set = [...steps, full].map(({ data, info }) => {
       const name = named('img', data, 'webp');

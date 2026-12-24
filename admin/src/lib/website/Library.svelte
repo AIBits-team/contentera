@@ -3,6 +3,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { groups, legacy } from './catalog';
   import { generated, section, parseBlock, kinds, type Block, type Kind } from './site';
+  import { manual } from './catalog';
   import { localModel } from '../agent/local';
   import Dialog from '../components/kit/Dialog.svelte';
   import Thumbnail from './Thumbnail.svelte';
@@ -85,7 +86,7 @@
         const response = await localModel.complete({
           system:
             'Design a single Contentera widget. Return a JSON object only. Use kind from ' +
-            kinds.filter((k) => k !== 'HTML and CSS' && k !== 'Code' && k !== 'Animated drawing').join(', ') +
+            kinds.filter((k) => !manual.includes(k)).join(', ') +
             '. Keys: kind, heading, text, color (six-digit hex), image (empty string), optional settings.entries list of {label,detail}. No HTML, scripts, URLs or form destinations.',
           messages: [{ role: 'user', text: prompt }],
           tools: [],

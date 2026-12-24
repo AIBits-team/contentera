@@ -13,6 +13,7 @@ import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { compile, groups, pageTemplates, parseSite, plan, prepare, starter, templatePage, upgrade } from '../../build-render/compiler.js';
 import { policyFor } from '../policy.mjs';
+import { around } from '../astro.mjs';
 import { whole } from '../testing.mjs';
 
 process.env.ENGINE_PORT = process.env.LIVE_PORT = process.env.CONTROL_PORT = '0';
@@ -61,10 +62,12 @@ function website(kinds, look) {
     pages: [page('home', '/', kinds.map(widget)), page('other', '/other', [widget('Text', 99)])]
   };
 }
-const options = (document) => ({
-  document, data: facts(), faces: {}, small: 'site.js', consent: 'consent.js',
-  wanted: [...document.pages.map((p) => p.id), 'not-found']
-});
+const options = (document, test, planned = plan(document)) => {
+  const { pages, missing, ...tree } = planned;
+  // The website service sends its pages as JSON.
+  const sent = JSON.parse(JSON.stringify({ ...around({ ...tree, test }), pages: [...pages, missing] }));
+  return { tree: sent, data: facts(), faces: {}, small: 'site.js', consent: 'consent.js' };
+};
 // Comments are marks for Svelte in the browser. Static pages do not need them.
 const bare = (html) => html.replace(/<!--.*?-->/gs, '').replace(/^<!doctype html>\s*/i, '').replace(/\s+(<\/html>)?\s*$/, '');
 
@@ -120,7 +123,7 @@ test('custom code stands in the same places, and a test page counts its lines', 
   const own = await pages(options(document));
   const tree = plan(document);
   assert.equal(bare(own.files[id]), bare(compile(tree, facts(), 'r.mjs').files['/']));
-  const { files } = await pages({ ...options(document), test: { key: 'k', script: 't.js' } });
+  const { files } = await pages(options(document, { key: 'k', script: 't.js' }));
   assert.match(files[id], /<html[^>]* data-test="k"/);
   const [, line] = files[id].match(/ data-code="c0:\d+:(\d+)"/);
   assert.match(files[id].split('\n')[line - 1], /data-code="c0:/);
@@ -137,7 +140,7 @@ test('code, styles, events and Code widgets of elements are the same in both eng
   const tree = plan(document);
   await prepare(tree);
   const { files: svelte, sheets: styles } = compile(tree, facts(), 'r.mjs', {}, 'site.js', 'consent.js');
-  const { files, sheets } = await pages(options(document));
+  const { files, sheets } = await pages(options(document, undefined, tree));
   assert.equal(bare(files.home), bare(svelte['/']));
   for (const name of Object.keys(styles).filter((n) => svelte['/'].includes(n))) assert.equal(sheets[name], styles[name]);
   assert.equal(files.home.match(/<iframe/g).length, 1);

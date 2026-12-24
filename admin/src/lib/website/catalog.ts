@@ -37,6 +37,7 @@ export const groups = {
   ],
   Content: [
     'Articles',
+    'Entry list',
     'Collection list',
     'Article detail',
     'Author',
@@ -76,6 +77,8 @@ export const feeds = [
   'Filters',
   'Pagination'
 ];
+/** People set these up by hand, so AI does not propose them. */
+export const manual = ['HTML and CSS', 'Code', 'Animated drawing', 'Entry list'];
 export const forms = ['Contact', 'Signup', 'Registration', 'Consent'];
 export const nav = ['Header', 'Menu', 'Footer', 'Button group', 'Call to action'];
 export const defaults = {
@@ -117,6 +120,8 @@ export type Options = {
   filterField?: string;
   match?: string;
   limit?: number;
+  /** The content page whose entries a list shows. */
+  of?: string;
   focus?: number;
   alt?: string;
   size?: number;
@@ -279,6 +284,7 @@ export function initial(kind: string): Options | undefined {
       success: 'Thank you.'
     };
   if (kind === 'Spacer') return { size: 32 };
+  if (kind === 'Entry list') return { limit: 6 };
   if (kind === 'Flash banner') return { dismiss: true };
   if (kind === 'Popup') return { wait: 8, again: 7 };
   return undefined;
@@ -374,6 +380,10 @@ export function options(raw: unknown): Options {
   if (d.url !== undefined) out.url = https(d.url);
   if (d.focus !== undefined) out.focus = integer(d.focus, 0, 100);
   if (d.limit !== undefined) out.limit = integer(d.limit, 1, 24);
+  if (d.of) {
+    out.of = string(d.of, 80);
+    if (!/^[a-z0-9_-]+$/i.test(out.of)) throw Error('Choose a content page.');
+  }
   if (d.size !== undefined) out.size = integer(d.size, 0, 240);
   if (d.revision !== undefined) out.revision = integer(d.revision, 1, 100000);
   if (d.override === true) out.override = true;

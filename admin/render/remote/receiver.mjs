@@ -34,9 +34,9 @@ const types = {
 // The same rules as in policy.mjs. This file must work alone.
 const boxPolicy =
   "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'";
-const maxUpload = 80_000_000;
-const maxExpanded = 120_000_000;
-const maxFiles = 5000;
+const maxUpload = 160_000_000;
+const maxExpanded = 240_000_000;
+const maxFiles = 10_000;
 const keep = 10;
 
 function fail(status, message) {

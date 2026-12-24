@@ -38,7 +38,7 @@ export function diagnose(site: Site) {
       add('SEO', 'Another page uses this title. Choose a distinct page name.', 0, undefined, 'title');
     if (preview(site, p).title.length > 60)
       add('SEO', 'Consider a shorter page title for search results.', 0, undefined, 'title');
-    if (!p.blocks.some((b) => legacy.includes(b.kind) && !['Image', 'Button'].includes(b.kind)))
+    if (!p.blocks.some((b) => b.kind === 'Entry list' || (legacy.includes(b.kind) && !['Image', 'Button'].includes(b.kind))))
       add('SEO', 'Add a Heading or Text widget for a main heading.', 0, undefined, 'insert');
     p.blocks.forEach((b, i) => {
       if (b.image && !b.settings?.alt?.trim())
@@ -52,6 +52,8 @@ export function diagnose(site: Site) {
       if (b.kind === 'Audio' && !b.settings?.url)
         add('Accessibility', 'Add an audio address, or remove this empty player.', i);
       if (b.kind === 'Map' && !b.settings?.place) add('Accessibility', 'Add a place, or remove this empty map.', i);
+      if (b.kind === 'Entry list' && !b.settings?.of)
+        add('Accessibility', 'Choose the content page whose entries this list shows.', i);
       if (b.kind === 'Button' && b.action === undefined && !b.buttons?.length)
         add('Accessibility', 'Choose a destination for this button.', i);
       for (const device of devices) {

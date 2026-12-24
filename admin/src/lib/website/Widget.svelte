@@ -20,6 +20,7 @@
   import { float, marquee, zoom } from './behaviors';
   import Form from './Form.svelte';
   import DataWidget from './DataWidget.svelte';
+  import EntryList from './EntryList.svelte';
   let {
     block,
     page,
@@ -27,15 +28,18 @@
     follow,
     editLink,
     phone,
-    fresh = false
+    fresh = false,
+    top = false
   }: {
     block: Block;
     page: WebPage;
     href?: (id: string) => string;
-    follow?: (id: string) => void;
+    follow?: (id: string, path?: string) => void;
     editLink?: (i: number) => void;
     phone: boolean;
     fresh?: boolean;
+    /** Its heading is the main one of the page. */
+    top?: boolean;
   } = $props();
   const kind = $derived(block.kind),
     o = $derived(block.settings ?? {}),
@@ -312,6 +316,8 @@
     >
   {:else if forms.includes(kind)}
     {#key kind + JSON.stringify(o)}<Form {block} publicView={!!href} />{/key}
+  {:else if kind === 'Entry list'}
+    <EntryList {block} {href} {follow} {fresh} {top} {title} {words} />
   {:else if feeds.includes(kind)}
     {#key kind + JSON.stringify(o)}<DataWidget {block} publicView={!!href} />{/key}
   {:else if nav.includes(kind)}

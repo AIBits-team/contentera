@@ -217,6 +217,7 @@ An element can have JavaScript and a stylesheet (`code`), and up to three events
 
 - `prepare` in `compiler.mjs` runs before either engine. It turns the Tailwind classes and the CSS of each element into rules under one class, `c-<digest>`, and puts them at the end of the CSS file of the page. It also writes the files of Code widgets. A Tailwind class that does not exist is a warning. A mistake in JavaScript stops publishing, with the element, the page and the line.
 - A stylesheet cannot load files or contain rules for the whole website.
+- All entries of a content page share the code of their design, and it is prepared once (`page.of ?? page.id`).
 - JavaScript runs as the body of `async function (element, event)`, when the page opens, or when the element is clicked or scrolls into view (`src/lib/website/acting.ts`). Code that needs permission waits like custom code. One failing element does not stop the others.
 - A **Code widget** is its own file, `box-<digest>.html`, in a sandboxed frame. It cannot see the page, its cookies or its storage. `boxPolicy` in `policy.mjs` is its security policy. Local delivery, `_headers` and the Caddy example send it. **Your own server must send it too**, otherwise someone who opens the file itself runs its code at your address.
 - JavaScript and Code widgets are outside code, so they need the same confirmation when publishing. Stylesheets and events do not.
@@ -232,3 +233,16 @@ The **Website engine** card in the Publish tab chooses how a website is built. T
 - The `astro` container has no keys, no volumes and no way to the internet. The delivery service sends it the document and its public content, and gets finished pages back. Set `ASTRO_URL` for the delivery service. The port of the engine is `ENGINE_PORT`, 8084 by default.
 - When the engine is missing or does not answer, publishing stops with the reason and the live website stays.
 - Astro starts islands with short scripts inside the page. The security policy of the local website allows them by digest.
+
+## Content pages
+
+A page with `entries` is one design for every entry of a collection (document version 21, Astro engine only). `src/lib/website/entries.ts` holds the rules, and Studio, the checks and the build share them.
+
+- `entries.mjs` reads the entries as a visitor, 1,000 at a time, so drafts and private entries never reach a website. A collection holds at most 2,000 entries for a website.
+- `expand` turns the design into pages: `/stories/<slug>` for each entry, `/stories`, `/stories/page/2` and so on for the list, and `/stories/<field>/<category>` for the categories. Two pages with one address stop the build with the address.
+- Texts from Writing Studio keep their headings, lists, links and pictures. `richtext.ts` lets only known elements through. Other texts become paragraphs.
+- Pictures inside entries become files at 480 and 1280 pixels, shared by all pages that show them.
+- `/stories/rss.xml` has the 50 newest entries. It needs the web address of the website.
+- Studio previews and test frames read the first 24 entries. The review before publishing builds everything and returns one page per design with the totals.
+- Entry pages do not refresh by themselves. New and changed entries go live with the next publish.
+- 2,000 entries with 2,340 pages took 4 seconds in the build container, with three pictures. Limits: 64 MB of pages, 96 MB of pictures and fonts, 10,000 files for a server of your own.

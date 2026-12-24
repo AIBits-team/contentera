@@ -1,7 +1,60 @@
 /** Asks the Astro engine for pages. See astro/server.mjs. */
+import { valuesIn } from '../build-render/compiler.js';
 /** The address of the Astro engine, such as http://astro:8084. */
 const address = () => process.env.ASTRO_URL || '';
-export async function astroPages(job) {
+/** The most pages and characters that one request asks for. */
+const most = 100;
+const heavy = 8000000;
+/**
+ * Pages of `tree`, by their IDs. The engine gets them in groups, each with the pictures and items it needs,
+ * because a website can have thousands of pages.
+ */
+export async function astroPages(tree, data, job) {
+  const { pages } = tree;
+  const shared = around(tree);
+  const groups = [];
+  let size = Infinity;
+  for (const { props, interactive, light, media, bindings } of pages) {
+    const page = { props, interactive, light };
+    const length = JSON.stringify(page).length;
+    if (size + length > heavy || groups.at(-1).pages.length >= most) {
+      groups.push({ pages: [], media: new Set(), tables: new Set() });
+      size = 0;
+    }
+    const group = groups.at(-1);
+    size += length;
+    group.pages.push(page);
+    for (const id of media) group.media.add(id);
+    for (const b of bindings) group.tables.add(JSON.stringify(b));
+  }
+  const made = { files: {}, sheets: {}, scripts: {} };
+  for (const { pages, media, tables } of groups) {
+    const some = (all, keys) => Object.fromEntries([...keys].map((k) => [k, all?.[k]]));
+    const facts = {
+      ...data,
+      images: some(data.images, media),
+      tables: some(data.tables, tables),
+      shared: some(data.shared, pages.map((p) => p.props.page.id))
+    };
+    const part = await ask({ ...job, tree: { ...shared, pages }, data: facts });
+    for (const kind of Object.keys(made)) Object.assign(made[kind], part[kind]);
+  }
+  return made;
+}
+/** What the engine needs to know besides the pages. */
+export const around = ({ site, styles, boxes, paths, connected, seo, visits, test, feeds }) => ({
+  site,
+  styles,
+  boxes,
+  paths,
+  connected,
+  seo,
+  visits,
+  test,
+  feeds: feeds.map(({ path, title }) => ({ path, title })),
+  values: valuesIn((connected?.banner ?? []).join(''))
+});
+async function ask(job) {
   const fail = (message) => {
     throw Object.assign(Error(message), { status: 503 });
   };
