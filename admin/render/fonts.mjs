@@ -26,9 +26,9 @@ export async function collectFonts(names, root, out) {
   await writeFile(out + '/LICENSES.txt', licences.join('\n\n---\n\n'));
 }
 const fontPath = /\/(font-[a-f0-9]{16}\.(?:woff2?|ttf|otf))/g;
-const signatures = { '774f4632': 'woff2', '774f4646': 'woff', '00010000': 'ttf', 74727565: 'ttf', '4f54544f': 'otf' };
+export const signatures = { '774f4632': 'woff2', '774f4646': 'woff', '00010000': 'ttf', 74727565: 'ttf', '4f54544f': 'otf' };
 const formats = { ttf: 'truetype', otf: 'opentype' };
-const letters = /^U\+[0-9A-F?]{1,6}(-[0-9A-F]{1,6})?(,\s*U\+[0-9A-F?]{1,6}(-[0-9A-F]{1,6})?)*$/i;
+export const letters = /^U\+[0-9A-F?]{1,6}(-[0-9A-F]{1,6})?(,\s*U\+[0-9A-F?]{1,6}(-[0-9A-F]{1,6})?)*$/i;
 /**
  * Fonts that the owner added: their files, their @font-face rules by name and their licences. `load` reads
  * one saved file. Everything is checked again, because the files come from the website's own content.

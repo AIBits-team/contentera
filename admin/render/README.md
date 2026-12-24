@@ -236,9 +236,9 @@ The **Website engine** card in the Publish tab chooses how a website is built. T
 
 ## Closed builder for themes
 
-A theme is a package of Astro components, so it is code of other people. `themes/` compiles it and writes pages with it in a container of its own, `themes`. This is the first step of website themes: nothing in Studio or delivery uses it yet.
+A theme is a package of Astro components, so it is code of other people. `themes/` compiles it and writes pages with it in a container of its own, `themes`. The next section says how websites use it.
 
-- **Compile, once per install** (`compile.mjs`). It reads the theme's code but does not run it. A theme has sections such as `sections/Header.astro`, and may have parts, Svelte components, CSS, TypeScript and JSON. It imports only its own files and Svelte. Packages, settings files, `import.meta`, source maps, and styles that read other files are refused. Pictures and fonts come with the package format, in the next step.
+- **Compile, once per install** (`compile.mjs`). It reads the theme's code but does not run it. A theme has sections such as `sections/Header.astro`, and may have parts, Svelte components, CSS, TypeScript and JSON. It imports only its own files and Svelte. Packages, settings files, `import.meta`, source maps, and styles that read other files are refused. Pictures and fonts are checked before that, in `pack.mjs`.
 - **Pages** (`closed.mjs`). For each request, up to 100 pages, the theme gets a new JavaScript engine (QuickJS) inside WebAssembly. That engine has no files, network, settings or modules besides the theme itself. It stops after 20 seconds or at 128 MB.
 - **Check** (`check.mjs`). The finished HTML may not hold inline styles, forms, frames, event attributes, files from other addresses, or scripts that are not in the package. Every script is left out unless the request says that a person allowed them.
 - **Container.** No network at all, a read-only disk and no keys. It is reached through a socket file, `/themes/builder.sock` (`THEMES_SOCKET`). `POST /compile` takes `{ files }`, and `POST /pages` takes `{ server, scripts, pages, allow }`. An error with status 422 is for the author of the theme.
@@ -248,6 +248,49 @@ The limit for memory is the size of the WebAssembly memory. QuickJS has a limit 
 `world.js` stands in for the few things that Astro expects from a server, such as `URL` and `Response`. `Intl` and the internet are missing on purpose, with an error that says so. After an update of Astro, change the version in `themes/package.json` and `package.json`, update both lock files and run the tests. They compare the closed engine with Astro itself.
 
 `themes.test.mjs` holds every way out that we know. Add a test there for each new idea.
+
+## Theme packages
+
+An administrator installs a theme in the Theme tab of Studio, from a `.zip` file of up to 10 MB. Every editor can then use it. A website with a theme uses the Astro engine, and its document (version 24) keeps the ID, version and name of the theme in `package`. Its colors and fonts are copied to the usual website theme, so the owner can change them.
+
+- **Install.** `pack.mjs` reads the file: names, sizes, `theme.json`, pictures (decoded and written again), drawings without scripts, and fonts. `themed.mjs` asks the closed builder to compile it and to draw every section once. A mistake is reported with its file and line, and nothing is installed. Themes are files in `themes/` of the release volume, with their sources, so a newer builder compiles them again by itself.
+- **Versions.** A version never changes: another file with the same number is refused. A website stays on its version until somebody chooses another one. A theme that a draft or a live website uses is not removed.
+- **Draw.** `Page.svelte` leaves a marker for each section that the theme draws, and `parts` in `compiler.mjs` puts the checked HTML there. Widgets without a design in the theme stay as they are. The styles of the theme apply only inside its own sections (`within` in `sheet.mjs`).
+- **Studio** draws each section with the same builder (`theme-draw`) and shows it in a shadow root, so what people see is what visitors get.
+- **When a section cannot be drawn**, publishing stops with the page, the section and the reason. The live website stays.
+- **Limits.** Scripts for visitors are not allowed yet. Themes get no content beyond what the page shows.
+
+### The theme file
+
+`field-notes/` is a complete example. The build writes it to `build-render/field-notes.zip`, and Studio offers it when no theme is installed.
+
+```
+theme.json        name, version, colors, fonts and sections
+LICENSE
+styles.css        shared styles, loaded by itself
+preview.png       a picture for the theme list
+sections/*.astro  one file for each section in theme.json
+parts/*.astro     components that sections import
+assets/           pictures and fonts of the theme
+```
+
+In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
+
+Each section gets these in `Astro.props`:
+
+| Name | What it is |
+| --- | --- |
+| `level` | `1` for the main heading of the page, `2` for the others. Use it for the heading element. |
+| `heading`, `text` | What the owner wrote, as plain text |
+| `html` | Formatted text of an entry on a content page, or `null` |
+| `image` | `{ src, srcset, alt }` or `null` |
+| `buttons` | `{ label, href, outline }` |
+| `links` | The links of the page, for menus: `{ label, href }` |
+| `entries` | `{ label, detail, url, image }` |
+| `columns`, `highlight` | For comparison tables and pricing |
+| `fields` | The values of the section's own fields |
+
+Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text` and `--theme-weight-headings`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.
 
 ## Content pages
 

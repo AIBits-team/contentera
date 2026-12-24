@@ -1,0 +1,31 @@
+---
+import Title from '../parts/Title.astro';
+const { level, heading, text, entries, fields } = Astro.props;
+// The date is the point of a log, so an entry without one is a mistake and not a design.
+if (entries.some(({ label }) => !label.trim())) throw new Error('One entry has no date. Write it in the label.');
+---
+<div class="part log">
+  {fields.place && <p class="place">{fields.place}</p>}
+  <Title level={level}>{heading}</Title>
+  {text && <p class="quiet">{text}</p>}
+  <div class="lines-of-log">
+    {entries.map(({ label, detail, image }) => (
+      <article>
+        <h3>{label}</h3>
+        <p class="quiet">{detail}</p>
+        {image && <img src={image.src} srcset={image.srcset} sizes="(max-width: 700px) 100vw, 40vw" loading="lazy" alt={image.alt} />}
+      </article>
+    ))}
+  </div>
+</div>
+<style>
+  .log { padding-block: clamp(28px, 4cqw, 64px); }
+  .place { margin-bottom: 4px; color: var(--theme-main); }
+  .lines-of-log { display: grid; gap: 28px clamp(24px, 4cqw, 56px); margin-top: 24px; }
+  article { padding-top: 14px; border-top: 1px solid var(--theme-text); }
+  h3 { margin-bottom: 6px; }
+  img { width: 100%; margin-top: 14px; aspect-ratio: 3 / 2; object-fit: cover; }
+  @container (min-width: 700px) {
+    .lines-of-log { grid-template-columns: 1fr 1fr; }
+  }
+</style>

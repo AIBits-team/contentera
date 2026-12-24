@@ -85,7 +85,8 @@ function script(node, scripts) {
     refuse('a script that is not in its package');
 }
 function element(node, tag, scripts) {
-  if (never.has(tag)) refuse('<' + tag + '>');
+  // The website puts its own parts in place of elements with these names.
+  if (never.has(tag) || tag.startsWith('contentera-')) refuse('<' + tag.slice(0, 40) + '>');
   for (const { name, value, prefix } of node.attrs) {
     if (name === 'style') refuse('an inline style. Use a class instead');
     if (/^on/i.test(name)) refuse('the attribute "' + name.slice(0, 40) + '"');

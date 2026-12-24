@@ -1,0 +1,8 @@
+---
+/** The heading of a section. The website says which section has the main heading of the page.
+    The rest of the props is Astro's mark that lets the styles of the section reach this heading. */
+interface Props { level: 1 | 2; class?: string }
+const { level, class: name, ...scope } = Astro.props;
+const Tag = level === 1 ? 'h1' : 'h2';
+---
+<Tag class={name} {...scope}><slot /></Tag>

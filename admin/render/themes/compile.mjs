@@ -16,8 +16,8 @@ import { checkStyles, sectionsOf, ThemeError } from './package.mjs';
 const packages = createRequire(import.meta.url)
   .resolve.paths('astro')
   .find((dir) => existsSync(join(dir, 'astro')));
-const page = (names) => `---
-${names.map((n) => `import ${n} from '../theme/sections/${n}.astro';`).join('\n')}
+const page = (names, styles) => `---
+${styles ? "import '../theme/styles.css';\n" : ''}${names.map((n) => `import ${n} from '../theme/sections/${n}.astro';`).join('\n')}
 export const partial = true;
 const known = { ${names.join(', ')} };
 const { sections, mark } = Astro.locals;
@@ -64,7 +64,7 @@ async function compile({ files, dir }) {
     await writeFile(join(home, path), text);
   }
   await mkdir(join(site, 'src/pages'), { recursive: true });
-  await writeFile(join(site, 'src/pages/index.astro'), page(names));
+  await writeFile(join(site, 'src/pages/index.astro'), page(names, 'styles.css' in files));
   await writeFile(join(site, 'entry.mjs'), await readFile(new URL('entry.mjs', import.meta.url)));
   await symlink(packages, join(dir, 'node_modules'));
   const named = { entryFileNames: 'site-[hash:16].js', chunkFileNames: 'site-[hash:16].js', hashCharacters: 'hex' };

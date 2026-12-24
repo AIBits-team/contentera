@@ -173,6 +173,7 @@ test('a theme cannot fake the answer', async () => {
 });
 
 const bad = {
+  'a part of the website': '<contentera-box data-n="0"></contentera-box>',
   'a script': '<script>alert(1)</script>',
   'a script from elsewhere': '<script type="module" src="https://a.example/x.js"></script>',
   'an unknown script': '<script type="module" src="/site-0000000000000000.js"></script>',
@@ -213,7 +214,7 @@ test('a section cannot close the elements around it', () => {
 
 test('the service answers through its socket file', async () => {
   const socketPath = (process.env.THEMES_SOCKET = join(dir, 'builder.sock'));
-  const { builder } = await import('./server.mjs');
+  const { builder, engine } = await import('./server.mjs');
   if (!builder.listening) await once(builder, 'listening');
   const ask = (path, body, method = 'POST') =>
     new Promise((ok, no) => {
@@ -225,7 +226,7 @@ test('the service answers through its socket file', async () => {
       req.on('error', no).end(body && JSON.stringify(body));
     });
   try {
-    assert.deepEqual(await ask('/health', undefined, 'GET'), [200, {}]);
+    assert.deepEqual(await ask('/health', undefined, 'GET'), [200, { engine }]);
     const [status, { server, sections }] = await ask('/compile', { files: one('const r = 7;') });
     assert.deepEqual([status, sections], [200, ['X']]);
     assert.match((await ask('/pages', { server, pages: x }))[1].pages[0][0], />7</);

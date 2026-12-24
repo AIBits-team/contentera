@@ -15,6 +15,9 @@
   import { art } from './art';
   import { canvas, hasPart, isBox, styleClass } from './element';
   import { condition, entering, motion, type Audience } from './animate';
+  import { getContext } from 'svelte';
+  import { hidden, packKey, sectionFor, titleAt } from './themes';
+  import type { OpenTheme } from './themed.svelte';
   let {
     theme,
     page,
@@ -39,7 +42,8 @@
     toolbar,
     append,
     freeform,
-    island
+    island,
+    drawn
   }: {
     theme?: Theme;
     page: WebPage;
@@ -71,7 +75,11 @@
     freeform?: Snippet<[number]>;
     /** Widgets that run in the browser. The Astro engine puts each of them in place of its marker. */
     island?: (b: Block) => boolean;
+    /** The sections that the website's theme drew. The compiler puts them in place of their markers. */
+    drawn?: number[];
   } = $props();
+  /** In Studio, the theme of the website. */
+  const opened = getContext<OpenTheme | undefined>(packKey);
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
     let data = props;
     function sync(p: typeof data) {
@@ -111,10 +119,7 @@
       ? '#173930'
       : '#ffffff';
   }
-  const titleIndex = $derived.by(() => {
-    const first = page.blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image');
-    return first < 0 ? page.blocks.findIndex((b) => b.kind === 'Entry list') : first;
-  });
+  const titleIndex = $derived(titleAt(page.blocks));
   // The first large picture near the top decides how fast a page feels, so it never waits.
   const firstPicture = $derived(page.blocks.slice(0, 4).findIndex((b) => b.kind === 'Hero' || b.kind === 'Image'));
   const owned = $derived(page.blocks.map((b) => b.action));
@@ -194,18 +199,28 @@
   const t: Theme = $derived(theme ?? defaults);
   const fresh = $derived(modern(theme));
   const area = $derived(regions(page.grids, page.blocks));
+  /** Whether the theme draws this element, and not Contentera. */
+  function byTheme(i: number) {
+    if (drawn) return drawn.includes(i);
+    return fresh && !!opened?.pack && !!sectionFor(page.blocks[i], opened.pack.manifest);
+  }
+  /** Code and styles of the owner belong to the button or picture itself, unless a theme drew it. */
+  const inner = (b: Block) => hasPart(b, page) && !byTheme(page.blocks.indexOf(b));
   const roots = $derived(layout.flatMap((e, i) => (e.siblings === page.grids ? [i] : [])));
   const bands = $derived(
     roots.map((r) => {
       const { grid, start, size } = layout[r];
-      return band(grid, page.blocks.slice(start, start + size));
+      const found = band(grid, page.blocks.slice(start, start + size));
+      // A theme that draws the whole row also decides about its edges and space.
+      const alone = size > 0 && grid.spans.length === 1 && !grid.children && page.blocks.slice(start, start + size).every((_, k) => byTheme(start + k));
+      return alone ? { ...found, tone: 'paper' as const, space: 'none' as const, full: true, ...grid.band } : found;
     })
   );
   /** A section menu needs addresses for the parts of the page and stays in view. */
   const guided = $derived(page.blocks.some((b) => b.kind === 'Section menu'));
   const hasNav = $derived(page.blocks.some((b) => nav.includes(b.kind)));
   /** Hero styles belong to the new design. Earlier websites keep one style. */
-  const hero = (b: Block) => (fresh && b.kind === 'Hero' ? (b.settings?.variant ?? 'split') : '');
+  const hero = (b: Block) => (fresh && b.kind === 'Hero' && !byTheme(page.blocks.indexOf(b)) ? (b.settings?.variant ?? 'split') : '');
   function surface(b: Block) {
     if (hero(b) === 'cover') return paint(palette(t, { image: 'cover' }));
     if (!fresh) return 'background:' + bg(b) + ';color:' + (theme && bg(b) === t.paper ? t.ink : ink(bg(b)));
@@ -401,7 +416,7 @@
     const tinted = fresh && !!b.settings?.override;
     return [
       'site:relative',
-      b.kind === 'Hero' ? 'hero ' + heroClass(b) : 'site:block',
+      b.kind === 'Hero' && !byTheme(i) ? 'hero ' + heroClass(b) : 'site:block',
       'site:data-away:hidden',
       theme && !fresh && 'site:rounded-theme site:shadow-theme',
       tinted && 'tinted site:rounded-theme site:overflow-hidden',
@@ -614,7 +629,7 @@
       use:perform={b}
       data-events={href && b.events ? JSON.stringify(b.events) : undefined}
       id={href && (fresh || guided) ? b.nodeId : undefined}
-      class={[sectionClass(b, i), sectionLook(b), !hasPart(b, page) && ownStyle(b)]}
+      class={[sectionClass(b, i), sectionLook(b), !inner(b) && ownStyle(b)]}
       use:zone={{ cell, at: i, key: 'b' + i }}
     >
       {#if active === i && toolbar}{@render toolbar()}{/if}
@@ -632,9 +647,19 @@
             ondragstart={(e) => start?.(e, i)}
             onclick={() => select?.(i)}
           >
-            {b.kind} · {i + 1}
+            {b.kind === 'Theme section' ? (opened?.pack && sectionFor(b, opened.pack.manifest)?.def.label) || b.own?.name : b.kind} · {i + 1}
           </button>{/if}
-        {#if island?.(b)}
+        {#if byTheme(i)}
+          <div class={drawn && 'theme'} role={href && b.kind === 'Header' ? 'banner' : href && b.kind === 'Footer' ? 'contentinfo' : undefined}>
+            {#if drawn}<contentera-theme data-n={i}></contentera-theme>
+            {:else if opened?.pack}<opened.Part theme={opened} {page} {i} visit={!select} {follow} />{/if}
+          </div>
+        {:else if b.kind === 'Theme section'}
+          {#if !href}<div class="rounded-lg border border-dashed border-current p-6 text-center text-sm">
+              <b class="block text-body">{b.heading}</b>
+              {opened?.pack && !hidden(opened.site, b, opened.pack.manifest) ? 'This section is not ready yet.' : opened?.busy ? 'Loading the theme…' : 'Only another theme can draw this section. Visitors do not see it.'}
+            </div>{/if}
+        {:else if island?.(b)}
           <contentera-island data-n={i}></contentera-island>
         {:else if b.kind === 'Code'}
           {#if href}{#if isBox(b)}<contentera-box data-n={i}></contentera-box>{/if}
@@ -725,7 +750,7 @@
                 : 'Stories are unavailable.'}
             </p>{/await}
         {/if}
-        {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind)}<Buttons
+        {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind) && !byTheme(i)}<Buttons
             block={b}
             {page}
             {href}
@@ -737,7 +762,7 @@
             1
           )}{/if}
       </div>
-      {#if (b.kind === 'Hero' || b.kind === 'Image') && !b.bare}
+      {#if (b.kind === 'Hero' || b.kind === 'Image') && !b.bare && !byTheme(i)}
         {#if b.image}
           {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
               class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]}

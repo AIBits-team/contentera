@@ -1,0 +1,24 @@
+---
+import Title from '../parts/Title.astro';
+const { level, heading, text, entries } = Astro.props;
+---
+<div class="part quotes">
+  <Title level={level}>{heading}</Title>
+  {text && <p class="quiet">{text}</p>}
+  {entries.map(({ label, detail, image }) => (
+    <figure>
+      <blockquote>“{detail}”</blockquote>
+      <figcaption>
+        {image && <img src={image.src} srcset={image.srcset} sizes="44px" loading="lazy" alt="" />}
+        {label}
+      </figcaption>
+    </figure>
+  ))}
+</div>
+<style>
+  .quotes { padding-block: clamp(28px, 4cqw, 64px); }
+  figure { margin-top: 24px; padding-left: clamp(16px, 3cqw, 40px); border-left: 1px solid var(--theme-main); }
+  blockquote { max-width: 34ch; font: var(--theme-weight-headings) clamp(1.4rem, 1.1rem + 1.4cqw, 2.2rem)/1.25 var(--theme-font-headings); white-space: pre-line; }
+  figcaption { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--quiet); }
+  img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
+</style>

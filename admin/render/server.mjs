@@ -13,6 +13,7 @@ import {
   plan,
   prepare,
   compile,
+  fontTheme,
   fontsOf,
   formsIn,
   listing,
@@ -35,6 +36,8 @@ import { LocalTarget } from './target.mjs';
 import { boxPolicy, inlineScripts, policyFor } from './policy.mjs';
 import { astroPages } from './astro.mjs';
 import { heaviest, loadEntries } from './entries.mjs';
+import { Themes } from './themed.mjs';
+import { largest as largestTheme } from './pack.mjs';
 import { arrived, bundle, Hosting, robots } from './hosting.mjs';
 import { listStamps, readStamps, Updates } from './updates.mjs';
 import { Clouds } from './clouds.mjs';
@@ -57,6 +60,7 @@ const smallFile = {
   [testerName]: Buffer.from(tester).toString('base64')
 };
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
+const themes = new Themes(target.dir);
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
 const fontDir = new URL('../build-render/fonts/', import.meta.url);
 const faces = JSON.parse(await readFile(new URL('faces.json', fontDir), 'utf8'));
@@ -111,12 +115,13 @@ const sheetOf = (html) => /<link rel="stylesheet" href="\/(site-[a-f0-9]{16}\.cs
  * page of the document is, because a content page has no address of its own.
  */
 async function build(doc, previewPath, site = '', test, few = previewPath !== undefined) {
-  const designs = parseSite(doc).pages;
+  const { pages: designs, package: chosen } = parseSite(doc);
+  const pack = chosen && (await themes.ready(chosen));
   const whole = !few && !test;
   // Before the lists themselves, so that a change in between is found later.
   const lists = whole ? await listStamps(doc, get) : null;
   const known = await loadEntries(parseSite(doc), get, fail, few);
-  const tree = plan(doc, known.stock);
+  const tree = plan(doc, known.stock, pack?.manifest);
   const first = Object.fromEntries(
     designs.flatMap(({ id, path }) => {
       const made = tree.pages.find(({ props: { page } }) => (page.of ?? page.id) === id);
@@ -129,7 +134,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
   if (previewPath !== undefined) {
     const at = (path) => (p) => p.props.page.path === path;
     // A content page without entries shows its design.
-    const page = tree.pages.find(at(first[previewPath] ?? previewPath)) ?? plan(doc).pages.find(at(previewPath));
+    const page = tree.pages.find(at(first[previewPath] ?? previewPath)) ?? plan(doc, undefined, pack?.manifest).pages.find(at(previewPath));
     if (!page) fail(404, 'Page unavailable.');
     tree.pages = [page];
     tree.images = [...page.media];
@@ -146,7 +151,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     forms: { site },
     lang: tree.seo.lang
   };
-  const found = { ...drawn, ...smallFile, ...known.files, ...made.files };
+  const found = { ...drawn, ...smallFile, ...known.files, ...pack?.files, ...made.files };
   const use = ({ files, ...rest }) => {
     Object.assign(found, files);
     return rest;
@@ -168,6 +173,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     const item = await load(id);
     data.images[id] = { ...use(await responsive(item.picture)), alt: String(item.alt ?? '') };
   }
+  if (pack) await themes.dress(tree, pack, data.images);
   data.icon = use(tree.seo.icon ? await icon((await load(tree.seo.icon)).picture) : letterIcon(tree)).src;
   let icons;
   if (tree.app) {
@@ -203,7 +209,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
   const own = await ownFonts(
     tree.pages[0]?.props.theme?.fonts,
     new Set(pagesToBuild.flatMap((p) => fontsOf(p.props))),
-    (id) => get('/items/studio_fonts/' + id)
+    (id) => (fontTheme(id) ? pack?.fonts.items[id] : get('/items/studio_fonts/' + id))
   ).catch((e) => fail(e.status ?? 422, e.message));
   const allFaces = { ...faces, ...own.faces };
   const files = Object.create(null);
@@ -241,6 +247,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
       p.nodes.map((n) => tree.boxes[n.key]),
       p.asks && site,
       p.props,
+      p.drawn,
       tree.seo,
       tree.visits,
       tree.feeds.map((f) => [f.path, f.title]),
@@ -296,10 +303,11 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
   }
   for (const [name, css] of Object.entries(sheets)) found[name] = Buffer.from(css).toString('base64');
   const pages = [...Object.values(files), ...Object.values(extras), ...Object.values(away)];
-  const chosen = pick(pages, found);
+  const plain = pick(pages, found);
   // A box and the offline page name their own files.
-  const inside = Object.entries(chosen).flatMap(([name, file]) => (name.endsWith('.html') ? [Buffer.from(file, 'base64').toString()] : []));
-  const assets = { ...chosen, ...pick(inside, found), ...scripts, ...(await fontAssets(Object.values(sheets), fontDir, own)) };
+  const inside = Object.entries(plain).flatMap(([name, file]) => (name.endsWith('.html') ? [Buffer.from(file, 'base64').toString()] : []));
+  const styles = Object.values(sheets);
+  const assets = { ...plain, ...pick([...inside, ...styles], found), ...scripts, ...(await fontAssets(styles, fontDir, own)) };
   if (Object.values(assets).reduce((n, s) => n + s.length, 0) > heaviest)
     fail(422, 'Pictures and fonts exceed 96 MB. Use fewer or smaller ones.');
   return {
@@ -343,6 +351,7 @@ const sampleAssets = {
   ...(await fontAssets(Object.values(sampleSheets), fontDir))
 };
 await target.init();
+await themes.init();
 const servers = new Servers(target.dir);
 await servers.init();
 const clouds = new Clouds(target.dir);
@@ -614,6 +623,57 @@ function samples({ files, assets, first }) {
   const some = Object.fromEntries(Object.entries(first).map(([path, real]) => [path, files[real]]));
   return { files: some, assets: previewAssets(Object.values(some), assets) };
 }
+const nameOf = (user) => [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
+/** The websites that use a theme, in the draft or in the version that visitors see. */
+async function usesOf({ id, version }, auth) {
+  const uses = (document) => document?.package?.id === id && document.package.version === version;
+  const found = [];
+  for (let offset = 0; ; offset += 50) {
+    const rows = await get('/items/studio_sites?limit=50&offset=' + offset + '&sort=id&fields=id,name,document', auth);
+    for (const site of rows) {
+      const places = ['here', ...(await hosting.list(site.id)).map((t) => t.name)];
+      const online = await Promise.all(places.map((place) => liveIn(site.id, place)));
+      const live = online.some((r) => uses(r?.document));
+      if (live || uses(site.document)) found.push({ id: site.id, name: String(site.name ?? ''), live });
+    }
+    if (rows.length < 50) return found;
+  }
+}
+/** Themes belong to the whole installation, so these actions need no website. */
+async function manageThemes(action, options = {}, user, auth) {
+  if (action === '/themes') return { themes: themes.list(), sample: !themes.list().some((t) => t.id === 'field-notes') };
+  if (action === '/theme-check') {
+    const zip = options.sample ? await readFile(new URL('../build-render/field-notes.zip', import.meta.url)) : Buffer.from(String(options.zip ?? ''), 'base64');
+    return themes.check(zip);
+  }
+  if (action === '/theme-install') return { theme: await themes.install(options.token, nameOf(user)) };
+  if (action === '/theme-remove') {
+    const used = await usesOf(options, auth);
+    if (!used.length) await themes.remove(options);
+    return { used };
+  }
+  // What the editor needs to draw with a theme. The code of the theme itself stays here.
+  if (action === '/theme-open') {
+    const { manifest, made, files, fonts } = await themes.ready(options);
+    return { manifest, css: made.css, files, fonts };
+  }
+  if (action === '/theme-draw') {
+    const { jobs } = options;
+    if (!Array.isArray(jobs) || jobs.length > 200) fail(400, 'Ask for up to 200 sections.');
+    const pack = await themes.ready(options);
+    const clean = jobs.map(({ name, props }) => ({ name: String(name), props: { ...props } }));
+    const html = await themes.draw(pack, clean).catch(async (e) => {
+      if (!e.theme) throw e;
+      // The editor marks the section that fails and shows the others.
+      const one = (job) => themes.draw(pack, [job]).then(([h]) => h, (e) => (e.theme ? { error: e.message } : Promise.reject(e)));
+      const all = [];
+      for (const job of clean) all.push(await one(job));
+      return all;
+    });
+    return { html };
+  }
+  fail(404, 'Unknown action.');
+}
 async function manage(req) {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) fail(401, 'Sign in required.');
@@ -621,11 +681,16 @@ async function manage(req) {
     fail(400, 'Expected JSON.');
   const user = await get('/users/me', auth);
   if (!user?.id || (!user.app_access && !user.admin)) fail(403, 'Studio access required.');
+  const theme = req.url === '/theme-check';
+  if (['/theme-check', '/theme-install', '/theme-remove'].includes(req.url) && !user.admin)
+    fail(403, 'Only administrators can install and remove themes.');
+  // A theme comes as base64, which takes a third more.
+  const limit = theme ? largestTheme * 1.34 + 1000 : 900000;
   let bytes = 0;
   const chunks = [];
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > 900000) fail(413, 'Snapshot too large.');
+    if (bytes > limit) fail(413, theme ? 'The theme is larger than 10 MB.' : 'Snapshot too large.');
     chunks.push(chunk);
   }
   const { id, document, digest, active, release, path, options } = JSON.parse(
@@ -633,6 +698,7 @@ async function manage(req) {
   );
   // A font can be chosen before the website is saved. Nothing is stored here.
   if (req.url === '/font') return libraryFont(options);
+  if (req.url === '/themes' || req.url.startsWith('/theme-')) return manageThemes(req.url, options, user, auth);
   if (!/^[a-zA-Z0-9_-]{1,90}$/.test(id) || typeof id !== 'string') fail(400, 'Save the site first.');
   const endpoint = '/items/studio_sites/' + id;
   const item = await get(endpoint, auth);
@@ -669,7 +735,7 @@ async function manage(req) {
   }
   if (!user.admin) fail(403, 'Only an administrator can put a website live.');
   await get(endpoint + '/publish', auth);
-  const by = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
+  const by = nameOf(user);
   const history = async () => {
     const releases = target.releases(id);
     const live = (release) => {
@@ -901,7 +967,8 @@ export const control = createServer(async (req, res) => {
     res.writeHead(e.status || 422);
     res.end(
       JSON.stringify({
-        error: e.status ? e.message : 'Build failed. Check widget compatibility, site data and public assets.'
+        error: e.status ? e.message : 'Build failed. Check widget compatibility, site data and public assets.',
+        details: e.status ? e.details : undefined
       })
     );
   } finally {

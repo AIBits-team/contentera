@@ -1,0 +1,29 @@
+/*
+ * Shared by all sections. The website sets the --theme values: its owner can change colors and fonts.
+ * Sizes follow the width of the section (@container), so that Studio shows a phone correctly too.
+ */
+:root {
+  --rule: color-mix(in srgb, var(--theme-text) 22%, var(--theme-paper));
+  --quiet: color-mix(in srgb, var(--theme-text) 76%, var(--theme-paper));
+  --edge: clamp(20px, 4cqw, 72px);
+  font: 400 1rem/1.6 var(--theme-font-text);
+  color: var(--theme-text);
+}
+h1, h2, h3, p, ul, ol, blockquote, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2, h3 {
+  font-family: var(--theme-font-headings);
+  font-weight: var(--theme-weight-headings);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+h2 { font-size: clamp(1.6rem, 1.2rem + 1.6cqw, 2.6rem); line-height: 1.12; }
+h3 { font-size: clamp(1.25rem, 1.1rem + 0.5cqw, 1.6rem); line-height: 1.2; }
+img { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 0.2em; }
+.part { max-width: 1240px; margin: 0 auto; padding: 0 var(--edge); }
+.quiet { max-width: 62ch; color: var(--quiet); white-space: pre-line; }
+.prose { max-width: 66ch; }
+.prose > * + * { margin-top: 1em; }
+.lines { margin-top: clamp(16px, 2cqw, 28px); border-bottom: 1px solid var(--rule); }
+.lines > li { padding: 18px 0; border-top: 1px solid var(--rule); }

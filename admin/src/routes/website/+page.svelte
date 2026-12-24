@@ -15,6 +15,7 @@
   import '#lib/website/webfonts.ts';
   import { upgrade } from '#lib/website/upgrade.ts';
   import Page from '#lib/website/Page.svelte';
+  import WithTheme from '#lib/website/WithTheme.svelte';
   import EngineOptions, { type EngineId } from '#lib/website/EngineOptions.svelte';
   let manual = $state(false),
     engine = $state<EngineId>('svelte');
@@ -215,7 +216,7 @@
           <article class="entry relative min-w-0 overflow-hidden rounded-lg bg-panel shadow-card transition-shadow duration-220 ease-[ease] hover:shadow-raised has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-link">
             <div inert class="@container aspect-[1.85] overflow-hidden bg-white text-[#191919]">
               {#if snapshot}<div class="w-250 [transform-origin:top_left] [zoom:calc(100cqw_/_1000px)]">
-                  <Page page={snapshot.pages[0]} theme={snapshot.theme} index={0} />
+                  <WithTheme site={snapshot}><Page page={snapshot.pages[0]} theme={snapshot.theme} index={0} /></WithTheme>
                 </div>{:else}<strong>{site.name}</strong>{/if}
             </div>
             <div class="flex items-center pr-2">

@@ -12,6 +12,7 @@ import { parseReach, type FormReach } from './form';
 import { checkFonts } from './fontset';
 import { parseMotions, parseRules, type Motion, type Rules } from './motion';
 import { parseEntries, parseFields, type Entries, type Fields, type Listing } from './entries';
+import { parseOwn, parsePackage, parseThemed, type OwnPart, type SitePackage, type Themed } from './themes';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
@@ -50,6 +51,10 @@ export type Block = {
   events?: Signal[];
   /** Parts that come from the entry, on a content page. */
   fields?: Fields;
+  /** The section of a theme that this element is, if only one theme can draw it. */
+  own?: OwnPart;
+  /** Settings that only a theme has, by the ID of the theme. */
+  themed?: Themed;
   /** Only while a page is shown, never saved: formatted text of an entry, a missing picture and an entry list. */
   html?: string;
   bare?: true;
@@ -70,7 +75,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
   /** Astro builds the published pages. Without it, the Svelte engine does. */
   engine?: 'astro';
   seo?: SiteSeo;
@@ -87,6 +92,8 @@ export type Site = {
   /** Visitors can install the website, and it works without a connection. */
   app?: App;
   theme?: Theme;
+  /** An installed theme with its own code. `theme` has its colors and fonts, which the owner can change. */
+  package?: SitePackage;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
 };
@@ -181,12 +188,16 @@ export function parseBlock(raw: unknown): Block {
   const code = parseCode(record(raw).code, kind as string);
   const events = parseSignals(record(raw).events);
   const fields = parseFields(record(raw).fields);
+  const own = kind === 'Theme section' ? parseOwn(record(raw).own) : undefined;
+  const themed = parseThemed(record(raw).themed);
   const extra = {
     ...(code ? { code } : {}),
     ...(events ? { events } : {}),
     ...(motions ? { motions } : {}),
     ...(show ? { show } : {}),
     ...(fields ? { fields } : {}),
+    ...(own ? { own } : {}),
+    ...(themed ? { themed } : {}),
     ...(buttons ? { buttons } : {}),
     ...(typeof nodeId === 'string' ? { nodeId } : {}),
     ...(typography ? { typography } : {}),
@@ -225,7 +236,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 20 ||
       site.version === 21 ||
       site.version === 22 ||
-      site.version === 23,
+      site.version === 23 ||
+      site.version === 24,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -323,6 +335,12 @@ export function parseSite(raw: unknown): Site {
     check(site.engine === 'astro', 'Choose an available website engine.');
     result.engine = 'astro';
   }
+  const pack = parsePackage(site.package, theme);
+  if (pack) {
+    check(result.engine, 'Themes need the Astro engine.');
+    check(result.theme?.look, 'Themes need the new website design.');
+    result.package = pack;
+  }
   check(result.engine || !pages.some((p) => p.entries), 'Content pages need the Astro engine.');
   const seo = parseSiteSeo(site.seo);
   if (seo) result.seo = seo;
@@ -403,6 +421,13 @@ export function parseSite(raw: unknown): Site {
   )
     result.version = 22;
   if (app) result.version = 23;
+  if (
+    pack ||
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(
+      (b) => b.themed || b.kind === 'Theme section'
+    )
+  )
+    result.version = 24;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -441,6 +466,8 @@ export function summary(a: Site, b: Site) {
   const changes: string[] = [];
   if (JSON.stringify(a.theme) !== JSON.stringify(b.theme)) changes.push('Update site theme');
   if (JSON.stringify(a.seo) !== JSON.stringify(b.seo)) changes.push('Update site search and sharing');
+  if (a.package?.id !== b.package?.id || a.package?.version !== b.package?.version)
+    changes.push('Use the theme ' + (b.package ? b.package.name + ' ' + b.package.version : 'Standard'));
   if (a.engine !== b.engine) changes.push('Build the website with ' + (b.engine ? 'Astro' : 'Svelte'));
   if (a.visits !== b.visits)
     changes.push(b.visits ? 'Remember returning visitors' : 'Stop remembering returning visitors');

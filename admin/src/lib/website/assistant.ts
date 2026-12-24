@@ -36,7 +36,7 @@ export async function propose(
         '. When: view (scrolls into view), load (page opens), hover, click; parallax needs scroll. For a headline change reply with {"heading":"New headline"}. No wrapper, kind, action or settings. Never output HTML.'
       : 'Return one object. To create a page use {"action":"add","name":"About","path":"/about","from":"/","label":"About","blocks":[{"kind":"Hero","heading":"About us","text":"Welcome","color":"#faf0dc","image":""}]}. To link existing pages use {"action":"link","from":"/","to":"/about","label":"About"}. Use existing paths for from and to. To update an existing page use {"action":"edit","path":"/about","heading":"Our team","text":"Meet our team"}. Return ONLY the single action object. Do not reproduce the website or return a pages array.' +
         ' Blocks have kind (' +
-        kinds.filter((k) => k !== 'Code').join(', ') +
+        kinds.filter((k) => !['Code', 'Theme section'].includes(k)).join(', ') +
         '), heading, text, color (six digit hex with #), image (keep existing or empty string). These kinds also need entries [{"label":"...","detail":"..."}]: ' +
         registry
           .filter((w) => eligibleEntries(w.kind))
