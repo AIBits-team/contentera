@@ -5,9 +5,10 @@ import { library } from '../studio/media';
 import { answerRow, type FormSpec } from './form';
 import { fontLibrary } from './fontset';
 import { collection, parseSite } from './site';
+import { isRich, plainWords } from './richtext';
 
 // Never borrow an editor's bearer token when rendering public data.
-const guest = createClient({
+export const guest = createClient({
   baseUrl: isMock ? 'http://mock.contentera.invalid' : baseUrl,
   fetch: mockFetch ?? ((input, init) => fetch(input, { ...init, credentials: 'omit', cache: 'no-store' }))
 });
@@ -30,6 +31,8 @@ export async function articles() {
   }));
 }
 export async function picture(id: string): Promise<{ src: string; alt: string; srcset?: string }> {
+  // An entry can hold its own picture.
+  if (imageSource(id)) return { src: id, alt: '' };
   const item = await guest.getItem(library, id);
   if (!imageSource(item.picture)) throw new Error('Image unavailable');
   return { src: item.picture, alt: String(item.alt ?? '') };
@@ -58,7 +61,7 @@ export async function records(o: Options, offset: number, query: string, categor
     more: data.length > limit,
     items: data.slice(0, limit).map((r) => ({
       title: String(r[titleField] ?? ''),
-      body: String(r[bodyField] ?? '').slice(0, 12000),
+      body: (isRich(r[bodyField]) ? plainWords(r[bodyField]) : String(r[bodyField] ?? '')).slice(0, 12000),
       category: filterField ? String(r[filterField] ?? '') : ''
     }))
   };

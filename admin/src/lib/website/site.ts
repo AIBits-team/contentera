@@ -1,4 +1,4 @@
-import { staticDocument, isRecent, isLatest, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
+import { staticDocument, manual, isRecent, isLatest, groups, legacy, theme, initial, options, type Options, type Theme } from './catalog';
 import { drawing, sample } from './drawing';
 import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
@@ -9,6 +9,7 @@ import { parseBanner, parseConnections, type Banner, type Connections } from './
 import { parseReach, type FormReach } from './form';
 import { checkFonts } from './fontset';
 import { parseMotions, parseRules, type Motion, type Rules } from './motion';
+import { parseEntries, parseFields, type Entries, type Fields, type Listing } from './entries';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
 export const collection = 'studio_sites';
@@ -41,6 +42,12 @@ export type Block = {
   motions?: Motion[];
   /** Visitors see the element only if these are true. */
   show?: Rules;
+  /** Parts that come from the entry, on a content page. */
+  fields?: Fields;
+  /** Only while a page is shown, never saved: formatted text of an entry, a missing picture and an entry list. */
+  html?: string;
+  bare?: true;
+  listing?: Listing;
 };
 export type Link = { label: string; to: string };
 export type WebPage = {
@@ -50,12 +57,14 @@ export type WebPage = {
   x: number;
   y: number;
   seo?: PageSeo;
+  /** Set for a content page: this one design stands for every entry of a collection. */
+  entries?: Entries;
   links: Link[];
   blocks: Block[];
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21;
   /** Astro builds the published pages. Without it, the Svelte engine does. */
   engine?: 'astro';
   seo?: SiteSeo;
@@ -161,9 +170,11 @@ export function parseBlock(raw: unknown): Block {
   const buttons = parseActions(record(raw).buttons);
   const motions = parseMotions(record(raw).motions);
   const show = parseRules(record(raw).show);
+  const fields = parseFields(record(raw).fields);
   const extra = {
     ...(motions ? { motions } : {}),
     ...(show ? { show } : {}),
+    ...(fields ? { fields } : {}),
     ...(buttons ? { buttons } : {}),
     ...(typeof nodeId === 'string' ? { nodeId } : {}),
     ...(typography ? { typography } : {}),
@@ -199,7 +210,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 17 ||
       site.version === 18 ||
       site.version === 19 ||
-      site.version === 20,
+      site.version === 20 ||
+      site.version === 21,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -207,6 +219,7 @@ export function parseSite(raw: unknown): Site {
   const pages = list(site.pages, 50).map((value) => {
     const { id, name, path, x, y, links, blocks } = record(value);
     const seo = parsePageSeo(record(value).seo);
+    const entries = parseEntries(record(value).entries);
     str(id, 80);
     str(name, 64);
     str(path, 180);
@@ -225,6 +238,8 @@ export function parseSite(raw: unknown): Site {
     for (const b of parts)
       if (b.action !== undefined) check(b.action < list(links, 16).length, 'Choose an existing action.');
     check(parts.length, 'Keep at least one section.');
+    // A part that was copied to another page keeps its own words there.
+    if (!entries) for (const b of parts) delete b.fields;
     return {
       id,
       name,
@@ -232,6 +247,7 @@ export function parseSite(raw: unknown): Site {
       x,
       y,
       ...(seo ? { seo } : {}),
+      ...(entries ? { entries } : {}),
       blocks: parts,
       grids: site.version === 1 ? migrate(parts) : parseGrids(record(value).grids, parts.length),
       links: list(links, 16).map((l) => {
@@ -243,6 +259,15 @@ export function parseSite(raw: unknown): Site {
     };
   });
   check(pages[0]?.path === '/', 'The first page must use the home path /.');
+  check(!pages[0].entries, 'The home page cannot be a content page.');
+  // A page that was removed is no list any more.
+  for (const { entries } of pages)
+    if (entries?.list && !pages.some((p) => p.id === entries.list && !p.entries)) {
+      delete entries.list;
+      delete entries.topics;
+    }
+  for (const b of pages.flatMap((p) => p.blocks))
+    if (b.settings?.of && !pages.some((p) => p.id === b.settings!.of && p.entries)) delete b.settings.of;
   for (const p of pages)
     for (const link of p.links)
       check(ids.has(link.to) && p.id !== link.to, 'Choose an existing destination on another page.');
@@ -261,11 +286,13 @@ export function parseSite(raw: unknown): Site {
       names.add(key);
       const template = parseBlock(block);
       delete template.action;
+      delete template.fields;
       if (template.buttons)
         template.buttons = template.buttons.filter((a) => a.kind !== 'page' && a.kind !== 'section');
       if (template.settings) {
         delete template.settings.shared;
         delete template.settings.revision;
+        delete template.settings.of;
       }
       return { name: name.trim(), block: template };
     });
@@ -282,6 +309,7 @@ export function parseSite(raw: unknown): Site {
     check(site.engine === 'astro', 'Choose an available website engine.');
     result.engine = 'astro';
   }
+  check(result.engine || !pages.some((p) => p.entries), 'Content pages need the Astro engine.');
   const seo = parseSiteSeo(site.seo);
   if (seo) result.seo = seo;
   if (site.visits === true) result.visits = true;
@@ -351,6 +379,7 @@ export function parseSite(raw: unknown): Site {
     result.version = 18;
   if (code) result.version = 19;
   if (result.engine) result.version = 20;
+  if (pages.some((p) => p.entries || p.blocks.some((b) => b.kind === 'Entry list'))) result.version = 21;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -378,6 +407,9 @@ export function unreachable(site: Site) {
     for (const l of p.links) visit(site.pages.find((v) => v.id === l.to)!);
     for (const a of p.blocks.flatMap((b) => b.buttons ?? []))
       if (a.kind === 'page') visit(site.pages.find((v) => v.id === a.to)!);
+    // A list leads to its entries, and a content page to its list.
+    for (const q of site.pages)
+      if (p.entries?.list === q.id || p.blocks.some((b) => b.settings?.of === q.id)) visit(q);
   }
   visit(site.pages[0]);
   return site.pages.filter((p) => !seen.has(p.id));
@@ -410,6 +442,7 @@ export function summary(a: Site, b: Site) {
       );
     if (JSON.stringify(prev.seo) !== JSON.stringify(p.seo))
       changes.push('Update search and sharing for ' + p.name);
+    if (JSON.stringify(prev.entries) !== JSON.stringify(p.entries)) changes.push('Change the setup of ' + p.name);
     if (JSON.stringify(prev.grids) !== JSON.stringify(p.grids)) changes.push('Change layout on ' + p.name);
     if (JSON.stringify(prev.blocks) !== JSON.stringify(p.blocks)) changes.push('Edit sections on ' + p.name);
     if (prev.x !== p.x || prev.y !== p.y) changes.push('Reposition ' + p.name);
@@ -424,7 +457,7 @@ export function generated(input: unknown): Block {
   const raw = record(input);
   const kind = kinds.find((k) => k.toLowerCase() === String(raw.kind).trim().toLowerCase());
   check(
-    kind && kind !== 'HTML and CSS' && kind !== 'Animated drawing', 'Ask for a built-in widget such as Features or Pricing.');
+    kind && !manual.includes(kind), 'Ask for a built-in widget such as Features or Pricing.');
   const base = section(kind);
   const settings = base.settings;
   const entries = (raw.settings as Options | undefined)?.entries;

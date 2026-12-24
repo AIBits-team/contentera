@@ -18,7 +18,7 @@ const libraryFont = {
 };
 
 // The website service runs beside a real server. Here a small stand-in keeps one version live.
-async function websiteService(page) {
+export async function websiteService(page) {
   const url = /:8083\//;
   const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
   const status = { targets: [], active: '', live: null, other: null, history: [] };
