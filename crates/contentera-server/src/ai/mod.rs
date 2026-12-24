@@ -306,7 +306,7 @@ impl Ai {
     /// Send, and turn a refusal into its reason.
     async fn send(request: RequestBuilder) -> Result<reqwest::Response, Trouble> {
         let response = request.send().await.map_err(|e| {
-            tracing::warn!(error = %e.without_url(), "an AI provider could not be reached");
+            tracing::info!(error = %e.without_url(), "an AI provider could not be reached");
             Trouble::Unreachable
         })?;
         if response.status().is_success() {
