@@ -1,6 +1,6 @@
 import { createApp } from 'astro/app/entrypoint';
-import { dress, foundation, numbered, plan } from '../compiler.mjs';
-export { plan };
+import { dress, foundation, numbered, plan, prepare } from '../compiler.mjs';
+export { plan, prepare };
 const app = createApp({ streaming: false });
 /** One finished page and its CSS file. `locals` is what src/pages/[...path].astro reads. */
 export async function render(locals) {
@@ -13,6 +13,6 @@ export async function render(locals) {
     start += css;
     return '';
   });
-  const { html, name, css } = dress(written, start, interactive);
+  const { html, name, css } = dress(written, start, interactive, locals.tree.styles?.[props.page.id]);
   return { html: locals.tree.test ? numbered(html) : html, name, css };
 }

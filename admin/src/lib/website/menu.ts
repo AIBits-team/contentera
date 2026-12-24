@@ -20,6 +20,7 @@ const quiet = [
   'Popup',
   'Floating button',
   'HTML and CSS',
+  'Code',
   'Animated drawing'
 ];
 /** The parts of a page that a section menu can list, in reading order. */

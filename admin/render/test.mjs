@@ -8,6 +8,12 @@ const read = (script) => {
 };
 /** The custom code that an error belongs to, and the line in it. */
 function find(file, line) {
+  if (window.elementFailed) {
+    const id = window.elementFailed;
+    const s = [...document.querySelectorAll('script[data-code]')].map(read).find((s) => s.id === id);
+    const at = s && s.line + line - s.start;
+    return { id, line: at > 0 && at < s.script.text.split('\n').length ? at : undefined };
+  }
   const scripts = [...document.querySelectorAll('script[data-code]')].map(read);
   if (file && file !== location.href) return { id: scripts.find((s) => s.script.src === file)?.id, file };
   const current = document.currentScript?.dataset.code ? read(document.currentScript) : null;

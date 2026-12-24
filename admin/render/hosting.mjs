@@ -1,4 +1,5 @@
 import { assetName } from './images.mjs';
+import { boxPolicy } from './policy.mjs';
 import { publish as sendNetlify } from './netlify.mjs';
 import { zipSync } from '../build-render/compiler.js';
 import { readFile, writeFile, mkdir, rename, symlink, appendFile, mkdtemp, rm } from 'node:fs/promises';
@@ -84,14 +85,19 @@ export const headers = Object.entries({
   icon: ['png', 'svg'],
   font: ['woff2', 'woff', 'ttf', 'otf'],
   site: ['js', 'css'],
-  studio: ['mjs']
+  studio: ['mjs'],
+  box: ['html']
 })
   .flatMap(([kind, ends]) => ends.map((end) => '/' + kind + '-*.' + end))
   .map((path) => path + '\n  Cache-Control: ' + forever + '\n')
+  // Cloudflare and Netlify also serve a page without its ending.
+  .concat('/box-*\n  Content-Security-Policy: ' + boxPolicy + '\n')
   .join('');
 const caddy =
-  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path_regexp ^/(img|icon|font|site|studio)-[a-f0-9]+\\.[a-z0-9]+$\n header @assets Cache-Control "' +
+  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path_regexp ^/(img|icon|font|site|studio|box)-[a-f0-9]+\\.[a-z0-9]+$\n header @assets Cache-Control "' +
   forever +
+  '"\n @boxes path /box-*\n header @boxes Content-Security-Policy "' +
+  boxPolicy +
   '"\n handle_errors {\n  header Cache-Control no-cache\n  rewrite * /404.html\n  file_server\n }\n file_server\n}\n';
 export function bundle(release, { provider = 'static', project = '', domain = '' } = {}) {
   check(['static', 'workers', 'pages', 'docker'].includes(provider));

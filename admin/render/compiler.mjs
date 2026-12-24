@@ -6,7 +6,12 @@ import { usedFonts } from '../src/lib/website/fontset';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
 import CookieBanner from '../src/lib/website/CookieBanner.svelte';
-import { asks, codes, outside, signature, snippets, withoutOutside } from '../src/lib/website/connections';
+import CodeBox from '../src/lib/website/CodeBox.svelte';
+import { asks, codes, outside, signature, snippets, uses, withoutOutside } from '../src/lib/website/connections';
+import { elementName, isBox, runsCode, styleClass } from '../src/lib/website/element';
+import { boxCss, elementCss } from '../src/lib/website/styling';
+import { jsFault } from '../src/lib/website/syntax';
+import { boxFile } from './box.mjs';
 import { marked } from '../src/lib/website/snippets';
 import { preview } from '../src/lib/website/seo';
 import { row } from '../src/lib/website/grid';
@@ -18,7 +23,7 @@ import widget from '../src/lib/website/Widget.svelte?raw';
 import list from '../src/lib/website/DataWidget.svelte?raw';
 import picture from '../src/lib/website/Art.svelte?raw';
 import { link, stylist } from './sheet.mjs';
-export { starter, parseSite, upgrade, webfonts, groups, art, codes, outside, signature, withoutOutside };
+export { starter, parseSite, upgrade, webfonts, groups, art, codes, outside, signature, uses, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
@@ -106,7 +111,7 @@ export function plan(input) {
       const spec = registry.get(block.kind);
       if (!spec) throw Error('Unknown widget ' + block.kind + '.');
       // Answers find their form by this name.
-      if (forms.includes(block.kind)) block.nodeId ??= page.id + '-' + i;
+      if (forms.includes(block.kind) || block.code || block.events) block.nodeId ??= page.id + '-' + i;
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
       const o = block.settings ?? {};
       interactive ||= runs(block, site.theme);
@@ -138,16 +143,18 @@ export function plan(input) {
   }
   return {
     engine: site.engine,
+    site: { banner: site.banner, seo: site.seo, pages: [] },
     pages,
     paths,
     seo: site.seo ?? {},
     visits: !!site.visits,
     // Everything that the cookie banner and the connected services need.
-    connected: site.connections || site.code
+    connected: site.connections || codes(site).length
       ? {
           services: Object.fromEntries(outside(site).map((s) => [s.id, s.code])),
           search: site.connections?.search,
           code: snippets(site),
+          elements: codes(site).flatMap((s) => (s.element ? [s.element] : [])),
           banner: asks(site).length && !site.banner?.own ? cookies(site) : null
         }
       : null,
@@ -300,15 +307,98 @@ export function numbered(html) {
     return mark + ':' + line;
   });
 }
+/** The JavaScript of the elements on one page. Each piece stands in its own script, so a mistake stops only that one. */
+function elementCode(page, { connected, test }) {
+  return (connected?.elements ?? [])
+    .filter((e) => e.page === page.id && !e.box)
+    .map(({ node, block: { code } }) => {
+      const script =
+        '<script' + (test ? ' data-code="' + node + ':0"' : '') +
+        '>(window.elementCode??=[]).push(["' + node + '","' + code.on + '",async function(element,event){\n' + code.js + '\n}])</script>';
+      return code.needs === 'necessary' || !connected.banner ? script : '<template data-wait="' + code.needs + '">' + script + '</template>';
+    })
+    .join('');
+}
+const tidy = (css) => css.replace(/\/\*[^]*?\*\//g, '').replace(/\n\s*/g, '\n').trim();
+const known = new Map();
+/** The same styles give the same CSS, so a build after a small change stays fast. */
+async function kept(key, make) {
+  if (!known.has(key)) {
+    const made = await make();
+    if (known.size >= 500) known.delete(known.keys().next().value);
+    known.set(key, made);
+  }
+  return known.get(key);
+}
+/** The look of the website for a closed box, which sees nothing of the page around it. */
+const boxTheme = (theme) =>
+  theme
+    ? ':root{' +
+      Object.entries({
+        accent: theme.accent,
+        paper: theme.paper,
+        'ink-base': theme.ink,
+        muted: 'color-mix(in srgb,' + theme.ink + ' 72%,' + theme.paper + ')',
+        brand: theme.accent,
+        onbrand: contrast(theme.accent, '#ffffff') >= 4.5 ? 'white' : 'black',
+        round: theme.radius + 'px'
+      })
+        .map(([name, value]) => '--' + name + ':' + value)
+        .join(';') +
+      '}body{color:' + theme.ink + '}'
+    : '';
+/**
+ * The own styles and Code widgets of the pages. Both take Tailwind, which answers later, so this runs before
+ * the pages are written. Returns the files of the boxes and what the owner has to know.
+ */
+export async function prepare(tree) {
+  const files = {};
+  const warnings = [];
+  const faults = [];
+  tree.styles = {};
+  tree.boxes = {};
+  for (const { props } of tree.pages) {
+    const { page, theme } = props;
+    const styled = new Map(page.blocks.flatMap((b) => (styleClass(b) ? [[styleClass(b), b.code]] : [])));
+    if (styled.size) {
+      const list = [...styled].map(([name, { tailwind, css }]) => [name, { tailwind, css }]);
+      const { css, unknown } = await kept(JSON.stringify(list), () => elementCss(list));
+      tree.styles[page.id] = tidy(css);
+      if (unknown.length) warnings.push(page.name + ': Tailwind does not know ' + [...new Set(unknown)].join(', ') + '.');
+    }
+    for (const b of page.blocks) {
+      if (!isBox(b) && !runsCode(b)) continue;
+      const name = elementName(b, page);
+      const wrong = b.code.js && jsFault(b.code.js, isBox(b));
+      if (wrong) faults.push('The JavaScript of ' + name + ' on ' + page.name + ' has a mistake. ' + wrong);
+      if (!isBox(b)) continue;
+      const look = boxTheme(theme);
+      const { html, js, css } = b.code;
+      const box = boxFile({ html, js, css: tidy(await kept(JSON.stringify([html, js, css, look]), () => boxCss(b.code, look))), name, lang: tree.seo.lang ?? 'en', test: !!tree.test });
+      Object.assign(files, box.files);
+      tree.boxes[b.nodeId] = box.name;
+    }
+  }
+  return { files, warnings, faults };
+}
 /** Everything around the content of one page. Both engines write the same page from it. */
 function parts(tree, { props, light }, data, faces, small, consent, island) {
   const { paths, connected } = tree;
   const services = Object.keys(connected?.services ?? {}).length;
   const [banner, again] = connected?.banner ?? ['', ''];
-  const { head, body: markup } = render(Page, { props: { ...props, href: (id) => paths[id], island } });
+  const { head, body: content } = render(Page, { props: { ...props, href: (id) => paths[id], island } });
+  const markup = content.replace(/(<contentera-box data-n="(\d+)">)/g, (start, _, n) => {
+    const b = props.page.blocks[n];
+    const waits = b.code.needs === 'necessary' || !connected.banner ? undefined : b.code.needs;
+    const box = { site: tree.site, name: elementName(b, props.page), src: '/' + tree.boxes?.[b.nodeId], height: b.code.height, waits };
+    return start + render(CodeBox, { props: box }).body;
+  });
   const script = '<script src="/' + small + '"></script>';
   const body = light ? timed(markup, script) : markup;
   const code = codeFor(props.page, tree);
+  code.end += elementCode(props.page, tree);
+  // Elements that run code, and boxes that tell their height.
+  const acts = (connected?.elements ?? []).some((e) => e.page === props.page.id);
   const waits = Object.values(code).some((part) => part.includes('<template data-wait='));
   // The redesigned page marks its own header, main and footer areas.
   const tag = modern(props.theme) ? 'div' : 'main';
@@ -322,7 +412,7 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
       about(tree, props, data) +
       // Google looks for this on the home page only.
       (props.page.path === '/' ? meta('google-site-verification', connected?.search, 'name') : '') +
-      (services || waits || banner
+      (services || waits || banner || acts
         ? '<script defer src="/' +
           consent +
           '" data-services="' +
@@ -389,7 +479,7 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js', cons
           : '') +
         p.last +
         '</body></html>';
-      const dressed = dress(html, foundation(props, faces), interactive);
+      const dressed = dress(html, foundation(props, faces), interactive, tree.styles?.[props.page.id]);
       html = tree.test ? numbered(dressed.html) : dressed.html;
       sheets[dressed.name] = dressed.css;
       bytes += Buffer.byteLength(html);

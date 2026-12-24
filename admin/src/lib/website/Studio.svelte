@@ -94,6 +94,7 @@
   import { modern, type Band } from './look';
   import { always, pushers } from './buttons';
   import { previews, type Device, type Appearance } from './responsive';
+  import './canvas';
   import Page from './Page.svelte';
   import Assistant from './Assistant.svelte';
   import {

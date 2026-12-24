@@ -47,7 +47,7 @@ export const groups = {
   ],
   Forms: ['Contact', 'Signup', 'Registration', 'Consent'],
   Interactive: ['Tabs', 'Accordion', 'Modal', 'Countdown'],
-  Custom: ['HTML and CSS']
+  Custom: ['HTML and CSS', 'Code']
 } as const;
 export type WidgetKind = (typeof groups)[keyof typeof groups][number];
 export const legacy = ['Hero', 'Text', 'Articles', 'Newsletter', 'Heading', 'Button', 'Image'];

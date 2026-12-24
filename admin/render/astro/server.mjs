@@ -4,7 +4,7 @@
  */
 import { createServer } from 'node:http';
 import { readdir, readFile } from 'node:fs/promises';
-import { plan, render } from '../../build-render/astro/server/entry.mjs';
+import { plan, prepare, render } from '../../build-render/astro/server/entry.mjs';
 
 const dir = new URL('../../build-render/astro/client/', import.meta.url);
 const scripts = Object.fromEntries(
@@ -23,12 +23,14 @@ function needed(text, found = new Set()) {
 export async function pages({ document, data, faces, small, consent, test, wanted }) {
   const tree = plan(document);
   if (test) tree.test = test;
+  tree.pages = tree.pages.filter((p) => wanted.includes(p.props.page.id));
+  await prepare(tree);
   const files = {};
   const sheets = {};
   let bytes = 0;
   for (const page of [...tree.pages, tree.missing]) {
     const { id } = page.props.page;
-    if (!wanted.includes(id)) continue;
+    if (id === 'not-found' && !wanted.includes(id)) continue;
     const { html, name, css } = await render({ tree, page, data, faces, small, consent });
     files[id] = html;
     sheets[name] = css;

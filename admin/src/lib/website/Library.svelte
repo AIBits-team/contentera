@@ -85,7 +85,7 @@
         const response = await localModel.complete({
           system:
             'Design a single Contentera widget. Return a JSON object only. Use kind from ' +
-            kinds.filter((k) => k !== 'HTML and CSS' && k !== 'Animated drawing').join(', ') +
+            kinds.filter((k) => k !== 'HTML and CSS' && k !== 'Code' && k !== 'Animated drawing').join(', ') +
             '. Keys: kind, heading, text, color (six-digit hex), image (empty string), optional settings.entries list of {label,detail}. No HTML, scripts, URLs or form destinations.',
           messages: [{ role: 'user', text: prompt }],
           tools: [],

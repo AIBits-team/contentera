@@ -6,6 +6,7 @@ import { parseActions, prune, type Action } from './buttons';
 import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
 import { parseSnippets, type Snippet } from './snippets';
 import { parseBanner, parseConnections, type Banner, type Connections } from './connections';
+import { parseCode, parseSignals, type ElementCode, type Signal } from './element';
 import { parseReach, type FormReach } from './form';
 import { checkFonts } from './fontset';
 import { parseMotions, parseRules, type Motion, type Rules } from './motion';
@@ -41,6 +42,10 @@ export type Block = {
   motions?: Motion[];
   /** Visitors see the element only if these are true. */
   show?: Rules;
+  /** JavaScript and styles of this element. In a Code widget, the widget itself. */
+  code?: ElementCode;
+  /** Events for the connected services. */
+  events?: Signal[];
 };
 export type Link = { label: string; to: string };
 export type WebPage = {
@@ -55,7 +60,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 22;
   /** Astro builds the published pages. Without it, the Svelte engine does. */
   engine?: 'astro';
   seo?: SiteSeo;
@@ -161,7 +166,11 @@ export function parseBlock(raw: unknown): Block {
   const buttons = parseActions(record(raw).buttons);
   const motions = parseMotions(record(raw).motions);
   const show = parseRules(record(raw).show);
+  const code = parseCode(record(raw).code, kind as string);
+  const events = parseSignals(record(raw).events);
   const extra = {
+    ...(code ? { code } : {}),
+    ...(events ? { events } : {}),
     ...(motions ? { motions } : {}),
     ...(show ? { show } : {}),
     ...(buttons ? { buttons } : {}),
@@ -199,7 +208,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 17 ||
       site.version === 18 ||
       site.version === 19 ||
-      site.version === 20,
+      site.version === 20 ||
+      site.version === 22,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -351,6 +361,12 @@ export function parseSite(raw: unknown): Site {
     result.version = 18;
   if (code) result.version = 19;
   if (result.engine) result.version = 20;
+  if (
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some(
+      (b) => b.code || b.events || b.kind === 'Code'
+    )
+  )
+    result.version = 22;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -424,7 +440,7 @@ export function generated(input: unknown): Block {
   const raw = record(input);
   const kind = kinds.find((k) => k.toLowerCase() === String(raw.kind).trim().toLowerCase());
   check(
-    kind && kind !== 'HTML and CSS' && kind !== 'Animated drawing', 'Ask for a built-in widget such as Features or Pricing.');
+    kind && kind !== 'HTML and CSS' && kind !== 'Code' && kind !== 'Animated drawing', 'Ask for a built-in widget such as Features or Pricing.');
   const base = section(kind);
   const settings = base.settings;
   const entries = (raw.settings as Options | undefined)?.entries;
