@@ -234,7 +234,8 @@ export function withoutOutside(site: Site): Site {
     blocks: p.blocks.map((b) => {
       if (!isBox(b) && !runsCode(b)) return b;
       const { css, tailwind } = b.code!;
-      const { code: _, ...plain } = b;
+      const plain = { ...b };
+      delete plain.code;
       return b.kind !== 'Code' && (css || tailwind) ? { ...plain, code: { tailwind, css } } : plain;
     })
   }));

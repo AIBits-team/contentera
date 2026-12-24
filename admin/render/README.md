@@ -74,8 +74,10 @@ walks.example.org {
     root * /srv/contentera/sites/kyoto-vps/current
     encode gzip zstd
     try_files {path} {path}/index.html
-    @assets path_regexp ^/(img|icon|font|site|studio)-[a-f0-9]+\.[a-z0-9]+$
+    @assets path_regexp ^/(img|icon|font|site|studio|box)-[a-f0-9]+\.[a-z0-9]+$
     header @assets Cache-Control "public, max-age=31536000, immutable"
+    @boxes path /box-*
+    header @boxes Content-Security-Policy "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'"
     handle_errors {
         header Cache-Control no-cache
         rewrite * /404.html
@@ -208,6 +210,17 @@ Local delivery widens its Content Security Policy only for a release with outsid
 - `render/test.mjs` runs first on the test page and tells Studio about errors, with the piece and its line.
 
 `pnpm test:screens` runs the banner, custom code and the test page in Chrome with stand-ins for the services.
+
+### Code on elements
+
+An element can have JavaScript and a stylesheet (`code`), and up to three events for the connected services (`signals`), see `src/lib/website/element.ts`. Documents that use them are version 22.
+
+- `prepare` in `compiler.mjs` runs before either engine. It turns the Tailwind classes and the CSS of each element into rules under one class, `c-<digest>`, and puts them at the end of the CSS file of the page. It also writes the files of Code widgets. A Tailwind class that does not exist is a warning. A mistake in JavaScript stops publishing, with the element, the page and the line.
+- A stylesheet cannot load files or contain rules for the whole website.
+- JavaScript runs as the body of `async function (element, event)`, when the page opens, or when the element is clicked or scrolls into view (`src/lib/website/acting.ts`). Code that needs permission waits like custom code. One failing element does not stop the others.
+- A **Code widget** is its own file, `box-<digest>.html`, in a sandboxed frame. It cannot see the page, its cookies or its storage. `boxPolicy` in `policy.mjs` is its security policy. Local delivery, `_headers` and the Caddy example send it. **Your own server must send it too**, otherwise someone who opens the file itself runs its code at your address.
+- JavaScript and Code widgets are outside code, so they need the same confirmation when publishing. Stylesheets and events do not.
+- An own server needs a package that accepts these files. For an older one, publishing stops with a message.
 
 ## Two engines
 

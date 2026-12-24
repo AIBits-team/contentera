@@ -17,7 +17,7 @@ const start =
 const rules =
   start +
   `The element already exists. You change it, you never create the page.
-JavaScript: plain browser JavaScript, no imports, no script tags. Write only the statements, not a function around them. It is the body of an async function that receives "element" (the DOM element below) and "event" (only after a click). It starts at the moment in STARTS, so never add a listener for that same moment. It can run again on every click, so it must not add the same thing twice. Change only "element" and what is inside it. Setting textContent of a section removes everything in it, so find the heading or paragraph first. Keep numbers and states in element.dataset.
+JavaScript: plain browser JavaScript, no imports, no script tags. Write only the statements, not a function around them. It is the body of an async function that receives "element" (the DOM element below) and "event" (only after a click). It starts at the moment in STARTS, so never add a listener for that same moment. It can run again on every click, so it must not add the same thing twice. Change only "element" and what is inside it. Setting textContent of a section removes everything in it, so find the heading or paragraph first. Keep numbers and states in element.dataset. They are missing at first, so count like this: const n = Number(element.dataset.n ?? 0) + 1; element.dataset.n = n;
 Tailwind: Tailwind CSS 4 class names for "element", with spaces between them. They always win over the website's own look. Website colors: accent, brand, on-brand, paper, ink, muted, such as bg-brand or text-ink. Text on bg-brand or bg-accent is text-on-brand, never text-ink. Round means rounded-full. rounded-theme is the usual corner of the website.
 CSS: only for what Tailwind has no class for. Write declarations for the element itself, or nest with &, such as &:hover { opacity: .8 } or &.open { color: red }. No url(), no @import, no selectors outside &.
 Prefer Tailwind for looks, also for hover, such as hover:shadow-lg. Do not write the same style in both parts. Do not change what the person did not mention, such as colors. Use JavaScript only when something has to happen that styles cannot do.
@@ -108,7 +108,7 @@ function about(site: Site, { page: id, index }: Place) {
     element: action
       ? { kind: 'Button', markup: '<a href="...">' + action.label + '</a>', note: 'It is a link and opens another page after the code has run. It must keep doing that.' }
       : b.kind === 'Image'
-        ? { kind: 'Image', markup: '<img alt="' + words.heading + '">' }
+        ? { kind: 'Image', markup: '<img alt="' + words.heading + '">', note: 'The element is the picture itself, so write & for it in CSS, not img.' }
         : {
             kind: b.kind,
             markup: '<section><h2>' + words.heading + '</h2><p>' + words.text + '</p></section>',
@@ -176,6 +176,14 @@ export async function writeCode(
       doubts.push('JavaScript: remove event.preventDefault(), because the link must still open. Keep it only if the person asked to stay on this page.');
     if (!box && !['Button', 'Image'].includes(block.kind) && /\belement\.(?:textContent|innerText|innerHTML)\s*\+?=[^=]/.test(next.js ?? ''))
       doubts.push('JavaScript: this replaces everything in the section. Change only one part, found with element.querySelector, or add a part with element.append.');
+    const again = { click: /addEventListener\(\s*['"`]click/, view: /addEventListener\(\s*['"`][\w-]*(?:scroll|view|visible)/i, load: /addEventListener\(\s*['"`](?:DOMContentLoaded|load)\b/ };
+    if (!box && next.on && again[next.on].test(next.js ?? ''))
+      doubts.push('JavaScript: the code already starts at the moment in STARTS. Remove addEventListener and write only what happens then.');
+    const styles = next.css ?? '';
+    const missing = [...styles.matchAll(/&\.([a-z][\w-]*)/gi)].map((m) => m[1]).filter((c) => !(next.js ?? '').includes(c));
+    if (!box && missing.length)
+      doubts.push('CSS: nothing adds the class ' + missing[0] + '. Add it in the js part, such as element.classList.add("' + missing[0] + '") with the right STARTS.');
+    if (block.kind === 'Image' && /(?:^|[}\s,])img\b/i.test(styles)) doubts.push('CSS: the element is the picture itself, so write & instead of img.');
     // Code that talks to other websites asks the visitor first. The person can change that.
     next.needs = now.needs ?? (/https?:|\/\/\w|fetch\(|sendBeacon|XMLHttp|WebSocket/i.test((next.html ?? '') + (next.js ?? '')) ? 'marketing' : 'necessary');
     for (const key of ['html', 'js', 'css', 'tailwind'] as const) if (!next[key]) delete next[key];

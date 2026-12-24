@@ -52,6 +52,17 @@ it('takes the statements out of a function around them', async () => {
   const { model } = says('EXPLANATION: x\nSTARTS: view\n```js\nasync function(element, event) {\n  if (event) return;\n  element.hidden = true;\n}\n```');
   expect((await writeCode(site, text, 'x', signal, model)).make.js).toBe('if (event) return;\nelement.hidden = true;');
 });
+it('asks again when nothing adds the class that a style needs', async () => {
+  const style = 'EXPLANATION: x\nSTARTS: view\n```css\n&.lit { opacity: .7 }\n```';
+  const { model, asked } = says(style, style + '\n```js\nelement.classList.add("lit");\n```');
+  expect((await writeCode(site, text, 'x', signal, model)).make.js).toContain('lit');
+  expect((asked[1].messages.at(-1) as { text: string }).text).toContain('nothing adds the class lit');
+});
+it('asks again when the code waits for its own start a second time', async () => {
+  const start = 'EXPLANATION: x\nSTARTS: click\n```js\n';
+  const { model } = says(start + 'element.addEventListener("click", () => element.remove());\n```', start + 'element.remove();\n```');
+  expect((await writeCode(site, text, 'x', signal, model)).make.js).toBe('element.remove();');
+});
 it('asks visitors first when the code talks to another website', async () => {
   const { model } = says('EXPLANATION: x\nSTARTS: load\n```js\nawait fetch("https://api.example.com");\n```');
   expect((await writeCode(site, text, 'x', signal, model)).make.needs).toBe('marketing');
