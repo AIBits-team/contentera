@@ -87,6 +87,8 @@
   import FontPanel from './FontPanel.svelte';
   import { loadSaved } from './fontfiles';
   import WidgetSettings from './WidgetSettings.svelte';
+  import ActionsPanel from './ActionsPanel.svelte';
+  import CodePanel from './CodePanel.svelte';
   import SearchControls from './SearchControls.svelte';
   import SectionControls from './SectionControls.svelte';
   import ButtonControls from './ButtonControls.svelte';
@@ -331,7 +333,19 @@
   function changeFree(edit: (g: typeof grid) => void) {
     change((s) => edit(rows(s.pages[index].grids)[cell.r].grid));
   }
-  function showDesign(to: 'Design' | 'Animation' = 'Design') {
+  /** Opens the test page for the code of elements, and comes back to the editor. */
+  let trying = $state(false);
+  function tryCode() {
+    trying = true;
+    view = 'connections';
+  }
+  function openElement(id: string, i: number, to: 'Actions' | 'Code') {
+    edit(Math.max(0, site.pages.findIndex((p) => p.id === id)));
+    choose(i);
+    showDesign(to);
+    void tick().then(() => document.querySelector('.canvas section.active')?.scrollIntoView({ block: 'center' }));
+  }
+  function showDesign(to: 'Design' | 'Animation' | 'Actions' | 'Code' = 'Design') {
     inspector = true;
     tab = to;
     panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
@@ -1041,13 +1055,13 @@
     </button>
   {:else if current.kind !== 'Button'}
     <label class={labelClass}>
-      {current.kind === 'Image' ? 'Image title' : current.kind === 'Animated drawing' ? 'Description for screen readers' : 'Heading'}<input class={fieldClass}
+      {current.kind === 'Code' ? 'Name' : current.kind === 'Image' ? 'Image title' : current.kind === 'Animated drawing' ? 'Description for screen readers' : 'Heading'}<input class={fieldClass}
         value={current.heading}
         maxlength="240"
         onchange={(e) => update(part, { ...current, heading: e.currentTarget.value })}
       />
     </label>
-    {#if !['Image', 'Heading'].includes(current.kind)}<label class={labelClass}>
+    {#if !['Image', 'Heading', 'Code'].includes(current.kind)}<label class={labelClass}>
         {current.kind === 'HTML and CSS' ? 'HTML and CSS source' : current.kind === 'Animated drawing' ? 'SVG source' : 'Description'}<textarea class="[.options_&]:w-full [.shared_&]:w-full [.work_.inspector_&]:rounded-[9px] [.work_.inspector_&]:border-line-soft [.work_.inspector_&]:bg-page [.work_.inspector_.shared_&]:max-w-full"
           rows={['HTML and CSS', 'Animated drawing'].includes(current.kind) ? 10 : 3}
           value={current.text}
@@ -1060,7 +1074,7 @@
         pages={site.pages}
         save={(buttons) => update(part, { ...current, buttons, action: undefined })}
       />{/key}{/if}
-  <WidgetSettings block={current} {page} save={(b) => update(part, b)} {media} fresh={redesigned} />
+  <WidgetSettings block={current} {page} save={(b) => update(part, b)} {media} fresh={redesigned} code={() => showDesign('Code')} />
   {#if ['Header', 'Footer', ...always].includes(current.kind)}
     <button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => (dialog = 'share')}>
       {current.settings?.shared ? 'Update shared v' + current.settings.revision : 'Share across pages'}
@@ -1191,6 +1205,22 @@
         onclick={() => toggle('motion')}
       >
         Animate
+      </button>
+      {#if current.kind !== 'Code'}<button
+          class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-pressed:bg-selected aria-pressed:text-link [&.used]:before:size-1.5 [&.used]:before:rounded-[50%] [&.used]:before:bg-accent"
+          class:used={!!current.events}
+          aria-pressed={inspector && tab === 'Actions'}
+          onclick={() => showDesign('Actions')}
+        >
+          Actions
+        </button>{/if}
+      <button
+        class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta! disabled:opacity-50 aria-pressed:bg-selected aria-pressed:text-link [&.used]:before:size-1.5 [&.used]:before:rounded-[50%] [&.used]:before:bg-accent"
+        class:used={!!current.code}
+        aria-pressed={inspector && tab === 'Code'}
+        onclick={() => showDesign('Code')}
+      >
+        Code
       </button>
       <button class="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-pill border-0 bg-transparent px-3.25 py-0 font-sans text-control leading-[1] font-medium whitespace-nowrap text-fg hover:not-disabled:bg-page disabled:text-meta disabled:opacity-50 [&:is(:hover,:focus-visible)]:after:pointer-events-none [&:is(:hover,:focus-visible)]:after:absolute [&:is(:hover,:focus-visible)]:after:bottom-[calc(100%_+_10px)] [&:is(:hover,:focus-visible)]:after:left-1/2 [&:is(:hover,:focus-visible)]:after:z-1 [&:is(:hover,:focus-visible)]:after:[translate:-50%] [&:is(:hover,:focus-visible)]:after:rounded-sm [&:is(:hover,:focus-visible)]:after:bg-ink-chip [&:is(:hover,:focus-visible)]:after:px-2.5 [&:is(:hover,:focus-visible)]:after:py-1.5 [&:is(:hover,:focus-visible)]:after:font-sans [&:is(:hover,:focus-visible)]:after:text-xs [&:is(:hover,:focus-visible)]:after:leading-[1.3] [&:is(:hover,:focus-visible)]:after:font-medium [&:is(:hover,:focus-visible)]:after:text-ink-text [&:is(:hover,:focus-visible)]:after:content-[attr(data-tip)]" aria-label="Design selected widget" data-tip="Colors, sizes and spacing" onclick={() => showDesign()}>
         Design
@@ -1382,7 +1412,10 @@
   {#if view === 'publish' || view === 'connections' || view === 'answers'}<nav class="views flex gap-0.5 overflow-x-auto border-b border-line-soft bg-panel px-5.25 py-2 max-[600px]:px-2 max-[600px]:[&_button]:px-2.5" aria-label="Website Studio">
       <button class={viewClass} disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
       <button class={viewClass} disabled={publishing} onclick={() => edit(index)}>Editor</button>
-      <button class={viewClass} aria-pressed={view === 'connections'} disabled={publishing} onclick={() => (view = 'connections')}>Connections</button>
+      <button class={viewClass} aria-pressed={view === 'connections'} disabled={publishing} onclick={() => {
+          trying = false;
+          view = 'connections';
+        }}>Connections</button>
       {#if hasForms(site)}<button class={viewClass} aria-pressed={view === 'answers'} disabled={publishing} onclick={() => (view = 'answers')}>Answers</button>{/if}
       <button class={viewClass} aria-pressed={view === 'publish'} disabled={busy || saving} onclick={openPublish}>Publish</button>
     </nav>{/if}
@@ -1405,7 +1438,17 @@
         bind:working={publishing}
         bind:badge
       />
-    {:else if view === 'connections'}<Connections {site} {change} id={loaded?.id ?? ''} />
+    {:else if view === 'connections'}<Connections
+        {site}
+        {change}
+        id={loaded?.id ?? ''}
+        open={openElement}
+        trying={trying ? page.path : ''}
+        back={() => {
+          trying = false;
+          view = 'editor';
+        }}
+      />
     {:else if view === 'board'}
       <Board
         {site}
@@ -1762,8 +1805,8 @@
                 <button class="text-left text-sm hover:bg-page" onclick={test}>6 · Preview website</button>
               </div>
             {/if}
-            <div class="tabs my-3 grid grid-cols-[repeat(3,1fr)] gap-1 rounded-[14px] bg-page p-1.25">
-              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Theme'] as t (t)}<button class="border-0 bg-transparent p-2 text-sm text-fg aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-card"
+            <div class="tabs my-3 grid grid-cols-[repeat(4,1fr)] gap-1 rounded-[14px] bg-page p-1.25">
+              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Actions', 'Code', 'Theme'] as t (t)}<button class="min-w-0 border-0 bg-transparent px-1 py-2 text-sm text-fg aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-card"
                   aria-pressed={tab === t}
                   onclick={() => (tab = t)}
                 >
@@ -1844,6 +1887,26 @@
                     allow={(on) => change((s) => (s.visits = on || undefined))}
                   />{/key}
               {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to animate it.</small>{/if}
+            {:else if tab === 'Actions'}
+              {#if !selected}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to send events from it.</small>
+              {:else if current.kind === 'Code'}<p class="m-0 text-sm text-muted">A Code widget runs in a closed box, so events cannot start from it.</p>
+              {:else}{#key page.id + part + current.kind}<ActionsPanel
+                    {site}
+                    page={page.id}
+                    index={part}
+                    save={(b) => update(part, b)}
+                    connect={() => (view = 'connections')}
+                  />{/key}{/if}
+            {:else if tab === 'Code'}
+              {#if selected}
+                {#key page.id + part + current.kind}<CodePanel
+                    {site}
+                    page={page.id}
+                    index={part}
+                    save={(b, merge) => update(part, b, merge && together('code' + page.id + part))}
+                    test={tryCode}
+                  />{/key}
+              {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to add code to it.</small>{/if}
             {:else if tab === 'Theme'}{@render refresh()}<FontPanel {site} {change} />
               <hr class={hrClass2} />
               <ThemePanel

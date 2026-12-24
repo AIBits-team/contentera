@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
-import { compile, groups, pageTemplates, parseSite, plan, starter, templatePage, upgrade } from '../../build-render/compiler.js';
+import { compile, groups, pageTemplates, parseSite, plan, prepare, starter, templatePage, upgrade } from '../../build-render/compiler.js';
 import { policyFor } from '../policy.mjs';
 import { whole } from '../testing.mjs';
 
@@ -124,6 +124,27 @@ test('custom code stands in the same places, and a test page counts its lines', 
   assert.match(files[id], /<html[^>]* data-test="k"/);
   const [, line] = files[id].match(/ data-code="c0:\d+:(\d+)"/);
   assert.match(files[id].split('\n')[line - 1], /data-code="c0:/);
+});
+
+test('code, styles, events and Code widgets of elements are the same in both engines', async () => {
+  const document = { ...website(['Button', 'Text', 'Image', 'Code', 'Code'], 2), version: 22 };
+  const [button, text, image, waits, off] = document.pages[0].blocks;
+  Object.assign(button, { action: 0, code: { js: 'say(1)', on: 'click', needs: 'marketing', css: 'color: red' }, events: [{ on: 'click', name: 'book' }] });
+  text.code = { js: 'say(2)', on: 'view', needs: 'necessary' };
+  image.code = { tailwind: 'rotate-3' };
+  waits.code = { html: '<p>Hello</p>', needs: 'statistics' };
+  off.code = { html: '<p>Hello</p>', needs: 'necessary', off: true };
+  const tree = plan(document);
+  await prepare(tree);
+  const { files: svelte, sheets: styles } = compile(tree, facts(), 'r.mjs', {}, 'site.js', 'consent.js');
+  const { files, sheets } = await pages(options(document));
+  assert.equal(bare(files.home), bare(svelte['/']));
+  for (const name of Object.keys(styles).filter((n) => svelte['/'].includes(n))) assert.equal(sheets[name], styles[name]);
+  assert.equal(files.home.match(/<iframe/g).length, 1);
+  assert.match(files.home, /<template data-wait="marketing"><script>\(window\.elementCode/);
+  assert.match(files.home, /data-events=/);
+  assert.match(files.home, /src="\/box-[a-f0-9]{16}\.html"/);
+  assert.match(Object.values(sheets).join(''), /rotate/);
 });
 
 test('pages with widgets that run in the browser look the same on every screen', async () => {

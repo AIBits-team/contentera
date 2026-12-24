@@ -1,5 +1,6 @@
 <!-- The Connections view of Website Studio: tools for visits and ads, and the cookie banner that asks first. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import type { IconName } from '../components/icons.ts';
   import Alert from '../components/kit/Alert.svelte';
@@ -14,10 +15,12 @@
     doubled,
     limits,
     nameOf,
+    outside,
     readCode,
     reasons,
     serviceIds,
     services,
+    signals,
     wording,
     type Banner,
     type Service
@@ -25,8 +28,24 @@
   import type { Site } from './site';
   import type { Snippet } from './snippets';
 
-  let { site, id, change }: { site: Site; /** Empty until the website is saved. */ id: string; change: (edit: (s: Site) => void) => void } =
-    $props();
+  let {
+    site,
+    id,
+    change,
+    open: show,
+    trying = '',
+    back
+  }: {
+    site: Site;
+    /** Empty until the website is saved. */
+    id: string;
+    change: (edit: (s: Site) => void) => void;
+    /** Opens an element in the editor. */
+    open: (page: string, index: number, tab: 'Actions' | 'Code') => void;
+    /** The path of the page to test right away, for someone who comes from the editor. */
+    trying?: string;
+    back: () => void;
+  } = $props();
   const uid = $props.id();
   const icons: Record<Service, IconName> = {
     gtm: 'connect',
@@ -35,7 +54,7 @@
     tiktok: 'publish',
     search: 'search'
   };
-  let testing = $state<'' | 'banner' | 'code'>(''),
+  let testing = $state<'' | 'banner' | 'code'>(untrack(() => (trying ? 'code' : ''))),
     snippet = $state<Snippet | null>(null),
     editing = $state<Service | null>(null),
     code = $state(''),
@@ -43,6 +62,7 @@
     banner = $state<Banner | null>(null);
   const own = $derived(!!site.banner?.own);
   const asked = $derived(asks(site));
+  const events = $derived(signals(site));
   const twice = $derived(doubled(site.connections).map(nameOf));
   const words = $derived(wording(site));
   const suggested = $derived(wording({ ...site, banner: undefined }));
@@ -93,7 +113,10 @@
       <CodeTest
         {site}
         {id}
-        close={() => (testing = '')}
+        first={trying || '/'}
+        editor={!!trying}
+        close={() => (trying ? back() : (testing = ''))}
+        open={show}
         edit={(s) => {
           testing = '';
           snippet = { ...s };
@@ -128,8 +151,24 @@
           {/each}
           <p class="m-0 border-t border-line-soft pt-4 text-sm text-muted">Changes reach visitors the next time you publish.</p>
         </section>
-        <CustomCode {site} {change} test={() => (testing = 'code')} bind:editing={snippet} />
+        <CustomCode {site} {change} open={show} test={() => (testing = 'code')} bind:editing={snippet} />
         </div>
+        <div class="grid min-w-0 gap-5">
+        {#if events.length}<section class={panelClass} aria-labelledby={uid + '-events'}>
+            <h2 class="m-0 mb-2 text-lg" id={uid + '-events'}>Events</h2>
+            <p class="mx-0 mt-0 mb-3.5">
+              {outside(site).length ? 'Your services receive these from your website.' : 'Connect a service first. Then it receives these from your website.'}
+            </p>
+            {#each events as e (e.key)}
+              <div class="flex flex-wrap items-center gap-3.5 border-t border-line-soft py-4 last:pb-0">
+                <div class="min-w-0 flex-[1_1_110px] wrap-anywhere">
+                  <b class="font-label">{e.name}</b>
+                  <p class="m-0 text-sm text-muted">{e.note}</p>
+                </div>
+                <button aria-label={'Open ' + e.name} onclick={() => show(e.page, e.index, 'Actions')}>Open</button>
+              </div>
+            {/each}
+          </section>{/if}
         <section class={panelClass} aria-labelledby={uid + '-banner'}>
           <div class="mb-2 flex items-center justify-between gap-2.5">
             <h2 class="m-0 text-lg" id={uid + '-banner'}>Cookie banner</h2>
@@ -164,6 +203,7 @@
             </div>
           {/if}
         </section>
+        </div>
       </div>
     {/if}
   </div>

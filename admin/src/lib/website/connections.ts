@@ -308,6 +308,7 @@ export function signals(site: Pick<Site, 'pages'>) {
         page: page.id,
         index,
         name: e.name,
+        on: e.on,
         note: page.name + ', ' + elementName(b, page) + ', ' + whenRuns[e.on]
       }))
     )

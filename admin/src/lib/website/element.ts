@@ -86,7 +86,7 @@ function details(raw: unknown) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Invalid code on an element.');
   return raw as Record<string, unknown>;
 }
-const isMoment = (v: unknown): v is Moment => typeof v === 'string' && Object.hasOwn(moments, v);
+export const isMoment = (v: unknown): v is Moment => typeof v === 'string' && Object.hasOwn(moments, v);
 export function parseCode(raw: unknown, kind: string): ElementCode | undefined {
   if (raw === undefined) return;
   const d = details(raw);

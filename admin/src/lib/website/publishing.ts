@@ -432,6 +432,8 @@ export function framed({ files, assets }: Build, path: string) {
           ? '<style>' + new TextDecoder().decode(Uint8Array.from(atob(assets[name]), (c) => c.charCodeAt(0))) + '</style>'
           : whole
       )
+      // Code widgets run nothing here.
+      .replace(/<iframe [^>]*\bsrc="\/box-[^>]*><\/iframe>/g, '<p style="border:1px dashed;padding:24px;text-align:center">Code does not run in this preview.</p>')
       .replace(/ srcset="[^"]*"|<link rel="icon"[^>]*>/g, '')
       .replace(/( src="|url\(')\/((?:font|img)-[a-f0-9]{16}\.(\w+))/g, (whole, start, name, ext) =>
         assets?.[name] ? start + 'data:' + (types[ext] ?? 'image/' + ext) + ';base64,' + assets[name] : whole
