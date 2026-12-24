@@ -1,6 +1,7 @@
 import { api, describeError, isMock, PUBLIC_ROLE_ID, type Permission } from '../api';
 import { library } from '../studio/media';
 import { feeds, forms } from './catalog';
+import { fontLibrary, inUse } from './fontset';
 import { visitorAccess } from './delivery';
 import { remove } from './grid';
 import { collection, parseSite, unreachable, type Site } from './site';
@@ -156,6 +157,8 @@ export function needs(site: Site) {
     if (item && !need.items.includes(item)) need.items.push(item);
     if (place) need.places.push(place);
   };
+  for (const font of site.theme?.fonts ?? [])
+    if (inUse(site, font.name)) for (const { id } of font.files) read(fontLibrary, ['parts', 'licence'], undefined, id);
   const picture = (id?: string, place?: Place) => id && read(library, ['picture', 'alt'], place, id);
   for (const page of site.pages) {
     page.blocks.forEach((b, block) => {
@@ -178,7 +181,7 @@ export function needs(site: Site) {
         const o = b.settings ?? {};
         const source = o.source ?? 'articles';
         const title = o.titleField ?? 'title';
-        if (!source || !title || [collection, library].includes(source)) bad('setup');
+        if (!source || !title || [collection, library, fontLibrary].includes(source)) bad('setup');
         else read(source, [title, o.bodyField ?? 'summary', o.filterField ?? ''], place);
       }
       if (forms.includes(b.kind)) bad('form');
@@ -250,6 +253,26 @@ export function dropWidgets(site: Site, places: Place[]) {
     if (page?.blocks[block]) remove(page, block);
   }
 }
+
+/** How the Publish tab names the files that a website keeps in a collection. */
+export const shared: Record<string, { title: string; missing: string; closed: string; opens: string; done: string; allow: string }> = {
+  [library]: {
+    title: 'Pictures',
+    missing: 'A picture on this website was deleted from the media library. Choose another one in the editor.',
+    closed: 'Visitors are not allowed to see your media library yet.',
+    opens: 'Pictures and their descriptions become public. File names stay private.',
+    done: 'Visitors can see your pictures.',
+    allow: 'Let visitors see pictures'
+  },
+  [fontLibrary]: {
+    title: 'Fonts',
+    missing: 'The files of a font on this website were deleted. Add the font again under Theme in the editor.',
+    closed: 'Visitors are not allowed to load the fonts you added yet.',
+    opens: 'The font files and their licences become public. A browser needs them to show the text.',
+    done: 'Visitors can load your fonts.',
+    allow: 'Let visitors load fonts'
+  }
+};
 
 export type Change = {
   title: string;
@@ -341,6 +364,9 @@ export const message = (e: unknown) => (e instanceof Error ? e.message : describ
 
 const types: Record<string, string> = {
   woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
   svg: 'image/svg+xml',
   jpg: 'image/jpeg'
 };

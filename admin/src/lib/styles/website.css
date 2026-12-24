@@ -27,13 +27,31 @@
   /* The least width of a card in a grid: three fit on a tablet */
   --container-card: 215px;
 
-  --text-body: calc(clamp(17px, 13px + 0.25cqw, 20px) * var(--scale));
+  --text-body: var(--body-size, calc(clamp(17px, 13px + 0.25cqw, 20px) * var(--scale)));
   --text-h2: calc(clamp(1.75rem, 1.35rem + 1.7cqw, 3.75rem) * var(--scale));
   --text-hero: calc(clamp(2.4rem, 1.3rem + 4.4cqw, 6.5rem) * var(--scale));
+  --text-note: var(--small-size, 14px);
 
+  /*
+   * The owner's text styles (fontset.ts) override these. A subheading is any title inside a section, such
+   * as a card's. Its own size stays in the class that uses it.
+   */
   --font-display: var(--display);
   --font-body: var(--body);
-  --font-weight-title: var(--weight);
+  --font-headline: var(--title-font, var(--display));
+  --font-sub: var(--subheading-font, var(--display));
+  --font-fine: var(--small-font, inherit);
+  --font-weight-title: var(--heading-weight, var(--weight));
+  --font-weight-hero: var(--title-weight, var(--heading-weight, var(--weight)));
+  --font-weight-subtitle: var(--subheading-weight, var(--heading-weight, var(--weight)));
+  --font-weight-note: var(--small-weight, inherit);
+  --leading-hero: var(--title-line, 1.04);
+  --leading-title: var(--heading-line, 1.1);
+  --leading-copy: var(--body-line, 1.6);
+  --tracking-hero: var(--title-spacing, -0.02em);
+  --tracking-title: var(--heading-spacing, -0.02em);
+  --tracking-subtitle: var(--subheading-spacing, inherit);
+  --tracking-note: var(--small-spacing, inherit);
 
   --radius-theme: var(--round);
   --shadow-theme: var(--elevation);
@@ -144,6 +162,40 @@
       --section-lg: 32px;
       --poster: calc(100svh - 76px);
       --bar: 56px;
+    }
+  }
+  /*
+   * Sizes that the owner chose are exact: one for desktops, one for tablets and one for phones. Only the
+   * elements inside `.site` can measure it, and Studio's previews follow the chosen screen.
+   */
+  .site.fresh.typed > * {
+    --title-size: var(--title-large);
+    --heading-size: var(--heading-large);
+    --subheading-size: var(--subheading-large);
+    --body-size: var(--body-large);
+    --small-size: var(--small-large);
+    @variant on-tablet {
+      --title-size: var(--title-middle);
+      --heading-size: var(--heading-middle);
+      --subheading-size: var(--subheading-middle);
+      --body-size: var(--body-middle);
+      --small-size: var(--small-middle);
+    }
+    @variant on-phone {
+      --title-size: var(--title-compact);
+      --heading-size: var(--heading-compact);
+      --subheading-size: var(--subheading-compact);
+      --body-size: var(--body-compact);
+      --small-size: var(--small-compact);
+    }
+    --h1: var(--title-size, --theme(--text-hero));
+    --h2: var(--heading-size, --theme(--text-h2));
+    font-size: var(--body-size, 1em);
+    font-weight: var(--body-weight, inherit);
+    letter-spacing: var(--body-spacing, inherit);
+    line-height: var(--body-line, inherit);
+    @variant short {
+      --h1: min(var(--title-size, 99rem), calc(clamp(1.9rem, 1rem + 2.4cqw, 2.6rem) * var(--scale)));
     }
   }
   .site.fresh.own-width {

@@ -56,6 +56,7 @@
         'site:min-h-11 site:px-5.5 site:py-2.5 site:rounded-button site:font-body site:font-[600] site:text-[1em]/[1.2]'
       )
   );
+  const note = 'site:font-fine site:font-note site:text-[length:var(--small-size,smaller)]/[var(--small-line,inherit)] site:tracking-note';
   const tab = $derived(
     press +
       ' site:aria-[pressed=false]:bg-transparent site:aria-[pressed=false]:text-inherit site:aria-[pressed=false]:border site:aria-[pressed=false]:border-current'
@@ -72,13 +73,14 @@
     pick(
       'site:block site:mx-0 site:my-[0.3em] site:font-display site:text-[1.85em]/[1.12]',
       kind === 'Card'
-        ? 'site:block site:mx-0 site:mt-0 site:mb-3.5 site:font-display site:font-title site:text-[1.45em]/[1.1] site:tracking-[-0.02em] site:text-balance'
-        : 'site:block site:mx-0 site:mt-0 site:mb-3.5 site:font-display site:font-title site:text-(length:--h2)/[1.1] site:tracking-[-0.02em] site:text-balance'
+        ? 'site:block site:mx-0 site:mt-0 site:mb-3.5 site:font-sub site:font-subtitle site:text-[length:var(--subheading-size,1.45em)]/[var(--subheading-line,1.1)] site:tracking-(--subheading-spacing,-0.02em) site:text-balance'
+        : 'site:block site:mx-0 site:mt-0 site:mb-3.5 site:font-display site:font-title site:text-(length:--h2)/title site:tracking-title site:text-balance'
     )
   );
   const strong = $derived(
-    'site:block site:font-display ' +
-      pick('site:mx-0 site:my-[0.3em] site:text-[1.35em]/[1.12]', 'site:mx-0 site:mt-0 site:mb-2 site:font-title site:text-[1.25em]/[1.25]')
+    'site:block ' +
+      pick('site:font-display ', 'site:font-sub ') +
+      pick('site:mx-0 site:my-[0.3em] site:text-[1.35em]/[1.12]', 'site:mx-0 site:mt-0 site:mb-2 site:font-subtitle site:text-[length:var(--subheading-size,1.25em)]/[var(--subheading-line,1.25)] site:tracking-subtitle')
   );
   const words = $derived(
     'site:whitespace-pre-wrap' + pick('', ' site:[h2+&]:m-0 site:[h2+&]:max-w-prose site:[h2+&]:text-muted')
@@ -187,10 +189,12 @@
     !fresh
       ? strong
       : kind === 'Call to action'
-        ? 'site:block site:mx-0 site:mt-0 site:mb-3 site:font-display site:font-title site:text-(length:--h2)/[1.1] site:tracking-[-0.02em]'
+        ? 'site:block site:mx-0 site:mt-0 site:mb-3 site:font-display site:font-title site:text-(length:--h2)/title site:tracking-title'
         : kind === 'Header'
           ? 'site:block site:m-0 site:font-display site:font-title site:text-[1.25em]/[1.25]'
-          : strong
+          : kind === 'Footer'
+            ? 'site:block site:mx-0 site:mt-0 site:mb-2 site:font-display site:font-title site:text-[1.25em]/[1.25]'
+            : strong
   );
   const about = $derived(
     !fresh
@@ -280,7 +284,7 @@
 <div
   class={[
     'widget site:wrap-anywhere',
-    pick('site:leading-[1.55]', 'site:leading-[1.6]'),
+    pick('site:leading-[1.55]', 'site:leading-copy'),
     fresh &&
       (kind === 'FAQ' || kind === 'Accordion') &&
       'site:roomy:grid site:roomy:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] site:roomy:grid-rows-[auto_1fr] site:roomy:gap-x-16'
@@ -348,7 +352,7 @@
   {:else if kind === 'Badge' || kind === 'Icon'}<span class="site:inline-block site:px-4 site:py-[9px] site:rounded-theme site:bg-brand site:text-on-brand">{block.heading}</span>
   {:else if kind === 'Divider'}<hr />
   {:else if kind === 'Spacer'}<div style:height={(o.size ?? 32) + 'px'}></div>
-  {:else if kind === 'Caption'}<small>{block.heading}</small>
+  {:else if kind === 'Caption'}<small class={pick('', note) || undefined}>{block.heading}</small>
   {:else if kind === 'Rich text'}
     <h2 class={title}>{block.heading}</h2>
     {#each block.text.split('\n') as line, i (i)}
@@ -517,7 +521,7 @@
       <div data-cards class={cards}>
         {#each items as item, i (i)}
           <div class={[tile, kind === 'Pricing' && o.pick === i && 'site:relative site:outline-2 site:outline-brand']}>
-            {#if kind === 'Pricing' && o.pick === i}<span class="site:self-start site:inline-block site:mb-3.5 site:px-3 site:py-1 site:rounded-[99px] site:bg-brand site:text-on-brand site:text-[14px] site:font-[600]">{o.tag || 'Most popular'}</span>{/if}
+            {#if kind === 'Pricing' && o.pick === i}<span class="site:self-start site:inline-block site:mb-3.5 site:px-3 site:py-1 site:rounded-[99px] site:bg-brand site:text-on-brand site:font-fine site:text-note site:font-[600]">{o.tag || 'Most popular'}</span>{/if}
             {#if kind === 'Gallery' || kind === 'Team' || item.image}{@render media(item.image, item.label, i)}{/if}
             {#if kind === 'Testimonials'}<blockquote class={pick('site:mx-0 site:mt-0 site:mb-[1em] site:italic', 'site:mx-0 site:mt-0 site:mb-5 site:font-display site:font-[500] site:text-[1.2em]/[1.45] site:text-fg')}>“{item.detail}”</blockquote>
               <b class={fresh ? 'site:mt-auto site:font-[500] site:text-fg' : undefined}>{item.label}</b>

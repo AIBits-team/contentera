@@ -27,6 +27,7 @@
     message,
     pagesNote,
     readable,
+    shared,
     takeBack,
     versions,
     type Build,
@@ -220,7 +221,7 @@
     }
   }
   function titleOf(p: Problem) {
-    if (p.source === library) return 'Pictures';
+    if (shared[p.source]) return shared[p.source].title;
     const kinds = [...new Set(p.places.map((v) => v.kind))];
     return kinds.join(', ') + ' on ' + [...new Set(p.places.map((v) => v.page))].join(', ');
   }
@@ -230,15 +231,15 @@
     if (p.reason === 'form') return 'A published website cannot receive answers yet. Remove the widget to publish.';
     if (p.reason === 'setup') return verb('has', 'have') + ' no collection to show. Choose one in the editor, or remove it.';
     if (p.reason === 'missing')
-      return p.source === library
-        ? 'A picture on this website was deleted from the media library. Choose another one in the editor.'
+      return shared[p.source]
+        ? shared[p.source].missing
         : verb('shows ', 'show ') + p.source + ', but that collection or one of its fields does not exist.';
-    return p.source === library
-      ? 'Visitors are not allowed to see your media library yet.'
+    return shared[p.source]
+      ? shared[p.source].closed
       : verb('lists ', 'list ') + p.source + ', but visitors are not allowed to read them yet.';
   }
   function privacyOf(p: Problem) {
-    if (p.source === library) return 'Pictures and their descriptions become public. File names stay private.';
+    if (shared[p.source]) return shared[p.source].opens;
     return workflows[p.source] === 'draft_publish'
       ? 'Only published ' + p.source + ' become public. Drafts stay private.'
       : 'Every entry in ' + p.source + ' becomes public, because this collection has no drafts.';
@@ -251,7 +252,7 @@
         {
           key: p.key,
           title: titleOf(p),
-          text: p.source === library ? 'Visitors can see your pictures.' : 'Visitors can read ' + p.source + '.',
+          text: shared[p.source]?.done ?? 'Visitors can read ' + p.source + '.',
           undo: () => takeBack(p.source, before)
         }
       ];
@@ -490,9 +491,9 @@
         <p class="m-0 text-sm text-muted">{reasonOf(p)}</p>
         <div class={buttonsClass}>
           {#if p.reason === 'private' && admin}<button disabled={busy} onclick={() => allow(p)}>
-              {p.source === library ? 'Let visitors see pictures' : 'Let visitors read ' + p.source}
+              {shared[p.source]?.allow ?? 'Let visitors read ' + p.source}
             </button>{/if}
-          {#if p.source !== library}<Button variant="link" disabled={busy} onclick={() => drop(p)}>
+          {#if !shared[p.source]}<Button variant="link" disabled={busy} onclick={() => drop(p)}>
               Remove the {p.places.length > 1 ? 'widgets' : 'widget'}
             </Button>{/if}
         </div>

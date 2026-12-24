@@ -13,7 +13,7 @@ const hostname = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 const digest = /^[a-f0-9]{64}$/;
 const siteId = /^[a-zA-Z0-9_-]{1,90}$/;
 // No empty, "." or ".." segments and only the file types that Contentera writes.
-const fileName = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(html|txt|xml|webp|png|jpg|svg|woff2|js|mjs)$/;
+const fileName = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(html|txt|xml|webp|png|jpg|svg|woff2|woff|ttf|otf|js|mjs)$/;
 const hashed = /^(img|icon|font|site|studio)-[a-f0-9]+\.[a-z0-9]+$/;
 const types = {
   html: 'text/html; charset=utf-8',
@@ -25,7 +25,10 @@ const types = {
   webp: 'image/webp',
   png: 'image/png',
   jpg: 'image/jpeg',
-  woff2: 'font/woff2'
+  woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf'
 };
 const maxUpload = 80_000_000;
 const maxExpanded = 120_000_000;

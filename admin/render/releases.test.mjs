@@ -5,9 +5,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { plan, compile, initialIcon, listing, starter, upgrade } from '../build-render/compiler.js';
-import { fontAssets } from './fonts.mjs';
-import { icon, pick, previewAssets, responsive, social } from './images.mjs';
+import { plan, compile, fontsOf, initialIcon, listing, starter, upgrade } from '../build-render/compiler.js';
+import { fontAssets, ownFonts } from './fonts.mjs';
+import { describe as describeFont, unpack } from './library.mjs';
+import { gzipSync } from 'node:zlib';
+import { assetName, icon, pick, previewAssets, responsive, social } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 test('server output shares layout, escapes copy and skips static runtime', () => {
   const site = starter();
@@ -128,6 +130,70 @@ test('the next widgets work without scripts and contact nobody by themselves', (
   assert.match(files[story.path], /<a[^>]*href="\/one\.jpg"[^>]*data-full/);
   assert.match(files[story.path], /<input type="range"/);
 });
+test('added fonts ship with the pages that use them, and damaged ones stop the build', async () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const files = [{ id: 'one', weight: '100 900' }];
+  site.theme = {
+    ...site.theme,
+    font: 'Inter Tight',
+    fonts: [
+      { name: 'Inter Tight', kind: 'sans-serif', files, fallback: 'Lora' },
+      { name: 'Unused', kind: 'serif', files: [{ id: 'two', weight: '400' }] }
+    ],
+    text: { title: { weight: 300, size: 64, phone: 36 } }
+  };
+  const tree = plan(site);
+  const names = new Set(tree.pages.flatMap((p) => fontsOf(p.props)));
+  assert.ok(names.has('Inter Tight') && names.has('Lora') && !names.has('Unused'));
+  const data = Buffer.from('wOF2 and the rest').toString('base64');
+  const asked = [];
+  const own = await ownFonts(site.theme.fonts, names, async (id) => {
+    asked.push(id);
+    return { licence: 'OFL', parts: [{ data, range: 'U+0000-00FF,U+0131' }, { data }] };
+  });
+  assert.deepEqual(asked, ['one']);
+  const [file] = Object.keys(own.files);
+  assert.match(file, assetName);
+  const html = compile(tree, { images: {}, stories: [] }, 'runtime.mjs', own.faces)['/'];
+  assert.match(html, /@font-face\{font-family:'Inter Tight';[^}]*font-weight:100 900;[^}]*unicode-range:U\+0000-00FF,U\+0131\}/);
+  assert.match(html, /--display:\s*'Inter Tight', 'Lora Variable', serif/);
+  assert.match(html, /--title-weight:\s*300;\s*--title-large:\s*64px/);
+  const assets = await fontAssets([html], new URL('../build-render/fonts/', import.meta.url), own);
+  assert.equal(assets[file], data);
+  assert.match(Buffer.from(assets['font-licenses.txt'], 'base64').toString(), /Inter Tight\n\nOFL/);
+  for (const part of [{ data: 'PHNjcmlwdD4=' }, { data, range: "U+0;}</style>" }])
+    await assert.rejects(ownFonts(site.theme.fonts, names, async () => ({ parts: [part] })), /damaged/);
+});
+test('the font library reads a package without trusting its shape', () => {
+  const entry = (name, text) => {
+    const head = Buffer.alloc(512);
+    head.write('package/' + name, 0);
+    head.write(Buffer.byteLength(text).toString(8).padStart(11, '0'), 124);
+    head.write('0', 156);
+    return Buffer.concat([head, Buffer.from(text), Buffer.alloc((512 - (Buffer.byteLength(text) % 512)) % 512)]);
+  };
+  const about = { family: 'Test Sans', weights: [400, 900], category: 'handwriting' };
+  const pack = (extra) =>
+    unpack(
+      gzipSync(
+        Buffer.concat([
+          entry('metadata.json', JSON.stringify(about)),
+          entry('unicode.json', JSON.stringify({ latin: 'U+0000-00FF' })),
+          ...extra,
+          Buffer.alloc(1024)
+        ])
+      )
+    );
+  const font = describeFont(pack([entry('LICENSE', 'Free'), entry('files/test-latin-400-normal.woff2', 'abc')]), 'test', false);
+  assert.deepEqual(font, {
+    name: 'Test Sans',
+    kind: 'cursive',
+    vietnamese: false,
+    licence: 'Free',
+    files: [{ weight: '400', parts: [{ range: 'U+0000-00FF', data: 'YWJj' }] }]
+  });
+  assert.throws(() => describeFont(pack([]), 'test', false), /no usable files/);
+});
 test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
   site.pages[4].blocks[0].kind = 'Modal';
@@ -156,6 +222,7 @@ test('private render, publication checks, activation, stale builds, recovery and
     (
       await sharp({ create: { width: 1200, height: 800, channels: 3, background: 'teal' } }).png().toBuffer()
     ).toString('base64');
+  const brand = Buffer.from('OTTO and the rest').toString('base64');
   const api = createServer((req, res) => {
     if (req.url.startsWith('/items/articles?')) {
       assert.equal(req.headers.authorization, undefined);
@@ -167,6 +234,10 @@ test('private render, publication checks, activation, stale builds, recovery and
     }
     if (req.url.startsWith('/items/studio_media/'))
       return res.end(JSON.stringify({ data: { picture: photo, alt: 'Temple' } }));
+    if (req.url === '/items/studio_fonts/brand') {
+      assert.equal(req.headers.authorization, undefined);
+      return res.end(JSON.stringify({ data: { licence: null, parts: [{ data: brand }] } }));
+    }
     const admin = req.headers.authorization === 'Bearer admin';
     if (!admin && req.headers.authorization !== 'Bearer viewer') {
       res.writeHead(401);
@@ -218,6 +289,18 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.ok(Number(zipped.headers.get('content-length')) < Number(plain.headers.get('content-length')));
   const tag = plain.headers.get('etag');
   assert.equal((await fetch(url, { headers: { 'if-none-match': tag } })).status, 304);
+  const styled = upgrade(starter(), 'Walks');
+  styled.theme = {
+    ...styled.theme,
+    font: 'Brand',
+    fonts: [{ name: 'Brand', kind: 'serif', files: [{ id: 'brand', weight: '400' }] }]
+  };
+  const lettered = await request('preview', { document: styled, path: '/guides' });
+  const [otf] = lettered.html.match(/font-[a-f0-9]{16}\.otf/);
+  assert.equal(lettered.assets[otf], brand);
+  // Nobody can point the download at another package.
+  assert.equal((await send('font', { options: { font: '../evil' } })).status, 400);
+  assert.equal((await send('font', { options: { font: 'inter-tight' } }, '')).status, 401);
   const draft = starter();
   draft.pages[0].blocks[0].heading = 'Private only';
   assert.equal((await send('preview', {}, '')).status, 401);

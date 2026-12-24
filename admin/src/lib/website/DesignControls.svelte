@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { fonts, legacy } from './catalog';
+  import { legacy } from './catalog';
+  import { available, type SiteFont } from './fontset';
   import type { Block } from './site';
   import type { Appearance } from './responsive';
   import type { Face } from './typography';
   let {
     inline = false,
+    own,
     block,
     value,
     save,
     change
   }: {
     inline?: boolean;
+    /** Fonts that the owner added to this website */
+    own?: SiteFont[];
     block: Block;
     value: Appearance;
     save: (a: Appearance) => void;
@@ -70,7 +74,7 @@
       value={face.font ?? ''}
       onchange={(e) => format({ font: e.currentTarget.value || undefined })}
     >
-      <option value="">Theme</option>{#each fonts as f (f)}<option>{f}</option>{/each}
+      <option value="">Theme</option>{#each available(own) as f (f)}<option>{f}</option>{/each}
     </select>
     {#each ['bold', 'italic', 'underline'] as key, i (key)}<button class="w-auto min-w-9 flex-1 p-1.25 aria-pressed:bg-accent aria-pressed:text-white"
         aria-label={key}

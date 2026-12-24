@@ -2,6 +2,7 @@ import { render } from 'svelte/server';
 import Page from '../src/lib/website/Page.svelte';
 import { parseSite, section, starter, unreachable } from '../src/lib/website/site';
 import { contrast, feeds, forms, groups, webfonts } from '../src/lib/website/catalog';
+import { usedFonts } from '../src/lib/website/fontset';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
 import { preview } from '../src/lib/website/seo';
@@ -130,12 +131,17 @@ export function plan(input) {
     ]
   };
 }
-// Font rules for the families a page really uses, in the theme or in a formatted text field.
-function typefaces({ page, theme }, faces) {
-  const names = new Set([theme?.font, theme?.body]);
-  for (const b of page.blocks) for (const face of Object.values(b.typography ?? {})) names.add(face?.font);
-  return [...names].map((name) => (name && faces[name]) || '').join('');
+/** The families a page really uses, in the theme or in a formatted text field. */
+export function fontsOf({ page, theme }) {
+  return usedFonts(
+    theme,
+    page.blocks.flatMap((b) => Object.values(b.typography ?? {}).map((face) => face?.font))
+  );
 }
+const typefaces = (props, faces) =>
+  fontsOf(props)
+    .map((name) => faces[name] ?? '')
+    .join('');
 const escape = (s) =>
   String(s)
     .replaceAll('&', '&amp;')

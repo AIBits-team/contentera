@@ -1,9 +1,17 @@
 <script lang="ts">
-  import { themes } from './visual';
+  import { repaint, themes } from './visual';
   import { defaults, fonts, grows, ranges, contrast, type Theme } from './catalog';
-  let { value, save }: { value?: Theme; save: (v?: Theme) => void } = $props();
+  let {
+    value,
+    save,
+    typefaces = true
+  }: {
+    value?: Theme;
+    save: (v?: Theme) => void;
+    /** Off where the Fonts panel is next to this one */
+    typefaces?: boolean;
+  } = $props();
   const t: Theme = $derived(value ?? defaults);
-  const look = $derived(value?.look ? { look: value.look } : {});
   const labels = {
     scale: 'Type scale (%)',
     space: 'Spacing',
@@ -21,7 +29,7 @@
     style:background={preset.paper}
     style:color={preset.ink}
     style:border-color={preset.accent}
-    onclick={() => save({ ...preset, ...look })}
+    onclick={() => save(repaint(value, preset))}
   >
     {name}
   </button>{/each}
@@ -37,12 +45,12 @@
 {#if contrast(t.paper, t.ink) < 4.5}<p class="text-sm" role="alert">
     Low contrast. Choose more distinct text and background colors.
   </p>{/if}
-<label class="mx-0 my-4 block">
+{#if typefaces}<label class="mx-0 my-4 block">
   Heading font<select class="mt-1.5 block w-full" value={t.font} onchange={(e) => save({ ...t, font: e.currentTarget.value })}>
     {#each fonts as font (font)}<option>{font}</option>{/each}
   </select>
-</label>
-{#if value?.look}<label class="mx-0 my-4 block">
+</label>{/if}
+{#if typefaces && value?.look}<label class="mx-0 my-4 block">
     Body font<select class="mt-1.5 block w-full"
       value={t.body ?? 'system-ui'}
       onchange={(e) => save({ ...t, body: e.currentTarget.value })}
@@ -70,4 +78,4 @@
     />
   </label>
 {/each}
-<button onclick={() => save(value?.look ? { ...defaults, ...look } : undefined)}>Reset site theme</button>
+<button onclick={() => save(value?.look || value?.fonts ? { ...repaint(value, defaults), text: undefined } : undefined)}>Reset site theme</button>

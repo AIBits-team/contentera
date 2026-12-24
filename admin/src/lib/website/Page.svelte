@@ -5,7 +5,7 @@
   import Freeform from './Freeform.svelte';
   import { rows, balance, regions, type Cell } from './grid';
   import { modern, band, joined, palette, paint } from './look';
-  import { fontStack, webfonts } from './catalog';
+  import { fontStack, textVariables, usualWeight } from './fontset';
   import Art from './Art.svelte';
   import Buttons from './Buttons.svelte';
   import type { Snippet } from 'svelte';
@@ -239,6 +239,8 @@
     /* Clipped, not scrollable: an element that slides in never widens the page. */
     editing ? 'site:overflow-visible' : fresh || moving ? 'site:overflow-clip' : 'site:overflow-hidden'
   ]);
+  /** The owner's text styles */
+  const styles = $derived(fresh ? textVariables(t) : undefined);
   const face = $derived(theme ? 'site:font-display' : 'site:font-[Georgia]');
   const away =
     'site:[&:has(section[data-away]):not(:has(section:not([data-away])))]:hidden';
@@ -396,12 +398,15 @@
     return [
       'heading site:mx-0',
       fresh
-        ? 'site:mt-0 site:font-display site:font-title site:tracking-[-0.02em] site:text-balance'
+        ? 'site:mt-0 site:text-balance ' +
+          (big
+            ? 'site:font-headline site:font-hero site:tracking-hero'
+            : 'site:font-display site:font-title site:tracking-title')
         : 'site:mt-2 site:mb-3.5 site:font-[400] site:tracking-[-0.04em] site:text-inherit ' + face,
       fresh
         ? big
-          ? 'site:mb-4.5 site:text-[length:var(--sz,var(--h1))]/[1.04]'
-          : 'site:mb-3.5 site:text-[length:var(--sz,var(--h2))]/[1.1]'
+          ? 'site:mb-4.5 site:text-[length:var(--sz,var(--h1))]/hero'
+          : 'site:mb-3.5 site:text-[length:var(--sz,var(--h2))]/title'
         : big
           ? 'site:text-[length:var(--sz,clamp(34px,5.8cqw,78px))]/[1.08]'
           : 'site:text-[length:var(--sz,calc(clamp(25px,4cqw,52px)*var(--scale)))]/[1.08]',
@@ -414,7 +419,7 @@
       'copy site:whitespace-pre-line',
       fresh
         ? 'site:my-0 ' +
-          (kind ? 'site:text-[1.18em] ' : 'site:text-[1.06em] ') +
+          (kind ? 'site:text-[1.18em] ' : 'site:text-[length:var(--copy,1.06em)] ') +
           (kind === 'center'
             ? 'site:mx-auto site:max-w-[56ch]'
             : (b.responsive ? 'site:mx-(--center,0) ' : 'site:mx-0 ') +
@@ -460,7 +465,7 @@
     'site:block ' +
       choose(
         'site:mt-2 site:font-[400] site:text-[clamp(18px,2.5cqw,32px)]/[normal] ' + face,
-        'site:mt-4 site:font-display site:font-title site:text-[1.3em]/[1.2]'
+        'site:mt-4 site:font-sub site:font-subtitle site:text-[length:var(--subheading-size,1.3em)]/[var(--subheading-line,1.2)] site:tracking-subtitle'
       )
   );
   const spaces: Record<string, string> = {
@@ -514,17 +519,19 @@
   class:themed={!!theme && !fresh}
   class:fresh
   class:own-width={!grows(t)}
+  class:typed={!!styles}
+  style={styles}
   class:sideways
   style:--accent={t.accent}
   style:--paper={t.paper}
   style:--ink-base={t.ink}
-  style:--body={fontStack(t.body ?? 'system-ui', true)}
-  style:--weight={t.font === 'Georgia' || webfonts[t.font] === 'serif' ? 500 : 700}
+  style:--body={fontStack(t.body ?? 'system-ui', true, t.fonts)}
+  style:--weight={usualWeight(t.font, t.fonts)}
   style:--brand={t.accent}
   style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
   style:--round={t.radius + 'px'}
   style:--space={t.space + 'px'}
-  style:--display={fontStack(t.font, fresh)}
+  style:--display={fontStack(t.font, fresh, t.fonts)}
   style:--scale={t.scale / 100}
   style:--elevation={'0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820'}
   style:--width={t.width + 'px'}
@@ -633,7 +640,7 @@
               aria-label={'Heading ' + (i + 1)}
               tabindex="0"
               class={headingClass(b)}
-              style={faceStyle(b.typography?.heading)}
+              style={faceStyle(b.typography?.heading, t.fonts)}
               contenteditable="plaintext-only"
               onfocus={() => select?.(i)}
               use:edit={{ i, key: 'heading', value: b.heading }}
@@ -643,7 +650,7 @@
                 aria-label={'Description ' + (i + 1)}
                 tabindex="0"
                 class={copyClass(b)}
-                style={faceStyle(b.typography?.text)}
+                style={faceStyle(b.typography?.text, t.fonts)}
                 contenteditable="plaintext-only"
                 onfocus={() => select?.(i)}
                 use:edit={{ i, key: 'text', value: b.text }}
@@ -652,7 +659,7 @@
             <svelte:element
               this={i === titleIndex ? 'h1' : 'h2'}
               class={headingClass(b)}
-              style={faceStyle(b.typography?.heading)}
+              style={faceStyle(b.typography?.heading, t.fonts)}
             >
               {#if b.typography?.heading?.href}<a
                   style="color:inherit"
@@ -661,7 +668,7 @@
                   {b.heading}
                 </a>{:else}{b.heading}{/if}
             </svelte:element>
-            {#if b.text && b.kind !== 'Heading'}<p class={copyClass(b)} style={faceStyle(b.typography?.text)}>
+            {#if b.text && b.kind !== 'Heading'}<p class={copyClass(b)} style={faceStyle(b.typography?.text, t.fonts)}>
                 {#if b.typography?.text?.href}<a style="color:inherit" href={b.typography.text.href}>
                     {b.text}
                   </a>{:else}{b.text}{/if}
