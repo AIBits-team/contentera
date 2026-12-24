@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { appFlow, appOffFlow } from './app.mjs';
 import { checkAccessibility } from './browser-checks.mjs';
 import { cloudFlow, cloudStandIn } from './cloud.mjs';
 import { codeFlow } from './code.mjs';
@@ -806,6 +807,7 @@ export async function websiteFlow(page, shot, live = false) {
   await checkAccessibility(page);
   await shot('pbPublish');
   await engineFlow(page, shot);
+  await appFlow(page, shot);
   if (live) await serverFlow(page, shot);
   if (live) await cloudFlow(page, shot);
   // Lists that visitors cannot read stop publishing until they are allowed or removed.
@@ -861,6 +863,7 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Publish');
   if (live) {
     await page.getByRole('region', { name: 'Changes' }).getByText('1 change to publish').waitFor();
+    await appOffFlow(page, shot);
     // Outside code can go off without the changes in the draft.
     await click('Turn off now');
     await shot('website-code-off');

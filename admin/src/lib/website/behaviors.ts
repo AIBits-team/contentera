@@ -440,6 +440,7 @@ export function form(node: HTMLFormElement, send?: Send | 'preview'): Stop {
       }
     } catch (reason) {
       if (reason instanceof HTMLElement) control(reason).focus();
+      else if (!navigator.onLine) note.textContent = words.offline;
       else note.textContent = reason instanceof Error && reason.message === words.busy ? words.busy : words.failed;
     } finally {
       button.disabled = false;

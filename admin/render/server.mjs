@@ -16,6 +16,7 @@ import {
   fontsOf,
   formsIn,
   listing,
+  offlinePage,
   initialIcon,
   limit,
   parseSite,
@@ -28,6 +29,7 @@ import {
 import { fontAssets, ownFonts } from './fonts.mjs';
 import { libraryFont } from './library.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
+import { appIcons, farewell, manifest, worker } from './installable.mjs';
 import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
 import { boxPolicy, inlineScripts, policyFor } from './policy.mjs';
@@ -44,7 +46,12 @@ const consent = await readFile(new URL('../build-render/consent.js', import.meta
 const consentName = named('site', consent, 'js');
 const tester = await readFile(new URL('../build-render/test.js', import.meta.url), 'utf8');
 const testerName = named('site', tester, 'js');
+// Installable websites: the script of their pages, and their service worker.
+const installer = await readFile(new URL('../build-render/app.js', import.meta.url), 'utf8');
+const installerName = named('site', installer, 'js');
+const workerCode = await readFile(new URL('../build-render/sw.js', import.meta.url), 'utf8');
 const smallFile = {
+  [installerName]: Buffer.from(installer).toString('base64'),
   [smallName]: Buffer.from(small).toString('base64'),
   [consentName]: Buffer.from(consent).toString('base64'),
   [testerName]: Buffer.from(tester).toString('base64')
@@ -117,6 +124,8 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     })
   );
   if (test) tree.test = { key: test, script: testerName };
+  // Studio shows and tries the pages in a frame, where nothing can be installed.
+  if (!whole) tree.app = null;
   if (previewPath !== undefined) {
     const at = (path) => (p) => p.props.page.path === path;
     // A content page without entries shows its design.
@@ -160,6 +169,14 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     data.images[id] = { ...use(await responsive(item.picture)), alt: String(item.alt ?? '') };
   }
   data.icon = use(tree.seo.icon ? await icon((await load(tree.seo.icon)).picture) : letterIcon(tree)).src;
+  let icons;
+  if (tree.app) {
+    const { icon: id, ...look } = tree.app;
+    const made = await appIcons({ ...look, src: id && (await load(id)).picture });
+    icons = Object.fromEntries(Object.entries(made).map(([kind, picture]) => [kind, use(picture).src]));
+    data.touch = icons.full;
+    Object.assign(tree.app, tree.app.dress(icons.full), { script: installerName });
+  }
   data.shared = Object.create(null);
   if (tree.seo.url)
     for (let i = 0; i < tree.pages.length; i += 8)
@@ -229,6 +246,8 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
       tree.feeds.map((f) => [f.path, f.title]),
       own.faces,
       data.icon,
+      data.touch,
+      tree.app && [tree.app.offer, tree.app.name, tree.app.color, tree.app.script],
       data.shared[p.props.page.id],
       tree.paths,
       [...p.media].map((id) => data.images[id]),
@@ -261,11 +280,25 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     // A page the owner made at /404 replaces the built-in one.
     Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
   }
+  if (tree.app) {
+    const page = offlinePage(tree, data, allFaces);
+    sheets[page.name] = page.css;
+    const offline = { html: page.html, name: named('site', page.html, 'html') };
+    found[offline.name] = Buffer.from(page.html).toString('base64');
+    const text = (name) => (name === asset ? runtime : Buffer.from(scripts[name] ?? found[name] ?? '', 'base64').toString());
+    extras['manifest.webmanifest'] = manifest({ app: tree.app, lang: tree.seo.lang ?? 'en', icons });
+    extras['sw.js'] = worker(workerCode, {
+      site,
+      pages: Object.fromEntries(tree.app.paths.map((path) => [path, away[path] ?? files[path]])),
+      offline,
+      script: text
+    });
+  }
   for (const [name, css] of Object.entries(sheets)) found[name] = Buffer.from(css).toString('base64');
   const pages = [...Object.values(files), ...Object.values(extras), ...Object.values(away)];
   const chosen = pick(pages, found);
-  // A box names its own CSS file.
-  const inside = Object.entries(chosen).flatMap(([name, file]) => (name.startsWith('box-') ? [Buffer.from(file, 'base64').toString()] : []));
+  // A box and the offline page name their own files.
+  const inside = Object.entries(chosen).flatMap(([name, file]) => (name.endsWith('.html') ? [Buffer.from(file, 'base64').toString()] : []));
   const assets = { ...chosen, ...pick(inside, found), ...scripts, ...(await fontAssets(Object.values(sheets), fontDir, own)) };
   if (Object.values(assets).reduce((n, s) => n + s.length, 0) > heaviest)
     fail(422, 'Pictures and fonts exceed 96 MB. Use fewer or smaller ones.');
@@ -522,6 +555,10 @@ export const live = createServer(async (req, res) => {
       const xml = path === '/sitemap.xml';
       res.setHeader('Content-Type', xml ? 'application/xml; charset=utf-8' : 'text/plain; charset=utf-8');
       return res.end(extras[path.slice(1)] ?? robots);
+    }
+    if (path === '/sw.js' || (path === '/manifest.webmanifest' && Object.hasOwn(extras, 'manifest.webmanifest'))) {
+      res.setHeader('Content-Type', types[path.split('.').pop()]);
+      return res.end(extras[path.slice(1)] ?? farewell);
     }
     const name = path.slice(1);
     const stored = release ? (release.assets ?? release.fonts) : sampleAssets;

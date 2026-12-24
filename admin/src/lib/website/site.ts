@@ -4,6 +4,7 @@ import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
 import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
+import { parseApp, type App } from './app';
 import { parseSnippets, type Snippet } from './snippets';
 import { parseBanner, parseConnections, type Banner, type Connections } from './connections';
 import { parseCode, parseSignals, type ElementCode, type Signal } from './element';
@@ -69,7 +70,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23;
   /** Astro builds the published pages. Without it, the Svelte engine does. */
   engine?: 'astro';
   seo?: SiteSeo;
@@ -83,6 +84,8 @@ export type Site = {
   banner?: Banner;
   /** How forms work on a server away from Contentera. */
   forms?: FormReach;
+  /** Visitors can install the website, and it works without a connection. */
+  app?: App;
   theme?: Theme;
   widgets?: { name: string; block: Block }[];
   pages: WebPage[];
@@ -221,7 +224,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 19 ||
       site.version === 20 ||
       site.version === 21 ||
-      site.version === 22,
+      site.version === 22 ||
+      site.version === 23,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -331,6 +335,8 @@ export function parseSite(raw: unknown): Site {
   if (banner) result.banner = banner;
   const forms = parseReach(site.forms);
   if (forms) result.forms = forms;
+  const app = parseApp(site.app, pages);
+  if (app) result.app = app;
   // Prevent older editors from silently discarding templates on save.
   if (result.widgets || pages.some((p) => p.grids.some((g) => g.children))) result.version = 3;
   if (
@@ -396,6 +402,7 @@ export function parseSite(raw: unknown): Site {
     )
   )
     result.version = 22;
+  if (app) result.version = 23;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -440,6 +447,8 @@ export function summary(a: Site, b: Site) {
   if (JSON.stringify(a.connections) !== JSON.stringify(b.connections)) changes.push('Update connections');
   if (JSON.stringify(a.code) !== JSON.stringify(b.code)) changes.push('Update custom code');
   if (JSON.stringify(a.banner) !== JSON.stringify(b.banner)) changes.push('Update cookie banner');
+  if (JSON.stringify(a.app) !== JSON.stringify(b.app))
+    changes.push(b.app ? (a.app ? 'Update the app' : 'Let visitors install the website') : 'Turn off the app');
   if (JSON.stringify(a.widgets) !== JSON.stringify(b.widgets)) changes.push('Update saved widgets');
   for (const p of b.pages) {
     const prev = a.pages.find((v) => v.id === p.id);

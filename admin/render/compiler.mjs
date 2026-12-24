@@ -1,11 +1,13 @@
 import { render } from 'svelte/server';
 import Page from '../src/lib/website/Page.svelte';
 import { parseSite, section, starter, unreachable } from '../src/lib/website/site';
-import { contrast, feeds, forms, groups, staticDocument, webfonts } from '../src/lib/website/catalog';
+import { contrast, defaults, feeds, forms, groups, staticDocument, webfonts } from '../src/lib/website/catalog';
 import { usedFonts } from '../src/lib/website/fontset';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
 import CookieBanner from '../src/lib/website/CookieBanner.svelte';
+import AppPart from '../src/lib/website/AppPart.svelte';
+import { appName, savable, siteName } from '../src/lib/website/app';
 import CodeBox from '../src/lib/website/CodeBox.svelte';
 import { asks, codes, outside, signature, snippets, uses, withoutOutside } from '../src/lib/website/connections';
 import { elementName, isBox, runsCode, styleClass } from '../src/lib/website/element';
@@ -101,6 +103,36 @@ function cookies(site, paths) {
   const href = (id) => paths[id];
   return [false, true].map((again) => render(CookieBanner, { props: { site, href, again } }).body);
 }
+/** What an installable website needs. `script` and the pictures are set by the service that builds the files. */
+function installable(site, made) {
+  const { app, seo, theme } = site;
+  const chosen = savable(site.pages).filter((p) => app.pages.includes(p.id)).map((p) => p.path);
+  const color = app.color ?? theme?.accent ?? defaults.accent;
+  return {
+    name: appName(site),
+    title: siteName(site),
+    color,
+    ink: contrast(color, '#ffffff') >= 4.5 ? '#ffffff' : '#111111',
+    paper: theme?.paper ?? defaults.paper,
+    icon: app.letter ? undefined : seo?.icon,
+    paths: made.map((p) => p.path).filter((path) => chosen.includes(path)),
+    /** Writes what visitors see of it, once the icon has a name. */
+    dress(icon) {
+      const part = (offline) => render(AppPart, { props: { site, icon, offline } }).body;
+      return { offer: app.quiet ? '' : part(false), offline: part(true) };
+    }
+  };
+}
+/** The page for addresses that are not saved, when there is no connection. */
+export function offlinePage(tree, data, faces) {
+  const { theme, page } = tree.pages[0].props;
+  const { offline, script, color } = tree.app;
+  const html =
+    '<!doctype html><html lang="' + (tree.seo.lang ?? 'en') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    meta('robots', 'noindex', 'name') + meta('theme-color', color, 'name') + '<title>' + escape(tree.app.title) + '</title>' +
+    '<link rel="icon" href="' + data.icon + '"><script defer src="/' + script + '"></script>' + link + '</head><body>' + offline + '</body></html>';
+  return dress(html, foundation({ theme, page: { ...page, blocks: [] } }, faces));
+}
 /**
  * `stock` has the entries of each content page. Without it a content page stays one page, as it was designed.
  */
@@ -176,6 +208,7 @@ export function plan(input, stock) {
         }
       : null,
     reach: site.forms,
+    app: site.app ? installable(site, made) : null,
     shared,
     missing: missing(site),
     images: [...images],
@@ -226,7 +259,7 @@ const escape = (s) =>
 const meta = (key, value, attribute = 'property') =>
   value ? '<meta ' + attribute + '="' + key + '" content="' + escape(value) + '">' : '';
 /** The title, description, social preview and icon of one page. */
-function about({ seo, feeds }, { page, theme }, data) {
+function about({ seo, feeds, app }, { page, theme }, data) {
   const { title, description, url } = preview({ seo }, page);
   const hidden = page.seo?.hidden;
   const picture = data.shared?.[page.id];
@@ -238,11 +271,14 @@ function about({ seo, feeds }, { page, theme }, data) {
     (hidden ? meta('robots', 'noindex', 'name') : '') +
     (url && !hidden ? '<link rel="canonical" href="' + escape(url) + '">' : '') +
     (data.icon ? '<link rel="icon" href="' + data.icon + '">' : '') +
-    (data.icon?.endsWith('.png') ? '<link rel="apple-touch-icon" href="' + data.icon + '">' : '') +
+    (app
+      ? '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="' + data.touch + '">' +
+        meta('apple-mobile-web-app-title', app.name, 'name') + '<script defer src="/' + app.script + '"></script>'
+      : data.icon?.endsWith('.png') ? '<link rel="apple-touch-icon" href="' + data.icon + '">' : '') +
     (feeds ?? [])
       .map((f) => '<link rel="alternate" type="application/rss+xml" title="' + escape(f.title) + '" href="' + f.path + '">')
       .join('') +
-    meta('theme-color', theme?.accent, 'name') +
+    meta('theme-color', app?.color ?? theme?.accent, 'name') +
     meta('og:type', 'website') +
     meta('og:title', title) +
     meta('og:description', description) +
@@ -450,7 +486,7 @@ function parts(tree, { props, light }, data, faces, small, consent, island) {
       code.head,
     start: banner + code.start + '<' + tag + ' id="site">',
     body,
-    end: '</' + tag + '>' + again,
+    end: '</' + tag + '>' + (tree.app?.offer ?? '') + again,
     // One copy is enough when a banner already loads it.
     last: (light && body === markup ? script : '') + code.end
   };

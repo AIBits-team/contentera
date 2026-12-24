@@ -18,6 +18,7 @@ export const types = {
   js: 'text/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8',
   html: 'text/html; charset=utf-8',
+  webmanifest: 'application/manifest+json',
   txt: 'text/plain; charset=utf-8'
 };
 /** File names for release assets. The digest changes with the content, so browsers can keep a file forever. */
@@ -26,7 +27,8 @@ const used = /\/((?:img|icon|site|box)-[a-f0-9]{16}\.(?:webp|png|jpg|svg|js|css|
 export function named(prefix, bytes, ext) {
   return prefix + '-' + createHash('sha256').update(bytes).digest('hex').slice(0, 16) + '.' + ext;
 }
-async function cached(kind, src, make) {
+/** Keeps what `make` returns for a picture, by `kind`. */
+export async function cached(kind, src, make) {
   const key = keyOf([kind, src]);
   const known = cache.get(key);
   if (known) return JSON.parse(known);

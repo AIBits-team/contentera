@@ -425,7 +425,8 @@ export function changes(before: Site, after: Site): Change[] {
     !same(before.visits, after.visits) && 'returning visitors',
     !same(before.connections, after.connections) && 'connections',
     !same(before.code, after.code) && 'custom code',
-    !same(before.banner, after.banner) && 'cookie banner'
+    !same(before.banner, after.banner) && 'cookie banner',
+    !same(before.app, after.app) && 'app and offline'
   ].filter((v) => v !== false);
   if (whole.length)
     list.push({

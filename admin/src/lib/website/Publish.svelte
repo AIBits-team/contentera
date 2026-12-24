@@ -11,6 +11,7 @@
   import Page from './Page.svelte';
   import Places, { type Choice } from './Places.svelte';
   import AnswerStore from './AnswerStore.svelte';
+  import AppCard from './AppCard.svelte';
   import AutoUpdates from './AutoUpdates.svelte';
   import Engine from './Engine.svelte';
   import FormReach from './FormReach.svelte';
@@ -80,6 +81,7 @@
     change,
     undo,
     openSearch,
+    chooseIcon,
     openChecks,
     working = $bindable(false),
     badge = $bindable({ text: '', tone: '' })
@@ -93,6 +95,8 @@
     change: (edit: (s: Site) => void) => void;
     undo: () => void;
     openSearch: () => void;
+    /** Opens the library for the icon of the website. */
+    chooseIcon: () => void;
     openChecks: () => void;
     working?: boolean;
     badge?: { text: string; tone: string };
@@ -1336,7 +1340,19 @@
             {@render versionList()}
           {/if}
         {/if}
-        {#if mode !== 'publishing'}<Engine
+        {#if mode !== 'publishing'}<AppCard
+            {site}
+            live={!!live && !!readable(live.document)?.app}
+            address={target ? spot.address : ''}
+            {busy}
+            {chooseIcon}
+            save={(app) =>
+              change((s) => {
+                if (app) s.app = app;
+                else delete s.app;
+              })}
+          />
+          <Engine
             engine={site.engine}
             needed={contents.length > 0}
             disabled={busy}
