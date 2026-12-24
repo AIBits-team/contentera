@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { compile, pageTemplates, plan, templatePage } from '../build-render/compiler.js';
+import { whole } from './testing.mjs';
 
 const theme = {
   accent: '#25483e', paper: '#fcf8ef', ink: '#19372e', font: 'Georgia', look: 2,
@@ -17,7 +18,7 @@ for (const [i, page] of pages.entries())
   page.links = [1, 2, 3].map((n) => pages[(i + n) % pages.length]).map((p) => ({ label: p.name, to: p.id }));
 const build = (extra = {}) =>
   Object.values(
-    compile(plan({ version: 13, theme: { ...theme, ...extra }, pages }), { images: {}, stories: [], tables: {} }, 'r.mjs')
+    whole(compile(plan({ version: 13, theme: { ...theme, ...extra }, pages }), { images: {}, stories: [], tables: {} }, 'r.mjs'))
   );
 const upright = [[320, 700], [360, 780], [390, 844], [600, 960], [768, 1024], [1024, 768], [1280, 800]];
 const wide = [[1440, 900], [1600, 1000], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]];
@@ -108,7 +109,7 @@ test('a freeform row keeps its arrangement and never covers words', async () => 
     for (const [places, sizes] of [[free, [...upright, ...wide, ...sideways]], [own, upright]]) {
       const page = { ...pages[0], blocks, grids: [row(places)] };
       const document = plan({ version: 14, theme: { ...theme, look }, pages: [page, ...pages.slice(1)] });
-      const [html] = Object.values(compile(document, { images: {}, stories: [], tables: {} }, 'r.mjs'));
+      const [html] = Object.values(whole(compile(document, { images: {}, stories: [], tables: {} }, 'r.mjs')));
       const tab = await browser.newPage({ reducedMotion: 'reduce' });
       await tab.setContent(html);
       for (const [width, height] of sizes) {
@@ -158,7 +159,7 @@ test('a visitor can fill in a form, correct it and send it', async () => {
     buttons: undefined,
     settings: { success: 'We answer soon.', questions }
   });
-  const html = compile(plan(site), { images: {}, stories: [], tables: {}, forms: { site: 'walks' } }, 'r.mjs', {}, 'site.js')['/'];
+  const html = whole(compile(plan(site), { images: {}, stories: [], tables: {}, forms: { site: 'walks' } }, 'r.mjs', {}, 'site.js'))['/'];
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
   const sent = [];

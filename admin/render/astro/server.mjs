@@ -24,16 +24,19 @@ export async function pages({ document, data, faces, small, consent, test, wante
   const tree = plan(document);
   if (test) tree.test = test;
   const files = {};
+  const sheets = {};
   let bytes = 0;
   for (const page of [...tree.pages, tree.missing]) {
     const { id } = page.props.page;
     if (!wanted.includes(id)) continue;
-    files[id] = await render({ tree, page, data, faces, small, consent });
+    const { html, name, css } = await render({ tree, page, data, faces, small, consent });
+    files[id] = html;
+    sheets[name] = css;
     bytes += Buffer.byteLength(files[id]);
     if (bytes > 24000000) throw Error('Release exceeds 24 MB.');
   }
   const names = [...needed(Object.values(files).join(''))].sort();
-  return { files, scripts: Object.fromEntries(names.map((n) => [n, Buffer.from(scripts[n]).toString('base64')])) };
+  return { files, sheets, scripts: Object.fromEntries(names.map((n) => [n, Buffer.from(scripts[n]).toString('base64')])) };
 }
 // Widgets read their pictures and items from one shared place, so websites are built one after another.
 let last = Promise.resolve();

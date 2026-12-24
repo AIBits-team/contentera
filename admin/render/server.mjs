@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
   art,
+  boxStyles,
   codes,
   plan,
   compile,
@@ -91,6 +92,8 @@ function letterIcon(tree) {
   const name = named('icon', svg, 'svg');
   return { src: '/' + name, files: { [name]: Buffer.from(svg).toString('base64') } };
 }
+/** The name of the CSS file that a page uses. */
+const sheetOf = (html) => /<link rel="stylesheet" href="\/(site-[a-f0-9]{16}\.css)">/.exec(html)[1];
 async function build(doc, previewPath, site = '', test) {
   const tree = plan(doc);
   if (test) tree.test = { key: test, script: testerName };
@@ -155,10 +158,14 @@ async function build(doc, previewPath, site = '', test) {
   // The same pages for other servers, where forms need a full address or give way to an email button.
   const away = Object.create(null);
   const scripts = {};
+  const sheets = {};
   /** The chosen engine turns these pages into HTML, by their path. */
   const write = async (some, content) => {
-    if (tree.engine !== 'astro' || !some.length)
-      return compile({ ...tree, pages: some }, content, asset, allFaces, smallName, consentName);
+    if (tree.engine !== 'astro' || !some.length) {
+      const made = compile({ ...tree, pages: some }, content, asset, allFaces, smallName, consentName);
+      Object.assign(sheets, made.sheets);
+      return made.files;
+    }
     const made = await astroPages({
       document: doc,
       data: content,
@@ -169,11 +176,12 @@ async function build(doc, previewPath, site = '', test) {
       wanted: some.map((p) => p.props.page.id)
     });
     Object.assign(scripts, made.scripts);
+    Object.assign(sheets, made.sheets);
     return Object.fromEntries(some.map(({ props: { page } }) => [page.path, made.files[page.id]]));
   };
   const keys = new Map();
   for (const p of tree.pages) {
-    // Pages with their own scripts are built each time, because the cache holds HTML only.
+    // Pages with their own scripts are built each time, because the cache does not hold those.
     if (test || previewPath !== undefined || p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind))) continue;
     if (tree.engine === 'astro' && p.interactive) continue;
     keys.set(p, keyOf([
@@ -199,10 +207,14 @@ async function build(doc, previewPath, site = '', test) {
   let total = 0;
   for (const p of tree.pages) {
     const { path } = p.props.page;
-    files[path] = known.get(p) || linked(made[path]);
+    // The cache holds a page together with its CSS file.
+    const [html, css] = known.get(p) ? JSON.parse(known.get(p)) : [linked(made[path])];
+    const name = sheetOf(html);
+    files[path] = html;
+    sheets[name] ??= css;
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
-    if (keys.has(p)) pageCache.set(keys.get(p), files[path]);
+    if (keys.has(p)) pageCache.set(keys.get(p), JSON.stringify([html, sheets[name]]));
   }
   if (tree.reach) {
     const asking = tree.pages.filter((p) => p.asks);
@@ -215,8 +227,9 @@ async function build(doc, previewPath, site = '', test) {
     // A page the owner made at /404 replaces the built-in one.
     Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
   }
-  const pages = [...Object.values(files), ...Object.values(extras)];
-  const assets = { ...pick(pages, found), ...scripts, ...(await fontAssets(pages, fontDir, own)) };
+  for (const [name, css] of Object.entries(sheets)) found[name] = Buffer.from(css).toString('base64');
+  const pages = [...Object.values(files), ...Object.values(extras), ...Object.values(away)];
+  const assets = { ...pick(pages, found), ...scripts, ...(await fontAssets(Object.values(sheets), fontDir, own)) };
   if (Object.values(assets).reduce((n, s) => n + s.length, 0) > 48000000)
     fail(422, 'Pictures and fonts exceed 36 MB. Use fewer or smaller ones.');
   return {
@@ -241,12 +254,15 @@ demo.pages[0].blocks.find((b) => b.kind === 'Hero').text =
 const outline = plan(demo);
 const mark = letterIcon(outline);
 const facts = { images: {}, stories: [], icon: mark.src };
-const sample = compile(outline, facts, asset, faces);
-const sampleExtras = {
-  ...listing(outline),
-  '404.html': Object.values(compile({ ...outline, pages: [outline.missing] }, facts, asset, faces))[0]
+const { files: sample, sheets: sampleSheets } = compile(outline, facts, asset, faces);
+const absent = compile({ ...outline, pages: [outline.missing] }, facts, asset, faces);
+const sampleExtras = { ...listing(outline), '404.html': Object.values(absent.files)[0] };
+Object.assign(sampleSheets, absent.sheets);
+const sampleAssets = {
+  ...mark.files,
+  ...Object.fromEntries(Object.entries(sampleSheets).map(([name, css]) => [name, Buffer.from(css).toString('base64')])),
+  ...(await fontAssets(Object.values(sampleSheets), fontDir))
 };
-const sampleAssets = { ...mark.files, ...(await fontAssets(Object.values(sample), fontDir)) };
 await target.init();
 const servers = new Servers(target.dir);
 await servers.init();
@@ -266,11 +282,21 @@ hosting.shared = (release, t) =>
 // Only a website with outside code may load it, and only from the services it uses. Custom code can use any address.
 const used = (document) => codes(parseSite(document)).map((s) => s.service ?? 'code');
 const ownScripts = (document, files) => (document.engine === 'astro' ? inlineScripts(Object.values(files)) : []);
+const boxes = (document) => boxStyles(parseSite(document));
 const policies = new WeakMap();
 function policyOf(release) {
-  if (!release?.document) return policyFor([]);
+  if (!release) return policyFor([]);
   if (!policies.has(release))
-    policies.set(release, policyFor(used(release.document), [], ownScripts(release.document, release.files)));
+    policies.set(
+      release,
+      policyFor(
+        release.document ? used(release.document) : [],
+        [],
+        release.document ? ownScripts(release.document, release.files) : [],
+        // Versions from before pages had a CSS file keep their styles inside the page.
+        Object.keys(release.assets ?? {}).some((name) => name.endsWith('.css')) ? boxes(release.document) : null
+      )
+    );
   return policies.get(release);
 }
 // Forms of the versions that visitors see now, here and on the other servers.
@@ -390,8 +416,8 @@ export const live = createServer(async (req, res) => {
       const bytes = Buffer.from(file, 'base64');
       const type = name.split('.').pop();
       res.setHeader('Content-Type', types[type]);
-      // Drawings and scripts are text, so they compress well. The other files are compressed already.
-      if (['svg', 'js'].includes(type)) return await serve(req, res, release ?? sample, path, bytes.toString(), true);
+      // Drawings, scripts and styles are text, so they compress well. The other files are compressed already.
+      if (['svg', 'js', 'css'].includes(type)) return await serve(req, res, release ?? sample, path, bytes.toString(), true);
       res.setHeader('Content-Length', bytes.length);
       // The name is a digest of the file, so it never changes.
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -477,7 +503,7 @@ async function manage(req) {
       files,
       missing: extras['404.html'],
       assets,
-      policy: policyFor(used(document), [...origins], ownScripts(document, files)),
+      policy: policyFor(used(document), [...origins], ownScripts(document, files), boxes(document)),
       expires: Date.now() + 1800000
     });
     return { key };

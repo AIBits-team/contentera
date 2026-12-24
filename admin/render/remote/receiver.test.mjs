@@ -20,7 +20,10 @@ const version = (text) => ({
   runtime: '',
   digest: hash(text),
   files: { '/': '<main>' + text + '</main>', '/guide/trails': 'Trails ' + text },
-  assets: { 'img-0123456789abcdef.webp': Buffer.from('picture').toString('base64') },
+  assets: {
+    'img-0123456789abcdef.webp': Buffer.from('picture').toString('base64'),
+    'site-0123456789abcdef.css': Buffer.from('p{color:red}').toString('base64')
+  },
   extras: { '404.html': 'Lost' }
 });
 const site = (domain, id = 'one', aliases) =>
@@ -81,6 +84,9 @@ test('publishes, updates and restores a whole website, and keeps it after a rest
   assert.equal(home.headers['cache-control'], 'no-cache');
   assert.equal(await (await call('www.example.org', '/guide/trails?a=1')).text(), 'Trails first');
   assert.match((await call('www.example.org', '/img-0123456789abcdef.webp')).headers['cache-control'], /immutable/);
+  const sheet = await call('www.example.org', '/site-0123456789abcdef.css');
+  assert.equal(sheet.headers['content-type'], 'text/css; charset=utf-8');
+  assert.match(sheet.headers['cache-control'], /immutable/);
   const cached = await call('www.example.org', '/', { headers: { 'if-none-match': home.headers.etag } });
   assert.equal(cached.status, 304);
   const lost = await call('www.example.org', '/nowhere');
@@ -169,6 +175,12 @@ test('a refused or broken upload leaves the live website alone', async (t) => {
   await publish(target, version('live'));
   await assert.rejects(publish(target, version('next'), 'wrong'), /Wrong key/);
   await assert.rejects(publish(target, version('next'), ' '), /Deployment|settings/);
+  // A package from before pages had a CSS file.
+  const refuse = async (_, { method }) => new Response('Unexpected file in the package.', { status: method === 'PUT' ? 422 : 404 });
+  await assert.rejects(
+    push(target, version('next'), { secret: async () => key, request: refuse }),
+    /The package on deploy\.example\.org is too old for this version\. Update it/
+  );
   const release = hash('next');
   const page = Buffer.from('x').toString('base64');
   const marker = Buffer.from(release).toString('base64');

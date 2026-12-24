@@ -10,6 +10,7 @@
   import Promo from './Promo.svelte';
   import Slides from './Slides.svelte';
   import { playback } from './behaviors';
+  import { own } from './own';
   import { cover } from './video';
   import CompareTable from './CompareTable.svelte';
   import BeforeAfter from './BeforeAfter.svelte';
@@ -244,11 +245,11 @@
       muted={o.autoplay || undefined}
       playsinline={o.autoplay || undefined}
       data-autoplay={o.autoplay && !editLink ? '' : undefined}
-      style:aspect-ratio={o.ratio?.replace(':', '/')}
       class={[
         'site:block site:w-full site:object-cover site:rounded-theme',
         pick('site:aspect-[16/10] site:mb-2', 'site:aspect-[16/9] site:mt-6 site:mb-3.5 site:bg-[#000] site:overflow-hidden'),
-        o.ratio === '9:16' && 'site:max-w-[400px] site:mx-auto'
+        o.ratio === '9:16' && 'site:max-w-[400px] site:mx-auto',
+        own({ 'aspect-ratio': o.ratio?.replace(':', '/') })
       ]}
       aria-label={block.heading}
       use:playback
@@ -289,9 +290,9 @@
     pick('site:leading-[1.55]', 'site:leading-copy'),
     fresh &&
       (kind === 'FAQ' || kind === 'Accordion') &&
-      'site:roomy:grid site:roomy:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] site:roomy:grid-rows-[auto_1fr] site:roomy:gap-x-16'
+      'site:roomy:grid site:roomy:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] site:roomy:grid-rows-[auto_1fr] site:roomy:gap-x-16',
+    own({ '--focus': (o.focus ?? 50) + '%' })
   ]}
-  style:--focus={(o.focus ?? 50) + '%'}
 >
   {#if kind === 'HTML and CSS'}<iframe
       class="site:block site:w-full site:border-none"
@@ -364,7 +365,7 @@
     </div>
   {:else if kind === 'Badge' || kind === 'Icon'}<span class="site:inline-block site:px-4 site:py-[9px] site:rounded-theme site:bg-brand site:text-on-brand">{block.heading}</span>
   {:else if kind === 'Divider'}<hr />
-  {:else if kind === 'Spacer'}<div style:height={(o.size ?? 32) + 'px'}></div>
+  {:else if kind === 'Spacer'}<div class={own({ height: (o.size ?? 32) + 'px' })}></div>
   {:else if kind === 'Caption'}<small class={pick('', note) || undefined}>{block.heading}</small>
   {:else if kind === 'Rich text'}
     <h2 class={title}>{block.heading}</h2>

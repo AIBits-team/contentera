@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import {
+  boxStyles,
   plan,
   compile,
   fontsOf,
@@ -18,6 +19,7 @@ import {
   withoutOutside
 } from '../build-render/compiler.js';
 import { policyFor } from './policy.mjs';
+import { whole } from './testing.mjs';
 import { fontAssets, ownFonts } from './fonts.mjs';
 import { describe as describeFont, unpack } from './library.mjs';
 import { gzipSync } from 'node:zlib';
@@ -26,13 +28,13 @@ import { LocalTarget } from './target.mjs';
 test('server output shares layout, escapes copy and skips static runtime', () => {
   const site = starter();
   site.pages[0].blocks[0].heading = '<b>travel</b>';
-  const files = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs');
+  const { files } = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs');
   assert.match(files['/'], /&lt;b>/);
   assert.match(files['/'], /href="\/guides"/);
   assert.doesNotMatch(files['/'], /<script|Loading stories/);
   site.pages[0].blocks[0].kind = 'Contact';
   // A form checks and sends its answers with the small script alone.
-  const asks = compile(plan(site), { images: {}, stories: [], forms: { site: 'walks' } }, 'runtime.mjs', {}, 'small.js')['/'];
+  const asks = compile(plan(site), { images: {}, stories: [], forms: { site: 'walks' } }, 'runtime.mjs', {}, 'small.js').files['/'];
   assert.match(asks, new RegExp('<form[^>]* data-post="/_forms/walks/' + site.pages[0].id + '-0"'));
   assert.match(asks, /small\.js/);
   assert.doesNotMatch(asks, /runtime\.mjs/);
@@ -40,7 +42,7 @@ test('server output shares layout, escapes copy and skips static runtime', () =>
 test('the redesign ships landmarks, only its own fonts and theme colors, and earlier sites stay as they were', async () => {
   const dir = new URL('../build-render/fonts/', import.meta.url);
   const faces = JSON.parse(await readFile(new URL('faces.json', dir), 'utf8'));
-  const build = (site) => compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', faces);
+  const build = (site) => whole(compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', faces));
   const site = starter();
   const old = build(site);
   assert.match(old['/'], /<body><main id="site">/);
@@ -82,7 +84,7 @@ test('slides, players and flash banners need only the small script', () => {
   Object.assign(last(story), { kind: 'Flash banner', settings: { until: '2020-01-01T00:00:00Z' } });
   Object.assign(last(thanks), { kind: 'Tabs', settings: { entries: [] } });
   Object.assign(letters.blocks[1], { settings: { override: true, variant: 'reverse' }, color: '#123456' });
-  const files = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js');
+  const { files, sheets } = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js');
   for (const page of [home, guides, story]) {
     assert.match(files[page.path], /src="\/small\.js"/);
     assert.doesNotMatch(files[page.path], /runtime\.mjs/);
@@ -93,7 +95,8 @@ test('slides, players and flash banners need only the small script', () => {
   assert.match(files[thanks.path], /runtime\.mjs/);
   assert.doesNotMatch(files[letters.path], /<script/);
   // A widget keeps its own background in the new design.
-  assert.match(files[letters.path], /<section[^>]*background:#123456/);
+  const [name] = Object.entries(sheets).map(([, css]) => /\.(e-\w+)\{background:#123456;/.exec(css)?.[1]).filter(Boolean);
+  assert.match(files[letters.path], new RegExp('<section[^>]* ' + name + '"'));
 });
 test('animated pages stay readable without scripts and decide conditions while loading', () => {
   const site = upgrade(starter(), 'Kyoto');
@@ -104,10 +107,11 @@ test('animated pages stay readable without scripts and decide conditions while l
   second.motions = [move];
   guides.blocks[1].show = { on: ['Phone'], campaign: 'winter' };
   story.blocks[1].motions = [{ ...move, when: 'hover' }];
-  const build = (doc) => compile(plan(doc), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js');
+  const build = (doc) => compile(plan(doc), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js').files;
   const files = build(site);
+  const { sheets } = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs');
   // Only a running script hides an element that will appear.
-  assert.match(files[home.path], /html\[data-starting\] \[data-enter\]\{opacity:0\}/);
+  assert.match(sheets[/site-\w+\.css/.exec(files[home.path])[0]], /html\[data-starting\] \[data-enter\]\{opacity:0\}/);
   assert.doesNotMatch(files[home.path], /<html[^>]*data-(starting|visits)/);
   assert.equal(files[home.path].match(/ data-enter/g).length, 2);
   assert.equal(files[home.path].match(/src="\/small\.js"/g).length, 1);
@@ -133,7 +137,7 @@ test('the next widgets work without scripts and contact nobody by themselves', (
   Object.assign(story.blocks[1], { kind: 'Gallery', settings: { zoom: true, entries } });
   Object.assign(story.blocks[2], { kind: 'Before and after', settings: { entries } });
   const images = { one: { src: '/one.jpg', alt: 'One' } };
-  const files = compile(plan(site), { images, stories: [] }, 'runtime.mjs', {}, 'small.js');
+  const { files } = compile(plan(site), { images, stories: [] }, 'runtime.mjs', {}, 'small.js');
   for (const page of [home, guides, story]) {
     assert.match(files[page.path], /src="\/small\.js"/);
     assert.doesNotMatch(files[page.path], /runtime\.mjs|<iframe/);
@@ -148,7 +152,7 @@ test('the next widgets work without scripts and contact nobody by themselves', (
 });
 test('connected services wait for the visitor, and other websites stay as they were', () => {
   const site = upgrade(starter(), 'Kyoto');
-  const build = (doc) => compile(plan(doc), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js', 'ask.js');
+  const build = (doc) => compile(plan(doc), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js', 'ask.js').files;
   const before = build(site);
   assert.doesNotMatch(Object.values(before).join(), /ask\.js|data-cookies|google-site/);
   site.connections = { gtm: 'GTM-ABC1234', meta: '123456789012345', search: 'a'.repeat(43) };
@@ -178,6 +182,36 @@ test('only connected services may load code on the local website', () => {
   assert.match(pixel, /default-src 'none'; .*form-action https:\/\/www\.facebook\.com;/);
   assert.match(policyFor(['meta', 'gtm']), /script-src 'self' .*'unsafe-inline' 'unsafe-eval' https:/);
 });
+test('each page has its own CSS file and no inline styles', () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const [home, guides] = site.pages;
+  Object.assign(guides.blocks[1], { kind: 'Tabs', settings: { entries: [{ label: 'One', detail: '', url: '', image: '' }] } });
+  const { files, sheets } = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs');
+  const sheet = (page) => sheets[/site-[a-f0-9]{16}\.css/.exec(files[page.path])[0]];
+  for (const html of Object.values(files)) assert.doesNotMatch(html, /\sstyle=|<style/);
+  assert.equal(Object.keys(sheets).length, new Set(Object.values(files).map((f) => /site-\w+\.css/.exec(f)[0])).size);
+  // Only the classes on the page, and the start values of Tailwind only for them.
+  assert.doesNotMatch(sheet(home), /aspect-square|--tw-backdrop/);
+  assert.match(sheet(home), /\.site\\:grid\{display:grid\}/);
+  // Tabs change in the browser, so the file holds what they can become.
+  assert.match(sheet(guides), /aspect-square/);
+  // The owner's values come last, and only the ones of this page.
+  assert.match(sheet(home), /\.e-\w+\{[^}]*--accent:/);
+  assert.ok(sheet(home).lastIndexOf('.site\\:') < sheet(home).indexOf('.e-'));
+});
+test('styles are allowed from files, in closed boxes and in earlier versions', () => {
+  const style = (...args) => /style-src ([^;]*)/.exec(policyFor(...args))[1];
+  assert.equal(style([]), "'self'");
+  assert.equal(style([], [], [], null), "'self' 'unsafe-inline'");
+  const site = starter();
+  Object.assign(site.pages[0].blocks[0], { kind: 'HTML and CSS', text: '<style>p{color:red}</style><p>Hi</p>' });
+  const boxes = boxStyles(parseSite(site));
+  assert.equal(boxes.length, 2);
+  assert.equal(boxes[1], 'p{color:red}');
+  assert.match(style([], [], [], boxes), /^'self' 'sha256-[^ ]+' 'sha256-[^ ]+'$/);
+  // Tag Manager adds its own styles, and a digest would switch that off.
+  assert.equal(style(['gtm'], [], [], boxes), "'self' 'unsafe-inline' https:");
+});
 test('added fonts ship with the pages that use them, and damaged ones stop the build', async () => {
   const site = upgrade(starter(), 'Kyoto');
   const files = [{ id: 'one', weight: '100 900' }];
@@ -202,7 +236,7 @@ test('added fonts ship with the pages that use them, and damaged ones stop the b
   assert.deepEqual(asked, ['one']);
   const [file] = Object.keys(own.files);
   assert.match(file, assetName);
-  const html = compile(tree, { images: {}, stories: [] }, 'runtime.mjs', own.faces)['/'];
+  const html = whole(compile(tree, { images: {}, stories: [] }, 'runtime.mjs', own.faces))['/'];
   assert.match(html, /@font-face\{font-family:'Inter Tight';[^}]*font-weight:100 900;[^}]*unicode-range:U\+0000-00FF,U\+0131\}/);
   assert.match(html, /--display:\s*'Inter Tight', 'Lora Variable', serif/);
   assert.match(html, /--title-weight:\s*300;\s*--title-large:\s*64px/);
@@ -250,7 +284,7 @@ test('drawings move as images, without scripts', () => {
     heading: 'Sunrise over "Kyoto"',
     text: '<svg viewBox="0 0 9 9"><style>.sun{animation:rise 2s}@keyframes rise{from{opacity:0}}</style><path class="sun" d="M0 0h9v9z"/></svg>'
   });
-  const page = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js')[home.path];
+  const page = compile(plan(site), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js').files[home.path];
   const [, source, alt] = page.match(/<img[^>]* src="data:image\/svg\+xml,([^"]*)"[^>]* alt="([^"]*)"/);
   assert.match(decodeURIComponent(source), /^<svg xmlns=.*@keyframes.*prefers-reduced-motion.*<\/svg>$/);
   assert.match(page, /<picture[^>]*><source media="\(prefers-reduced-motion: reduce\)" srcset="data:image\/svg\+xml,/);
@@ -261,7 +295,7 @@ test('interactive pages only hydrate their own media and stories', () => {
   const site = starter();
   site.pages[4].blocks[0].kind = 'Modal';
   site.pages[0].blocks[0].image = 'cover';
-  const files = compile(
+  const { files } = compile(
     plan(site),
     {
       images: { cover: { src: 'only-on-home', alt: 'test' } },
@@ -356,6 +390,11 @@ test('private render, publication checks, activation, stale builds, recovery and
   };
   assert.match(await (await fetch(url + '/robots.txt')).text(), /User-agent: \*/);
   assert.match((await fetch(url)).headers.get("content-security-policy"), /connect-src .self.;/);
+  assert.match((await fetch(url)).headers.get('content-security-policy'), /style-src 'self';/);
+  const css = await fetch(url + '/' + /site-[a-f0-9]{16}\.css/.exec(await (await fetch(url)).text())[0]);
+  assert.match(css.headers.get('content-type'), /^text\/css/);
+  assert.match(css.headers.get('cache-control'), /immutable/);
+  assert.equal(css.headers.get('content-encoding'), 'gzip');
   const plain = await fetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } });
   assert.equal(plain.headers.get('content-encoding'), null);
   const zipped = await fetch(url, { headers: { 'accept-encoding': 'gzip' } });
@@ -371,7 +410,8 @@ test('private render, publication checks, activation, stale builds, recovery and
     fonts: [{ name: 'Brand', kind: 'serif', files: [{ id: 'brand', weight: '400' }] }]
   };
   const lettered = await request('preview', { document: styled, path: '/guides' });
-  const [otf] = lettered.html.match(/font-[a-f0-9]{16}\.otf/);
+  const [sheet] = lettered.html.match(/site-[a-f0-9]{16}\.css/);
+  const [otf] = Buffer.from(lettered.assets[sheet], 'base64').toString().match(/font-[a-f0-9]{16}\.otf/);
   assert.equal(lettered.assets[otf], brand);
   // Nobody can point the download at another package.
   assert.equal((await send('font', { options: { font: '../evil' } })).status, 400);
@@ -623,6 +663,7 @@ test('portable archives preserve routes, include only required assets and valida
     assert.ok(files['public/' + asset]);
     // Each host answers /guide/trails without redirecting to another address.
     assert.ok(files[provider === 'pages' ? 'public/guide/trails.html' : 'public/guide/trails/index.html']);
+    if (provider !== 'docker') assert.match(Buffer.from(files['public/_headers']).toString(), /\/site-\*\.css\n/);
     if (provider !== 'docker')
       assert.match(
         Buffer.from(files['public/_headers']).toString(),
@@ -699,7 +740,7 @@ test('CMS lists project guest fields and render searchable static results', asyn
     assert.equal(new URL(path, 'http://fixture').searchParams.get('fields'), 'label,details,town');
     return [{ label: 'Kyoto gardens', details: 'First tour', town: 'Kyoto', private: 'excluded' }];
   });
-  const pages = compile(tree, { images: {}, stories: [], tables }, 'runtime.mjs');
+  const { files: pages } = compile(tree, { images: {}, stories: [], tables }, 'runtime.mjs');
   assert.match(pages['/thanks'], /Kyoto gardens/);
   assert.doesNotMatch(pages['/thanks'], /excluded/);
   assert.doesNotMatch(pages['/'], /Kyoto gardens/);
@@ -748,7 +789,7 @@ test('pages describe themselves to search engines and social apps', () => {
     const tree = plan(site);
     const shared = { [site.pages[0].id]: '/img-0123456789abcdef.jpg' };
     const data = { images: {}, stories: [], icon: '/icon-0123456789abcdef.svg', shared };
-    return { tree, files: compile(tree, data, 'runtime.mjs') };
+    return { tree, files: compile(tree, data, 'runtime.mjs').files };
   };
   const plainBuild = build();
   assert.doesNotMatch(plainBuild.files['/'], /canonical|og:url|og:image/);

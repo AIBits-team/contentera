@@ -13,6 +13,7 @@ import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { compile, groups, pageTemplates, parseSite, plan, starter, templatePage, upgrade } from '../../build-render/compiler.js';
 import { policyFor } from '../policy.mjs';
+import { whole } from '../testing.mjs';
 
 process.env.ENGINE_PORT = process.env.LIVE_PORT = process.env.CONTROL_PORT = '0';
 const { engine, pages } = await import('./server.mjs');
@@ -90,11 +91,12 @@ test('the engine is part of the document, and only a known one is accepted', () 
 
 test('every template and every other widget gives the same page in both engines', async () => {
   const same = async (document) => {
-    const { files, scripts } = await pages(options(document));
+    const { files, sheets, scripts } = await pages(options(document));
     const tree = plan(document);
-    const svelte = compile({ ...tree, pages: [...tree.pages, tree.missing] }, facts(), 'r.mjs');
+    const { files: svelte, sheets: styles } = compile({ ...tree, pages: [...tree.pages, tree.missing] }, facts(), 'r.mjs');
     for (const { props: { page } } of [...tree.pages, tree.missing])
       assert.equal(bare(files[page.id]), bare(svelte[page.path]), page.name);
+    assert.deepEqual(sheets, styles);
     assert.deepEqual(scripts, {});
   };
   const made = pageTemplates.map((t, i) => templatePage(t, t.name, i ? '/' + i : '/', i, 'Kyoto guide'));
@@ -117,7 +119,7 @@ test('custom code stands in the same places, and a test page counts its lines', 
   const [{ id }] = document.pages;
   const own = await pages(options(document));
   const tree = plan(document);
-  assert.equal(bare(own.files[id]), bare(compile(tree, facts(), 'r.mjs')['/']));
+  assert.equal(bare(own.files[id]), bare(compile(tree, facts(), 'r.mjs').files['/']));
   const { files } = await pages({ ...options(document), test: { key: 'k', script: 't.js' } });
   assert.match(files[id], /<html[^>]* data-test="k"/);
   const [, line] = files[id].match(/ data-code="c0:\d+:(\d+)"/);
@@ -127,12 +129,12 @@ test('custom code stands in the same places, and a test page counts its lines', 
 test('pages with widgets that run in the browser look the same on every screen', async () => {
   for (const look of [2, undefined]) {
     const document = website(running, look);
-    const { files, scripts } = await pages(options(document));
+    const { files, sheets, scripts } = await pages(options(document));
     assert.ok(Object.keys(scripts).length >= 2);
     assert.doesNotMatch(files.home.replace(/ props="[^"]*"/g, ''), /<script>alert/);
-    const { '/': svelte } = compile(plan(document), facts(), 'r.mjs');
+    const { '/': svelte } = whole(compile(plan(document), facts(), 'r.mjs'));
     const seen = [];
-    for (const html of [svelte, files.home]) {
+    for (const html of [svelte, whole({ files, sheets }).home]) {
       const page = await browser.newPage({ reducedMotion: 'reduce' });
       await page.setContent(html);
       const shots = [];

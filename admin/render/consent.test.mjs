@@ -24,7 +24,7 @@ async function visit(t, { connections = all, banner, code, key, size = [1280, 80
   const site = { ...upgrade(starter(), 'Kyoto'), connections, banner, code };
   const tree = plan(site);
   if (key) tree.test = { key, script: 'test.js' };
-  const files = compile(tree, { images: {}, stories: [] }, 'r.mjs', {}, 's.js', 'ask.js');
+  const { files, sheets } = compile(tree, { images: {}, stories: [] }, 'r.mjs', {}, 's.js', 'ask.js');
   const policy = policyFor(codes(site).map((s) => s.service ?? 'code'));
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
   t.after(() => context.close());
@@ -38,6 +38,8 @@ async function visit(t, { connections = all, banner, code, key, size = [1280, 80
     }
     if (url.pathname === '/ask.js') return route.fulfill({ contentType: 'text/javascript', body: script });
     if (url.pathname === '/test.js') return route.fulfill({ contentType: 'text/javascript', body: tester });
+    const css = sheets[url.pathname.slice(1)];
+    if (css) return route.fulfill({ contentType: 'text/css', body: css });
     const body = files[url.pathname];
     return route.fulfill({ status: body ? 200 : 404, contentType: 'text/html', headers: { 'content-security-policy': policy }, body: body ?? '' });
   });

@@ -140,5 +140,14 @@ describe('publishing', () => {
     );
     expect(html).toContain('src="data:image/webp;base64,AAAA"');
     expect(html).not.toMatch(/srcset|icon\.svg/);
+    const [css, font] = ['site-0123456789abcdef.css', 'font-0123456789abcdef.woff2'];
+    const styled = framed(
+      {
+        files: { '/': `<link rel="stylesheet" href="/${css}"><p>` },
+        assets: { [css]: btoa(`@font-face{src:url('/${font}')}`), [font]: 'BBBB' }
+      },
+      '/'
+    );
+    expect(styled).toContain("<style>@font-face{src:url('data:font/woff2;base64,BBBB')}</style><p>");
   });
 });

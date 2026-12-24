@@ -418,7 +418,7 @@ const types: Record<string, string> = {
   svg: 'image/svg+xml',
   jpg: 'image/jpeg'
 };
-/** One built page for a sandboxed frame. It cannot request files, so fonts and pictures travel inside the page. */
+/** One built page for a sandboxed frame. It cannot request files, so its styles, fonts and pictures travel inside the page. */
 export function framed({ files, assets }: Build, path: string) {
   const policy =
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
@@ -427,6 +427,11 @@ export function framed({ files, assets }: Build, path: string) {
     policy +
     '">' +
     (files[path] ?? '')
+      .replace(/<link rel="stylesheet" href="\/(site-[a-f0-9]{16}\.css)">/, (whole, name) =>
+        assets?.[name]
+          ? '<style>' + new TextDecoder().decode(Uint8Array.from(atob(assets[name]), (c) => c.charCodeAt(0))) + '</style>'
+          : whole
+      )
       .replace(/ srcset="[^"]*"|<link rel="icon"[^>]*>/g, '')
       .replace(/( src="|url\(')\/((?:font|img)-[a-f0-9]{16}\.(\w+))/g, (whole, start, name, ext) =>
         assets?.[name] ? start + 'data:' + (types[ext] ?? 'image/' + ext) + ';base64,' + assets[name] : whole

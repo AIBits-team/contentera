@@ -1,5 +1,6 @@
 <script lang="ts">
   import { faceStyle } from './typography';
+  import { own } from './own';
   import Widget from './Widget.svelte';
   import { legacy, nav, defaults, contrast, grows, type Theme } from './catalog';
   import Freeform from './Freeform.svelte';
@@ -207,6 +208,25 @@
     if (!fresh) return 'background:' + bg(b) + ';color:' + (theme && bg(b) === t.paper ? t.ink : ink(bg(b)));
     return b.settings?.override ? paint(palette(t, { tone: 'custom', color: b.color })) : undefined;
   }
+  /** What the owner chose for one element: colors, picture position, and sizes for each device */
+  function sectionLook(b: Block) {
+    const values: Record<string, string | undefined> = {
+      '--focus': (b.settings?.focus ?? 50) + '%',
+      '--fit': b.settings?.layout === 'Contain' ? 'contain' : 'cover'
+    };
+    for (const screen of ['Desktop', 'Tablet', 'Phone'] as const) {
+      const r = b.responsive?.[screen];
+      if (!r) continue;
+      const set = (name: string, value?: string) => (values['--' + screen.toLowerCase() + '-' + name] = value);
+      set('width', r.width ? r.width + '%' : undefined);
+      set('padding', r.padding?.map((n) => n + 'px').join(' '));
+      set('space', r.space !== undefined ? r.space + 'px' : undefined);
+      set('align', r.align);
+      set('size', r.size !== undefined ? r.size + 'px' : undefined);
+      set('ink', r.ink);
+    }
+    return own(surface(b), values);
+  }
   const live = $derived(!!href || !!play);
   const waiting = (b: Block) =>
     b.motions?.some((m) => entering.includes(m.effect) && ['view', 'load', 'delay'].includes(m.when));
@@ -244,6 +264,26 @@
   ]);
   /** The owner's text styles */
   const styles = $derived(fresh ? textVariables(t) : undefined);
+  /** The theme, as variables that website.css reads */
+  const look = $derived(
+    own(styles, {
+      '--accent': t.accent,
+      '--paper': t.paper,
+      '--ink-base': t.ink,
+      '--body': fontStack(t.body ?? 'system-ui', true, t.fonts),
+      '--weight': usualWeight(t.font, t.fonts),
+      '--brand': t.accent,
+      '--onbrand': contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black',
+      '--round': t.radius + 'px',
+      '--space': t.space + 'px',
+      '--display': fontStack(t.font, fresh, t.fonts),
+      '--scale': t.scale / 100,
+      '--elevation': '0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820',
+      '--width': t.width + 'px',
+      background: t.paper,
+      color: t.ink
+    })
+  );
   const face = $derived(theme ? 'site:font-display' : 'site:font-[Georgia]');
   const away =
     'site:[&:has(section[data-away]):not(:has(section:not([data-away])))]:hidden';
@@ -522,28 +562,12 @@
   {/if}
 {/snippet}
 <div
-  class={['site', ...root]}
+  class={['site', ...root, look]}
   class:themed={!!theme && !fresh}
   class:fresh
   class:own-width={!grows(t)}
   class:typed={!!styles}
-  style={styles}
   class:sideways
-  style:--accent={t.accent}
-  style:--paper={t.paper}
-  style:--ink-base={t.ink}
-  style:--body={fontStack(t.body ?? 'system-ui', true, t.fonts)}
-  style:--weight={usualWeight(t.font, t.fonts)}
-  style:--brand={t.accent}
-  style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
-  style:--round={t.radius + 'px'}
-  style:--space={t.space + 'px'}
-  style:--display={fontStack(t.font, fresh, t.fonts)}
-  style:--scale={t.scale / 100}
-  style:--elevation={'0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820'}
-  style:--width={t.width + 'px'}
-  style:background={t.paper}
-  style:color={t.ink}
   class:guided
   class:moving
   class:phone={device === 'Phone'}
@@ -573,43 +597,8 @@
       data-enter={live && waiting(b) ? '' : undefined}
       use:perform={b}
       id={href && (fresh || guided) ? b.nodeId : undefined}
-      class={sectionClass(b, i)}
+      class={[sectionClass(b, i), sectionLook(b)]}
       use:zone={{ cell, at: i, key: 'b' + i }}
-      style:--desktop-width={b.responsive?.Desktop?.width
-        ? b.responsive.Desktop.width + '%'
-        : undefined}
-      style:--desktop-padding={b.responsive?.Desktop?.padding?.map((n) => n + 'px').join(' ')}
-      style:--phone-width={b.responsive?.Phone?.width ? b.responsive.Phone.width + '%' : undefined}
-      style:--phone-padding={b.responsive?.Phone?.padding?.map((n) => n + 'px').join(' ')}
-      style:--tablet-width={b.responsive?.Tablet?.width ? b.responsive.Tablet.width + '%' : undefined}
-      style:--tablet-padding={b.responsive?.Tablet?.padding?.map((n) => n + 'px').join(' ')}
-      style:--desktop-space={b.responsive?.Desktop?.space !== undefined
-        ? b.responsive.Desktop.space + 'px'
-        : undefined}
-      style:--desktop-align={b.responsive?.Desktop?.align}
-      style:--desktop-size={b.responsive?.Desktop?.size !== undefined
-        ? b.responsive.Desktop.size + 'px'
-        : undefined}
-      style:--desktop-ink={b.responsive?.Desktop?.ink}
-      style:--tablet-space={b.responsive?.Tablet?.space !== undefined
-        ? b.responsive.Tablet.space + 'px'
-        : undefined}
-      style:--tablet-align={b.responsive?.Tablet?.align}
-      style:--tablet-size={b.responsive?.Tablet?.size !== undefined
-        ? b.responsive.Tablet.size + 'px'
-        : undefined}
-      style:--tablet-ink={b.responsive?.Tablet?.ink}
-      style:--phone-space={b.responsive?.Phone?.space !== undefined
-        ? b.responsive.Phone.space + 'px'
-        : undefined}
-      style:--phone-align={b.responsive?.Phone?.align}
-      style:--phone-size={b.responsive?.Phone?.size !== undefined
-        ? b.responsive.Phone.size + 'px'
-        : undefined}
-      style:--phone-ink={b.responsive?.Phone?.ink}
-      style={surface(b)}
-      style:--focus={(b.settings?.focus ?? 50) + '%'}
-      style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
     >
       {#if active === i && toolbar}{@render toolbar()}{/if}
       <div class={insideClass(b)}>
@@ -648,8 +637,7 @@
               role="textbox"
               aria-label={'Heading ' + (i + 1)}
               tabindex="0"
-              class={headingClass(b)}
-              style={faceStyle(b.typography?.heading, t.fonts)}
+              class={[headingClass(b), own(faceStyle(b.typography?.heading, t.fonts))]}
               contenteditable="plaintext-only"
               onfocus={() => select?.(i)}
               use:edit={{ i, key: 'heading', value: b.heading }}
@@ -658,8 +646,7 @@
                 role="textbox"
                 aria-label={'Description ' + (i + 1)}
                 tabindex="0"
-                class={copyClass(b)}
-                style={faceStyle(b.typography?.text, t.fonts)}
+                class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}
                 contenteditable="plaintext-only"
                 onfocus={() => select?.(i)}
                 use:edit={{ i, key: 'text', value: b.text }}
@@ -667,18 +654,17 @@
           {:else}
             <svelte:element
               this={i === titleIndex ? 'h1' : 'h2'}
-              class={headingClass(b)}
-              style={faceStyle(b.typography?.heading, t.fonts)}
+              class={[headingClass(b), own(faceStyle(b.typography?.heading, t.fonts))]}
             >
               {#if b.typography?.heading?.href}<a
-                  style="color:inherit"
+                  class="site:text-inherit"
                   href={b.typography.heading.href}
                 >
                   {b.heading}
                 </a>{:else}{b.heading}{/if}
             </svelte:element>
-            {#if b.text && b.kind !== 'Heading'}<p class={copyClass(b)} style={faceStyle(b.typography?.text, t.fonts)}>
-                {#if b.typography?.text?.href}<a style="color:inherit" href={b.typography.text.href}>
+            {#if b.text && b.kind !== 'Heading'}<p class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}>
+                {#if b.typography?.text?.href}<a class="site:text-inherit" href={b.typography.text.href}>
                     {b.text}
                   </a>{:else}{b.text}{/if}
               </p>{/if}
@@ -733,24 +719,28 @@
             />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
         {:else if fresh}<div class={coverClass(b)}><Art n={index + i} label={b.settings?.alt} /></div>
         {:else}<img class={coverClass(b)} src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
-        {#if hero(b) === 'cover'}<div class="site:absolute site:inset-0 site:bg-[#000]" style:opacity={(b.settings?.shade ?? 55) / 100}></div>{/if}
+        {#if hero(b) === 'cover'}<div class={['site:absolute site:inset-0 site:bg-[#000]', own({ opacity: (b.settings?.shade ?? 55) / 100 })]}></div>{/if}
       {/if}
     </section>
   {/snippet}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
       resizing?.r === r ? resizing.widths : (columns(r) ?? layout[r].grid.spans)}
-    <div class={gridClass(layout[r].siblings !== page.grids)} style:--gap={layout[r].grid.gap + 'px'}>
+    <div class={[gridClass(layout[r].siblings !== page.grids), own({ '--gap': layout[r].grid.gap + 'px' })]}>
       {#each group as cell, c (c)}
         {@const key = r + '-' + c}
         <div
-          class={cellClass(cell, key === target, over === key)}
-          style:--span={widths[c]}
-          style:--mid={device === 'Tablet' && resizing?.r === r
-            ? widths[c]
-            : (layout[r].grid.Tablet?.[c] ?? (group.length === 1 ? 12 : 6))}
-          style:--narrow={device === 'Phone' && resizing?.r === r
-            ? widths[c]
-            : (layout[r].grid.Phone?.[c] ?? 12)}
+          class={[
+            cellClass(cell, key === target, over === key),
+            own({
+              '--span': widths[c],
+              '--mid':
+                device === 'Tablet' && resizing?.r === r
+                  ? widths[c]
+                  : (layout[r].grid.Tablet?.[c] ?? (group.length === 1 ? 12 : 6)),
+              '--narrow':
+                device === 'Phone' && resizing?.r === r ? widths[c] : (layout[r].grid.Phone?.[c] ?? 12)
+            })
+          ]}
           use:zone={{ cell, key }}
         >
           {#if pick && !layout[r].grid.free}<button class={slotClass(cell, key === target)} onclick={() => pick?.(cell)}>
@@ -813,8 +803,7 @@
     {@const n = roots.indexOf(r)}
     {@const style = bands[n]}
     <div
-      class={bandClass(n)}
-      style={paint(palette(t, style))}
+      class={[bandClass(n), own(paint(palette(t, style)))]}
     >
       {#if style.image}{#await picture(style.image) then img}<img
             class="site:absolute site:inset-0 site:w-full site:h-full site:object-cover"
@@ -824,7 +813,7 @@
             loading={img.srcset && n > 1 ? 'lazy' : undefined}
             alt=""
           />{:catch}<span></span>{/await}
-        <div class="site:absolute site:inset-0 site:bg-[#000]" style:opacity={(style.shade ?? 55) / 100}></div>{/if}
+        <div class={['site:absolute site:inset-0 site:bg-[#000]', own({ opacity: (style.shade ?? 55) / 100 })]}></div>{/if}
       <div
         class={[
           'wrap site:relative site:w-full site:text-body',
