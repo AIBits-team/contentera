@@ -53,7 +53,7 @@
     label="Set it up"
     take="Add this event"
     offline="AI is offline. Ask an administrator to turn on the model. You can still set it up yourself."
-    write={(wish, signal) => writeEvent(site, { page, index }, wish, signal)}
+    write={(wish, signal, model) => writeEvent(site, { page, index }, wish, signal, model)}
     use={(made) => store([...list, made])}
   >
     {#snippet show(made)}<p class="m-0 text-sm wrap-anywhere"><b>{made.name}</b><br />Starts when: {moments[made.on].toLowerCase()}</p>{/snippet}
