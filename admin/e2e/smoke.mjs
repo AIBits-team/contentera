@@ -20,6 +20,7 @@ import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
 import { editModelFlow } from './edit-model.mjs';
 import { homeFlow } from './home.mjs';
+import { assistantFlow } from './assistant.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -632,6 +633,8 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
 });
 
 await step('User Home: ask from the landing page, resume the conversation, keep it private', () => homeFlow(page, shot));
+
+await step('Assistant: questions, a plan with its cost, approval in the chat, stop, undo and a phone', () => assistantFlow(page, shot));
 
 const real = problems.filter((p) => !/favicon|Failed to load resource/.test(p));
 console.log(`\nbrowser console problems: ${real.length}`);
