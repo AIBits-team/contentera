@@ -335,6 +335,32 @@ export class Hosting {
     }
     return result;
   }
+  /**
+   * Forgets the places that were connected for a website. The ones in `offline` are taken offline first,
+   * the ones in `keep` stay as they are. A place that stops this keeps its connection, so it can be tried again.
+   */
+  async forget(site, { offline = [], keep = [] } = {}) {
+    check(Array.isArray(offline) && Array.isArray(keep));
+    const own = this.stores.flatMap((store) =>
+      store.targets.filter((t) => t.site === site).map(({ name }) => ({ store, name }))
+    );
+    // Nothing stays online without the administrator knowing.
+    check(
+      own.every(({ name }) => offline.includes(name) !== keep.includes(name)),
+      'The places of this website changed. Close this window, then try again.'
+    );
+    check(!own.some(({ name }) => this.locks.has(name)), 'This website is being published. Try again shortly.');
+    for (const { name } of own) this.locks.add(name);
+    try {
+      for (const { store, name } of own) {
+        if (offline.includes(name)) await store.takeDown(site, name);
+        await store.remove(site, name);
+        await rm(join(this.dir, name + '.log'), { force: true });
+      }
+    } finally {
+      for (const { name } of own) this.locks.delete(name);
+    }
+  }
   async deliver(site, release, request, user) {
     const t = this.targets.find(
       (t) => t.site === site && t.name === request.name && t.revision === request.revision

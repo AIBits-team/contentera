@@ -63,6 +63,7 @@ function netlify() {
       if (method === 'POST') state.ssl = { state: 'issued', domains: [site.custom_domain] };
       return state.ssl ? answer(200, state.ssl) : answer(404, {});
     }
+    if (method === 'DELETE') return delete state.sites[site.id], new Response(null, { status: 204 });
     if (method === 'PATCH') Object.assign(site, JSON.parse(body));
     return answer(200, site);
   };
@@ -134,6 +135,14 @@ test('an address works once Netlify has its certificate', async (t) => {
   assert.equal(shown().live, true);
   await clouds.setAddress('one', name);
   assert.equal(state.sites['id-walks'].custom_domain, null);
+});
+
+test('a site is deleted at Netlify', async (t) => {
+  const { state, clouds } = await setup(t);
+  const name = await clouds.add('one', first);
+  await clouds.takeDown('one', name);
+  assert.deepEqual(state.sites, {});
+  await clouds.takeDown('one', name);
 });
 
 test('the records cover www and the address without it', () => {

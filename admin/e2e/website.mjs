@@ -46,6 +46,56 @@ async function websiteService(page) {
   return () => page.unroute(url);
 }
 
+/** Deletes a website that is online in three places. One stays online, and one refuses at first. */
+async function deleteFlow(page, shot) {
+  const url = /:8083\//;
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  const place = { events: [{ id: 'a', state: 'Verified' }], live: null, revision: 'one' };
+  const status = {
+    live: { id: 'one' },
+    history: [],
+    targets: [
+      { ...place, name: 'cloud-one', provider: 'pages', owner: 'Me', domain: 'walks.pages.dev' },
+      { ...place, name: 'server-one', provider: 'remote', server: 'deploy.example.com', domain: 'www.example.com' },
+      { ...place, name: 'settings-one', provider: 'vps', domain: 'old.example.com' }
+    ]
+  };
+  const asked = [];
+  let down = true;
+  await page.route(url, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (down) return route.abort();
+    if (!route.request().url().endsWith('/site-remove')) return route.fulfill({ headers, json: status });
+    asked.push(route.request().postDataJSON().options);
+    if (asked.length > 1) return route.fulfill({ headers, json: {} });
+    await route.fulfill({ status: 422, headers, json: { error: 'Cloudflare does not accept this key.' } });
+  });
+  const dialog = page.getByRole('dialog', { name: 'Delete My website?' });
+  const open = page.getByRole('button', { name: 'Delete My website', exact: true });
+  await open.first().waitFor();
+  const count = await open.count();
+  await shot('website-list');
+  await open.first().click();
+  await dialog.getByText('cannot tell whether this website is online').waitFor();
+  await checkAccessibility(page);
+  down = false;
+  await dialog.getByRole('button', { name: 'Check again' }).click();
+  await dialog.getByText('It goes offline at').waitFor();
+  await dialog.getByText('old.example.com stays online.').waitFor();
+  await dialog.getByRole('checkbox', { name: /^www/ }).uncheck();
+  await dialog.getByText('Stays online, but').waitFor();
+  await checkAccessibility(page);
+  await shot('website-delete');
+  await dialog.getByRole('button', { name: 'Delete website' }).click();
+  await dialog.getByText('Cloudflare does not accept this key.').waitFor();
+  assert.equal(await dialog.getByRole('checkbox', { name: /^www/ }).isChecked(), false);
+  await dialog.getByRole('button', { name: 'Delete website' }).click();
+  await page.getByText('My website was deleted.').waitFor();
+  assert.deepEqual(asked, Array(2).fill({ offline: ['cloud-one'], keep: ['server-one', 'settings-one'] }));
+  await page.waitForFunction((n) => document.querySelectorAll('[aria-label="Delete My website"]').length === n, count - 1);
+  await page.unroute(url);
+}
+
 /** Connects two services, changes the banner and answers it as a visitor. */
 async function connectionsFlow(page, shot) {
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
@@ -684,6 +734,7 @@ export async function websiteFlow(page, shot, live = false) {
   if (live) await formFlow(page, shot);
   if (stop) await stop();
   await click('Back to websites');
+  if (live) await deleteFlow(page, shot);
   await page.getByRole('link', { name: /Contentera/ }).click();
   await page.getByRole('group', { name: 'Portal' }).waitFor();
 }
