@@ -244,5 +244,19 @@ A page with `entries` is one design for every entry of a collection (document ve
 - Pictures inside entries become files at 480 and 1280 pixels, shared by all pages that show them.
 - `/stories/rss.xml` has the 50 newest entries. It needs the web address of the website.
 - Studio previews and test frames read the first 24 entries. The review before publishing builds everything and returns one page per design with the totals.
-- Entry pages do not refresh by themselves. New and changed entries go live with the next publish.
+- Entry pages change with a new version: the next publish or an automatic update.
 - 2,000 entries with 2,340 pages took 4 seconds in the build container, with three pictures. Limits: 64 MB of pages, 96 MB of pictures and fonts, 10,000 files for a server of your own.
+
+## Automatic updates
+
+`updates.mjs` publishes the live version of a website again when its entries changed. Each place where a website is live has its own setting in `updates.json` in the release volume.
+
+- Twice a minute the service asks the CMS as a visitor for the ID and `updated_at` of each entry, and compares them with the ones the live version was built from. It needs no key and no message bus, and a restart loses nothing.
+- **Soon** waits for 2 minutes without a change, and 15 minutes at most. **Hour**, **day** and **week** look at their time, 06:00 in the time zone of the administrator who saved the setting, on Mondays for a week.
+- An update builds the document of the live version, never the draft, so its outside code is what an administrator approved. When no page looks different, there is no new version and nothing is sent.
+- It stops, and the live version stays, when more than half of the entries of a content page are gone (5 or more, or all of them), or when two pages get one address. It goes on when the entries are right again. `/update` with `gone` or `leave` is the decision of an administrator.
+- Other failures are tried again after 30 seconds, then less often, up to once an hour. Studio shows the reason from the second one on. An upload that failed is sent again as the same version.
+- The first publish of a website with content pages turns updates on, except for Netlify, where each one costs credits. Going back to an older version turns them off. `/updates` changes the setting. Both need an administrator.
+- The 10 newest automatic versions of a website are kept, and every version that is online somewhere. Versions keep their number.
+- Lists of articles or collections count too, where nothing else refreshes them. A picture that changes in the media library without a change of its entry is not noticed.
+- Versions from before this feature have no list of entries. The first update after turning it on builds them once.

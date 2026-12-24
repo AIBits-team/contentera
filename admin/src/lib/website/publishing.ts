@@ -15,6 +15,33 @@ export type Release = {
   at: string;
   by?: string;
   staged?: boolean;
+  /** Set for a version that an automatic update made: what changed. */
+  auto?: News[];
+};
+/** What changed in the entries of one content page. */
+export type News = { name: string; added: number; edited: number; gone: number };
+export const rhythms = ['soon', 'hour', 'day', 'week'] as const;
+export type Rhythm = (typeof rhythms)[number];
+/** Automatic updates of one place. */
+export type Automatic = {
+  on: boolean;
+  when: Rhythm;
+  last?: { at: string; news: News[] };
+  waiting?: { since: string | number; count: number };
+  stopped?:
+    | { kind: 'gone'; name: string; source: string; gone: number; before: number }
+    | {
+        kind: 'clash';
+        name: string;
+        source: string;
+        /** The content page, and the entries with one address. */
+        page: string;
+        path: string;
+        fixed: boolean;
+        entries: { id: string; title: string; at: string }[];
+      };
+  /** Why the last tries did not work. The service tries again by itself. */
+  trouble?: string;
 };
 export type LiveVersion = {
   /** Every address of the version, when it has content pages. */
@@ -58,6 +85,8 @@ export type Status = {
   history: Release[];
   /** Addresses where people sign in to Contentera. A website with outside code cannot use them. */
   signIn?: string[];
+  /** Automatic updates by place, `here` for this computer. */
+  updates?: Record<string, Automatic>;
 };
 /** The answer to a change of a connected place: the new status and what that change found. */
 export type Managed = Status & { added?: string; astray?: string[]; accounts?: Account[] };
@@ -455,6 +484,65 @@ export function versions(history: Release[]) {
     rows.set(release.number, newest ? { ...release, id: newest.id } : release);
   }
   return [...rows.values()].sort((a, b) => b.number - a.number);
+}
+
+const listed = (parts: string[]) => new Intl.ListFormat('en').format(parts);
+/** "2 new and 1 changed in Stories." */
+export const newsNote = (news: News[]) =>
+  news.length
+    ? listed(
+        news.map(
+          ({ name, added, edited, gone }) =>
+            listed([added && added + ' new', edited && edited + ' changed', gone && gone + ' removed'].filter((v) => !!v) as string[]) +
+            ' in ' +
+            name
+        )
+      ) + '.'
+    : 'Newest content.';
+/** Automatic versions in a row become one row, except the live one. */
+export function folded(rows: Release[], live?: number) {
+  const groups: Release[][] = [];
+  for (const row of rows) {
+    const group = groups.at(-1);
+    const joins = (r?: Release) => !!r?.auto && r.number !== live;
+    if (group && joins(row) && joins(group[0])) group.push(row);
+    else groups.push([row]);
+  }
+  return groups;
+}
+/** What each choice means for the place of the website. Netlify's prices were checked in December 2026. */
+export function rhythmNote(when: Rhythm, provider: string, where: string, pages: number) {
+  if (provider === 'netlify')
+    return {
+      warn: when !== 'week',
+      text:
+        'This website goes to Netlify. ' +
+        {
+          soon: 'Each update uses 15 credits. With more than 20 updates a month, the free plan runs out and Netlify pauses the website.',
+          hour: 'Updates every hour can use 360 credits a day. The free plan has 300 a month.',
+          day: 'Daily updates can use up to 465 credits a month. The free plan has 300.',
+          week: 'Weekly updates use up to 75 credits a month. The free plan has 300.'
+        }[when]
+    };
+  return {
+    warn: false,
+    text:
+      'Goes to ' +
+      where +
+      ', where the website is live now. ' +
+      {
+        soon: 'A build of ' + some(pages, 'page') + ' takes a few seconds.',
+        hour: 'At most 24 updates a day.',
+        day: 'At most one update a day.',
+        week: 'At most one update a week.'
+      }[when]
+  };
+}
+/** When the next update goes out. */
+export function nextNote({ when, waiting }: Automatic) {
+  if (when === 'soon')
+    return waiting ? some(waiting.count, 'change') + (waiting.count === 1 ? ' goes' : ' go') + ' out in a few minutes.' : 'Next: about 2 minutes after a change.';
+  return 'Next: ' + { hour: 'on the hour', day: 'at 06:00', week: 'on Monday at 06:00' }[when] + ', if something changed.';
 }
 
 export function pagesNote(site: Site, total = site.pages.length) {

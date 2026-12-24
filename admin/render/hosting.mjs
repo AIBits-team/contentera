@@ -309,6 +309,14 @@ async function verifySoon(t, digest, tries) {
       await new Promise((ok) => setTimeout(ok, 4000));
     }
 }
+/** The upload finished, whether or not its address answered yet. */
+export const arrived = ['Verified', 'HTTPS unverified'];
+/** The newest events, and always the one that says which version is online. */
+function recent(events, count) {
+  const some = events.slice(-count);
+  const online = events.findLast((e) => arrived.includes(e.state));
+  return online && !some.includes(online) ? [online, ...some] : some;
+}
 export class Hosting {
   locks = new Set();
   /** `stores` hold the places that were connected in the Publish tab. */
@@ -342,7 +350,7 @@ export class Hosting {
         provider: t.provider,
         domain: t.domain,
         revision: t.revision,
-        events: events.slice(-20).reverse(),
+        events: recent(events, 20).reverse(),
         // Only places that were connected in the Publish tab can be changed there.
         ...store?.describe(store.entry(t.name))
       });
@@ -377,6 +385,15 @@ export class Hosting {
       for (const { name } of own) this.locks.delete(name);
     }
   }
+  /** Automatic updates write a lot, and nobody reads the oldest events. */
+  async trim({ name, revision }) {
+    const file = join(this.dir, name + '.log');
+    const lines = (await readFile(file, 'utf8').catch(() => '')).trim().split('\n');
+    if (lines.length < 400) return;
+    const events = lines.map((l) => JSON.parse(l)).filter((e) => e.revision === revision);
+    await writeFile(file + '.next', recent(events, 100).map((e) => JSON.stringify(e) + '\n').join(''));
+    await rename(file + '.next', file);
+  }
   async deliver(site, release, request, user) {
     const t = this.targets.find(
       (t) => t.site === site && t.name === request.name && t.revision === request.revision
@@ -394,6 +411,7 @@ export class Hosting {
         !this.shared(release, { ...t, ...status }),
         'This address is also where you sign in to Contentera. Give the website its own address, or publish without outside code.'
       );
+      await this.trim(t);
       const record = (state) =>
         appendFile(
           join(this.dir, t.name + '.log'),

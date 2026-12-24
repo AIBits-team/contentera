@@ -15,7 +15,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "audit:site": "node render/audit.mjs",
-    "test:render": "node render/builder.mjs && node --test render/entries.test.mjs render/releases.test.mjs render/answers.test.mjs render/remote/receiver.test.mjs render/servers.test.mjs render/clouds.test.mjs render/netlify.test.mjs",
+    "test:render": "node render/builder.mjs && node --test render/entries.test.mjs render/updates.test.mjs render/releases.test.mjs render/answers.test.mjs render/remote/receiver.test.mjs render/servers.test.mjs render/clouds.test.mjs render/netlify.test.mjs",
     "test:screens": "node render/builder.mjs && node --test render/screens.test.mjs render/consent.test.mjs render/astro/astro.test.mjs",
     "test:watch": "vitest",
     "build:mock": "VITE_CONTENTERA_MOCK=1 vite build",
