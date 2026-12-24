@@ -6,6 +6,7 @@ import type { ModelAdapter } from '../agent/runner';
 import { requestCost, type ModelOption } from '../agent/models';
 import { nextTurn } from '../agent/scripted';
 import { textTokens } from '../agent/estimate';
+import type { FetchLike } from '../api/client';
 
 const price = (input: string, cached_input: string | null, output: string, above: object | null = null) => ({
   currency: 'USD', per_tokens: 1000000, input, cached_input, output, above, source: 'price_list', as_of: '2026-12-24'
@@ -56,3 +57,26 @@ export function mockModel(option: ModelOption): ModelAdapter {
     }
   };
 }
+
+/** The agent service: it shows a plan for every message, and does nothing once it is started. */
+export const mockService: FetchLike = async (_url, init) => {
+  const sent = JSON.parse(String(init?.body)) as { message?: string; answer?: { start: boolean } };
+  const usage = { type: 'usage', input: 2400, cached: 0, output: 180 };
+  const plan = { title: 'Look at your website', steps: [{ title: 'Read your pages', size: 'small' }, { title: 'Tell you what I found', size: 'small' }] };
+  const events = sent.answer?.start
+    ? [{ type: 'step', step: 1 }, { type: 'tool', tool: 'search_items', arguments: {}, ok: true }, usage, { type: 'step', step: 2 },
+      { type: 'done', text: 'Your pages are fine.' }]
+    : [{ type: 'say', text: 'I would do it like this.' }, usage, { type: 'waiting', wait: { id: 'plan-1', kind: 'plan', plan } }];
+  const encode = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(stream) {
+      for (const event of events) {
+        await wait(150);
+        if (init?.signal?.aborted) return stream.error(init.signal.reason);
+        stream.enqueue(encode.encode(`data: ${JSON.stringify(event)}\n\n`));
+      }
+      stream.close();
+    }
+  });
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+};

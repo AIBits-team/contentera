@@ -32,7 +32,7 @@
   const usedText = $derived(
     record.model?.billing === 'per_token'
       ? record.used.cost === null ? t('Price not known') : money(record.used.cost, record.model.currency)
-      : billed ? costText(billed, null) : ''
+      : billed ? costText(billed, null) : `${count(record.used.tokens)} ${t('tokens')}`
   );
   /** Where the estimate and the real use sit on one line, in percent. */
   const bar = $derived.by(() => {

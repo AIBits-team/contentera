@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_CONVERSATIONS,
   MAX_ENTRIES,
@@ -163,6 +163,13 @@ describe('the conversation history', () => {
   it('gives every conversation its own id', () => {
     const ids = new Set(Array.from({ length: 50 }, () => newConversationId()));
     expect(ids.size).toBe(50);
+  });
+
+  it('makes a UUID without HTTPS as well', () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const id = newConversationId();
+    vi.unstubAllGlobals();
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 });
 

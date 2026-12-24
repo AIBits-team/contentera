@@ -1736,6 +1736,26 @@ fn ai_paths(paths: &mut Map<String, Value>) {
                 "requestBody": send(turn.clone()), "responses": answered },
         }),
     );
+    paths.insert(
+        "/agent/service".into(),
+        json!({ "get": { "operationId": "getAgentService", "summary": "Whether the assistant can also use the agent service", "tags": tags,
+            "responses": { "200": object("available: true or false"), "401": error_response("authentication required"), "403": error_response("only for people who work in the admin") } } }),
+    );
+    paths.insert(
+        "/agent/service/threads/{thread}/{action}".into(),
+        json!({
+            "parameters": [
+                { "name": "thread", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "the conversation, chosen by the client" },
+                { "name": "action", "in": "path", "required": true, "schema": { "type": "string", "enum": ["messages", "resume"] } },
+            ],
+            "post": { "operationId": "askAgentService", "summary": "A message to the agent service, or the person's answer to it, with the token of the agent it acts as", "tags": tags,
+                "requestBody": send(json!({ "type": "object", "properties": { "message": text, "wait": text, "answer": {}, "continue": { "type": "boolean", "description": "go on after a stop" } } })),
+                "responses": {
+                    "200": { "description": "the agent's events as they happen", "content": { "text/event-stream": { "schema": { "type": "string" } } } },
+                    "400": error_response("invalid input"), "401": error_response("authentication required"),
+                    "403": error_response("only the token of an agent"), "409": error_response("busy: the conversation is still at work"),
+                    "502": error_response("agent_service_unavailable"), "503": error_response("agent_service_disabled: none is set up") } } }),
+    );
     let mut counted = not_now;
     counted["200"] = json!({ "description": "the input tokens", "content": json_content(json!({ "type": "object", "properties": { "input_tokens": { "type": "integer" } } })) });
     counted["409"] = error_response("ai_cannot_count: the provider does not offer it");

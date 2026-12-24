@@ -77,6 +77,7 @@ mod tests {
         assert_eq!(pools("/agents/mine"), "api");
         assert_eq!(pools("/agents/7f0c/tokens"), "api");
         assert_eq!(pools("/agent/model"), "api");
+        assert_eq!(pools("/agent/service/threads/7f0c/messages"), "api");
         assert_eq!(pools("/ai/models"), "api");
         assert_eq!(pools("/items/post"), "api");
         assert_eq!(pools("/graphql"), "api");

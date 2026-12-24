@@ -215,6 +215,8 @@ services:
       # Keeps the keys of connected AI providers: `openssl rand -base64 32`. Without it (and without the
       # Secret Manager) only an AI that needs no key, such as Ollama, can be connected. Keep a copy of it.
       CONTENTERA_AI_SECRET_KEY: ${CONTENTERA_AI_SECRET_KEY:-}
+      # The assistant's agent service (AIBits-team/contentera-agent), for example http://agent:8090.
+      CONTENTERA_AGENT_SERVICE_URL: ${CONTENTERA_AGENT_SERVICE_URL:-}
       # Backups are on when there is a key: `openssl rand -hex 32`. Keep a copy of it elsewhere, and copy
       # the backups off this machine or send them to S3 (docs/configuration.md): a volume dies with its disk.
       CONTENTERA_BACKUP_KEY: ${CONTENTERA_BACKUP_KEY:-}
