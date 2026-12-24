@@ -46,7 +46,7 @@
 </section>
 <Dialog {open} title="Choose the website engine" onclose={() => (open = false)}>
   <p class="mt-0">The engine turns your pages into the website that visitors open. Your pages look the same with both.</p>
-  <div class="grid gap-3" role="radiogroup" aria-label="Website engine">
+  <div class="grid gap-3 pb-4" role="radiogroup" aria-label="Website engine">
     {#each engines as e (e.id)}
       <label class="flex cursor-pointer gap-3 rounded-lg border border-line p-4 text-md text-fg has-checked:border-accent has-checked:bg-selected">
         <input class="mt-0.5 size-5 flex-none" type="radio" name="engine" value={e.id} bind:group={picked} />
