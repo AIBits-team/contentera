@@ -1,7 +1,7 @@
 /** Data and wording of the AI models screen over `/ai`. Prices are US dollars for a million tokens. */
 import { api } from './api/index.ts';
 
-export type Provider = 'anthropic' | 'openai' | 'google' | 'openrouter' | 'ollama' | 'custom';
+export type Provider = 'anthropic' | 'openai' | 'chatgpt' | 'google' | 'openrouter' | 'ollama' | 'custom';
 
 export interface Price {
   input: string;
@@ -33,7 +33,8 @@ export interface Connection {
   address: string;
   status: 'ready' | 'needs_attention' | 'limit_reached';
   trouble: 'key_refused' | 'unreachable' | 'not_found' | null;
-  billing: 'free' | 'per_token';
+  /** `plan`: the ChatGPT plan of the person who signed in. */
+  billing: 'free' | 'per_token' | 'plan';
   key_hint: string | null;
   key_set_at: string;
   checked_at: string;
@@ -114,13 +115,31 @@ export interface Choice {
   text: string;
   /** Where a key is made. */
   site?: { name: string; url: string };
+  /** A person can sign in there instead: what they should know first. */
+  signIn?: { text: string; facts: string[]; note: string };
 }
 
 export const CHOICES: Choice[] = [
+  {
+    id: 'chatgpt', name: 'ChatGPT', text: 'Sign in and use your Plus or Pro plan. No key needed.',
+    signIn: {
+      text: 'Use the ChatGPT plan you already pay for.',
+      facts: ['No key and no extra bill. Use counts against your plan.', 'You can see and limit the use in your ChatGPT settings.', 'Only you can use this connection. Other people connect their own.'],
+      note: 'OpenAI allows this while Contentera runs on your own computer. On a server, use a key from OpenAI.'
+    }
+  },
+  {
+    id: 'openrouter', name: 'OpenRouter', text: 'Sign in once for Claude, OpenAI, Gemini and many others.',
+    site: { name: 'OpenRouter', url: 'https://openrouter.ai/settings/keys' },
+    signIn: {
+      text: 'One account and one bill for models from many companies.',
+      facts: ['Works on your computer and on a server.', 'Contentera gets its own key. You can cancel it at OpenRouter at any time.', 'Prices come from OpenRouter and stay up to date.'],
+      note: 'Your messages pass through OpenRouter on their way to the model.'
+    }
+  },
   { id: 'anthropic', name: 'Claude', text: 'Paste a key from Claude Console.', site: { name: 'Claude Console', url: 'https://platform.claude.com/settings/keys' } },
   { id: 'openai', name: 'OpenAI', text: 'Paste a key from the OpenAI platform.', site: { name: 'OpenAI platform', url: 'https://platform.openai.com/api-keys' } },
   { id: 'google', name: 'Google Gemini', text: 'Paste a key from Google AI Studio.', site: { name: 'Google AI Studio', url: 'https://aistudio.google.com/apikey' } },
-  { id: 'openrouter', name: 'OpenRouter', text: 'One key for Claude, OpenAI, Gemini and many others.', site: { name: 'OpenRouter', url: 'https://openrouter.ai/settings/keys' } },
   { id: 'ollama', name: 'Ollama', text: 'Models that run on your own computer or server. No key and no charge.' },
   { id: 'custom', name: 'Another platform', text: 'Any service that works like OpenAI or Claude, also on your own server.' }
 ];
@@ -144,6 +163,9 @@ export function money(amount: string): string {
   return `$${whole}.${part.replace(/0+$/, '').padEnd(2, '0')}`;
 }
 
+/** Where a person sees and limits what apps use of their ChatGPT plan. */
+export const PLAN_USAGE = 'https://chatgpt.com/settings/usage';
+
 /** What was spent, in whole cents: never `$0.00` when something was. */
 export function spent(amount: string): string {
   const n = Number(amount);
@@ -160,12 +182,14 @@ export function size(tokens: number | null): string {
 
 export function price(m: Model, side: 'input' | 'output', billing: Connection['billing']): string {
   if (billing === 'free') return 'No charge';
+  if (billing === 'plan') return 'In your plan';
   return m.price ? money(m.price[side]) : 'Not known';
 }
 
 /** Both prices in one line. */
 export function prices(m: Model, billing: Connection['billing']): string {
   if (billing === 'free') return 'No charge';
+  if (billing === 'plan') return 'In your plan';
   return m.price ? `${money(m.price.input)} / ${money(m.price.output)}` : 'Not known';
 }
 
@@ -177,6 +201,9 @@ const RUNS_HERE = /^https?:\/\/(127\.|localhost|\[::1\]|host\.docker\.internal)/
 
 export function state(c: Connection): { tone: 'ok' | 'warn' | 'danger'; label: string; text: string; } {
   const who = c.access === 'everyone' ? 'Everyone who can use the Assistant.' : c.access === 'roles' ? 'Only some roles.' : 'Only the person who connected it.';
+  if (c.trouble === 'key_refused' && c.billing === 'plan') {
+    return { tone: 'warn', label: 'Sign in again', text: `The sign-in with ${c.name} has ended.` };
+  }
   if (c.trouble === 'key_refused') {
     return { tone: 'warn', label: 'Needs a new key', text: `${c.name} no longer accepts the key${c.key_hint ? ` that ends in ${c.key_hint}` : ''}.` };
   }
@@ -184,7 +211,7 @@ export function state(c: Connection): { tone: 'ok' | 'warn' | 'danger'; label: s
   if (c.status === 'limit_reached') {
     return { tone: 'danger', label: 'Limit reached', text: 'It answers again next month, or when you raise the limit.' };
   }
-  const from = c.key_hint ? `Key ends in ${c.key_hint}.` : RUNS_HERE.test(c.address) ? 'Runs on this server.' : `At ${host(c.address)}.`;
+  const from = c.billing === 'plan' ? 'Uses a ChatGPT plan.' : c.key_hint ? `Key ends in ${c.key_hint}.` : RUNS_HERE.test(c.address) ? 'Runs on this server.' : `At ${host(c.address)}.`;
   const near = (used(c) ?? 0) >= 0.8;
   return { tone: near ? 'warn' : 'ok', label: near ? 'Near its limit' : 'Ready', text: `${from} ${who}` };
 }

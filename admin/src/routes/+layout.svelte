@@ -29,12 +29,17 @@
   import { displayName, inMenu } from '#lib/collection-name.ts';
   import { clearConversations } from '#lib/agent/history.ts';
   import { isStore, newAnswers, type NewAnswers } from '#lib/website/bell.ts';
+  import { startedAt } from '#lib/ai-sign-in.ts';
   import { auth } from '#lib/stores/auth.svelte.ts';
   import { live } from '#lib/stores/live.svelte.ts';
   import '#lib/styles/app.css';
   import '#lib/styles/website.css';
 
   let { children } = $props();
+
+  // A sign-in at OpenAI comes back to 127.0.0.1. Who started at localhost is signed in only there.
+  const elsewhere = startedAt(new URL(location.href));
+  if (elsewhere) location.replace(elsewhere);
 
   let menuOpen = $state(false);
   let signingOut = $state(false);
@@ -56,7 +61,7 @@
 
   // Route guard: anonymous visitors go to the login page, signed-in users leave it.
   $effect(() => {
-    if (publicSite || auth.status === 'loading') return;
+    if (elsewhere || publicSite || auth.status === 'loading') return;
     if (auth.status === 'anonymous' && !onLogin) {
       void goto(loginUrl(page.url.pathname, page.url.search), { replace: true });
     } else if (signedIn && onLogin) {

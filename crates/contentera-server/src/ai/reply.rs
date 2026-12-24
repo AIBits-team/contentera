@@ -5,7 +5,7 @@ use std::mem;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use super::{Protocol, Used, request::keep};
+use super::{PLAN_USED, PLAN_USED_TEXT, Protocol, Used, request::keep};
 
 /// Reads the events of one reply. [`Reader::read`] answers the events for the
 /// browser; the last one is `message_stop` or `error`.
@@ -375,6 +375,9 @@ impl Reader {
                 out
             }
             "response.failed" | "error" => {
+                if response["error"]["code"] == PLAN_USED || event["code"] == PLAN_USED {
+                    return vec![error(PLAN_USED_TEXT)];
+                }
                 let why = response["error"]["message"]
                     .as_str()
                     .or(event["message"].as_str());

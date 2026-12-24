@@ -8,7 +8,7 @@
  */
 import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
-import { aiModelsFlow } from './ai-models.mjs';
+import { aiModelsFlow, aiSignInFlow } from './ai-models.mjs';
 import { developerFlow } from './developer.mjs';
 import { secretsFlow } from './secrets-unlock.mjs';
 import { monitoringFlow } from './monitoring.mjs';
@@ -548,6 +548,8 @@ await step('developer overview, keyboard, mobile and axe in both themes', () => 
 await step('health, logs, metrics and backups: search, detail, alert rule, plan, restore, themes, phone and axe', () => monitoringFlow(page, shot, 'contentera-admin'));
 
 await step('AI models: connect, refuse, search, prices, manage, disconnect, themes, phone and axe', () => aiModelsFlow(page, shot));
+
+await step('AI models: sign in at ChatGPT and OpenRouter, and come back', () => aiSignInFlow(browser, origin, shots));
 
 await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
 

@@ -11,6 +11,7 @@
   import { getConversation, newConversationId, saveConversation } from '#lib/agent/history.ts';
   import { serverModel } from '#lib/agent/local.ts';
   import { McpClient, McpError } from '#lib/agent/mcp.ts';
+  import { PLAN_USAGE } from '#lib/ai-models.ts';
   import { costText, count, loadModels, money, parseModels, requestCost, roughly, usable, type ModelOption } from '#lib/agent/models.ts';
   import { AGENT_SYSTEM_PROMPT, getRunner, McpHttpRunner, type ModelAdapter } from '#lib/agent/runner.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -566,6 +567,7 @@
                 {#each models as m (m.id)}<option value={m.id} disabled={!usable(m)}>{m.name}{models.some((o) => o !== m && o.name === m.name) ? ` (${m.via})` : ''}</option>{/each}
               </select>
               <span data-testid="composer-estimate">{estimateText}</span>
+              {#if chat.model?.billing === 'plan'}<span>{t('Using ChatGPT plan')}. <a href={PLAN_USAGE} target="_blank" rel="noopener noreferrer">{t('Manage usage')}</a></span>{/if}
             {:else if chat.phase === 'idle' && modelsKnown}
               <p class="my-2" data-testid="no-model">{t('No AI model is connected, so a scripted demo answers.')}{#if auth.isAdmin}<a class="ml-1" href="/developer/ai-models">{t('Connect one')}</a>{/if}</p>
             {:else}

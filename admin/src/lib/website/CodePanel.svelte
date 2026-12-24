@@ -153,7 +153,7 @@
   label={written ? 'Change the code' : 'Write the code'}
   take="Use this code"
   offline="AI is offline. Ask an administrator to turn on the model. You can still write the code yourself."
-  write={(wish, signal) => writeCode(site, { page, index }, wish, signal)}
+  write={(wish, signal, model) => writeCode(site, { page, index }, wish, signal, model)}
   use={(made) => store(made)}
 />
 <div class="mb-3.5 flex gap-0.5 rounded-[22px] bg-page p-1" role="group" aria-label="Kind of code">

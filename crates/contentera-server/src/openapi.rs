@@ -1654,6 +1654,31 @@ fn ai_paths(paths: &mut Map<String, Value>) {
             "requestBody": send(json!({ "type": "object", "properties": way, "additionalProperties": false })),
             "responses": with("200", object("the provider and its models")) } }),
     );
+    let signing = json!({ "provider": { "type": "string", "enum": ["chatgpt", "openrouter"] },
+        "redirect": { "type": "string", "description": "the page the browser comes back to; http://127.0.0.1 for chatgpt, https or this computer for openrouter" },
+        "connection": { "type": "string", "format": "uuid", "description": "sign in again for this connection" } });
+    let mut signed = signing.clone();
+    for (field, about) in [
+        ("code", "from the address the browser came back to"),
+        ("client_id", "from that address too; chatgpt only"),
+        ("verifier", "from POST /ai/sign-in"),
+        ("nonce", "from POST /ai/sign-in"),
+    ] {
+        signed[field] = json!({ "type": "string", "description": about });
+    }
+    signed["monthly_limit"] = dollars.clone();
+    paths.insert(
+        "/ai/sign-in".into(),
+        json!({ "post": { "operationId": "startAiSignIn", "summary": "Where to sign in at a provider, instead of a key (administrators who are people)", "tags": tags,
+            "requestBody": send(json!({ "type": "object", "properties": signing, "required": ["provider", "redirect"], "additionalProperties": false })),
+            "responses": with("200", object("url, and the state, verifier and nonce to keep until the browser is back")) } }),
+    );
+    paths.insert(
+        "/ai/sign-in/finish".into(),
+        json!({ "post": { "operationId": "finishAiSignIn", "summary": "Connect with the code of a sign-in (administrators who are people)", "tags": tags,
+            "requestBody": send(json!({ "type": "object", "properties": signed, "required": ["provider", "redirect", "code", "verifier"] })),
+            "responses": with("200", object("the connection")) } }),
+    );
     paths.insert(
         "/ai/connections/{id}".into(),
         json!({ "parameters": id,
