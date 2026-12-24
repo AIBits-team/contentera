@@ -350,8 +350,17 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Preview setup');
   await click('Create website collection');
   await click('Start manually');
+  // The engine is chosen before the first page, and changed from the Storyboard.
+  await page.getByRole('radio', { name: 'Astro' }).check();
+  await checkAccessibility(page);
+  await shot('website-start');
   await click('Open storyboard');
   await btn('Open Home').waitFor();
+  await click('Engine: Astro');
+  const engines = page.getByRole('dialog', { name: 'Choose the website engine' });
+  await engines.getByRole('radio', { name: 'Svelte' }).check();
+  await engines.getByRole('button', { name: 'Use Svelte' }).click();
+  await btn('Engine: Svelte').waitFor();
   const dismiss = btn('Dismiss');
   if (await dismiss.first().isVisible()) await dismiss.first().click();
   await shot('pbBoard');
