@@ -73,6 +73,8 @@ pub struct AppState {
     pub backups: Option<Arc<crate::backups::BackupOptions>>,
     /// Calls AI providers.
     pub ai: Arc<crate::ai::Ai>,
+    /// The assistant's agent service; `None` when it is not set up.
+    pub agent_service: Option<crate::routes::agent_service::AgentService>,
     /// Runtime settings of the API layer and auth (ADR-030).
     pub settings: Arc<crate::settings::Settings>,
     /// Long jobs (ADR-031).
@@ -127,6 +129,7 @@ impl AppState {
             monitoring: Arc::default(),
             backups: None,
             ai: Arc::new(crate::ai::Ai::new(Default::default())),
+            agent_service: None,
             jobs,
             closing: Arc::new(tokio::sync::watch::Sender::new(false)),
             trusted_proxies: Arc::from([]),
@@ -161,6 +164,15 @@ impl AppState {
     /// Reach AI providers with these options.
     pub fn with_ai(mut self, options: crate::ai::AiOptions) -> Self {
         self.ai = Arc::new(crate::ai::Ai::new(options));
+        self
+    }
+
+    /// Offer this agent service in the assistant.
+    pub fn with_agent_service(
+        mut self,
+        service: Option<crate::routes::agent_service::AgentService>,
+    ) -> Self {
+        self.agent_service = service;
         self
     }
 

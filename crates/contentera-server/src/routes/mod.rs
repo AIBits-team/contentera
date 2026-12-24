@@ -27,6 +27,7 @@ use crate::{
 
 pub mod activity;
 pub mod admin;
+pub mod agent_service;
 pub mod agents;
 pub mod ai;
 pub mod auth;
@@ -120,6 +121,7 @@ fn api_routes() -> Router<AppState> {
         .merge(change_sets::routes())
         .route("/change-sets/events", get(review_events::events))
         .merge(ai::routes())
+        .merge(agent_service::routes())
         .merge(admin::routes())
         .merge(activity::routes())
         .merge(agents::routes())
@@ -278,7 +280,7 @@ fn requested_schema_version(headers: &axum::http::HeaderMap) -> Option<i64> {
 
 /// These answer with a stream and have limits of their own.
 fn streams(path: &str) -> bool {
-    path.starts_with("/mcp") || path == "/agent/model"
+    path.starts_with("/mcp") || path == "/agent/model" || agent_service::streams(path)
 }
 
 /// Answer `504 request_timeout` when a request takes longer than the limit

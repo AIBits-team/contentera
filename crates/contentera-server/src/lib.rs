@@ -429,6 +429,7 @@ impl Node {
             .with_monitoring(opts.monitoring.clone())
             .with_backups(opts.backups.clone())
             .with_ai(opts.ai.clone())
+            .with_agent_service(opts.agent_service.clone())
             .with_events(events.clone())
             .with_budgets(match (&valkey, &opts.valkey) {
                 (Some(v), Some(settings)) => {

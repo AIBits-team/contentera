@@ -54,6 +54,8 @@ export interface Conversation {
   /** The agent the conversation was held with, so reopening it selects that agent again. */
   agentId: string;
   title: string;
+  /** Held with the agent service, which remembers it under `id`. */
+  service?: boolean;
   /** ISO timestamp of the last exchange. */
   updatedAt: string;
   entries: StoredEntry[];
@@ -120,7 +122,7 @@ function validConversation(v: unknown): Conversation | null {
   if (typeof v.id !== 'string' || typeof v.agentId !== 'string' || typeof v.title !== 'string') return null;
   if (typeof v.ownerId !== 'string' || typeof v.updatedAt !== 'string' || !Array.isArray(v.entries)) return null;
   const entries = v.entries.map(validEntry).filter((e): e is StoredEntry => e !== null);
-  return { id: v.id, ownerId: v.ownerId, agentId: v.agentId, title: v.title, updatedAt: v.updatedAt, entries };
+  return { id: v.id, ownerId: v.ownerId, agentId: v.agentId, title: v.title, updatedAt: v.updatedAt, ...(v.service === true ? { service: true } : {}), entries };
 }
 
 const byNewest = (a: Conversation, b: Conversation) => b.updatedAt.localeCompare(a.updatedAt);
@@ -152,10 +154,13 @@ export function titleOf(text: string): string {
   return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1)}…` : line;
 }
 
-/** A new conversation id. */
+/** A new conversation id: a version 4 UUID. `randomUUID` is missing on pages without HTTPS. */
 export function newConversationId(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  return uuid ?? `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
 }
 
 /** The conversations of one person, newest first. Without an owner, every stored conversation. */

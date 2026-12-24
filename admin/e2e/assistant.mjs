@@ -119,4 +119,21 @@ export async function assistantFlow(page, shot) {
 
   await page.getByRole('button', { name: 'New conversation' }).click();
   await test('chat-start').waitFor();
+
+  // The agent service instead of a model: the same cards, without a model to choose. The conversation stays with it.
+  const choice = page.getByLabel('Answer with');
+  await choice.selectOption({ label: 'Contentera agent' });
+  await test('agent-message').fill('Are my pages fine?');
+  await page.keyboard.press('Enter');
+  await test('start-plan').waitFor();
+  assert.equal(await test('estimate').count(), 0);
+  await look('22-assistant-service-plan');
+  await test('start-plan').click();
+  await page.getByText('Your pages are fine.').waitFor();
+  assert.match(await test('plan-progress').innerText(), /2 of 2 done/);
+  assert.match(await test('composer-estimate').innerText(), /^5,160 tokens used so far/);
+  assert.ok(await choice.locator('option', { hasText: 'Claude Opus 5.6' }).isDisabled(), 'a begun conversation stays with the service');
+  await look('23-assistant-service-done');
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await test('chat-start').waitFor();
 }
