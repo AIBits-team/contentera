@@ -634,3 +634,309 @@ async fn a_server_without_a_place_for_keys() {
     assert_eq!(count(&pool, "ochna_ai_connections").await, 0);
     env.cleanup().await;
 }
+
+/// The sign-in of OpenAI and its API, with tokens it counts up.
+#[derive(Clone, Default)]
+struct Accounts {
+    base: String,
+    /// What it gives next: person, nonce, seconds.
+    next: Arc<Mutex<(String, String, i64)>>,
+    /// How many tokens it gave; only the last pair works.
+    given: Arc<Mutex<usize>>,
+    revoked: Arc<Mutex<Vec<String>>>,
+    asked: Arc<Mutex<Vec<Value>>>,
+}
+
+/// The first test vector of RFC 8032, in the format of PKCS 8.
+fn test_key() -> (jsonwebtoken::EncodingKey, &'static str) {
+    let der = "302e020100300506032b6570042204209d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+    let der: Vec<u8> = (0..der.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&der[i..i + 2], 16).unwrap())
+        .collect();
+    (
+        jsonwebtoken::EncodingKey::from_ed_der(&der),
+        "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    )
+}
+
+impl Accounts {
+    async fn start() -> Accounts {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a = Accounts {
+            base: format!("http://{}", listener.local_addr().unwrap()),
+            ..Accounts::default()
+        };
+        let app = Router::new()
+            .fallback(any(accounts_answer))
+            .with_state(a.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        a
+    }
+
+    fn gives(&self, person: &str, nonce: &Value, seconds: i64) {
+        let nonce = nonce.as_str().unwrap().to_string();
+        *self.next.lock().unwrap() = (person.into(), nonce, seconds);
+    }
+}
+
+async fn accounts_answer(
+    State(a): State<Accounts>,
+    uri: Uri,
+    h: HeaderMap,
+    body: String,
+) -> Response {
+    let form: std::collections::HashMap<String, String> =
+        reqwest::Url::parse(&format!("http://x/?{body}"))
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+    let bearer = h
+        .get("authorization")
+        .map(|v| v.to_str().unwrap().to_string());
+    let last = *a.given.lock().unwrap();
+    let no = |status: StatusCode, b: Value| (status, Json(b)).into_response();
+    match uri.path() {
+        "/.well-known/openid-configuration" => Json(json!({
+            "jwks_uri": format!("{}/keys", a.base), "revocation_endpoint": format!("{}/revoke", a.base) }))
+        .into_response(),
+        "/keys" => Json(json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "kid": "k1",
+            "alg": "EdDSA", "x": test_key().1 }] }))
+        .into_response(),
+        "/revoke" => {
+            a.revoked.lock().unwrap().push(form["token"].clone());
+            StatusCode::OK.into_response()
+        }
+        "/api/accounts/oauth/token" => {
+            // So that two requests at the same time can meet here.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if form["client_id"] != "oaiapp_1" {
+                return no(StatusCode::BAD_REQUEST, json!({ "error": "invalid_client" }));
+            }
+            let good = match form["grant_type"].as_str() {
+                "refresh_token" => form["refresh_token"] == format!("refresh-{last}"),
+                _ => form["code"] == "good" && form["code_verifier"].len() == 43,
+            };
+            if !good {
+                return no(StatusCode::BAD_REQUEST, json!({ "error": { "code": "invalid_grant" } }));
+            }
+            *a.given.lock().unwrap() += 1;
+            let n = last + 1;
+            let (person, nonce, seconds) = a.next.lock().unwrap().clone();
+            let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::EdDSA);
+            header.kid = Some("k1".into());
+            let claims = json!({ "iss": a.base, "aud": "oaiapp_1", "sub": person, "nonce": nonce,
+                "exp": chrono::Utc::now().timestamp() + 600 });
+            let id = jsonwebtoken::encode(&header, &claims, &test_key().0).unwrap();
+            Json(json!({ "access_token": format!("access-{n}"), "refresh_token": format!("refresh-{n}"),
+                "id_token": id, "token_type": "Bearer", "expires_in": seconds,
+                "scope": "openid resource.invoke chatgpt.tokens.use.direct" }))
+            .into_response()
+        }
+        _ if bearer != Some(format!("Bearer access-{last}")) => {
+            no(StatusCode::UNAUTHORIZED, json!({ "detail": "no" }))
+        }
+        "/v1/models" => Json(json!({ "models": [
+            { "slug": "gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "visibility": "list" },
+            { "slug": "gpt-secret", "display_name": "Secret", "visibility": "hide" } ] }))
+        .into_response(),
+        "/v1/responses" => {
+            let body: Value = serde_json::from_str(&body).unwrap();
+            let used_up = body["input"].to_string().contains("too much");
+            a.asked.lock().unwrap().push(body);
+            let done = if used_up {
+                json!({ "type": "response.failed", "response": { "error": { "code": "subscription_sharing_usage_limit_exceeded" } } })
+            } else {
+                json!({ "type": "response.completed", "response": { "output": [], "usage": { "input_tokens": 9, "output_tokens": 2 } } })
+            };
+            let hi = json!({ "type": "response.output_text.delta", "delta": "Hi" });
+            ([("content-type", "text/event-stream")], format!("data: {hi}\n\ndata: {done}\n\n")).into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signing_in_with_chatgpt() {
+    let openai = Accounts::start().await;
+    let mut opts = options(&[]);
+    opts.ai.accounts = Some(openai.base.clone());
+    let api = format!("{}/v1", openai.base);
+    opts.ai.addresses.insert(Provider::ChatGpt, api);
+    let env = Env::with_options(opts).await;
+    let pool = env.db.pool(1).await;
+    let admin = &env.admin;
+    let back = "http://127.0.0.1:8081/developer/ai-models";
+    let begin = async |connection: Value| {
+        let body = json!({ "provider": "chatgpt", "redirect": back, "connection": connection });
+        let (s, b) = admin.post("/ai/sign-in", body).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        b["data"].clone()
+    };
+    let finish = async |start: &Value, connection: &Value, nonce: &Value| {
+        let body = json!({ "provider": "chatgpt", "redirect": back, "connection": connection, "code": "good",
+            "client_id": "oaiapp_1", "verifier": start["verifier"], "nonce": nonce });
+        admin.post("/ai/sign-in/finish", body).await
+    };
+
+    // Only on the person's own computer, and never with a key.
+    let far =
+        json!({ "provider": "chatgpt", "redirect": "https://cms.example.com/developer/ai-models" });
+    let (s, _) = admin.post("/ai/sign-in", far).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = admin
+        .post(
+            "/ai/connections",
+            json!({ "provider": "chatgpt", "key": KEY }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // An answer that belongs to another start is not taken.
+    let start = begin(Value::Null).await;
+    assert!(
+        start["url"]
+            .as_str()
+            .unwrap()
+            .contains("dynamic_agent_client")
+    );
+    openai.gives("ann", &json!("other"), 60);
+    let (s, b) = finish(&start, &Value::Null, &start["nonce"]).await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY, "{b}");
+    assert_eq!(count(&pool, "ochna_ai_connections").await, 0);
+
+    openai.gives("ann", &start["nonce"], 60);
+    let (s, b) = finish(&start, &Value::Null, &start["nonce"]).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let made = &b["data"];
+    assert_eq!(
+        (&made["access"], &made["billing"]),
+        (&json!("owner"), &json!("plan"))
+    );
+    assert_eq!(made["models"].as_array().unwrap().len(), 1, "{made}");
+    assert_eq!(made["models"][0]["price"], Value::Null);
+    assert_eq!(made["key_hint"], Value::Null);
+    let stored: String = sqlx::query("SELECT row_to_json(c)::text FROM ochna_ai_connections c")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get(0);
+    assert!(!stored.contains("access-") && !stored.contains("refresh-"));
+    let path = format!("/ai/connections/{}", made["id"].as_str().unwrap());
+    let (s, _) = admin.patch(&path, json!({ "access": "everyone" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // It is about to end. Two requests at the same time renew it once.
+    openai.gives("ann", &json!(""), 3600);
+    let before = *openai.given.lock().unwrap();
+    let (one, two) = tokio::join!(ask(admin, hello()), ask(admin, hello()));
+    assert_eq!((text(&one), text(&two)), ("Hi".into(), "Hi".into()));
+    assert_eq!(*openai.given.lock().unwrap(), before + 1);
+    assert_eq!(of(&one, "contentera_usage")["cost"], Value::Null);
+    let sent = openai.asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(
+        (&sent["store"], &sent["stream"]),
+        (&json!(false), &json!(true))
+    );
+    assert!(sent.get("max_output_tokens").is_none());
+
+    // The plan has nothing left.
+    let events = ask(
+        admin,
+        turn(json!([{ "role": "user", "content": "too much" }])),
+    )
+    .await;
+    let why = events.last().unwrap()["error"]["message"].to_string();
+    assert!(why.contains("ChatGPT plan has reached its limit"), "{why}");
+
+    // OpenAI ends the sign-in. The same person signs in again, nobody else.
+    *openai.given.lock().unwrap() += 1;
+    let (_, b) = admin.post("/agent/model", hello()).await;
+    assert_eq!(b["error"]["code"], "ai_key_refused", "{b}");
+    let c = only_connection(admin).await;
+    assert_eq!(c["trouble"], "key_refused");
+    let start = begin(c["id"].clone()).await;
+    assert!(
+        start["url"]
+            .as_str()
+            .unwrap()
+            .contains("client_id=oaiapp_1")
+    );
+    openai.gives("bob", &start["nonce"], 3600);
+    let (s, b) = finish(&start, &c["id"], &start["nonce"]).await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY, "{b}");
+    openai.gives("ann", &start["nonce"], 3600);
+    let (s, b) = finish(&start, &c["id"], &start["nonce"]).await;
+    assert_eq!(
+        (s, &b["data"]["status"]),
+        (StatusCode::OK, &json!("ready")),
+        "{b}"
+    );
+    assert_eq!(text(&ask(admin, hello()).await), "Hi");
+
+    let (s, _) = admin.delete(&path).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let last = format!("refresh-{}", openai.given.lock().unwrap());
+    assert_eq!(*openai.revoked.lock().unwrap(), [last]);
+    env.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signing_in_with_openrouter() {
+    let seen: Arc<Mutex<Value>> = Arc::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = Router::new()
+        .route(
+            "/v1/auth/keys",
+            axum::routing::post(async |State(seen): State<Arc<Mutex<Value>>>, Json(b): Json<Value>| {
+                let good = b["code"] == "good";
+                *seen.lock().unwrap() = b;
+                if good {
+                    Json(json!({ "key": "sk-or-v1-0123456789-made" })).into_response()
+                } else {
+                    (StatusCode::FORBIDDEN, Json(json!({ "error": { "message": "Invalid code" } }))).into_response()
+                }
+            }),
+        )
+        .route("/v1/key", any(async || Json(json!({ "data": {} }))))
+        .route("/v1/models", any(async || Json(json!({ "data": [
+            { "id": "openai/gpt-6.2-sol", "name": "OpenAI: GPT-6.2 Sol", "supported_parameters": ["tools"],
+              "pricing": { "prompt": "0.000002", "completion": "0.00001" } }] }))))
+        .with_state(seen.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut opts = options(&[]);
+    opts.ai.addresses.insert(Provider::OpenRouter, base);
+    let env = Env::with_options(opts).await;
+    let back = "https://cms.example.com/developer/ai-models";
+    let (s, b) = env
+        .admin
+        .post(
+            "/ai/sign-in",
+            json!({ "provider": "openrouter", "redirect": back }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let finish = async |code: &str| {
+        let body = json!({ "provider": "openrouter", "redirect": back, "code": code,
+            "verifier": b["data"]["verifier"], "monthly_limit": "50" });
+        env.admin.post("/ai/sign-in/finish", body).await
+    };
+    let (_, bad) = finish("bad").await;
+    assert_eq!(bad["error"]["code"], "ai_unavailable", "{bad}");
+    let (s, made) = finish("good").await;
+    assert_eq!(s, StatusCode::OK, "{made}");
+    assert_eq!(seen.lock().unwrap()["code_verifier"], b["data"]["verifier"]);
+    let c = only_connection(&env.admin).await;
+    assert_eq!(
+        (&c["key_hint"], &c["access"]),
+        (&json!("made"), &json!("everyone"))
+    );
+    assert_eq!(number(&c["monthly_limit"]), 50.0);
+    env.cleanup().await;
+}
+
+fn number(amount: &Value) -> f64 {
+    amount.as_str().unwrap().parse().unwrap()
+}

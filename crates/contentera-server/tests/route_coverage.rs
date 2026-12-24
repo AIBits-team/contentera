@@ -112,6 +112,14 @@ const EXCLUDED: &[(&str, &str)] = &[
         "connecting AI providers, their keys, prices and limits is for people",
     ),
     (
+        "POST /ai/sign-in",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "POST /ai/sign-in/finish",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
         "PATCH /ai/connections/{id}",
         "connecting AI providers, their keys, prices and limits is for people",
     ),

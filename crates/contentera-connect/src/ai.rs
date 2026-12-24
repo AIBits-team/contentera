@@ -90,6 +90,18 @@ impl PostgresConnector {
             .await?)
     }
 
+    /// The name of this installation for OpenAI, made when it is first asked for.
+    pub async fn ai_host(&self) -> Result<Uuid> {
+        // The update that changes nothing makes an existing row come back.
+        Ok(sqlx::query_scalar(
+            "INSERT INTO ochna_ai_host AS h (id) VALUES ($1) \
+             ON CONFLICT (only_one) DO UPDATE SET id = h.id RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub async fn add_ai_use(
         &self,
         connection: Uuid,
@@ -172,6 +184,26 @@ impl OpenSession {
         .bind(c.key_set_at)
         .execute(self.conn())
         .await?;
+        Ok(())
+    }
+
+    /// The secret of a connection as it is now. Nobody else changes the
+    /// connection until this session ends. `None`: no such connection.
+    pub async fn lock_ai_secret(&mut self, id: Uuid) -> Result<Option<Option<String>>> {
+        Ok(
+            sqlx::query_scalar("SELECT secret FROM ochna_ai_connections WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(self.conn())
+                .await?,
+        )
+    }
+
+    pub async fn set_ai_secret(&mut self, id: Uuid, secret: &str) -> Result<()> {
+        sqlx::query("UPDATE ochna_ai_connections SET secret = $2 WHERE id = $1")
+            .bind(id)
+            .bind(secret)
+            .execute(self.conn())
+            .await?;
         Ok(())
     }
 
