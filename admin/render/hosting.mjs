@@ -335,6 +335,8 @@ export class Hosting {
     }
     return result;
   }
+  /** Where people sign in to Contentera. Outside code there could act with their account. */
+  shared = () => false;
   async deliver(site, release, request, user) {
     const t = this.targets.find(
       (t) => t.site === site && t.name === request.name && t.revision === request.revision
@@ -347,6 +349,10 @@ export class Hosting {
       check(
         (status.events[0]?.id ?? null) === request.previous,
         'Deployment history changed. Refresh before continuing.'
+      );
+      check(
+        !this.shared(release, { ...t, ...status }),
+        'This address is also where you sign in to Contentera. Give the website its own address, or publish without outside code.'
       );
       const record = (state) =>
         appendFile(

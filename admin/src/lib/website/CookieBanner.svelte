@@ -11,7 +11,7 @@
     href,
     again = false
   }: {
-    site: Pick<Site, 'connections' | 'banner' | 'seo' | 'theme' | 'pages'>;
+    site: Pick<Site, 'connections' | 'code' | 'banner' | 'seo' | 'theme' | 'pages'>;
     href?: (id: string) => string;
     /** The button at the end of the page that opens the banner again. */
     again?: boolean;

@@ -148,6 +148,11 @@ test('a failed upload says when the key is the reason', async (t) => {
   const name = await clouds.add('one', first);
   const hosting = new Hosting(dir, [], clouds);
   const [{ revision }] = await hosting.list('one');
+  // Outside code never goes to the address where people sign in.
+  hosting.shared = (_, target) => !!target.domain;
+  const unsafe = hosting.deliver('one', { site: 'one', id: 'r1', files: {} }, { name, revision, previous: null }, 'me');
+  await assert.rejects(unsafe, /also where you sign in to Contentera/);
+  hosting.shared = () => false;
   state.key = 'the-second-key';
   // A release without pages fails before Wrangler would start.
   const send = hosting.deliver('one', { site: 'one', id: 'r1', files: {} }, { name, revision, previous: null }, 'me');

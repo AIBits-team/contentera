@@ -14,8 +14,9 @@
   import FormReach from './FormReach.svelte';
   import { completeStore, letVisitorsSend } from './answers';
   import { feeds, forms } from './catalog';
-  import { nameOf, outside, reasons, signature, withoutOutside } from './connections';
+  import { asks, codes, reasons, signature, whereRuns, withoutOutside } from './connections';
   import { address } from './consent';
+  import { compareCode } from './snippets';
   import { stateField } from './form';
   import { diagnose } from './checks';
   import { editableSite, type Block, type Site } from './site';
@@ -93,7 +94,8 @@
     busy = $state(false),
     copied = $state(false),
     agreed = $state(''),
-    leaving = $state(false);
+    leaving = $state(false),
+    turning = $state(false);
   let path = $state('/'),
     phone = $state(false),
     space = $state(0);
@@ -113,15 +115,15 @@
   // Releases made before versions kept their content are compared with the approved website.
   const diff = $derived(live ? changes(readable(live.document) ?? loaded?.published ?? site, site) : []);
   // Code of other companies. What visitors already get was reviewed before.
-  const running = $derived(outside(site));
-  const reviewed = $derived(live ? outside(readable(live.document) ?? {}) : []);
+  const running = $derived(codes(site));
+  const reviewed = $derived(live ? codes(readable(live.document) ?? {}) : []);
   const fresh = $derived(
     running.flatMap((s) => {
-      const before = reviewed.find((v) => v.id === s.id);
-      return before?.code === s.code ? [] : [{ ...s, tag: before ? 'Changed' : 'New' }];
+      const before = reviewed.find((v) => v.key === s.key);
+      return before?.sign === s.sign ? [] : [{ ...s, before, tag: before ? 'Changed' : 'New' }];
     })
   );
-  const freshKey = $derived(fresh.map((s) => s.id + ':' + s.code).join());
+  const freshKey = $derived(fresh.map((s) => s.sign).join());
   const unseen = $derived(canGoLive && fresh.length > 0 && agreed !== freshKey);
   const mode = $derived(step >= 0 ? 'publishing' : !live ? 'before' : diff.length ? 'changed' : 'live');
   const unsaved = $derived(!loaded || JSON.stringify(loaded.site) !== key);
@@ -134,7 +136,13 @@
   const formCount = $derived(site.pages.reduce((n, p) => n + p.blocks.filter((b) => forms.includes(b.kind)).length, 0));
   /** The website goes to another server, and nobody said yet how its forms work there. */
   const cut = $derived(!!target && formCount > 0 && !site.forms);
-  const todo = $derived((problems?.length ?? 0) + (cut ? 1 : 0));
+  /** People sign in to Contentera at the address of this website, so outside code there could act for them. */
+  const unsafe = $derived(
+    running.length > 0 &&
+      !!target &&
+      [target.domain, target.address?.domain].some((d) => !!d && !!status?.signIn?.includes(d))
+  );
+  const todo = $derived((problems?.length ?? 0) + (cut ? 1 : 0) + (unsafe ? 1 : 0));
   let storing = $state.raw<Problem | null>(null);
   const rows = $derived(versions(status?.history ?? []));
   const pages = $derived(pagesNote(site));
@@ -386,6 +394,21 @@
       }
     });
   }
+  /** Takes outside code off the version that is live. The draft and its other changes stay as they are. */
+  function quiet() {
+    turning = false;
+    void run(async () => {
+      if (!live) return;
+      const result = await call<Status>('quiet', {
+        release: live.id,
+        active: status?.active,
+        options: { staged: !!target }
+      });
+      if (target) await send(result.history[0].id);
+      else status = result;
+      notice = 'Outside code is off. Visitors get the website without it from now on.';
+    });
+  }
   function approveOnly() {
     void run(async () => {
       await approve();
@@ -559,6 +582,22 @@
 {/snippet}
 
 {#snippet problemRows()}
+  {#if unsafe}
+    <div class={rowClass}>
+      <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
+      <div class={growClass}>
+        <div class={titleClass}><b class="font-label">Use another address</b><span class="tag warn">Needs you</span></div>
+        <p class="m-0 text-sm text-muted">
+          {spot.address} is also where you sign in to Contentera. Outside code there could act with your account. Give
+          the website its own address, or publish it without the code.
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button disabled={busy} onclick={() => open('place')}>Change address</button>
+          {#if todo === 1}{@render withoutCode()}{/if}
+        </div>
+      </div>
+    </div>
+  {/if}
   {#if cut && target}
     <div class={rowClass}>
       <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
@@ -722,19 +761,33 @@
       <span class={unseen ? 'bad text-warn-fg' : 'good text-ok-fg'}><Icon name={unseen ? 'warning' : 'check-circle'} size={22} /></span>
       <div class={growClass}>
         <div class={titleClass}><b class="font-label">Outside code</b>{#if unseen}<span class="tag warn">Needs a review</span>{/if}</div>
-        <p class="m-0 text-sm text-muted">
-          These companies’ code will run on your website. It can see what visitors do there.
-        </p>
-        {#each fresh as s (s.id)}
+        <p class="m-0 text-sm text-muted">This code will run on your website. It can see what visitors do and type there.</p>
+        {#each fresh as s (s.key)}
           <div class="mt-3 border-t border-line-soft pt-3">
-            <div class={titleClass2}><b class="font-label">{nameOf(s.id)}</b><span class="tag">{s.tag}</span></div>
-            <p class="m-0 text-sm text-muted">
-              {s.code}. Every page{site.banner?.own ? '' : ', after the visitor accepts ' + reasons(s.id)}.
-            </p>
-            <details class="mt-1 text-sm">
-              <summary class="min-h-11 cursor-pointer content-center text-link">Code address</summary>
-              <code class="block rounded-md bg-page p-3 font-mono wrap-anywhere">{s.id === 'search' ? '' : address[s.id](s.code)}</code>
-            </details>
+            <div class={titleClass2}><b class="min-w-0 font-label wrap-anywhere">{s.name}</b><span class="tag">{s.tag}</span></div>
+            {#if s.snippet}
+              {@const lines = compareCode(s.before?.code ?? s.code, s.code)}
+              <p class="m-0 text-sm text-muted">{whereRuns(s.snippet, site)}.</p>
+              {#if s.before?.snippet && whereRuns(s.before.snippet, readable(live?.document) ?? site) !== whereRuns(s.snippet, site)}
+                <p class="m-0 text-sm text-muted">Before: {whereRuns(s.before.snippet, readable(live?.document) ?? site)}.</p>
+              {/if}
+              <details class="mt-1 text-sm" open={lines.some((l) => l.change)}>
+                <summary class="min-h-11 cursor-pointer content-center text-link">Code</summary>
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard must reach it) -->
+                <pre
+                  class="m-0 max-h-80 overflow-auto rounded-md bg-page p-3 font-mono whitespace-pre-wrap wrap-anywhere"
+                  tabindex="0"
+                  aria-label={'Code of ' + s.name}>{#each lines as l, i (i)}{#if l.change === 'added'}<ins class="block bg-ok-bg text-ok-fg no-underline">+ {l.text}</ins>{:else if l.change}<del class="block bg-warn-bg text-warn-fg">- {l.text}</del>{:else}<span class="block">{l.text || ' '}</span>{/if}{/each}</pre>
+              </details>
+            {:else if s.service && s.service !== 'search'}
+              <p class="m-0 text-sm text-muted">
+                {s.code}. Every page{site.banner?.own ? '' : ', after the visitor accepts ' + reasons(s.service)}.
+              </p>
+              <details class="mt-1 text-sm">
+                <summary class="min-h-11 cursor-pointer content-center text-link">Code address</summary>
+                <code class="block rounded-md bg-page p-3 font-mono wrap-anywhere">{address[s.service](s.code)}</code>
+              </details>
+            {/if}
           </div>
         {/each}
         {#if canGoLive}
@@ -745,7 +798,7 @@
               checked={!unseen}
               onchange={(e) => (agreed = e.currentTarget.checked ? freshKey : '')}
             />
-            <span>I know these services and want them on this website.</span>
+            <span>I know this code and want it on this website.</span>
           </label>
         {:else}<p class="mx-0 mt-3 mb-0 text-sm text-muted">An administrator reviews this before it goes live.</p>{/if}
       </div>
@@ -873,12 +926,12 @@
               {#if !problems && !checkError}<p class={rowClass2} role="status">Checking as a visitor…</p>{/if}
               {@render problemRows()}
               {@render codeRow()}
-              {#if running.length}{@render checked(
+              {#if asks(site).length}{@render checked(
                   !site.banner?.own,
                   'Cookie banner',
                   site.banner?.own
-                    ? 'You use your own banner. Services load right away.'
-                    : 'Services wait until the visitor accepts.'
+                    ? 'You use your own banner. Outside code loads right away.'
+                    : 'Statistics and marketing wait until the visitor accepts.'
                 )}{/if}
               {@render checked(pages.ok, 'Pages and links', pages.text)}
               {#if problems && !pictures}{@render checked(true, 'Pictures', 'All pictures are ready for visitors.')}{/if}
@@ -1027,8 +1080,8 @@
                   <span class="later text-muted"><Icon name="connect" size={22} /></span>
                   <div class={growClass}>
                     <b class="font-label">Outside code</b>
-                    <p class="m-0 text-sm text-muted">{new Intl.ListFormat('en').format(reviewed.map((s) => nameOf(s.id)))}.</p>
-                    {#if mode === 'live' && canGoLive}{@render withoutCode()}{/if}
+                    <p class="m-0 text-sm text-muted">{new Intl.ListFormat('en').format(reviewed.map((s) => s.name))}.</p>
+                    {#if canGoLive}<Button class="self-start" disabled={busy} onclick={() => (turning = true)}>Turn off now</Button>{/if}
                   </div>
                 </div>
               {/if}
@@ -1046,14 +1099,27 @@
 {#if leaving}
   <Dialog open title="Publish without outside code?" onclose={() => (leaving = false)}>
     <p>
-      Visitors get the website without these services and without the cookie banner. Your connections stay in the
-      draft, so you can publish them later.
+      Visitors get the website without services, custom code and the cookie banner. Everything stays in the draft, so
+      you can publish it again later.
     </p>
     {#if mode === 'changed'}<p>Your other changes in the draft go live too.</p>{/if}
-    <p>Use this if a service breaks the website.</p>
+    <p>Use this if outside code breaks the website.</p>
     {#snippet footer()}
       <Button variant="link" onclick={() => (leaving = false)}>Cancel</Button>
       <Button variant="primary" onclick={() => publish(true)}>Publish without code</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+{#if turning}
+  <Dialog open title="Turn off outside code now?" onclose={() => (turning = false)}>
+    <p>
+      Visitors get the website without services, custom code and the cookie banner. Everything stays in the draft, so
+      you can publish it again later.
+    </p>
+    <p>This publishes the version that is live now, only without its code. Your other unpublished changes stay in the draft.</p>
+    {#snippet footer()}
+      <Button variant="link" onclick={() => (turning = false)}>Cancel</Button>
+      <Button variant="primary" onclick={quiet}>Turn off</Button>
     {/snippet}
   </Dialog>
 {/if}
