@@ -13,6 +13,8 @@ import { binding, useSnapshot } from './snapshot.mjs';
 import classes from '../src/lib/styles/website.css?inline';
 export { starter, parseSite, upgrade, webfonts, art };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
+export { formsIn, answerRow } from '../src/lib/website/form';
+export { fault } from '../src/lib/website/questions';
 export { zipSync } from 'fflate';
 // Without a class in use the sheet is only a list of layers.
 const sheet = classes.includes('{') ? classes.trim() : '';
@@ -32,9 +34,9 @@ const registry = new Map(
           'Popup',
           'Floating button',
           'Section menu',
-          'Before and after'
-        ].includes(kind),
-        dynamic: forms.includes(kind)
+          'Before and after',
+          ...forms
+        ].includes(kind)
       }
     ])
   )
@@ -82,10 +84,13 @@ export function plan(input) {
     const media = new Set();
     let stories = false;
     let interactive = false;
+    const asks = page.blocks.some((b) => forms.includes(b.kind));
     let light = !!site.visits;
     const nodes = page.blocks.map((block, i) => {
       const spec = registry.get(block.kind);
-      if (!spec || spec.dynamic) throw Error(block.kind + ' needs dynamic hosting.');
+      if (!spec) throw Error('Unknown widget ' + block.kind + '.');
+      // Answers find their form by this name.
+      if (forms.includes(block.kind)) block.nodeId ??= page.id + '-' + i;
       if (feeds.includes(block.kind)) bindings.push(binding(block.settings));
       const o = block.settings ?? {};
       const slides = block.kind === 'Carousel' && modern(site.theme);
@@ -109,7 +114,7 @@ export function plan(input) {
         media.add(band.image);
       }
     articles ||= stories;
-    return { props: { page, index, theme: site.theme }, interactive, light, nodes, media, stories, bindings };
+    return { props: { page, index, theme: site.theme }, interactive, light, nodes, media, stories, bindings, asks };
   });
   const shared = new Map();
   for (const { props } of pages) {
@@ -121,6 +126,7 @@ export function plan(input) {
     paths,
     seo: site.seo ?? {},
     visits: !!site.visits,
+    reach: site.forms,
     shared,
     missing: missing(site),
     images: [...images],
@@ -250,7 +256,8 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
                   return [k, data.tables[k]];
                 })
               ),
-              stories: stories ? data.stories : []
+              stories: stories ? data.stories : [],
+              ...(data.forms ? { forms: data.forms, lang: data.lang } : {})
             }
           }).replaceAll('<', '\\u003c')
         : '';

@@ -28,6 +28,10 @@ export function records(o, offset, query, category) {
   );
   return { items: items.slice(offset, offset + limit), more: items.length > offset + limit };
 }
-export function submitResponse() {
-  throw Error('Forms require a dynamic deployment.');
+/** Where a form sends its answers: a path here, a full address from another server, or an email address. */
+export function formPost(id) {
+  const { site = '', address = '', email } = data.forms ?? {};
+  return email ? 'mailto:' + email : address + '/_forms/' + site + '/' + id;
 }
+export const formLang = () => data.lang ?? 'en';
+export function submitAnswers() {}

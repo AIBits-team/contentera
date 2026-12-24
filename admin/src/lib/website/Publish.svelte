@@ -9,13 +9,18 @@
   import Button from '../components/kit/Button.svelte';
   import Page from './Page.svelte';
   import Places, { type Choice } from './Places.svelte';
-  import { feeds } from './catalog';
+  import AnswerStore from './AnswerStore.svelte';
+  import FormReach from './FormReach.svelte';
+  import { completeStore, letVisitorsSend } from './answers';
+  import { feeds, forms } from './catalog';
+  import { stateField } from './form';
   import { diagnose } from './checks';
-  import { editableSite, type Site } from './site';
+  import { editableSite, type Block, type Site } from './site';
   import type { Loaded } from './storage';
   import {
     addressOf,
     changes,
+    closeToVisitors,
     credits,
     delivery,
     dropWidgets,
@@ -110,6 +115,11 @@
       p.blocks.some((b) => b.kind === 'Articles' || feeds.includes(b.kind))
     )
   );
+  const formCount = $derived(site.pages.reduce((n, p) => n + p.blocks.filter((b) => forms.includes(b.kind)).length, 0));
+  /** The website goes to another server, and nobody said yet how its forms work there. */
+  const cut = $derived(!!target && formCount > 0 && !site.forms);
+  const todo = $derived((problems?.length ?? 0) + (cut ? 1 : 0));
+  let storing = $state.raw<Problem | null>(null);
   const rows = $derived(versions(status?.history ?? []));
   const pages = $derived(pagesNote(site));
   const pictures = $derived(problems?.find((p) => p.source === library));
@@ -227,8 +237,13 @@
   }
   function reasonOf(p: Problem) {
     const more = p.places.length > 1;
+    if (p.reason === 'form')
+      return p.source ? 'A question has no place for its answers yet.' : 'Choose where the answers go before you publish.';
+    if (p.reason === 'send') return 'Visitors are not allowed to send answers yet.';
+    if (p.reason === 'exposed') return 'Everyone on the internet can read these answers. Keep them private before you publish.';
+    if (p.reason === 'missing' && p.key.startsWith('answers:'))
+      return 'The collection for these answers, or one of its fields, does not exist any more. Set up answers again.';
     const verb = (one: string, many: string) => (more ? 'These widgets ' + many : 'This widget ' + one);
-    if (p.reason === 'form') return 'A published website cannot receive answers yet. Remove the widget to publish.';
     if (p.reason === 'setup') return verb('has', 'have') + ' no collection to show. Choose one in the editor, or remove it.';
     if (p.reason === 'missing')
       return shared[p.source]
@@ -258,6 +273,37 @@
       ];
       await check();
     });
+  }
+  /** Allow visitors to send answers, or stop them from reading those. */
+  function protect(p: Problem) {
+    void run(async () => {
+      const sending = p.reason === 'send';
+      const before = sending ? await letVisitorsSend(p.source, p.fields, p.fields.includes(stateField)) : await closeToVisitors(p.source);
+      fixes = [
+        ...fixes.filter((f) => f.key !== p.key),
+        {
+          key: p.key,
+          title: titleOf(p),
+          text: sending ? 'Visitors can send answers, but cannot read them.' : 'Only your team can read the answers.',
+          undo: () => takeBack(p.source, before, sending ? 'create' : 'read')
+        }
+      ];
+      await check();
+    });
+  }
+  /** The form of a problem, as it is on the website now. */
+  const formAt = (p: Problem) => site.pages.find((v) => v.id === p.places[0]?.id)?.blocks[p.places[0].block];
+  async function complete(p: Problem) {
+    const block = formAt(p);
+    if (!block) return;
+    await run(async () => {
+      const settings = await completeStore(block);
+      keep(p, settings);
+    });
+  }
+  function keep(p: Problem, settings: Block['settings']) {
+    const { id: at, block } = p.places[0];
+    change((s) => (s.pages.find((v) => v.id === at)!.blocks[block].settings = settings));
   }
   function drop(p: Problem) {
     const title = titleOf(p);
@@ -483,6 +529,19 @@
 {/snippet}
 
 {#snippet problemRows()}
+  {#if cut && target}
+    <div class={rowClass}>
+      <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
+      <div class={growClass}>
+        <div class={titleClass}><b class="font-label">Your {formCount === 1 ? 'form' : 'forms'} cannot reach Contentera</b><span class="tag warn">Needs you</span></div>
+        <FormReach
+          where={spot.label}
+          check={(address) => call('form-address', { options: { address } })}
+          save={(reach) => change((s) => (s.forms = reach))}
+        />
+      </div>
+    </div>
+  {/if}
   {#each problems ?? [] as p (p.key)}
     <div class={rowClass}>
       <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
@@ -490,6 +549,11 @@
         <div class={titleClass}><b class="font-label">{titleOf(p)}</b><span class="tag warn">Needs a fix</span></div>
         <p class="m-0 text-sm text-muted">{reasonOf(p)}</p>
         <div class={buttonsClass}>
+          {#if (p.reason === 'send' || p.reason === 'exposed') && admin}<button disabled={busy} onclick={() => protect(p)}>
+              {p.reason === 'send' ? 'Let visitors send answers' : 'Keep answers private'}
+            </button>{/if}
+          {#if p.reason === 'form' && p.source && admin}<button disabled={busy} onclick={() => complete(p)}>Add the missing fields</button>
+          {:else if p.reason === 'form' || (p.reason === 'missing' && p.key.startsWith('answers:'))}<button disabled={busy} onclick={() => (storing = p)}>Set up answers</button>{/if}
           {#if p.reason === 'private' && admin}<button disabled={busy} onclick={() => allow(p)}>
               {shared[p.source]?.allow ?? 'Let visitors read ' + p.source}
             </button>{/if}
@@ -550,6 +614,16 @@
         </Alert>
       {/if}
       {#if target}{@render refusedKey()}{/if}
+      {#if target && formCount && site.forms}
+        <div>
+          <p class="m-0 text-sm text-muted">
+            {site.forms.address
+              ? 'Forms send answers to Contentera at ' + site.forms.address + '.'
+              : 'Forms show an email button to ' + site.forms.email + ' instead.'}
+          </p>
+          <Button variant="link" disabled={busy} onclick={() => change((s) => delete s.forms)}>Change how forms work</Button>
+        </div>
+      {/if}
       {#if target?.provider === 'netlify'}<p class="m-0 text-sm text-muted">{credits}</p>{/if}
       {#if lists && !target}
         <label class="flex gap-3 text-control text-fg">
@@ -592,7 +666,7 @@
 {/snippet}
 
 {#snippet publishButton(label: string)}
-  {@const count = problems?.length ?? 0}
+  {@const count = todo}
   {#if count || checkError || !problems}
     <button class="primary w-full" disabled>
       {count ? 'Fix ' + (count === 1 ? '1 item' : count + ' items') + ' to publish' : label}
@@ -615,7 +689,7 @@
         {:else if mode === 'changed'}Visitors see version {live?.number}. Your latest changes are not live yet.
         {:else if checkError}The website could not be checked.
         {:else if !problems}Checking what visitors can see…
-        {:else if problems.length}{problems.length === 1 ? 'One thing' : problems.length + ' things'} to fix, then
+        {:else if todo}{todo === 1 ? 'One thing' : todo + ' things'} to fix, then
           your website can go live.
         {:else}Everything is ready. Your website can go live.{/if}
       </p>
@@ -715,7 +789,7 @@
             <section class={['first', panelClass]} aria-label="Checks">
               <div class={titleClass2}>
                 <h2 class="m-0 text-lg">Before you publish</h2>
-                {#if problems?.length}<span class="tag warn">{problems.length} to fix</span>
+                {#if todo}<span class="tag warn">{todo} to fix</span>
                 {:else if problems && !checkError}<span class="tag ok">Ready</span>{/if}
               </div>
               {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
@@ -755,7 +829,7 @@
               <section class={['first', panelClass]} aria-label="Changes">
                 <div class={titleClass2}>
                   <h2 class="m-0 text-lg">{diff.length === 1 ? '1 change' : diff.length + ' changes'} to publish</h2>
-                  {#if problems?.length}<span class="tag warn">{problems.length} to fix</span>
+                  {#if todo}<span class="tag warn">{todo} to fix</span>
                   {:else if problems && !checkError}<span class="tag ok">Checks passed</span>{/if}
                 </div>
                 {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
@@ -890,3 +964,7 @@
       error = '';
     }}
   />{/if}
+{#if storing}
+  {@const block = formAt(storing)}
+  {#if block}<AnswerStore {block} save={(settings) => keep(storing!, settings)} close={() => (storing = null)} />{/if}
+{/if}

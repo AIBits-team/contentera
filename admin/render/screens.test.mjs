@@ -4,6 +4,7 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { compile, pageTemplates, plan, templatePage } from '../build-render/compiler.js';
 
@@ -136,4 +137,72 @@ test('a freeform row keeps its arrangement and never covers words', async () => 
       }
       await tab.close();
     }
+});
+
+test('a visitor can fill in a form, correct it and send it', async () => {
+  const script = await readFile(new URL('../build-render/site.js', import.meta.url), 'utf8');
+  const site = structuredClone({ version: 13, theme, pages });
+  const questions = [
+    { id: 'name', label: 'Name', kind: 'short', required: true },
+    { id: 'email', label: 'Email', kind: 'email', required: true },
+    { id: 'tour', label: 'Tour', kind: 'choice', choices: ['Morning', 'Evening'] },
+    { id: 'day', label: 'Day', kind: 'date' },
+    { id: 'message', label: 'Message', kind: 'long' }
+  ];
+  const last = site.pages[0].blocks.findIndex((b) => b.kind === 'Text' || b.kind === 'FAQ');
+  const at = last < 0 ? 1 : last;
+  Object.assign(site.pages[0].blocks[at], {
+    kind: 'Contact',
+    nodeId: 'contact',
+    heading: 'Write to us',
+    buttons: undefined,
+    settings: { success: 'We answer soon.', questions }
+  });
+  const html = compile(plan(site), { images: {}, stories: [], tables: {}, forms: { site: 'walks' } }, 'r.mjs', {}, 'site.js')['/'];
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  const sent = [];
+  let status = 500;
+  await page.route('http://site.test/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (path === '/site.js') return route.fulfill({ contentType: 'text/javascript', body: script });
+    if (path !== '/_forms/walks/contact') return route.fulfill({ status: 404 });
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status, json: status === 422 ? { wrong: { email: 'email' } } : {} });
+  });
+  try {
+    await page.goto('http://site.test/');
+    const form = page.locator('[data-form]');
+    const field = (name) => form.getByLabel(name, { exact: false });
+    const send = () => form.getByRole('button').click();
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'the form fits a phone');
+    assert.ok((await page.locator('[data-trap]').evaluate((e) => e.closest('div').getBoundingClientRect().width)) <= 1);
+    await send();
+    assert.equal(await field('Name').evaluate((e) => e === document.activeElement), true);
+    assert.equal(await form.getByText('Answer this question.').count(), 2);
+    await field('Name').fill('Mai');
+    assert.equal(await form.getByText('Answer this question.').count(), 1);
+    await field('Email').fill('mai@example');
+    await form.getByText('Enter an email address, such as name@example.com.').waitFor();
+    await field('Email').fill('mai@example.com');
+    assert.equal(await form.locator('[aria-invalid]').count(), 0);
+    await field('Tour').selectOption('Evening');
+    await field('Message').fill('Hello');
+    await send();
+    await form.getByText('Your answers could not be sent.').waitFor();
+    assert.equal(await field('Message').inputValue(), 'Hello');
+    status = 422;
+    await send();
+    await form.locator('[aria-invalid]').waitFor();
+    status = 200;
+    await send();
+    await page.getByText('We answer soon.').waitFor();
+    assert.equal(await form.isVisible(), false);
+    const { values, trap, after: waited } = sent.at(-1);
+    assert.deepEqual(values, { name: 'Mai', email: 'mai@example.com', tour: 'Evening', day: '', message: 'Hello' });
+    assert.ok(trap === '' && waited > 0);
+  } finally {
+    await page.close();
+  }
 });

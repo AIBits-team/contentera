@@ -5,10 +5,11 @@ import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { art, plan, compile, fontsOf, listing, initialIcon, starter, upgrade } from '../build-render/compiler.js';
+import { art, plan, compile, formsIn, fontsOf, listing, initialIcon, starter, upgrade } from '../build-render/compiler.js';
 import { fontAssets, ownFonts } from './fonts.mjs';
 import { libraryFont } from './library.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
+import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
 import { bundle, Hosting, robots } from './hosting.mjs';
 import { Clouds } from './clouds.mjs';
@@ -26,6 +27,8 @@ const cms = process.env.CMS_URL || 'http://contentera:8080';
 const origins = new Set(
   (process.env.STUDIO_ORIGINS || 'http://localhost:8081,http://127.0.0.1:8081').split(',')
 );
+/** The upload finished, whether or not its address answered yet. */
+const arrived = ['Verified', 'HTTPS unverified'];
 function fail(status, message) {
   throw Object.assign(Error(message), { status });
 }
@@ -63,7 +66,7 @@ function letterIcon(tree) {
   const name = named('icon', svg, 'svg');
   return { src: '/' + name, files: { [name]: Buffer.from(svg).toString('base64') } };
 }
-async function build(doc, previewPath) {
+async function build(doc, previewPath, site = '') {
   const tree = plan(doc);
   if (previewPath !== undefined) {
     const page = tree.pages.find((p) => p.props.page.path === previewPath);
@@ -73,7 +76,13 @@ async function build(doc, previewPath) {
     tree.articles = page.stories;
     tree.missing = null;
   }
-  const data = { images: Object.create(null), stories: [], tables: await loadFeeds(tree, get) };
+  const data = {
+    images: Object.create(null),
+    stories: [],
+    tables: await loadFeeds(tree, get),
+    forms: { site },
+    lang: tree.seo.lang
+  };
   const found = { ...drawn, ...smallFile };
   const use = ({ files, ...rest }) => {
     Object.assign(found, files);
@@ -117,12 +126,15 @@ async function build(doc, previewPath) {
   ).catch((e) => fail(e.status ?? 422, e.message));
   const allFaces = { ...faces, ...own.faces };
   const files = Object.create(null);
+  // The same pages for other servers, where forms need a full address or give way to an email button.
+  const away = Object.create(null);
   let total = 0;
   for (const p of tree.pages) {
     const path = p.props.page.path;
     const key = keyOf([
       asset,
       smallName,
+      p.asks && site,
       p.props,
       tree.seo,
       tree.visits,
@@ -141,6 +153,10 @@ async function build(doc, previewPath) {
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
     if (cached) pageCache.set(key, files[path]);
+    if (p.asks && tree.reach) {
+      const there = { ...data, forms: { site, ...tree.reach } };
+      away[path] = linked(compile({ ...tree, pages: [p] }, there, asset, allFaces, smallName)[path]);
+    }
   }
   const extras = {};
   if (tree.missing) {
@@ -156,14 +172,15 @@ async function build(doc, previewPath) {
     files,
     extras,
     assets,
+    ...(Object.keys(away).length ? { away } : {}),
     warnings: tree.warnings,
-    digest: hash(JSON.stringify([files, extras]) + asset)
+    digest: hash(JSON.stringify([files, extras, ...(tree.reach ? [away] : [])]) + asset)
   };
 }
 // A refreshed page can use pictures that were added to the library after its release.
 const recent = new WeakMap();
 const refresh = refresher(async (document, path) => {
-  const result = await build(document, path);
+  const result = await build(document, path, target.current?.site);
   recent.set(document, { ...recent.get(document), ...result.assets });
   return result;
 });
@@ -190,6 +207,40 @@ const hosting = new Hosting(
   servers,
   clouds
 );
+// Forms of the versions that visitors see now, here and on the other servers.
+const kept = new Map();
+async function formsOf(release) {
+  if (!kept.has(release)) {
+    const { document } = target.current?.id === release ? target.current : await target.read(release);
+    if (kept.size >= 40) kept.delete(kept.keys().next().value);
+    // The build names forms without an identifier, and so does this.
+    kept.set(release, document ? formsIn({ pages: plan(document).pages.map((p) => p.props.page) }) : new Map());
+  }
+  return kept.get(release);
+}
+const receive = answers({
+  async find(site, form) {
+    if (!target.history.some((r) => r.site === site)) return null;
+    const sent = (await hosting.list(site)).map((t) => t.events.find((e) => arrived.includes(e.state))?.release);
+    for (const release of new Set([target.current?.site === site && target.current.id, ...sent])) {
+      const found = release && (await formsOf(release)).get(form);
+      if (found) return found;
+    }
+    return null;
+  },
+  async store(source, row) {
+    const r = await fetch(cms + '/items/' + source, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(row),
+      redirect: 'error',
+      signal: AbortSignal.timeout(7000)
+    });
+    // The reason can name fields, so it stays in the log of this service.
+    if (!r.ok) throw Error('Contentera refused an answer for ' + source + ' (' + r.status + ').');
+  },
+  addressHeader: process.env.FORMS_ADDRESS_HEADER
+});
 const policy =
   "default-src 'none'; connect-src 'self'; img-src 'self' data:; media-src https:; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.openstreetmap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // Keys are immutable release objects. Old variants become collectible on activation.
@@ -238,8 +289,9 @@ export const live = createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', policy);
   res.setHeader('Cache-Control', 'no-cache');
   try {
-    if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
     const path = req.url.split('?')[0];
+    if (path.startsWith('/_forms/')) return await receive(req, res, path);
+    if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
     const release = target.current;
     const extras = release ? (release.extras ?? {}) : sampleExtras;
     if (path === '/robots.txt' || (path === '/sitemap.xml' && extras['sitemap.xml'])) {
@@ -319,7 +371,7 @@ async function manage(req) {
   // Private render responses have no URL, cache entry or persistent snapshot.
   if (req.url === '/preview') {
     if (typeof path !== 'string') fail(400, 'Choose a page.');
-    const result = await build(document, path);
+    const result = await build(document, path, id);
     return {
       html: result.files[path],
       assets: previewAssets(Object.values(result.files), result.assets),
@@ -328,7 +380,7 @@ async function manage(req) {
   }
   // The whole website as visitors would get it. Nothing is stored.
   if (req.url === '/check') {
-    const result = await build(document);
+    const result = await build(document, undefined, id);
     return { files: result.files, assets: previewAssets(Object.values(result.files), result.assets) };
   }
   if (!user.admin) fail(403, 'Only an administrator can put a website live.');
@@ -348,7 +400,7 @@ async function manage(req) {
     const targets = await hosting.list(id);
     for (const t of targets) {
       // The newest upload that finished, whether or not its address answered yet.
-      const sent = t.events.find((e) => ['Verified', 'HTTPS unverified'].includes(e.state));
+      const sent = t.events.find((e) => arrived.includes(e.state));
       t.live = sent ? live(await target.read(sent.release)) : null;
     }
     const current = target.current;
@@ -369,6 +421,10 @@ async function manage(req) {
     };
   };
   if (req.url === '/history') return history();
+  if (req.url === '/form-address') {
+    await receive.reachable(options?.address);
+    return {};
+  }
   if (req.url === '/server-add') {
     const added = await servers.add(id, options, [...hosting.fixed, ...clouds.addresses().map((domain) => ({ domain }))]);
     return { ...(await history()), added };
@@ -419,7 +475,7 @@ async function manage(req) {
   const key = user.id + ':' + id;
   const stamp = hash(JSON.stringify([item.updated_at, item.document]));
   if (req.url === '/review') {
-    const result = await build(item.document);
+    const result = await build(item.document, undefined, id);
     const active = (await history()).active;
     reviews.delete(key);
     if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
@@ -436,8 +492,8 @@ async function manage(req) {
     review.result.digest !== digest
   )
     fail(409, 'Review expired or content changed. Review the build again.');
-  const { files, extras, assets } = review.result;
-  if (req.url === '/export') return bundle({ files, extras, assets, asset, runtime, digest }, options);
+  const { files, extras, assets, away } = review.result;
+  if (req.url === '/export') return bundle({ files, away, extras, assets, asset, runtime, digest }, options);
   const refreshPaths = req.url === '/deploy-live'
     ? plan(item.document)
         .pages.filter((p) => p.stories || p.bindings.length)
@@ -447,6 +503,7 @@ async function manage(req) {
     {
       site: id,
       files,
+      away,
       extras,
       assets,
       asset,

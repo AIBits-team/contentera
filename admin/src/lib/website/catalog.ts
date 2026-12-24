@@ -1,3 +1,5 @@
+import { parseQuestions, starterQuestions } from './form';
+import type { Question } from './questions';
 import { checkFonts, parseFonts, parseTextStyles, type SiteFont, type TextStyles } from './fontset';
 import { parsePlace } from './places';
 export { fonts, fontStack, webfonts } from './fontset';
@@ -123,6 +125,11 @@ export type Options = {
   url?: string;
   success?: string;
   consent?: string;
+  /** The words on the button of a form. */
+  submit?: string;
+  questions?: Question[];
+  /** The collection was made for this form, so it knows which answers are new or spam. */
+  tracked?: boolean;
   shared?: string;
   revision?: number;
   override?: boolean;
@@ -267,8 +274,9 @@ export function initial(kind: string): Options | undefined {
   if (forms.includes(kind))
     return {
       source: '',
-      consent: 'I agree to the use of my information for this request.',
-      success: 'Thank you. Your response was received.'
+      questions: starterQuestions(kind),
+      ...(kind === 'Consent' ? { consent: 'I agree to the use of my information for this request.' } : {}),
+      success: 'Thank you.'
     };
   if (kind === 'Spacer') return { size: 32 };
   if (kind === 'Flash banner') return { dismiss: true };
@@ -360,6 +368,9 @@ export function options(raw: unknown): Options {
     }
   for (const key of ['alt', 'success', 'consent', 'shared', 'match'] as const)
     if (d[key] !== undefined) out[key] = string(d[key], 320);
+  if (d.submit) out.submit = string(d.submit, 40);
+  if (d.tracked === true) out.tracked = true;
+  if (d.questions !== undefined) out.questions = parseQuestions(d.questions);
   if (d.url !== undefined) out.url = https(d.url);
   if (d.focus !== undefined) out.focus = integer(d.focus, 0, 100);
   if (d.limit !== undefined) out.limit = integer(d.limit, 1, 24);

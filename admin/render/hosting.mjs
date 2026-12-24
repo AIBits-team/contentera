@@ -29,7 +29,13 @@ const listed = ['robots.txt', 'sitemap.xml', '404.html'];
 /** `flat` names pages the way Cloudflare Pages and Netlify serve without a redirect: about.html answers /about. */
 export function publicFiles(release, flat = false) {
   const out = new Map();
-  for (const [path, html] of Object.entries(release.files)) {
+  for (const [path, page] of Object.entries(release.files)) {
+    const html = release.away?.[path] ?? page;
+    // A path of its own only works on the server that also takes the answers.
+    check(
+      !html.includes(' data-post="/_forms/'),
+      'A form on this version cannot reach Contentera from another server. Choose how it works in Publish, then publish again.'
+    );
     check(path === '/' || /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(path));
     out.set(path === '/' ? 'index.html' : path.slice(1) + (flat ? '.html' : '/index.html'), html);
   }

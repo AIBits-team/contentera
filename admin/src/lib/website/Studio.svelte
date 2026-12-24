@@ -80,6 +80,8 @@
   import Handles from './Handles.svelte';
   import DesignControls from './DesignControls.svelte';
   import ThemePanel from './ThemePanel.svelte';
+  import Answers from './Answers.svelte';
+  import { hasForms } from './answers';
   import FontPanel from './FontPanel.svelte';
   import { loadSaved } from './fontfiles';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -116,8 +118,9 @@
     initial,
     initialSite,
     name,
+    answers = '',
     close
-  }: { initial: Loaded | null; initialSite: Site; name: string; close: () => void } = $props();
+  }: { initial: Loaded | null; initialSite: Site; name: string; /** Open the answers in this collection. */ answers?: string; close: () => void } = $props();
   type Step = { site: Site; r: number; c: number; part: number; pageId: string };
   let future = $state.raw<Step[]>([]);
   let auto = $state(true),
@@ -133,7 +136,7 @@
   let site = $state.raw(untrack(() => initialSite)),
     loaded = $state.raw(untrack(() => initial)),
     past = $state.raw<Step[]>([]);
-  let view = $state<'board' | 'editor' | 'publish' | 'test'>('board'),
+  let view = $state<'board' | 'editor' | 'answers' | 'publish' | 'test'>(untrack(() => (answers ? 'answers' : 'board'))),
     origin = $state<'board' | 'editor' | 'publish'>('board'),
     start = 0;
   let visitor = $state<HTMLDivElement>();
@@ -1328,7 +1331,7 @@
         >
           Exit preview
         </button>
-      {:else if view === 'publish'}
+      {:else if view === 'publish' || view === 'answers'}
         <ThemeToggle />
         {#if dirty}<button class={buttonClass2} disabled={busy || saving || publishing} onclick={save}>Save draft</button>{/if}
         <button class={buttonClass2} disabled={busy || publishing} onclick={test}>Test flow</button>
@@ -1371,13 +1374,15 @@
       {error}<button onclick={() => (error = '')}>Dismiss</button>
     </div>{/if}
   {#if busy || notice}<div class="bg-page px-4 py-1.5" role="status">{busy ? 'Working…' : notice}</div>{/if}
-  {#if view === 'publish'}<nav class="views flex gap-0.5 border-b border-line-soft bg-panel px-5.25 py-2" aria-label="Website Studio">
+  {#if view === 'publish' || view === 'answers'}<nav class="views flex gap-0.5 border-b border-line-soft bg-panel px-5.25 py-2" aria-label="Website Studio">
       <button class="rounded-pill border-transparent bg-transparent" disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
       <button class="rounded-pill border-transparent bg-transparent" disabled={publishing} onclick={() => edit(index)}>Editor</button>
-      <button class="rounded-pill border-transparent bg-selected text-link" aria-pressed="true">Publish</button>
+      {#if hasForms(site)}<button class="rounded-pill border-transparent bg-transparent aria-pressed:bg-selected aria-pressed:text-link" aria-pressed={view === 'answers'} disabled={publishing} onclick={() => (view = 'answers')}>Answers</button>{/if}
+      <button class="rounded-pill border-transparent bg-transparent aria-pressed:bg-selected aria-pressed:text-link" aria-pressed={view === 'publish'} onclick={openPublish}>Publish</button>
     </nav>{/if}
   <div inert={busy} class="relative min-h-0 flex-1 overflow-hidden [background-image:radial-gradient(_color-mix(in_srgb,var(--color-muted)_23%,transparent)_1px,transparent_1px_)] [background-size:17px_17px]">
-    {#if view === 'publish'}
+    {#if view === 'answers'}<Answers {site} {name} first={answers} />
+    {:else if view === 'publish'}
       <Publish
         {site}
         {name}
@@ -1412,6 +1417,7 @@
       <div class="bar pointer-events-auto absolute inset-x-0 top-0 bottom-auto flex h-14 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-line-soft bg-panel px-4 py-2 max-[920px]:gap-1 max-[600px]:gap-1">
         <button class="pointer-events-auto border-transparent bg-accent whitespace-nowrap text-white max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs" aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
         <button class={buttonClass3} onclick={() => edit(index)}>Editor</button>
+        {#if hasForms(site)}<button class={buttonClass3} disabled={busy || saving} onclick={() => (view = 'answers')}>Answers</button>{/if}
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
         <select class="pointer-events-auto ml-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>
           {#each site.pages as p, i (p.id)}<option value={i}>{p.name}</option>{/each}
