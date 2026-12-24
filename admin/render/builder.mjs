@@ -24,16 +24,18 @@ for (const ssr of [true, false]) {
     }
   });
 }
-// Slides, players and timed messages. A plain script, because a banner runs it before the page is complete.
-await build({
-  configFile: false,
-  build: {
-    lib: { entry: resolve('render/site.mjs'), formats: ['iife'], name: 'site', fileName: () => 'site.js' },
-    outDir: 'build-render',
-    emptyOutDir: false,
-    copyPublicDir: false,
-    minify: true
-  }
-});
+// Plain scripts. `site` has slides, players and timed messages, and a banner runs it before the page is
+// complete. `consent` has the cookie banner and the connected services, only for websites that use them.
+for (const name of ['site', 'consent'])
+  await build({
+    configFile: false,
+    build: {
+      lib: { entry: resolve('render/' + name + '.mjs'), formats: ['iife'], name, fileName: () => name + '.js' },
+      outDir: 'build-render',
+      emptyOutDir: false,
+      copyPublicDir: false,
+      minify: true
+    }
+  });
 const { webfonts } = await import(resolve('build-render/compiler.js'));
 await collectFonts(Object.keys(webfonts), resolve('node_modules'), resolve('build-render/fonts'));

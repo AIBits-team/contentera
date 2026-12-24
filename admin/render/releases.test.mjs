@@ -5,7 +5,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { plan, compile, fontsOf, initialIcon, listing, starter, upgrade } from '../build-render/compiler.js';
+import {
+  plan,
+  compile,
+  fontsOf,
+  initialIcon,
+  listing,
+  starter,
+  upgrade,
+  withoutOutside
+} from '../build-render/compiler.js';
+import { policyFor } from './policy.mjs';
 import { fontAssets, ownFonts } from './fonts.mjs';
 import { describe as describeFont, unpack } from './library.mjs';
 import { gzipSync } from 'node:zlib';
@@ -133,6 +143,38 @@ test('the next widgets work without scripts and contact nobody by themselves', (
   assert.match(files[guides.path], /href="https:\/\/vimeo\.com\/76979871"/);
   assert.match(files[story.path], /<a[^>]*href="\/one\.jpg"[^>]*data-full/);
   assert.match(files[story.path], /<input type="range"/);
+});
+test('connected services wait for the visitor, and other websites stay as they were', () => {
+  const site = upgrade(starter(), 'Kyoto');
+  const build = (doc) => compile(plan(doc), { images: {}, stories: [] }, 'runtime.mjs', {}, 'small.js', 'ask.js');
+  const before = build(site);
+  assert.doesNotMatch(Object.values(before).join(), /ask\.js|data-cookies|google-site/);
+  site.connections = { gtm: 'GTM-ABC1234', meta: '123456789012345', search: 'a'.repeat(43) };
+  site.banner = { title: 'Cookies & <b>you</b>', privacy: site.pages[1].id };
+  const files = build(site);
+  for (const html of Object.values(files)) {
+    assert.match(html, /<script defer src="\/ask\.js" data-services="\{&quot;gtm&quot;:&quot;GTM-ABC1234&quot;,&quot;meta&quot;:&quot;123456789012345&quot;\}">/);
+    // Nothing on the page contacts a service. Only the script does, after the visitor's choice.
+    assert.doesNotMatch(html, /googletagmanager|facebook\.net/);
+    assert.match(html, /<body>.*data-cookies-banner="" hidden.*id="site".*data-cookies-again="" hidden/s);
+    assert.match(html, /Cookies &amp; &lt;b>you&lt;\/b>/);
+  }
+  assert.match(files['/'], new RegExp('href="' + site.pages[1].path + '"[^>]*>' + site.pages[1].name + '</a>'));
+  assert.match(files['/'], /name="google-site-verification" content="a{43}"/);
+  assert.doesNotMatch(files['/guides'], /google-site-verification/);
+  site.banner.own = true;
+  assert.doesNotMatch(build(site)['/'], /data-cookies/);
+  const plain = build(withoutOutside(site));
+  assert.match(plain['/'], /google-site-verification/);
+  assert.equal(plain['/guides'], before['/guides']);
+});
+test('only connected services may load code on the local website', () => {
+  assert.match(policyFor([]), /script-src 'self'; /);
+  assert.match(policyFor([]), /form-action 'none'/);
+  const pixel = policyFor(['meta']);
+  assert.match(pixel, /script-src 'self' https:\/\/connect\.facebook\.net;/);
+  assert.match(pixel, /default-src 'none'; .*form-action https:\/\/www\.facebook\.com;/);
+  assert.match(policyFor(['meta', 'gtm']), /script-src 'self' .*'unsafe-inline' 'unsafe-eval' https:/);
 });
 test('added fonts ship with the pages that use them, and damaged ones stop the build', async () => {
   const site = upgrade(starter(), 'Kyoto');
@@ -402,6 +444,24 @@ test('private render, publication checks, activation, stale builds, recovery and
   assert.equal(refreshed.headers.get('x-contentera-content'), 'refreshed');
   assert.match(await refreshed.text(), /Updated CMS story/);
   assert.match(dynamic.files['/'], /Original CMS story/);
+  // Outside code goes live only with the exact services that the administrator saw.
+  site.connections = { meta: '123456789012345' };
+  const code = await request('review');
+  const given = { active: code.active, digest: code.digest };
+  for (const outside of [undefined, [], ['meta:999999999999999']])
+    assert.equal((await send('deploy', { ...given, options: { outside } })).status, 409);
+  await request('deploy', { ...given, options: { outside: ['meta:123456789012345'] } });
+  const tracked = await fetch(url);
+  assert.match(tracked.headers.get('content-security-policy'), /script-src 'self' https:\/\/connect\.facebook\.net;/);
+  const [, script] = (await tracked.text()).match(/<script defer src="(\/site-[a-f0-9]{16}\.js)"/);
+  assert.match(await (await fetch(url + script)).text(), /fbevents\.js/);
+  const bare = await request('review', { options: { outside: false } });
+  const cut = await request('deploy', { active: bare.active, digest: bare.digest });
+  assert.equal(cut.live.document.connections, undefined);
+  const quiet = await fetch(url);
+  assert.match(quiet.headers.get('content-security-policy'), /script-src 'self'; /);
+  assert.doesNotMatch(await quiet.text(), /<script defer|data-cookies/);
+  delete site.connections;
   // Only the version that is live takes answers, and other servers need to be told how forms work.
   site.pages[3].blocks[0] = {
     ...site.pages[3].blocks[0],
@@ -443,11 +503,14 @@ test('private render, publication checks, activation, stale builds, recovery and
     [{ email: 'hi@example.com' }, /href="mailto:hi@example\.com\?subject=/]
   ]) {
     site.forms = forms;
+    site.connections = { meta: '123456789012345' };
     const built = await request('review');
     assert.match(built.files['/newsletter'], / data-post="\/_forms\//);
-    const pack = await send('export', { active: built.active, digest: built.digest });
+    const pack = await send('export', { active: built.active, digest: built.digest, options: { outside: ['meta:123456789012345'] } });
     const page = unzipSync(new Uint8Array(await pack.arrayBuffer()))['newsletter/index.html'];
     assert.match(Buffer.from(page).toString(), expected);
+    // Pages for other servers ask for the same permission.
+    assert.match(Buffer.from(page).toString(), /<script defer src="\/site-[a-f0-9]{16}\.js" data-services=/);
   }
   assert.equal((await send('form-address', { options: { address: 'http://localhost' } })).status, 422);
 });

@@ -161,3 +161,18 @@ Studio's **Animation** tab gives an element up to three animations and a rule fo
 - First and returning visitors are told apart only after the owner turns on **Remember returning visitors**. It stores `visited` in local storage and `visit` in session storage. While it is off, that condition is ignored. "Once per visit" uses session storage as well.
 
 The sandboxed build preview blocks scripts and shows the finished page. Use **Test flow** to play a page as a chosen visitor.
+
+## Connected services and the cookie banner
+
+Studio's **Connections** view stores the IDs of Google Tag Manager, Google Analytics, Meta Pixel, TikTok Pixel and Google Search Console in `connections`, and the banner's words and position in `banner`. The document never holds code (`src/lib/website/connections.ts`).
+
+- Pages of such a website load a second `site-*.js` with the banner and the services (`render/consent.mjs`, under 2 KB compressed). Other websites do not get it. Nothing contacts a service before the visitor accepts its purpose, statistics or marketing. The choice is kept in local storage for a year.
+- Google's tags get consent mode signals: everything denied first, then the visitor's answer. When a visitor takes a choice back, the script removes the services' cookies and reloads the page.
+- With **I use another cookie banner** the services load right away and no signals are sent.
+- The Search Console code is a `<meta>` tag on the home page.
+
+An administrator reviews new or changed services when publishing. The service enforces it: `/deploy`, `/deploy-live`, `/stage` and the review `/export` need `options.outside`, a list such as `["gtm:GTM-ABC1234"]` that matches the reviewed build exactly. `/review` with `options.outside: false` builds the website without services and banner.
+
+Local delivery widens its Content Security Policy only for a release with connected services, and only for their hosts (`render/policy.mjs`). Google Tag Manager can load any tool, so with it scripts from every HTTPS address and inline code are allowed. Other hosts send no policy. If your own server sends one, use `policyFor` as the list of addresses to allow.
+
+`pnpm test:screens` runs the banner in Chrome with stand-ins for the services.

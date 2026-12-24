@@ -5,13 +5,15 @@ import { contrast, feeds, forms, groups, webfonts } from '../src/lib/website/cat
 import { usedFonts } from '../src/lib/website/fontset';
 import { modern } from '../src/lib/website/look';
 import { upgrade } from '../src/lib/website/upgrade';
+import CookieBanner from '../src/lib/website/CookieBanner.svelte';
+import { asks, outside, signature, withoutOutside } from '../src/lib/website/connections';
 import { preview } from '../src/lib/website/seo';
 import { row } from '../src/lib/website/grid';
 import { art } from '../src/lib/website/art';
 import { diagnose } from '../src/lib/website/checks';
 import { binding, useSnapshot } from './snapshot.mjs';
 import classes from '../src/lib/styles/website.css?inline';
-export { starter, parseSite, upgrade, webfonts, art };
+export { starter, parseSite, upgrade, webfonts, art, outside, signature, withoutOutside };
 export { pageTemplates, templatePage } from '../src/lib/website/templates';
 export { formsIn, answerRow } from '../src/lib/website/form';
 export { fault } from '../src/lib/website/questions';
@@ -74,6 +76,11 @@ function missing({ pages, theme }) {
     bindings: []
   };
 }
+/** The banner for the start of each page, and the button that opens it again for the end. */
+function cookies(site) {
+  const href = (id) => site.pages.find((p) => p.id === id).path;
+  return [false, true].map((again) => render(CookieBanner, { props: { site, href, again } }).body);
+}
 export function plan(input) {
   const site = parseSite(input);
   const paths = Object.fromEntries(site.pages.map((p) => [p.id, p.path]));
@@ -126,6 +133,14 @@ export function plan(input) {
     paths,
     seo: site.seo ?? {},
     visits: !!site.visits,
+    // Everything that the cookie banner and the connected services need.
+    connected: site.connections
+      ? {
+          services: Object.fromEntries(outside(site).map((s) => [s.id, s.code])),
+          search: site.connections.search,
+          banner: asks(site).length && !site.banner?.own ? cookies(site) : null
+        }
+      : null,
     reach: site.forms,
     shared,
     missing: missing(site),
@@ -234,8 +249,10 @@ function timed(body, script) {
       return needed ? tag + script : tag;
     });
 }
-export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
-  const { paths } = tree;
+export function compile(tree, data, runtime, faces = {}, small = 'site.js', consent = 'consent.js') {
+  const { paths, connected } = tree;
+  const services = Object.keys(connected?.services ?? {}).length;
+  const [banner, again] = connected?.banner ?? ['', ''];
   const files = Object.create(null);
   let bytes = 0;
   useSnapshot(data);
@@ -268,6 +285,15 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
         (tree.visits ? ' data-visits' : '') +
         '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
         about(tree, props, data) +
+        // Google looks for this on the home page only.
+        (props.page.path === '/' ? meta('google-site-verification', connected?.search, 'name') : '') +
+        (services
+          ? '<script defer src="/' +
+            consent +
+            '" data-services="' +
+            escape(JSON.stringify(connected.services)) +
+            '"></script>'
+          : '') +
         '<style>body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
         (modern(props.theme)
           ? 'html{background:' +
@@ -282,10 +308,12 @@ export function compile(tree, data, runtime, faces = {}, small = 'site.js') {
         '</style>' +
         head +
         '</head><body>' +
+        banner +
         // The redesigned page marks its own header, main and footer areas.
         (modern(props.theme)
           ? '<div id="site">' + body + '</div>'
           : '<main id="site">' + body + '</main>') +
+        again +
         (interactive
           ? '<script type="application/json" id="contentera-data">' +
             state +

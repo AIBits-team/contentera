@@ -9,6 +9,7 @@
   import Dialog from '../components/kit/Dialog.svelte';
   import Environments from './Environments.svelte';
   import Publish from './Publish.svelte';
+  import Connections from './Connections.svelte';
   let environment = $state(false),
     publishing = $state(false),
     badge = $state({ text: '', tone: '' });
@@ -136,8 +137,8 @@
   let site = $state.raw(untrack(() => initialSite)),
     loaded = $state.raw(untrack(() => initial)),
     past = $state.raw<Step[]>([]);
-  let view = $state<'board' | 'editor' | 'answers' | 'publish' | 'test'>(untrack(() => (answers ? 'answers' : 'board'))),
-    origin = $state<'board' | 'editor' | 'publish'>('board'),
+  let view = $state<'board' | 'editor' | 'connections' | 'answers' | 'publish' | 'test'>(untrack(() => (answers ? 'answers' : 'board'))),
+    origin = $state<'board' | 'editor' | 'connections' | 'publish'>('board'),
     start = 0;
   let visitor = $state<HTMLDivElement>();
   let history = $state<number[]>([]),
@@ -893,7 +894,7 @@
     insert(kind);
   }
   function test() {
-    origin = view === 'board' ? 'board' : 'editor';
+    origin = view === 'board' || view === 'connections' ? view : 'editor';
     start = index;
     history = [];
     if (origin === 'board') index = 0;
@@ -974,6 +975,8 @@
   const fieldClass2 = 'w-full rounded-[9px] border-line-soft bg-page';
   const buttonClass10 =
     'border-0 bg-transparent p-1 text-sm first:mr-auto first:min-w-0 first:cursor-grab first:truncate first:text-left first:wrap-anywhere';
+  const viewClass =
+    'rounded-pill border-transparent bg-transparent whitespace-nowrap aria-pressed:bg-selected aria-pressed:text-link';
   const buttonClass11 = 'p-1.5 text-xs max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs';
 </script>
 
@@ -1374,11 +1377,12 @@
       {error}<button onclick={() => (error = '')}>Dismiss</button>
     </div>{/if}
   {#if busy || notice}<div class="bg-page px-4 py-1.5" role="status">{busy ? 'Working…' : notice}</div>{/if}
-  {#if view === 'publish' || view === 'answers'}<nav class="views flex gap-0.5 border-b border-line-soft bg-panel px-5.25 py-2" aria-label="Website Studio">
-      <button class="rounded-pill border-transparent bg-transparent" disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
-      <button class="rounded-pill border-transparent bg-transparent" disabled={publishing} onclick={() => edit(index)}>Editor</button>
-      {#if hasForms(site)}<button class="rounded-pill border-transparent bg-transparent aria-pressed:bg-selected aria-pressed:text-link" aria-pressed={view === 'answers'} disabled={publishing} onclick={() => (view = 'answers')}>Answers</button>{/if}
-      <button class="rounded-pill border-transparent bg-transparent aria-pressed:bg-selected aria-pressed:text-link" aria-pressed={view === 'publish'} onclick={openPublish}>Publish</button>
+  {#if view === 'publish' || view === 'connections' || view === 'answers'}<nav class="views flex gap-0.5 overflow-x-auto border-b border-line-soft bg-panel px-5.25 py-2 max-[600px]:px-2 max-[600px]:[&_button]:px-2.5" aria-label="Website Studio">
+      <button class={viewClass} disabled={publishing} onclick={() => (view = 'board')}>Storyboard</button>
+      <button class={viewClass} disabled={publishing} onclick={() => edit(index)}>Editor</button>
+      <button class={viewClass} aria-pressed={view === 'connections'} disabled={publishing} onclick={() => (view = 'connections')}>Connections</button>
+      {#if hasForms(site)}<button class={viewClass} aria-pressed={view === 'answers'} disabled={publishing} onclick={() => (view = 'answers')}>Answers</button>{/if}
+      <button class={viewClass} aria-pressed={view === 'publish'} disabled={busy || saving} onclick={openPublish}>Publish</button>
     </nav>{/if}
   <div inert={busy} class="relative min-h-0 flex-1 overflow-hidden [background-image:radial-gradient(_color-mix(in_srgb,var(--color-muted)_23%,transparent)_1px,transparent_1px_)] [background-size:17px_17px]">
     {#if view === 'answers'}<Answers {site} {name} first={answers} />
@@ -1399,6 +1403,7 @@
         bind:working={publishing}
         bind:badge
       />
+    {:else if view === 'connections'}<Connections {site} {change} />
     {:else if view === 'board'}
       <Board
         {site}
@@ -1417,6 +1422,7 @@
       <div class="bar pointer-events-auto absolute inset-x-0 top-0 bottom-auto flex h-14 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-line-soft bg-panel px-4 py-2 max-[920px]:gap-1 max-[600px]:gap-1">
         <button class="pointer-events-auto border-transparent bg-accent whitespace-nowrap text-white max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs" aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
         <button class={buttonClass3} onclick={() => edit(index)}>Editor</button>
+        <button class={buttonClass3} onclick={() => (view = 'connections')}>Connections</button>
         {#if hasForms(site)}<button class={buttonClass3} disabled={busy || saving} onclick={() => (view = 'answers')}>Answers</button>{/if}
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
         <select class="pointer-events-auto ml-auto w-auto max-w-42.5 min-w-0 max-[950px]:min-w-20" aria-label="Current page" bind:value={index}>

@@ -1,0 +1,193 @@
+import type { Site } from './site';
+
+/** What a visitor can allow. Everything else on a website works without asking. */
+export const purposes = ['statistics', 'marketing'] as const;
+export type Purpose = (typeof purposes)[number];
+export type Service = 'gtm' | 'ga' | 'meta' | 'tiktok' | 'search';
+export type Connections = Partial<Record<Service, string>>;
+export type Banner = {
+  title?: string;
+  text?: string;
+  accept?: string;
+  refuse?: string;
+  /** In the corner instead of over the full width. */
+  corner?: true;
+  /** The page with the privacy policy. */
+  privacy?: string;
+  /** The owner shows another banner, so services load right away. */
+  own?: true;
+};
+type Details = {
+  name: string;
+  what: string;
+  label: string;
+  example: string;
+  pattern: RegExp;
+  where: string;
+  wrong: string;
+  /** Any one of these is enough. Empty: it runs no code and needs no permission. */
+  needs: readonly Purpose[];
+};
+export const services: Record<Service, Details> = {
+  gtm: {
+    name: 'Google Tag Manager',
+    what: 'Manages many tools in one place',
+    label: 'Container ID',
+    example: 'GTM-XXXXXXX',
+    pattern: /^GTM-[A-Z0-9]{4,10}$/,
+    where: 'In Tag Manager, at the top of your workspace.',
+    wrong: 'A container ID starts with GTM-.',
+    needs: purposes
+  },
+  ga: {
+    name: 'Google Analytics',
+    what: 'Counts visits and pages',
+    label: 'Measurement ID',
+    example: 'G-XXXXXXXXXX',
+    pattern: /^G-[A-Z0-9]{6,12}$/,
+    where: 'In Analytics, under Admin, Data streams.',
+    wrong: 'A measurement ID starts with G-.',
+    needs: ['statistics']
+  },
+  meta: {
+    name: 'Meta Pixel',
+    what: 'Measures Facebook and Instagram ads',
+    label: 'Pixel ID',
+    example: 'Only digits',
+    pattern: /^[0-9]{10,20}$/,
+    where: 'In Meta Events Manager, under Data sources.',
+    wrong: 'A Pixel ID has only digits.',
+    needs: ['marketing']
+  },
+  tiktok: {
+    name: 'TikTok Pixel',
+    what: 'Measures TikTok ads',
+    label: 'Pixel ID',
+    example: 'Letters and digits',
+    pattern: /^[A-Z0-9]{15,30}$/,
+    where: 'In TikTok Ads Manager, under Tools, Events.',
+    wrong: 'A TikTok Pixel ID has only letters and digits.',
+    needs: ['marketing']
+  },
+  search: {
+    name: 'Google Search Console',
+    what: 'Proves that this website is yours',
+    label: 'Verification code',
+    example: 'Paste the code or the whole tag',
+    pattern: /^[A-Za-z0-9_-]{20,90}$/,
+    where: 'In Search Console, choose HTML tag as the method.',
+    wrong: 'Paste the code from the HTML tag method.',
+    needs: []
+  }
+};
+export const serviceIds = Object.keys(services) as Service[];
+export const nameOf = (id: Service) => services[id].name;
+/** The purposes in a sentence, such as "statistics or marketing". */
+export const reasons = (id: Service) => services[id].needs.join(' or ');
+
+/** The ID in what someone pasted, or an error that says what is wrong with it. */
+export function readCode(service: Service, input: string) {
+  const text = input.trim();
+  const code =
+    service === 'search' ? (/content=["']([^"']+)["']/.exec(text)?.[1] ?? text).trim() : text.toUpperCase();
+  const { pattern, wrong } = services[service];
+  if (pattern.test(code)) return code;
+  throw Error((service === 'gtm' && code.startsWith('G-') ? 'This is a Google Analytics ID. ' : '') + wrong);
+}
+function details(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Invalid connections.');
+  return raw as Record<string, unknown>;
+}
+/** Only known services with a valid ID. The document never holds code. */
+export function parseConnections(raw: unknown): Connections | undefined {
+  if (raw === undefined) return;
+  const d = details(raw);
+  if (Object.keys(d).some((k) => !Object.hasOwn(services, k))) throw Error('Unknown service.');
+  const result: Connections = {};
+  for (const id of serviceIds) {
+    const code = d[id];
+    if (code === undefined || code === '') continue;
+    if (typeof code !== 'string') throw Error(services[id].wrong);
+    result[id] = readCode(id, code);
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+export const limits = { title: 80, text: 400, accept: 40, refuse: 40 };
+export function parseBanner(raw: unknown, pages: Set<string>): Banner | undefined {
+  if (raw === undefined) return;
+  const d = details(raw);
+  const result: Banner = {};
+  for (const [key, max] of Object.entries(limits) as [keyof typeof limits, number][]) {
+    const text = d[key];
+    if (text === undefined) continue;
+    if (typeof text !== 'string' || text.length > max)
+      throw Error('Use up to ' + max + ' characters for the ' + key + ' of the cookie banner.');
+    if (text.trim()) result[key] = text.trim();
+  }
+  if (d.corner === true) result.corner = true;
+  // A page can be removed later. The banner then has no link.
+  if (typeof d.privacy === 'string' && pages.has(d.privacy)) result.privacy = d.privacy;
+  if (d.own === true) result.own = true;
+  return Object.keys(result).length ? result : undefined;
+}
+
+/** Connected services that run their own code on the website. */
+export function outside(site: Pick<Site, 'connections'>) {
+  return serviceIds.flatMap((id) => {
+    const code = site.connections?.[id];
+    return code && services[id].needs.length ? [{ id, code }] : [];
+  });
+}
+/** Names every outside service with its ID. Publishing repeats it, so only reviewed code goes live. */
+export const signature = (site: Pick<Site, 'connections'>) => outside(site).map((s) => s.id + ':' + s.code);
+/** What the banner has to ask, in the order it shows. */
+export const asks = (site: Pick<Site, 'connections'>): Purpose[] =>
+  purposes.filter((p) => outside(site).some(({ id }) => services[id].needs.includes(p)));
+/** The website without outside code and without the banner. The Search Console code is only text and stays. */
+export function withoutOutside(site: Site): Site {
+  const search = site.connections?.search;
+  const rest = { ...site, connections: search ? { search } : undefined };
+  delete rest.banner;
+  return rest;
+}
+/** Services that Tag Manager often contains too, so visits would count twice. */
+export const doubled = ({ gtm, ...others }: Connections = {}) =>
+  gtm ? serviceIds.filter((id) => id !== 'search' && others[id as keyof typeof others]) : [];
+
+const english = {
+  title: 'Your choice about cookies',
+  both: 'We would like to count visits and see if our ads work. You decide.',
+  onlyStatistics: 'We would like to count visits. You decide.',
+  onlyMarketing: 'We would like to see if our ads work. You decide.',
+  accept: 'Accept all',
+  refuse: 'Only necessary',
+  choose: 'Choose',
+  save: 'Save my choice',
+  again: 'Cookie choices',
+  necessary: ['Necessary', 'Needed for the website to work.'],
+  statistics: ['Statistics', 'Shows which pages people read.'],
+  marketing: ['Marketing', 'Shows if ads work, and can show you related ads.']
+};
+const vietnamese: typeof english = {
+  title: 'Lựa chọn của bạn về cookie',
+  both: 'Chúng tôi muốn đếm lượt truy cập và xem quảng cáo có hiệu quả không. Bạn là người quyết định.',
+  onlyStatistics: 'Chúng tôi muốn đếm lượt truy cập. Bạn là người quyết định.',
+  onlyMarketing: 'Chúng tôi muốn xem quảng cáo có hiệu quả không. Bạn là người quyết định.',
+  accept: 'Chấp nhận tất cả',
+  refuse: 'Chỉ cookie cần thiết',
+  choose: 'Tùy chọn',
+  save: 'Lưu lựa chọn',
+  again: 'Lựa chọn cookie',
+  necessary: ['Cần thiết', 'Cần để trang web hoạt động.'],
+  statistics: ['Thống kê', 'Cho biết mọi người đọc trang nào.'],
+  marketing: ['Tiếp thị', 'Cho biết quảng cáo có hiệu quả không và có thể hiển thị quảng cáo liên quan.']
+};
+/** The words of the banner: the owner's own, or the suggested ones in the language of the website. */
+export function wording(site: Pick<Site, 'connections' | 'banner' | 'seo'>) {
+  const words = site.seo?.lang === 'vi' ? vietnamese : english;
+  const asked = asks(site);
+  const text =
+    asked.length === 1 ? (asked[0] === 'statistics' ? words.onlyStatistics : words.onlyMarketing) : words.both;
+  const { title, accept, refuse } = { ...words, ...site.banner };
+  return { ...words, title, accept, refuse, text: site.banner?.text ?? text };
+}
