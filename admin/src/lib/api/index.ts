@@ -51,6 +51,12 @@ export async function mockAgentToken(): Promise<string | null> {
   return (await import('../mock/credentials')).MOCK_AGENT.token;
 }
 
+/** Mock mode only: sample AI models and one that answers without a provider; null otherwise. */
+export async function mockAssistant(): Promise<typeof import('../mock/assistant') | null> {
+  if (!isMock || !(import.meta.env.VITE_CONTENTERA_MOCK === '1' || import.meta.env.DEV)) return null;
+  return import('../mock/assistant');
+}
+
 /** Mock mode only: bump the fake schema version as if someone else changed it. */
 export async function simulateRemoteChange(): Promise<void> {
   if (isMock && loadMock) (await loadMock()).simulateRemoteChange();

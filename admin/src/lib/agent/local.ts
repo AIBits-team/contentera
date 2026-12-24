@@ -19,7 +19,8 @@ export function conversation(history: ModelMessage[]) {
       if (last?.role === 'user') last.content.push(block);
       else messages.push({ role: 'user', content: [block] });
     } else {
-      const content: object[] = msg.text ? [{ type: 'text', text: msg.text }] : [];
+      const content: object[] = msg.role === 'assistant' ? [...(msg.thinking ?? [])] : [];
+      if (msg.text) content.push({ type: 'text', text: msg.text });
       if (msg.role === 'assistant') {
         for (const call of msg.toolCalls ?? []) {
           content.push({ type: 'tool_use', id: call.id, name: call.name, input: call.arguments });
@@ -31,20 +32,34 @@ export function conversation(history: ModelMessage[]) {
   return messages;
 }
 
-export const localModel: ModelAdapter = {
-  async complete({ system, messages, tools, signal, onText }) {
-    const res = await sessionFetch('/agent/model', {
-      method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({
-        system, messages: conversation(messages),
-        tools: tools.map(tool => ({
-          name: tool.name, description: tool.description ?? '',
-          input_schema: tool.inputSchema ?? { type: 'object', properties: {} }
-        }))
-      })
-    });
-    if (!res.ok) throw new Error('Local model unavailable. Check your access and the Ollama service.');
-    return readTurn(res, onText);
-  }
-};
+/** What went wrong before the model answered. The server words these for people. */
+async function refusal(res: Response): Promise<Error> {
+  const body: unknown = await res.json().catch(() => null);
+  const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  const known = typeof error?.code === 'string' && error.code.startsWith('ai_') && typeof error.message === 'string';
+  return new Error(known ? String(error.message) : 'The AI model is not available. Check your access and its connection.');
+}
+
+/** A model of the server's list by its id; without one the server's default answers. */
+export function serverModel(id = ''): ModelAdapter {
+  return {
+    async complete({ system, messages, tools, signal, onText }) {
+      const res = await sessionFetch('/agent/model', {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({
+          ...(id ? { model: id } : {}),
+          system, messages: conversation(messages),
+          tools: tools.map(tool => ({
+            name: tool.name, description: tool.description ?? '',
+            input_schema: tool.inputSchema ?? { type: 'object', properties: {} }
+          }))
+        })
+      });
+      if (!res.ok) throw await refusal(res);
+      return readTurn(res, onText);
+    }
+  };
+}
+
+export const localModel = serverModel();
