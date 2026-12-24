@@ -335,6 +335,8 @@ export class Hosting {
     }
     return result;
   }
+  /** Where people sign in to Contentera. Outside code there could act with their account. */
+  shared = () => false;
   /**
    * Forgets the places that were connected for a website. The ones in `offline` are taken offline first,
    * the ones in `keep` stay as they are. A place that stops this keeps its connection, so it can be tried again.
@@ -373,6 +375,10 @@ export class Hosting {
       check(
         (status.events[0]?.id ?? null) === request.previous,
         'Deployment history changed. Refresh before continuing.'
+      );
+      check(
+        !this.shared(release, { ...t, ...status }),
+        'This address is also where you sign in to Contentera. Give the website its own address, or publish without outside code.'
       );
       const record = (state) =>
         appendFile(

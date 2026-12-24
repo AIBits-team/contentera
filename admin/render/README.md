@@ -174,15 +174,26 @@ The sandboxed build preview blocks scripts and shows the finished page. Use **Te
 
 ## Connected services and the cookie banner
 
-Studio's **Connections** view stores the IDs of Google Tag Manager, Google Analytics, Meta Pixel, TikTok Pixel and Google Search Console in `connections`, and the banner's words and position in `banner`. The document never holds code (`src/lib/website/connections.ts`).
+Studio's **Connections** view stores the IDs of Google Tag Manager, Google Analytics, Meta Pixel, TikTok Pixel and Google Search Console in `connections`, and the banner's words and position in `banner` (`src/lib/website/connections.ts`).
 
 - Pages of such a website load a second `site-*.js` with the banner and the services (`render/consent.mjs`, under 2 KB compressed). Other websites do not get it. Nothing contacts a service before the visitor accepts its purpose, statistics or marketing. The choice is kept in local storage for a year.
 - Google's tags get consent mode signals: everything denied first, then the visitor's answer. When a visitor takes a choice back, the script removes the services' cookies and reloads the page.
 - With **I use another cookie banner** the services load right away and no signals are sent.
 - The Search Console code is a `<meta>` tag on the home page.
 
-An administrator reviews new or changed services when publishing. The service enforces it: `/deploy`, `/deploy-live`, `/stage` and the review `/export` need `options.outside`, a list such as `["gtm:GTM-ABC1234"]` that matches the reviewed build exactly. `/review` with `options.outside: false` builds the website without services and banner.
+An administrator reviews new or changed services when publishing. The service enforces it: `/deploy`, `/deploy-live`, `/stage` and the review `/export` need `options.outside`, a list such as `["gtm:GTM-ABC1234"]` that matches the reviewed build exactly. Custom code adds `code:<id>:<JSON of the code, place, permission and pages>`, so a changed letter needs a new review. `/review` with `options.outside: false` builds the website without services, custom code and banner. `/quiet` with `release`, `active` and `options.staged` takes them off the live version and leaves the draft alone.
 
-Local delivery widens its Content Security Policy only for a release with connected services, and only for their hosts (`render/policy.mjs`). Google Tag Manager can load any tool, so with it scripts from every HTTPS address and inline code are allowed. Other hosts send no policy. If your own server sends one, use `policyFor` as the list of addresses to allow.
+Outside code is never delivered to an address that is also in `STUDIO_ORIGINS` or `CMS_URL`, because it could act with the account of a signed-in person there.
 
-`pnpm test:screens` runs the banner in Chrome with stand-ins for the services.
+Local delivery widens its Content Security Policy only for a release with outside code, and only for the hosts of its services (`render/policy.mjs`). Google Tag Manager and custom code can load anything, so with them scripts from every HTTPS address and inline code are allowed. Other hosts send no policy. If your own server sends one, use `policyFor` as the list of addresses to allow.
+
+### Custom code
+
+`code` in the document holds pieces of HTML for the whole website or for chosen pages (`src/lib/website/snippets.ts`). Each has a place: the head, the start or the end of the page. Tags must be complete, so that a piece cannot break the page around it.
+
+- Code that needs permission is published inside `<template data-wait="marketing">`, where nothing runs. After the visitor accepts, `src/lib/website/run.ts` puts it in its place and runs its scripts in order. Listeners for `DOMContentLoaded` and `load` still get their event.
+- `document.write` does not work in code that waits, because the page has finished loading by then.
+- Studio, its previews and the viewer never run custom code. **Open test page** sends the draft to `/test`, which answers with a key. The live port then serves it at `/_test/<key>/` for 30 minutes, only in a frame of `STUDIO_ORIGINS`. That is another origin than Studio, so the code cannot read a sign-in. The server keeps the last six in memory and nothing on disk.
+- `render/test.mjs` runs first on the test page and tells Studio about errors, with the piece and its line.
+
+`pnpm test:screens` runs the banner, custom code and the test page in Chrome with stand-ins for the services.

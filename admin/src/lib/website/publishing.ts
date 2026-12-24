@@ -53,6 +53,8 @@ export type Status = {
   /** Website servers that are already connected, for any website. */
   servers?: string[];
   history: Release[];
+  /** Addresses where people sign in to Contentera. A website with outside code cannot use them. */
+  signIn?: string[];
 };
 /** The answer to a change of a connected place: the new status and what that change found. */
 export type Managed = Status & { added?: string; astray?: string[]; accounts?: Account[] };
@@ -330,6 +332,7 @@ export function changes(before: Site, after: Site): Change[] {
     !same(before.forms, after.forms) && 'how forms work',
     !same(before.visits, after.visits) && 'returning visitors',
     !same(before.connections, after.connections) && 'connections',
+    !same(before.code, after.code) && 'custom code',
     !same(before.banner, after.banner) && 'cookie banner'
   ].filter((v) => v !== false);
   if (whole.length)

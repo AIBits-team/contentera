@@ -1,4 +1,5 @@
 import type { Site } from './site';
+import type { Snippet } from './snippets';
 
 /** What a visitor can allow. Everything else on a website works without asking. */
 export const purposes = ['statistics', 'marketing'] as const;
@@ -131,6 +132,7 @@ export function parseBanner(raw: unknown, pages: Set<string>): Banner | undefine
   return Object.keys(result).length ? result : undefined;
 }
 
+type Coded = Partial<Pick<Site, 'connections' | 'code' | 'pages'>>;
 /** Connected services that run their own code on the website. */
 export function outside(site: Pick<Site, 'connections'>) {
   return serviceIds.flatMap((id) => {
@@ -138,16 +140,55 @@ export function outside(site: Pick<Site, 'connections'>) {
     return code && services[id].needs.length ? [{ id, code }] : [];
   });
 }
-/** Names every outside service with its ID. Publishing repeats it, so only reviewed code goes live. */
-export const signature = (site: Pick<Site, 'connections'>) => outside(site).map((s) => s.id + ':' + s.code);
+/** Custom code that is on and has a page to run on. */
+export function snippets(site: Coded): Snippet[] {
+  return (site.code ?? []).flatMap((s) => {
+    const pages = s.pages && site.pages ? site.pages.map((p) => p.id).filter((id) => s.pages!.includes(id)) : s.pages;
+    return s.off || pages?.length === 0 ? [] : [pages ? { ...s, pages } : s];
+  });
+}
+export type Outside = {
+  /** Stays the same when the code changes. */
+  key: string;
+  name: string;
+  needs: readonly Purpose[];
+  /** Everything a review has to see again after a change. */
+  sign: string;
+} & ({ service: Service; code: string; snippet?: undefined } | { snippet: Snippet; code: string; service?: undefined });
+/** All code of other companies on a website: connected services, then custom code. */
+export function codes(site: Coded): Outside[] {
+  return [
+    ...outside(site).map(({ id, code }) => ({
+      key: id,
+      name: nameOf(id),
+      needs: services[id].needs,
+      sign: id + ':' + code,
+      service: id,
+      code
+    })),
+    ...snippets(site).map((snippet) => {
+      const { id, name, code, place, needs, pages } = snippet;
+      return {
+        key: 'code:' + id,
+        name,
+        needs: needs === 'necessary' ? [] : [needs],
+        sign: 'code:' + id + ':' + JSON.stringify([code, place, needs, pages ?? null]),
+        snippet,
+        code
+      };
+    })
+  ];
+}
+/** Names all outside code exactly. Publishing repeats it, so only reviewed code goes live. */
+export const signature = (site: Coded) => codes(site).map((s) => s.sign);
 /** What the banner has to ask, in the order it shows. */
-export const asks = (site: Pick<Site, 'connections'>): Purpose[] =>
-  purposes.filter((p) => outside(site).some(({ id }) => services[id].needs.includes(p)));
+export const asks = (site: Coded): Purpose[] => purposes.filter((p) => codes(site).some(({ needs }) => needs.includes(p)));
 /** The website without outside code and without the banner. The Search Console code is only text and stays. */
 export function withoutOutside(site: Site): Site {
   const search = site.connections?.search;
   const rest = { ...site, connections: search ? { search } : undefined };
   delete rest.banner;
+  delete rest.code;
   return rest;
 }
 /** Services that Tag Manager often contains too, so visits would count twice. */
@@ -183,11 +224,18 @@ const vietnamese: typeof english = {
   marketing: ['Tiếp thị', 'Cho biết quảng cáo có hiệu quả không và có thể hiển thị quảng cáo liên quan.']
 };
 /** The words of the banner: the owner's own, or the suggested ones in the language of the website. */
-export function wording(site: Pick<Site, 'connections' | 'banner' | 'seo'>) {
+export function wording(site: Coded & Pick<Site, 'banner' | 'seo'>) {
   const words = site.seo?.lang === 'vi' ? vietnamese : english;
   const asked = asks(site);
   const text =
     asked.length === 1 ? (asked[0] === 'statistics' ? words.onlyStatistics : words.onlyMarketing) : words.both;
   const { title, accept, refuse } = { ...words, ...site.banner };
   return { ...words, title, accept, refuse, text: site.banner?.text ?? text };
+}
+/** Where and when custom code runs, in one line. */
+export function whereRuns({ pages, place, needs }: Snippet, site: Pick<Site, 'pages' | 'banner'>) {
+  const names = pages && site.pages.filter((p) => pages.includes(p.id)).map((p) => p.name);
+  const where = !names ? 'Whole website' : names.length ? names.join(', ') : 'No pages';
+  const when = needs === 'necessary' || site.banner?.own ? 'right away' : 'after ' + needs + ' is accepted';
+  return where + ', ' + { head: 'in the head', start: 'start of the page', end: 'end of the page' }[place] + ', ' + when;
 }

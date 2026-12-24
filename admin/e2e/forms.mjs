@@ -39,6 +39,8 @@ export async function formFlow(page, shot) {
   await btn('Add a field for it').waitFor({ state: 'detached' });
   await shot('formPanel');
   await click('Publish');
+  // The code was turned off, so it needs a new review.
+  await page.getByLabel(/I know this code/).check();
   await btn('Publish changes').click();
   await page.getByText(/^Version \d+ is published\.$/).waitFor();
   // Sending from a published page is tested in render/screens.test.mjs. Here the answer comes from the content form.

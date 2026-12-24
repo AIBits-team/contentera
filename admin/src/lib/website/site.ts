@@ -4,6 +4,7 @@ import { parseType, type Typography } from './typography';
 import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
 import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
+import { parseSnippets, type Snippet } from './snippets';
 import { parseBanner, parseConnections, type Banner, type Connections } from './connections';
 import { parseReach, type FormReach } from './form';
 import { checkFonts } from './fontset';
@@ -54,13 +55,15 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19;
   seo?: SiteSeo;
   /** The owner allows a marker in the browser that tells first and returning visitors apart. */
   visits?: true;
   /** Tools that measure visits and ads, by their IDs. */
   connections?: Connections;
-  /** The cookie banner. It shows only when a connected service needs permission. */
+  /** Code from other providers, for the whole website or chosen pages. */
+  code?: Snippet[];
+  /** The cookie banner. It shows only when a connected service or custom code needs permission. */
   banner?: Banner;
   /** How forms work on a server away from Contentera. */
   forms?: FormReach;
@@ -192,7 +195,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 15 ||
       site.version === 16 ||
       site.version === 17 ||
-      site.version === 18,
+      site.version === 18 ||
+      site.version === 19,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -276,6 +280,8 @@ export function parseSite(raw: unknown): Site {
   if (site.visits === true) result.visits = true;
   const connections = parseConnections(site.connections);
   if (connections) result.connections = connections;
+  const code = parseSnippets(site.code, new Set(pages.map((p) => p.id)));
+  if (code) result.code = code;
   const banner = parseBanner(site.banner, ids);
   if (banner) result.banner = banner;
   const forms = parseReach(site.forms);
@@ -336,6 +342,7 @@ export function parseSite(raw: unknown): Site {
     [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some((b) => b.settings?.questions)
   )
     result.version = 18;
+  if (code) result.version = 19;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -374,6 +381,7 @@ export function summary(a: Site, b: Site) {
   if (a.visits !== b.visits)
     changes.push(b.visits ? 'Remember returning visitors' : 'Stop remembering returning visitors');
   if (JSON.stringify(a.connections) !== JSON.stringify(b.connections)) changes.push('Update connections');
+  if (JSON.stringify(a.code) !== JSON.stringify(b.code)) changes.push('Update custom code');
   if (JSON.stringify(a.banner) !== JSON.stringify(b.banner)) changes.push('Update cookie banner');
   if (JSON.stringify(a.widgets) !== JSON.stringify(b.widgets)) changes.push('Update saved widgets');
   for (const p of b.pages) {

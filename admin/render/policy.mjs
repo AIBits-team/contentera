@@ -1,5 +1,5 @@
 /** What pages of the local live website may load. Other hosts send no such rules. */
-const own = {
+const base = {
   'default-src': ["'none'"],
   'connect-src': ["'self'"],
   'img-src': ["'self'", 'data:'],
@@ -48,11 +48,20 @@ const more = {
     'form-action': ['https:']
   }
 };
-export function policyFor(services) {
+// Custom code can come from anywhere too, and chat tools keep a connection open.
+more.code = {
+  ...more.gtm,
+  'connect-src': ['https:', 'wss:'],
+  'img-src': ['https:', 'blob:'],
+  'media-src': ['blob:']
+};
+/** `frames` are the addresses that may show the page inside their own. */
+export function policyFor(services, frames = []) {
+  const own = { ...base, ...(frames.length && { 'frame-ancestors': frames }) };
   return Object.entries(own)
-    .map(([name, base]) => {
+    .map(([name, always]) => {
       const added = [...new Set(services.flatMap((id) => more[id]?.[name] ?? []))];
-      return name + ' ' + [...base.filter((v) => !added.length || v !== "'none'"), ...added].join(' ');
+      return name + ' ' + [...always.filter((v) => !added.length || v !== "'none'"), ...added].join(' ');
     })
     .join('; ');
 }
