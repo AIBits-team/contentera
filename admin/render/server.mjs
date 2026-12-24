@@ -9,6 +9,7 @@ import {
   art,
   plan,
   compile,
+  fontsOf,
   listing,
   initialIcon,
   outside,
@@ -18,7 +19,8 @@ import {
   upgrade,
   withoutOutside
 } from '../build-render/compiler.js';
-import { fontAssets } from './fonts.mjs';
+import { fontAssets, ownFonts } from './fonts.mjs';
+import { libraryFont } from './library.mjs';
 import { icon, named, pick, previewAssets, responsive, social, types } from './images.mjs';
 import { LocalTarget } from './target.mjs';
 import { policyFor } from './policy.mjs';
@@ -127,6 +129,13 @@ async function build(doc, previewPath) {
       summary: String(r.summary ?? '').slice(0, 320)
     }));
   }
+  const pagesToBuild = [...tree.pages, ...(tree.missing ? [tree.missing] : [])];
+  const own = await ownFonts(
+    tree.pages[0]?.props.theme?.fonts,
+    new Set(pagesToBuild.flatMap((p) => fontsOf(p.props))),
+    (id) => get('/items/studio_fonts/' + id)
+  ).catch((e) => fail(e.status ?? 422, e.message));
+  const allFaces = { ...faces, ...own.faces };
   const files = Object.create(null);
   let total = 0;
   for (const p of tree.pages) {
@@ -138,6 +147,7 @@ async function build(doc, previewPath) {
       p.props,
       tree.seo,
       tree.visits,
+      own.faces,
       data.icon,
       data.shared[p.props.page.id],
       tree.paths,
@@ -148,21 +158,21 @@ async function build(doc, previewPath) {
     const cached = previewPath === undefined && !p.nodes.some((n) => ['Countdown', 'Flash banner'].includes(n.kind));
     files[path] =
       (cached && pageCache.get(key)) ||
-      linked(compile({ ...tree, pages: [p] }, data, asset, faces, smallName, consentName)[path]);
+      linked(compile({ ...tree, pages: [p] }, data, asset, allFaces, smallName, consentName)[path]);
     total += Buffer.byteLength(files[path]);
     if (total > 24000000) fail(422, 'Release exceeds 24 MB.');
     if (cached) pageCache.set(key, files[path]);
   }
   const extras = {};
   if (tree.missing) {
-    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, faces, smallName, consentName));
+    const [html] = Object.values(compile({ ...tree, pages: [tree.missing] }, data, asset, allFaces, smallName, consentName));
     // A page the owner made at /404 replaces the built-in one.
     Object.assign(extras, listing(tree), { '404.html': files['/404'] ?? linked(html) });
   }
   const pages = [...Object.values(files), ...Object.values(extras)];
-  const assets = { ...pick(pages, found), ...(await fontAssets(pages, fontDir)) };
+  const assets = { ...pick(pages, found), ...(await fontAssets(pages, fontDir, own)) };
   if (Object.values(assets).reduce((n, s) => n + s.length, 0) > 48000000)
-    fail(422, 'Pictures exceed 36 MB. Use fewer or smaller pictures.');
+    fail(422, 'Pictures and fonts exceed 36 MB. Use fewer or smaller ones.');
   return {
     files,
     extras,
@@ -327,6 +337,8 @@ async function manage(req) {
   const { id, document, digest, active, release, path, options } = JSON.parse(
     Buffer.concat(chunks).toString()
   );
+  // A font can be chosen before the website is saved. Nothing is stored here.
+  if (req.url === '/font') return libraryFont(options);
   if (!/^[a-zA-Z0-9_-]{1,90}$/.test(id) || typeof id !== 'string') fail(400, 'Save the site first.');
   const endpoint = '/items/studio_sites/' + id;
   const item = await get(endpoint, auth);

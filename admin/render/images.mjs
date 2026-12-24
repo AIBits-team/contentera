@@ -12,11 +12,14 @@ export const types = {
   jpg: 'image/jpeg',
   svg: 'image/svg+xml',
   woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
   js: 'text/javascript; charset=utf-8',
   txt: 'text/plain; charset=utf-8'
 };
 /** File names for release assets. The digest changes with the content, so browsers can keep a file forever. */
-export const assetName = /^(?:(?:font|img|icon|site)-[a-f0-9]{16}\.(?:woff2|webp|png|jpg|svg|js)|font-licenses\.txt)$/;
+export const assetName = /^(?:(?:font|img|icon|site)-[a-f0-9]{16}\.(?:woff2?|ttf|otf|webp|png|jpg|svg|js)|font-licenses\.txt)$/;
 const used = /\/((?:img|icon|site)-[a-f0-9]{16}\.(?:webp|png|jpg|svg|js))/g;
 export function named(prefix, bytes, ext) {
   return prefix + '-' + createHash('sha256').update(bytes).digest('hex').slice(0, 16) + '.' + ext;

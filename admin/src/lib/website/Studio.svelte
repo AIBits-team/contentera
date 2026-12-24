@@ -81,6 +81,8 @@
   import Handles from './Handles.svelte';
   import DesignControls from './DesignControls.svelte';
   import ThemePanel from './ThemePanel.svelte';
+  import FontPanel from './FontPanel.svelte';
+  import { loadSaved } from './fontfiles';
   import WidgetSettings from './WidgetSettings.svelte';
   import SearchControls from './SearchControls.svelte';
   import SectionControls from './SectionControls.svelte';
@@ -178,6 +180,7 @@
     else delete responsive[device];
     update(part, { ...current, responsive });
   }
+  $effect(() => void loadSaved(site.theme?.fonts));
   let stopMotion = () => {};
   /** Shows one animation on the canvas, without waiting for its trigger or conditions. */
   async function perform(m: Motion) {
@@ -1136,6 +1139,7 @@
 {/snippet}
 {#snippet lettering()}{#key part}<DesignControls
       inline
+      own={site.theme?.fonts}
       block={current}
       value={appearance}
       save={styleWidget}
@@ -1765,6 +1769,7 @@
                 <strong>{current.kind} · {device}</strong>
                 <small class="block text-xs text-muted">Only this device changes. Text and images are shared.</small>
                 {#key page.id + part + device + current.kind}<DesignControls
+                    own={site.theme?.fonts}
                     block={current}
                     value={appearance}
                     save={styleWidget}
@@ -1830,7 +1835,10 @@
                     allow={(on) => change((s) => (s.visits = on || undefined))}
                   />{/key}
               {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to animate it.</small>{/if}
-            {:else if tab === 'Theme'}{@render refresh()}<ThemePanel
+            {:else if tab === 'Theme'}{@render refresh()}<FontPanel {site} {change} />
+              <hr class={hrClass2} />
+              <ThemePanel
+                typefaces={false}
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
               />

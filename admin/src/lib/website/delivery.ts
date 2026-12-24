@@ -2,6 +2,7 @@ import type { Options } from './catalog';
 import { ApiError, createClient, baseUrl, mockFetch, isMock } from '../api';
 import { imageSource } from '../studio/content';
 import { library } from '../studio/media';
+import { fontLibrary } from './fontset';
 import { collection, parseSite } from './site';
 
 // Never borrow an editor's bearer token when rendering public data.
@@ -32,6 +33,7 @@ export async function picture(id: string): Promise<{ src: string; alt: string; s
   if (!imageSource(item.picture)) throw new Error('Image unavailable');
   return { src: item.picture, alt: String(item.alt ?? '') };
 }
+export const fontItem = (id: string) => guest.getItem(fontLibrary, id);
 
 export async function records(o: Options, offset: number, query: string, category: string) {
   const { source = 'articles', titleField = 'title', bodyField = 'summary', filterField, limit = 6 } = o;

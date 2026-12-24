@@ -4,6 +4,7 @@ import { parseResponsive, type Responsive } from './responsive';
 import { parseActions, prune, type Action } from './buttons';
 import { parsePageSeo, parseSiteSeo, type PageSeo, type SiteSeo } from './seo';
 import { parseBanner, parseConnections, type Banner, type Connections } from './connections';
+import { checkFonts } from './fontset';
 import { parseMotions, parseRules, type Motion, type Rules } from './motion';
 import { rows, migrate, parseGrids, type Grid } from './grid';
 import type { CreateCollectionInput } from '../api/types';
@@ -51,7 +52,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 16;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 16 | 17;
   seo?: SiteSeo;
   /** The owner allows a marker in the browser that tells first and returning visitors apart. */
   visits?: true;
@@ -181,7 +182,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 12 ||
       site.version === 13 ||
       site.version === 14 ||
-      site.version === 16,
+      site.version === 16 ||
+      site.version === 17,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -254,6 +256,12 @@ export function parseSite(raw: unknown): Site {
     if (widgets.length) result.widgets = widgets;
   }
   if (site.theme !== undefined) result.theme = theme(site.theme);
+  checkFonts(
+    result.theme,
+    [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].flatMap((b) =>
+      Object.values(b.typography ?? {}).map((f) => f.font)
+    )
+  );
   const seo = parseSiteSeo(site.seo);
   if (seo) result.seo = seo;
   if (site.visits === true) result.visits = true;
@@ -305,6 +313,7 @@ export function parseSite(raw: unknown): Site {
   if (result.theme?.grow !== undefined) result.version = 13;
   if (pages.some((p) => p.grids.some((g) => g.free))) result.version = 14;
   if (connections || banner) result.version = 16;
+  if (result.theme?.fonts || result.theme?.text) result.version = 17;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'

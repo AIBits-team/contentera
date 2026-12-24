@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { checkAccessibility } from './browser-checks.mjs';
 import { cloudFlow, cloudStandIn } from './cloud.mjs';
 import { serverFlow, serverStandIn } from './server.mjs';
+
+// A real font file, as the library would send it and as somebody would upload it.
+const fontFile = readFileSync(
+  new URL('../node_modules/@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2', import.meta.url)
+);
+const libraryFont = {
+  name: 'Inter Tight',
+  kind: 'sans-serif',
+  vietnamese: true,
+  licence: 'OFL',
+  files: [{ weight: '100 900', parts: [{ range: 'U+0000-00FF', data: fontFile.toString('base64') }] }]
+};
 
 // The website service runs beside a real server. Here a small stand-in keeps one version live.
 async function websiteService(page) {
@@ -12,6 +25,7 @@ async function websiteService(page) {
   await page.route(url, async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const action = new URL(route.request().url()).pathname.slice(1);
+    if (action === 'font') return route.fulfill({ headers, json: libraryFont });
     const build = { files: { '/': '<h1>Built page</h1>' }, assets: {} };
     if (action === 'check') document = route.request().postDataJSON().document;
     if (action.startsWith('deploy')) {
@@ -72,6 +86,55 @@ async function connectionsFlow(page, shot) {
   assert.equal(await loads.getByText('Waits', { exact: true }).count(), 2);
   await click('Back to connections');
   await click('Storyboard');
+}
+
+/** A font from the library, a text style, an uploaded font, and removing a font that is in use. */
+async function fontFlow(page, shot) {
+  const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  const title = page.locator('.canvas .hero .heading').first();
+  const look = () => title.evaluate((e) => {
+    const { fontFamily, fontWeight, fontSize } = getComputedStyle(e);
+    return [fontFamily.split(',')[0].replaceAll('"', ''), fontWeight, fontSize].join(' ');
+  });
+  await page.getByRole('button', { name: 'Lexend with Inter' }).click();
+  await click('Add font');
+  await dialog.getByRole('button', { name: 'Set up font storage' }).click();
+  await dialog.getByRole('button', { name: 'Create the font storage' }).click();
+  await dialog.getByLabel('Search').fill('inter t');
+  await dialog.getByRole('button', { name: 'Add Inter Tight', exact: true }).click();
+  await dialog.getByText('Added', { exact: true }).waitFor();
+  await shot('fontLibrary');
+  await checkAccessibility(page, 'website add font');
+  await dialog.getByRole('button', { name: 'Upload your own' }).click();
+  await dialog.getByLabel('Font files').setInputFiles([
+    { name: 'BrandSans-Light.woff2', mimeType: 'font/woff2', buffer: fontFile },
+    { name: 'BrandSans-Bold.woff2', mimeType: 'font/woff2', buffer: fontFile }
+  ]);
+  assert.equal(await dialog.getByLabel('Font name').inputValue(), 'Brand Sans');
+  assert.equal(await dialog.getByLabel('Thickness of BrandSans-Light.woff2').inputValue(), '300');
+  // The test file has English letters only.
+  await dialog.getByText('This font has no Vietnamese letters.').waitFor();
+  const add = dialog.getByRole('button', { name: 'Add font', exact: true });
+  assert.equal(await add.isDisabled(), true);
+  await dialog.getByLabel('I have a licence').check();
+  await shot('fontUpload');
+  await add.click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /^Page title/ }).click();
+  await page.getByLabel('Font', { exact: true }).selectOption('Brand Sans');
+  await page.getByLabel('Thickness').selectOption('300');
+  await page.getByLabel('Size, desktop').fill('64');
+  await page.getByLabel('Size, desktop').press('Tab');
+  assert.equal(await look(), 'Brand Sans 300 64px');
+  await page.waitForFunction(() => [...document.fonts].some((f) => /Brand Sans/.test(f.family) && f.status === 'loaded'));
+  await shot('fontStyle');
+  await click('All fonts');
+  await click('Remove Brand Sans');
+  await dialog.getByLabel('Use this font instead').selectOption('Inter Tight');
+  await dialog.getByRole('button', { name: 'Replace and remove' }).click();
+  assert.match(await look(), /^Inter Tight .* 64px$/);
+  await shot('fontPanel');
 }
 
 /** A row where elements stand anywhere: drop, drag, resize, and an arrangement for one screen. */
@@ -237,8 +300,9 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Close assistant');
 
   await click('Theme');
-  await page.getByLabel('Heading font').selectOption('Verdana');
-  await page.getByLabel('Body font').selectOption('Inter');
+  const stopFonts = await websiteService(page);
+  await fontFlow(page, shot);
+  await stopFonts();
   const width = () => page.locator('.canvas .site').first().evaluate((el) => el.offsetWidth);
   await page.getByLabel('Page width').selectOption('fixed');
   await page.locator('.canvas .site.own-width').waitFor();
@@ -555,6 +619,11 @@ export async function websiteFlow(page, shot, live = false) {
     if (live) await page.getByRole('button', { name: /^Fix \d+ items? to publish$/ }).waitFor();
     await drop.first().click();
     await page.getByText('Removed from the website.').first().waitFor();
+  }
+  // A browser loads the fonts that the owner added, so visitors need them too.
+  if (live) {
+    await click('Let visitors load fonts');
+    await page.getByText('Visitors can load your fonts.').waitFor();
   }
   // Outside code waits for someone who can publish.
   const code = page.getByRole('region', { name: 'Checks' });

@@ -41,7 +41,7 @@
           class="site:[--shown:var(--columns)] site:half:[--shown:min(var(--columns),2)] site:flex-[0_0_calc((100%-(var(--shown)-1)*var(--gap))/var(--shown))] site:slim:basis-[calc(100%-28px)] site:min-w-0 site:snap-start"
         >
           {#if quotes}<blockquote class="site:mx-0 site:mt-0 site:mb-5 site:font-display site:font-[500] site:text-[1.3em]/[1.45]">“{slide.detail}”</blockquote>{:else}{@render media(slide.image, slide.label, i)}{/if}
-          {#if slide.label}<strong class="site:block site:mx-0 site:mt-0 site:mb-1.5 site:font-display site:font-title site:text-[1.25em]/[1.25]">{slide.label}</strong>{/if}
+          {#if slide.label}<strong class="site:block site:mx-0 site:mt-0 site:mb-1.5 site:font-sub site:font-subtitle site:text-[length:var(--subheading-size,1.25em)]/[var(--subheading-line,1.25)] site:tracking-subtitle">{slide.label}</strong>{/if}
           {#if slide.detail && !quotes}<p class="site:m-0 site:max-w-prose site:text-muted">{slide.detail}</p>{/if}
           {#if slide.url}<a class="site:inline-block site:py-2.5 site:text-inherit site:font-[600]" href={slide.url}>Explore {slide.label} →</a>{/if}
         </li>

@@ -35,7 +35,7 @@
   style:--line={'color-mix(in srgb, ' + t.ink + ' 18%, ' + t.paper + ')'}
   style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
   style:--round={t.radius + 'px'}
-  style:font-family={fontStack(t.body ?? 'system-ui', true)}
+  style:font-family={fontStack(t.body ?? 'system-ui', true, t.fonts)}
 >
 {#if again}
   <div data-cookies-again hidden class="site:bg-paper site:text-ink site:text-center site:px-5 site:py-1 site:[&[hidden]]:hidden">

@@ -76,7 +76,7 @@ function worker(project, domain) {
 export const headers = Object.entries({
   img: ['webp', 'png', 'jpg', 'svg'],
   icon: ['png', 'svg'],
-  font: ['woff2'],
+  font: ['woff2', 'woff', 'ttf', 'otf'],
   site: ['js'],
   studio: ['mjs']
 })
