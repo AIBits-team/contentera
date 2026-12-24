@@ -47,6 +47,17 @@ COPY admin/package.json ./
 USER node
 CMD ["node","render/astro/server.mjs"]
 
+# The closed builder for website themes. It compiles themes, so it needs Astro itself, but nothing else of ours.
+FROM node:22-bookworm-slim AS themes
+WORKDIR /app
+COPY admin/render/themes/package.json admin/render/themes/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts && rm -rf /root/.cache /root/.local/share/pnpm
+COPY admin/render/themes ./render/themes
+# The socket file is here. A new volume takes the owner from this directory.
+RUN mkdir /themes && chown node:node /themes
+USER node
+CMD ["node","render/themes/server.mjs"]
+
 # The earlier name of this image, for installations that use infra/hosting.yml.
 FROM delivery AS cloudflare
 
