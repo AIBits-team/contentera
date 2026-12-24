@@ -378,6 +378,8 @@ pub struct ServerOptions {
     pub monitoring: crate::monitor::MonitoringOptions,
     /// Backups of our own databases (`CONTENTERA_BACKUP_*`). `None`: not set up.
     pub backups: Option<crate::backups::BackupOptions>,
+    /// AI providers (`CONTENTERA_AI_*`).
+    pub ai: crate::ai::AiOptions,
     /// Database Connect as a service (`CONTENTERA_CONNECT_*`).
     pub connect: crate::connect::ConnectOptions,
 }
@@ -410,6 +412,7 @@ impl ServerOptions {
             trusted_proxies: Vec::new(),
             monitoring: crate::monitor::MonitoringOptions::default(),
             backups: None,
+            ai: crate::ai::AiOptions::default(),
             connect: crate::connect::ConnectOptions::default(),
         }
     }
@@ -541,6 +544,7 @@ impl ServerOptions {
             .map_err(|e| Error::Config(format!("CONTENTERA_TRUSTED_PROXIES: {e}")))?,
             monitoring: crate::monitor::MonitoringOptions::from_lookup(&get)?,
             backups: crate::backups::BackupOptions::from_lookup(&get)?,
+            ai: crate::ai::AiOptions::from_lookup(&get)?,
             connect: crate::connect::ConnectOptions::from_lookup(&get, role)?,
         })
     }

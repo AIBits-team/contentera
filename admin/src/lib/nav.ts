@@ -102,8 +102,9 @@ export const DEVELOPER_GROUPS: NavGroup[] = [
     links: [DATA_MODEL_LINK]
   },
   {
-    title: 'Agents and MCP',
+    title: 'Agents and AI',
     links: [
+      { href: '/developer/ai-models', label: 'AI models', icon: 'spark' },
       { href: '/agents', label: 'Agents', icon: 'agents' },
       { href: '/developer/mcp', label: 'MCP servers', icon: 'connect' },
       { href: '/developer/evals', label: 'Evals', icon: 'star' }

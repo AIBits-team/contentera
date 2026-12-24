@@ -20,6 +20,7 @@
 mod abilities;
 pub mod accounts;
 pub mod activity;
+pub mod ai;
 mod backend;
 pub mod backup;
 pub mod change_sets;

@@ -266,6 +266,19 @@ impl Client {
     }
 }
 
+/// POST whose reply is still being written.
+pub async fn raw(c: &Client, uri: &str, body: Value) -> axum::response::Response {
+    let token = c.token.as_deref().unwrap_or_default();
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    c.router.clone().oneshot(request).await.unwrap()
+}
+
 /// Poll until `f` returns true or `timeout` elapses; returns elapsed time on success.
 pub async fn wait_until<F, Fut>(timeout: Duration, mut f: F) -> Option<Duration>
 where

@@ -183,6 +183,9 @@ services:
       CONTENTERA_ADMIN_EMAIL: ${CONTENTERA_ADMIN_EMAIL:-admin@example.com}
       CONTENTERA_ADMIN_PASSWORD: ${CONTENTERA_ADMIN_PASSWORD:-change-me-please-123}
       CONTENTERA_CORS_ORIGINS: ${CONTENTERA_CORS_ORIGINS:-http://localhost:5173}
+      # Keeps the keys of connected AI providers: `openssl rand -base64 32`. Without it (and without the
+      # Secret Manager) only an AI that needs no key, such as Ollama, can be connected. Keep a copy of it.
+      CONTENTERA_AI_SECRET_KEY: ${CONTENTERA_AI_SECRET_KEY:-}
       # Backups are on when there is a key: `openssl rand -hex 32`. Keep a copy of it elsewhere, and copy
       # the backups off this machine or send them to S3 (docs/configuration.md): a volume dies with its disk.
       CONTENTERA_BACKUP_KEY: ${CONTENTERA_BACKUP_KEY:-}

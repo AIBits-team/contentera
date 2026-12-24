@@ -71,6 +71,7 @@ static DATABASE: LazyLock<Table<PostgresConnector>> = LazyLock::new(|| {
     };
     table(&[
         agents::DATABASE,
+        ai::DATABASE,
         change_sets::DATABASE,
         channels::DATABASE,
         clicks::DATABASE,
@@ -101,6 +102,7 @@ static SESSION: LazyLock<Table<OpenSession>> = LazyLock::new(|| {
         *,
     };
     table(&[
+        ai::SESSION,
         change_sets::SESSION,
         channels::SESSION,
         clicks::SESSION,

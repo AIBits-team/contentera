@@ -1,6 +1,6 @@
 # Secret Manager preview
 
-This feature is opt-in. Use a disposable installation for evaluation. The packaged Admin UI and Rust CLI can manage encrypted values and view metadata. Only trusted application code can use plaintext. Omni is the first application consumer. An operator-created secret can be used only after someone [allows that use](#allow-a-channel-to-use-a-secret). Nothing here injects values into environment variables, templates, AI tools or plugins.
+This feature is opt-in. Use a disposable installation for evaluation. The packaged Admin UI and Rust CLI can manage encrypted values and view metadata. Only trusted application code can use plaintext. Omni and the keys of connected AI providers use it. An operator-created secret can be used only after someone [allows that use](#allow-a-channel-to-use-a-secret). Nothing here injects values into environment variables, templates, AI tools or plugins.
 
 **Existing vaults** need these scripts, once each and in this order, before starting this build: the [generation migration](rotation.md#upgrade-an-existing-sm1-installation) if the vault predates root key rotation, then the bindings migration. The server refuses to start on an older vault. Stop all nodes first; older nodes cannot use channels that name a stored secret.
 
@@ -117,4 +117,4 @@ For a disposable running server, grant the test administrator `can_write` and `c
 
 ## Limits
 
-Use the [offline rotation workflow](rotation.md) to rewrap data keys before switching root keys. Changing the file without rewrapping will make the vault unavailable. Only Omni channels can use stored secrets today. Managed key providers, scoped approval for human reveal, automatic orphan cleanup and audit forwarding are outside this preview. A compromised vault process or an operator controlling both the key and database can access secrets.
+Use the [offline rotation workflow](rotation.md) to rewrap data keys before switching root keys. Changing the file without rewrapping will make the vault unavailable. Only Omni channels can use secrets that an operator stored. Keys of AI providers are stored by the server itself, under `system/ai-<connection>`, when they are connected in the Admin UI. Managed key providers, scoped approval for human reveal, automatic orphan cleanup and audit forwarding are outside this preview. A compromised vault process or an operator controlling both the key and database can access secrets.

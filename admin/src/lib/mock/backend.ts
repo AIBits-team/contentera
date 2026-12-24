@@ -14,6 +14,7 @@
  *    access token expire so the refresh path can be tried
  */
 import { generatedName } from '#lib/collection-name.ts';
+import { MockAi } from './ai-models.ts';
 import { MockBackups } from './backups.ts';
 import { MockMonitoring, activity } from './monitoring.ts';
 import type { NewRule, RangeName } from '../monitoring.ts';
@@ -117,6 +118,7 @@ interface MockState {
   requests: number;
   monitoring: MockMonitoring;
   backups: MockBackups;
+  ai: MockAi;
   calls: { at: string; summary: { capability: string; outcome: string; duration_ms: number } }[];
   collections: Collection[];
   items: Record<string, Item[]>;
@@ -181,7 +183,7 @@ function freshState(opts: MockOptions = {}): MockState {
   const created = '2026-01-01T09:00:00.000Z';
   const next: MockState = {
     version: 1,
-    nodeId: 'mock-node-1', requests: 0, calls: [], monitoring: new MockMonitoring(), backups: new MockBackups(),
+    nodeId: 'mock-node-1', requests: 0, calls: [], monitoring: new MockMonitoring(), backups: new MockBackups(), ai: new MockAi(),
     collections: seed.collections,
     items: seed.items,
     drafts: new Map(), revisions: new Map(), revisionId: 0,
@@ -2321,6 +2323,12 @@ function handle(method: string, url: URL, init?: RequestInit): Response {
   if (path === '/backups' || path.startsWith('/backups/')) {
     requireAdmin(p);
     return backups(method, path, body);
+  }
+
+  if (path.startsWith('/ai/') && path !== '/ai/models') {
+    requireAdmin(p);
+    const answer = state.ai.handle(method, path, method === 'GET' || body === undefined ? {} : bodyObject(body), fail);
+    return answer === undefined ? noContent() : data(method === 'POST' && path === '/ai/connections' ? 201 : 200, answer);
   }
 
   if (path.startsWith('/monitoring/')) {

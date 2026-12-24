@@ -89,11 +89,51 @@ const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "GET /agent/model",
-        "the admin assistant's opt-in local model, not an action on content",
+        "the model that answers in the admin assistant, not an action on content",
     ),
     (
         "POST /agent/model",
-        "the admin assistant's opt-in local model, not an action on content",
+        "the model that answers in the admin assistant, not an action on content",
+    ),
+    (
+        "GET /ai/models",
+        "what a person can choose in the assistant; an agent brings its own model",
+    ),
+    (
+        "GET /ai/connections",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "POST /ai/connections",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "POST /ai/connections/try",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "PATCH /ai/connections/{id}",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "DELETE /ai/connections/{id}",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "POST /ai/connections/{id}/check",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "PUT /ai/connections/{id}/models",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "GET /ai/local",
+        "connecting AI providers, their keys, prices and limits is for people",
+    ),
+    (
+        "POST /agent/model/count",
+        "the size of a message to the admin assistant, not an action on content",
     ),
     (
         "POST /soap",

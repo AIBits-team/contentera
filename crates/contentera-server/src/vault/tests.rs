@@ -57,6 +57,24 @@ async fn migrate_and_reopen_channel() {
 
 #[tokio::test]
 #[ignore = "requires disposable vault and owner connection, see infra/vault/README.md"]
+async fn keys_of_ai_providers() {
+    use contentera_server::ai::KeyStore;
+    let vault: Arc<dyn KeyStore> = Arc::new(Vault::load().await.unwrap());
+    let id = Uuid::new_v4();
+    let key = |k: &str| json!({ "key": k, "address": "https://api.example.com/" });
+    let first = vault.store(id, &key("one")).await.unwrap();
+    assert_eq!(first, "sm1.1");
+    assert_eq!(vault.store(id, &key("two")).await.unwrap(), "sm1.2");
+    assert_eq!(vault.load(id, "sm1.2").await.unwrap(), key("two"));
+    for (id, reference) in [(Uuid::new_v4(), "sm1.1"), (id, "sm1.3"), (id, "v1.x")] {
+        assert!(vault.load(id, reference).await.is_err());
+    }
+    vault.retire(id).await.unwrap();
+    assert!(vault.load(id, "sm1.2").await.is_err());
+}
+
+#[tokio::test]
+#[ignore = "requires disposable vault and owner connection, see infra/vault/README.md"]
 async fn namespace_and_revision_guards() {
     let owner = PgPool::connect(&env::var("SM_TEST_VAULT_OWNER_URL").unwrap())
         .await
