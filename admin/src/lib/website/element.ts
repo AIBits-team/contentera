@@ -148,7 +148,7 @@ export function elementName(b: Block, page: WebPage) {
 }
 /** Styles and code are meant for the button or the picture itself, not for the room around it. */
 export const hasPart = (b: Block, page: WebPage) =>
-  b.kind === 'Image' || (b.kind === 'Button' && actionsFor(b, page).length === 1);
+  b.kind === 'Image' || (b.kind === 'Button' && actionsFor(b, page).length <= 1);
 /** The class that carries the element's own styles. Equal styles share one. */
 export function styleClass(b: Pick<Block, 'kind' | 'code'>): string | undefined {
   const { css = '', tailwind = '' } = b.code ?? {};

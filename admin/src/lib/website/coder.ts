@@ -17,14 +17,14 @@ const start =
 const rules =
   start +
   `The element already exists. You change it, you never create the page.
-JavaScript: plain browser JavaScript, no imports, no script tags. It is the body of an async function that receives "element" (the DOM element below) and "event" (only after a click). It starts at the moment in STARTS, so never add a listener for that same moment. It can run again on every click, so it must not add the same thing twice. Change only "element" and what is inside it.
-Tailwind: Tailwind CSS 4 class names for "element", with spaces between them. They always win over the website's own look. Website colors: accent, brand, on-brand, paper, ink, muted, such as bg-brand or text-ink. Website corners: rounded-theme.
+JavaScript: plain browser JavaScript, no imports, no script tags. Write only the statements, not a function around them. It is the body of an async function that receives "element" (the DOM element below) and "event" (only after a click). It starts at the moment in STARTS, so never add a listener for that same moment. It can run again on every click, so it must not add the same thing twice. Change only "element" and what is inside it. Setting textContent of a section removes everything in it, so find the heading or paragraph first. Keep numbers and states in element.dataset.
+Tailwind: Tailwind CSS 4 class names for "element", with spaces between them. They always win over the website's own look. Website colors: accent, brand, on-brand, paper, ink, muted, such as bg-brand or text-ink. Text on bg-brand or bg-accent is text-on-brand, never text-ink. Round means rounded-full. rounded-theme is the usual corner of the website.
 CSS: only for what Tailwind has no class for. Write declarations for the element itself, or nest with &, such as &:hover { opacity: .8 } or &.open { color: red }. No url(), no @import, no selectors outside &.
-Prefer Tailwind for looks and CSS for hover effects and animations. Use JavaScript only when something has to happen that styles cannot do.
-Animations need @media (prefers-reduced-motion: no-preference).
+Prefer Tailwind for looks, also for hover, such as hover:shadow-lg. Do not write the same style in both parts. Do not change what the person did not mention, such as colors. Use JavaScript only when something has to happen that styles cannot do.
+An animation needs its own @keyframes in CSS, and stands inside @media (prefers-reduced-motion: no-preference) { animation: ... }. To start something when the element scrolls into view, use STARTS: view and add a class with JavaScript, then style it with &.that-class.
 
 Answer in exactly this form and leave out every part that is not needed:
-EXPLANATION: one or two short sentences in the language of the person, saying what changes for visitors.
+EXPLANATION: one or two short sentences in the same language as the request, saying what changes for visitors.
 STARTS: one of ${when} (only with JavaScript)
 TAILWIND: class names on one line
 \`\`\`css
@@ -42,7 +42,7 @@ JavaScript: plain browser JavaScript, no script tags. It runs after the HTML exi
 It must work on a phone 320 pixels wide.
 
 Answer in exactly this form. Always give the complete HTML and JavaScript, also after a small change:
-EXPLANATION: one or two short sentences in the language of the person, saying what visitors get.
+EXPLANATION: one or two short sentences in the same language as the request, saying what visitors get.
 \`\`\`html
 html here
 \`\`\`
@@ -55,12 +55,18 @@ javascript here
 const eventRules =
   start +
   `The person wants a statistics event for this element. Answer in exactly this form:
-EXPLANATION: one short sentence in the language of the person, saying what is counted.
+EXPLANATION: one short sentence in the same language as the request, saying what is counted.
 STARTS: one of ${when}
 EVENT: a short English name in lower case with letters, numbers and _, such as book_a_walk`;
 
 const blocks = (text: string) =>
-  Object.fromEntries([...text.matchAll(/^[ \t]*```([a-z]+)[^\n]*\n([^]*?)^[ \t]*```/gim)].map(([, name, code]) => [name.toLowerCase(), code.trim()]));
+  Object.fromEntries<string | undefined>(
+    [...text.matchAll(/^[ \t]*```([a-z]+)[^\n]*\n([^]*?)^[ \t]*```/gim)].map(([, name, code]) => [
+      name.toLowerCase(),
+      // A part with only a comment, such as "not needed", was left out. An empty one removes the code.
+      code.trim() && !code.replace(/\/\*[^]*?\*\/|^\s*\/\/.*$|<!--[^]*?-->/gm, '').trim() ? undefined : code.trim()
+    ])
+  );
 const line = (text: string, name: string) =>
   new RegExp('^[\\s*#]*' + name + '\\**:\\**[ \\t]*(.+)$', 'im').exec(text.replace(/^[ \t]*```[^]*?^[ \t]*```/gm, ''))?.[1].replace(/^[`"*]+|[`"*]+$/g, '').trim() ?? '';
 const moment = (text: string) => {
@@ -75,19 +81,20 @@ async function answer<T>(
   system: string,
   request: object,
   signal: AbortSignal,
-  read: (text: string) => Promise<{ make: T; faults: string[] }>
+  /** `doubts` are worth one more try. `faults` make the answer useless. */
+  read: (text: string) => Promise<{ make: T; faults: string[]; doubts?: string[] }>
 ): Promise<Suggestion<T>> {
   const messages: { role: 'user' | 'assistant'; text: string }[] = [{ role: 'user', text: JSON.stringify(request) }];
   for (let round = 0; ; round++) {
     const { text } = await model.complete({ system, messages, tools: [], signal });
     signal.throwIfAborted();
     const given = text ?? '';
-    const { make, faults } = await read(given);
-    if (!faults.length) return { says: says(given), make };
+    const { make, faults, doubts = [] } = await read(given);
+    if (!faults.length && (round || !doubts.length)) return { says: says(given), make };
     if (round) throw Error('AI could not write code that works for this. Describe one small step, or use other words.');
     messages.push(
       { role: 'assistant', text: given || '(empty)' },
-      { role: 'user', text: 'This does not work yet. Correct it and answer again in the same form, complete.\n' + faults.join('\n') }
+      { role: 'user', text: 'This does not work yet. Correct it and answer again in the same form, complete.\n' + [...faults, ...doubts].join('\n') }
     );
   }
 }
@@ -99,10 +106,14 @@ function about(site: Site, { page: id, index }: Place) {
   return {
     block: b,
     element: action
-      ? { kind: 'Button', markup: '<a href="...">' + action.label + '</a>', note: 'It is a link. It opens another page unless the code calls event.preventDefault().' }
+      ? { kind: 'Button', markup: '<a href="...">' + action.label + '</a>', note: 'It is a link and opens another page after the code has run. It must keep doing that.' }
       : b.kind === 'Image'
         ? { kind: 'Image', markup: '<img alt="' + words.heading + '">' }
-        : { kind: b.kind, markup: '<section> with a heading, text and what belongs to a ' + b.kind + ' widget</section>', ...words },
+        : {
+            kind: b.kind,
+            markup: '<section><h2>' + words.heading + '</h2><p>' + words.text + '</p></section>',
+            note: 'The heading can also be h1 or h3, so find it with element.querySelector("h1, h2, h3"). It can be missing.'
+          },
     page: page.name
   };
 }
@@ -122,7 +133,6 @@ export async function writeCode(
   const [{ jsFault }, { elementCss }] = await Promise.all([import('./syntax'), import('./styling')]);
   const request = {
     request: wish,
-    language: site.seo?.lang ?? 'en',
     ...(box ? { page: context.page, name: block.heading } : context),
     current: box ? { html, js, css } : { js, starts: on, tailwind, css }
   };
@@ -131,8 +141,10 @@ export async function writeCode(
     const next: ElementCode = { ...now, ai: true };
     delete next.off;
     const faults: string[] = [];
+    const doubts: string[] = [];
     const script = found.js ?? found.javascript;
-    if (script !== undefined) next.js = script;
+    // Small models like to write the function around the statements too.
+    if (script !== undefined) next.js = /^(?:async\s+)?function\s*\w*\s*\(element[^)]*\)\s*\{\n?([^]*)\}\s*;?$/.exec(script)?.[1].replace(/^ {2}/gm, '').trim() ?? script;
     if (found.css !== undefined) next.css = found.css;
     if (box) {
       if (found.html !== undefined) next.html = found.html;
@@ -143,7 +155,7 @@ export async function writeCode(
       if (next.js) next.on = moment(text) ?? now.on ?? 'click';
     }
     if (!box && script === undefined && found.css === undefined && !line(text, 'TAILWIND')) faults.push('There is no code in your answer. Use the form.');
-    if (box && !Object.keys(found).length) faults.push('There is no code in your answer. Use the form.');
+    if (box && !Object.values(found).some((v) => v !== undefined)) faults.push('There is no code in your answer. Use the form.');
     const js = next.js && jsFault(next.js, box);
     const css = next.css && cssFault(next.css);
     const tw = next.tailwind && tailwindFault(next.tailwind);
@@ -153,20 +165,27 @@ export async function writeCode(
     if (!box && !css && !tw && (next.css || next.tailwind))
       try {
         const { unknown } = await elementCss([['c-check', next]]);
-        if (unknown.length) faults.push('TAILWIND: these classes do not exist: ' + unknown.join(', '));
+        if (unknown.length) {
+          doubts.push('TAILWIND: these classes do not exist: ' + unknown.join(', ') + '. Write such styles as CSS.');
+          next.tailwind = next.tailwind?.split(/\s+/).filter((c) => !unknown.includes(c)).join(' ');
+        }
       } catch (e) {
         faults.push('CSS: ' + (e as Error).message.slice(0, 200));
       }
+    if (block.kind === 'Button' && /preventDefault/.test(next.js ?? '') && !/preventDefault/.test(now.js ?? ''))
+      doubts.push('JavaScript: remove event.preventDefault(), because the link must still open. Keep it only if the person asked to stay on this page.');
+    if (!box && !['Button', 'Image'].includes(block.kind) && /\belement\.(?:textContent|innerText|innerHTML)\s*\+?=[^=]/.test(next.js ?? ''))
+      doubts.push('JavaScript: this replaces everything in the section. Change only one part, found with element.querySelector, or add a part with element.append.');
     // Code that talks to other websites asks the visitor first. The person can change that.
     next.needs = now.needs ?? (/https?:|\/\/\w|fetch\(|sendBeacon|XMLHttp|WebSocket/i.test((next.html ?? '') + (next.js ?? '')) ? 'marketing' : 'necessary');
     for (const key of ['html', 'js', 'css', 'tailwind'] as const) if (!next[key]) delete next[key];
-    return { make: next, faults };
+    return { make: next, faults, doubts };
   });
 }
 /** Names an event for an element and says when it starts. */
 export function writeEvent(site: Site, place: Place, wish: string, signal: AbortSignal, model: ModelAdapter = localModel): Promise<Suggestion<Signal>> {
   const { block, ...context } = about(site, place);
-  const request = { request: wish, language: site.seo?.lang ?? 'en', ...context, existing: block.events?.map((e) => e.name) };
+  const request = { request: wish, ...context, existing: block.events?.map((e) => e.name) };
   return answer(model, eventRules, request, signal, async (text) => {
     const name = line(text, 'EVENT').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[_0-9]+|_+$/g, '').slice(0, 40);
     const wrong = eventFault(name);

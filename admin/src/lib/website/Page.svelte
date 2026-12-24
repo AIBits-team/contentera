@@ -648,7 +648,7 @@
           <Buttons block={b} {page} {href} {follow} {editLink} own={hasPart(b, page) ? ownStyle(b) : undefined} part={hasPart(b, page) ? mark(b) : undefined} />
         {:else if b.kind === 'Button'}
           {#if b.action !== undefined}{@render link(b.action, b)}{:else if select}<button
-              class={cta}
+              class={[cta, ownStyle(b)]}
               onclick={() => select?.(i)}
             >
               Choose an action

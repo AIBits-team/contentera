@@ -1467,7 +1467,14 @@
       <div class="bar pointer-events-auto absolute inset-x-0 top-0 bottom-auto flex h-14 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-line-soft bg-panel px-4 py-2 max-[920px]:gap-1 max-[600px]:gap-1">
         <button class="pointer-events-auto border-transparent bg-accent whitespace-nowrap text-white max-[920px]:px-1.5 max-[920px]:py-1.75 max-[920px]:text-xs" aria-pressed="true" onclick={() => (index = 0)}>Storyboard</button>
         <button class={buttonClass3} onclick={() => edit(index)}>Editor</button>
-        <button class={buttonClass3} onclick={() => (view = 'connections')}>Connections</button>
+        <button class={buttonClass3}
+          onclick={() => {
+            trying = false;
+            view = 'connections';
+          }}
+        >
+          Connections
+        </button>
         {#if hasForms(site)}<button class={buttonClass3} disabled={busy || saving} onclick={() => (view = 'answers')}>Answers</button>{/if}
         <button class={buttonClass3} disabled={busy || saving} onclick={openPublish}>Publish</button>
         <Engine engine={site.engine} button={buttonClass3 + ' ml-auto'} disabled={busy || saving} save={(engine) => change((s) => (s.engine = engine))} />
@@ -1805,8 +1812,8 @@
                 <button class="text-left text-sm hover:bg-page" onclick={test}>6 · Preview website</button>
               </div>
             {/if}
-            <div class="tabs my-3 grid grid-cols-[repeat(4,1fr)] gap-1 rounded-[14px] bg-page p-1.25">
-              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Actions', 'Code', 'Theme'] as t (t)}<button class="min-w-0 border-0 bg-transparent px-1 py-2 text-sm text-fg aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-card"
+            <div class="tabs my-3 flex flex-wrap gap-1 rounded-[14px] bg-page p-1.25">
+              {#each ['Design', 'Layout', 'Widgets', 'Animation', 'Actions', 'Code', 'Theme'] as t (t)}<button class="flex-auto border-0 bg-transparent px-2 py-2 text-sm text-fg aria-pressed:bg-panel aria-pressed:text-link aria-pressed:shadow-card"
                   aria-pressed={tab === t}
                   onclick={() => (tab = t)}
                 >

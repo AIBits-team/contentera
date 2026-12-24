@@ -42,8 +42,15 @@ it('lets the model correct a mistake once, then gives up', async () => {
   const last = asked[1].messages.at(-1) as { text: string };
   expect(last.text).toContain('JavaScript: Line 1');
   expect(last.text).toContain('rounded-ful');
+  // Unknown classes alone do not make an answer useless.
+  const vague = 'TAILWIND: rounded-ful p-4';
+  expect((await writeCode(site, text, 'x', signal, says(vague, vague).model)).make.tailwind).toBe('p-4');
   await expect(writeCode(site, text, 'Remove it', signal, says(broken, broken).model)).rejects.toThrow('could not write code');
   await expect(writeCode(site, text, 'x', signal, says('Sure!', 'Sure!').model)).rejects.toThrow('could not write code');
+});
+it('takes the statements out of a function around them', async () => {
+  const { model } = says('EXPLANATION: x\nSTARTS: view\n```js\nasync function(element, event) {\n  if (event) return;\n  element.hidden = true;\n}\n```');
+  expect((await writeCode(site, text, 'x', signal, model)).make.js).toBe('if (event) return;\nelement.hidden = true;');
 });
 it('asks visitors first when the code talks to another website', async () => {
   const { model } = says('EXPLANATION: x\nSTARTS: load\n```js\nawait fetch("https://api.example.com");\n```');

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkAccessibility } from './browser-checks.mjs';
 import { cloudFlow, cloudStandIn } from './cloud.mjs';
+import { codeFlow } from './code.mjs';
 import { formFlow } from './forms.mjs';
 import { serverFlow, serverStandIn } from './server.mjs';
 
@@ -27,12 +28,16 @@ async function websiteService(page) {
   const frames = /:8082\/_test\//;
   await page.route(frames, (route) => {
     const [, key] = new URL(route.request().url()).pathname.match(/_test\/([^/]+)/);
-    const chat = document.code.find((s) => s.name === 'Opening hours');
+    const chat = document.code?.find((s) => s.name === 'Opening hours');
     const said = [
       { kind: 'ready' },
       { kind: 'choice', choice: { statistics: true, marketing: false } },
       { kind: 'error', id: chat.id, line: 2, text: 'ReferenceError: hours is not defined' }
     ];
+    for (const b of document.pages[0].blocks) {
+      if (b.code?.js && b.kind !== 'Code') said.push({ kind: 'ran', id: b.nodeId });
+      for (const e of b.events ?? []) said.push({ kind: 'sent', name: e.name, to: ['ga'] });
+    }
     return route.fulfill({
       contentType: 'text/html',
       body: `<title>Test</title><h1>A walk in Kyoto</h1><script>for (const m of ${JSON.stringify(said).replaceAll('</', '<\\/')}) parent.postMessage({ test: '${key}', ...m }, '*')</script>`
@@ -777,6 +782,7 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Save draft');
   const stop = live && (await websiteService(page));
   await customCodeFlow(page, shot, live);
+  await codeFlow(page, shot, live);
   await click('Save draft');
   await click('Publish');
   await page.getByRole('heading', { name: 'Publish My website', level: 1 }).waitFor();
@@ -804,7 +810,7 @@ export async function websiteFlow(page, shot, live = false) {
   if (live) {
     await btn('Review 1 item to publish').waitFor();
     await code.getByText('Code address').last().click();
-    assert.equal(await code.getByText('New', { exact: true }).count(), 4);
+    assert.equal(await code.getByText('New', { exact: true }).count(), 6);
     await code.getByText('Home, end of the page, right away.').waitFor();
     await code.getByText('Code', { exact: true }).last().click();
     await code.getByText('https://connect.facebook.net/en_US/fbevents.js').waitFor();
@@ -830,12 +836,12 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Phone');
   assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'29px');
   await click('Desktop');
-  assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
-  await page.getByRole('textbox', { name: 'Heading 2' }).fill('Changed draft');
+  assert.equal(await page.getByRole('textbox', { name: 'Heading 4' }).innerText(), 'Spring in Kyoto');
+  await page.getByRole('textbox', { name: 'Heading 4' }).fill('Changed draft');
   await page.getByText(/^Saved \d/).waitFor({timeout:10000});
   await page.getByLabel('Autosave').uncheck();
   await click('Undo');
-  assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
+  assert.equal(await page.getByRole('textbox', { name: 'Heading 4' }).innerText(), 'Spring in Kyoto');
   await click('Redo');
   await click('Publish');
   if (live) {

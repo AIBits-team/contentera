@@ -23,6 +23,7 @@
     save: (b: Block, merge?: boolean) => void;
     test: () => void;
   } = $props();
+  const uid = $props.id();
   type Part = 'html' | 'js' | 'css' | 'tailwind';
   const block = $derived(site.pages.find((p) => p.id === page)!.blocks[index]);
   const code = $derived<ElementCode>(block.code ?? {});
@@ -158,11 +159,11 @@
 <div class="mb-3.5 flex gap-0.5 rounded-[22px] bg-page p-1" role="group" aria-label="Kind of code">
   {#each tabs as [k, label] (k)}
     <button
-      class="min-h-10 flex-1 rounded-[20px] border-0 bg-transparent px-1.5 text-sm aria-pressed:bg-panel aria-pressed:shadow-card"
+      class="min-h-10 flex-auto rounded-[20px] border-0 bg-transparent px-1.5 whitespace-nowrap text-sm aria-pressed:bg-panel aria-pressed:shadow-card"
       aria-pressed={kind === k}
       onclick={() => (kind = k)}
     >
-      {#if has(suggestion?.make ?? code, k)}<span class="mr-1.75 inline-block size-1.75 rounded-[50%] bg-accent align-middle"></span>{/if}{label}
+      {#if has(suggestion?.make ?? code, k)}<span class="mr-1.25 inline-block size-1.75 rounded-[50%] bg-accent align-middle"></span>{/if}{label}
     </button>
   {/each}
 </div>
@@ -177,7 +178,8 @@
   {#if kind === 'js' && make.js && !box}<p class="mx-0 mt-2 mb-0 text-sm text-muted">Starts when: {moments[make.on ?? 'click'].toLowerCase()}. {codeNeeds[make.needs ?? 'necessary'].label}.</p>{/if}
 {:else}
   {#if kind === 'css' && !box}
-    <label class={[labelClass, 'mb-4.5']}>
+    <div class="mb-4.5">
+    <label class={labelClass}>
       Tailwind classes<textarea
         class={[codeClass, 'min-h-21', faults.tailwind && 'border-danger-fg!']}
         rows="3"
@@ -185,13 +187,17 @@
         autocapitalize="off"
         placeholder="rounded-full hover:shadow-lg"
         aria-invalid={!!faults.tailwind}
+        aria-describedby={uid + '-classes'}
         value={text.tailwind}
         oninput={(e) => type('tailwind', e.currentTarget.value)}
         onblur={() => flush()}></textarea>
+    </label>
+    <div id={uid + '-classes'}>
       {#if faults.tailwind}<span class="mt-1.5 block text-sm font-normal text-danger-fg" role="alert">{faults.tailwind}</span>
       {:else if unknown.length}<span class="mt-1.5 block text-sm font-normal text-warn-fg wrap-anywhere" role="status">Tailwind does not know {unknown.join(', ')}. Check the spelling.</span>
       {:else}<span class={noteClass}>Go into the CSS file of this page, not into the HTML.</span>{/if}
-    </label>
+    </div>
+    </div>
   {/if}
   <label class={labelClass}>
     {names[kind]}<textarea
@@ -201,13 +207,14 @@
       autocapitalize="off"
       autocomplete="off"
       aria-invalid={!!wrong}
+      aria-describedby={uid + '-note'}
       value={text[kind]}
       oninput={(e) => type(kind, e.currentTarget.value)}
       onblur={() => flush()}></textarea>
-    {#if !wrong}<span class={noteClass}>{notes[kind]}</span>{/if}
   </label>
+  {#if !wrong}<span class={noteClass} id={uid + '-note'}>{notes[kind]}</span>{/if}
   {#if wrong}
-    <p class="mt-2! mb-3 text-sm text-danger-fg wrap-anywhere" role="alert">{wrong}{kept ? '' : ' This change is not saved yet.'}</p>
+    <p id={uid + '-note'} class="mt-2! mb-3 text-sm text-danger-fg wrap-anywhere" role="alert">{wrong}{kept ? '' : ' This change is not saved yet.'}</p>
     {#if kept}<button onclick={() => void writer?.ask('Fix this mistake in the ' + names[kind] + ' and change nothing else. ' + wrong)}><Icon name="spark" size={18} /> Fix with AI</button>{/if}
   {/if}
   {#if kind === 'js' && code.js && !box}
@@ -227,10 +234,12 @@
 {/if}
 
 {#snippet permission(own: string, later: string)}
+  <div>
   <label class={labelClass}>
-    When it may run<select class="mt-1.5 box-border block w-full font-normal" value={code.needs} onchange={(e) => store({ ...code, needs: e.currentTarget.value as Need })}>
+    When it may run<select aria-describedby={uid + '-when'} class="mt-1.5 box-border block w-full font-normal" value={code.needs} onchange={(e) => store({ ...code, needs: e.currentTarget.value as Need })}>
       {#each ['necessary', 'statistics', 'marketing'] as const as n (n)}<option value={n}>{codeNeeds[n].label}</option>{/each}
     </select>
-    <span class={noteClass}>{code.needs === 'necessary' ? own : later}</span>
   </label>
+  <span class={noteClass} id={uid + '-when'}>{code.needs === 'necessary' ? own : later}</span>
+  </div>
 {/snippet}
