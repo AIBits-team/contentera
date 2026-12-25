@@ -26,7 +26,8 @@ export interface Question {
   question: string;
   help: string;
   multiple: boolean;
-  options: { label: string; help: string }[];
+  /** `website`: a design to look at, as a website document whose first page is shown. Only the agent service sends it. */
+  options: { label: string; help: string; website?: unknown }[];
 }
 
 export interface Answer {
@@ -141,7 +142,7 @@ export function parseQuestions(args: Record<string, unknown>): Question[] | null
     help: line(q.help, 300),
     multiple: q.multiple === true,
     options: (Array.isArray(q.options) ? q.options.filter(isObj) : [])
-      .map((o) => ({ label: line(o.label, 120), help: line(o.help, 200) }))
+      .map((o) => ({ label: line(o.label, 120), help: line(o.help, 200), ...(isObj(o.website) && { website: o.website }) }))
       .filter((o) => o.label)
       .slice(0, MAX_OPTIONS)
   }));

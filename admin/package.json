@@ -17,6 +17,8 @@
     "audit:site": "node render/audit.mjs",
     "test:render": "node render/builder.mjs && node --test render/entries.test.mjs render/updates.test.mjs render/releases.test.mjs render/answers.test.mjs render/remote/receiver.test.mjs render/servers.test.mjs render/clouds.test.mjs render/netlify.test.mjs render/themes/themes.test.mjs render/themed.test.mjs render/drafts.test.mjs",
     "test:screens": "node render/builder.mjs && node --test render/screens.test.mjs render/consent.test.mjs render/app.test.mjs render/astro/astro.test.mjs render/themes/screens.test.mjs render/themed-site.test.mjs",
+    "build:pages": "node render/builder.mjs && node pages/build.mjs",
+    "test:pages": "node pages/build.mjs && node --test pages/pages.test.mjs",
     "build:checks": "node checks/build.mjs",
     "test:checks": "node checks/build.mjs && node --test checks/checks.test.mjs",
     "test:watch": "vitest",

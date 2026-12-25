@@ -422,6 +422,9 @@ export function changes(before: Site, after: Site): Change[] {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const whole = [
     !same(before.theme, after.theme) && 'theme',
+    !same(before.package, after.package) && 'installed theme',
+    !same(before.package?.scripts, after.package?.scripts) && 'which scripts of the theme run',
+    !same(before.widgets, after.widgets) && 'saved widgets',
     !same(before.seo, after.seo) && 'search and sharing',
     !same(before.forms, after.forms) && 'how forms work',
     before.engine !== after.engine && 'website engine',

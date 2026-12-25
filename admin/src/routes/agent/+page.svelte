@@ -398,6 +398,15 @@
     }
   }
 
+  /** Begins a line about one part of a proposed website. Several parts make one note. */
+  async function pickPart(part: string) {
+    changing = true;
+    const lines = message.trimEnd();
+    if (!lines.includes(part.trimEnd())) message = (lines && `${lines}\n`) + part;
+    await focusBox();
+    box?.setSelectionRange(message.length, message.length);
+  }
+
   async function focusBox() {
     await tick();
     box?.focus();
@@ -425,6 +434,7 @@
     error={approveError?.id === id ? approveError.text : ''}
     onapprove={approve}
     onchange={chat.deciding === id ? () => { changing = true; void focusBox(); } : undefined}
+    onpick={chat.deciding === id ? pickPart : undefined}
   />
 {/snippet}
 

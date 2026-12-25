@@ -6,7 +6,10 @@ import type { ModelAdapter } from '../agent/runner';
 import { requestCost, type ModelOption } from '../agent/models';
 import { nextTurn } from '../agent/scripted';
 import { textTokens } from '../agent/estimate';
+import { api } from '../api';
 import type { FetchLike } from '../api/client';
+import type { ChangeSet } from '../api/types';
+import { editableSite, parseSite } from '../website/site';
 
 const price = (input: string, cached_input: string | null, output: string, above: object | null = null) => ({
   currency: 'USD', per_tokens: 1000000, input, cached_input, output, above, source: 'price_list', as_of: '2026-12-24'
@@ -58,12 +61,48 @@ export function mockModel(option: ModelOption): ModelAdapter {
   };
 }
 
+const DIRECTIONS = [
+  { label: 'Quiet', help: 'White, dark green and a narrow serif.', theme: { accent: '#2f5d50', font: 'Lora' } },
+  { label: 'Bold', help: 'Large letters in red.', theme: { accent: '#b3261e', font: 'Montserrat' } },
+  { label: 'Friendly', help: 'Rounded letters and a warm purple.', theme: { accent: '#6b3fa0', font: 'Lexend' } }
+];
+const HEADING = 'New here? Start with one walk.';
+
+type Sent = { message?: string; answer?: { start?: boolean; answers?: unknown; outcome?: string; note?: string } };
+
+/** The website designer: directions to choose from, a plan, and one change to a website that is there. */
+async function design({ message, answer }: Sent): Promise<object[]> {
+  // With the rights of the person, because the mock's agents may not use a collection that was just made.
+  const { data: [item] } = await api.listItems('studio_sites', { fields: ['id', 'document'], limit: 1 });
+  if (!item) return [{ type: 'done', text: 'There is no website yet.' }];
+  const site = editableSite(parseSite(item.document));
+  const plan = { title: 'A home page for new visitors', steps: [{ title: 'Change the opening', size: 'medium', needs_approval: true }] };
+  if (message) {
+    const options = DIRECTIONS.map(({ theme, ...o }) => ({ ...o, website: { ...site, theme: { ...site.theme, ...theme } } }));
+    return [{ type: 'waiting', wait: { id: 'design-1', kind: 'questions', questions: [{ question: 'Which direction do you like?', options }] } }];
+  }
+  if (answer?.answers) return [{ type: 'waiting', wait: { id: 'design-2', kind: 'plan', plan } }];
+  if (answer?.outcome) return [{ type: 'done', text: answer.outcome === 'changes' ? `I understood this: ${answer.note}` : 'The new home page is saved as a draft.' }];
+  const opening = site.pages[0].blocks.find((b) => b.kind === 'Hero') ?? site.pages[0].blocks[0];
+  opening.heading = HEADING;
+  const ops = [{ kind: 'item_update', collection: 'studio_sites', key: item.id, data: { document: site }, draft: true }];
+  const { body } = await api.request('POST', '/change-sets', { body: { title: 'New opening of the home page', reason: 'Requested in the assistant', ops } });
+  const { id, title, status, risk } = (body as { data: { change_set: ChangeSet } }).data.change_set;
+  return [{ type: 'step', step: 1 }, { type: 'waiting', wait: { id: 'design-3', kind: 'change_set', change_set: { id, title, status, risk } } }];
+}
+/** The conversations about a design. All others only look at the website. */
+const designs = new Set<string>();
+
 /** The agent service: it shows a plan for every message, and does nothing once it is started. */
-export const mockService: FetchLike = async (_url, init) => {
-  const sent = JSON.parse(String(init?.body)) as { message?: string; answer?: { start: boolean } };
+export const mockService: FetchLike = async (url, init) => {
+  const sent = JSON.parse(String(init?.body)) as Sent;
+  const thread = String(url).replace(/\/[^/]+$/, '');
+  if (/new home page/i.test(sent.message ?? '')) designs.add(thread);
   const usage = { type: 'usage', input: 2400, cached: 0, output: 180 };
   const plan = { title: 'Look at your website', steps: [{ title: 'Read your pages', size: 'small' }, { title: 'Tell you what I found', size: 'small' }] };
-  const events = sent.answer?.start
+  const events = designs.has(thread)
+    ? await design(sent)
+    : sent.answer?.start
     ? [{ type: 'step', step: 1 }, { type: 'tool', tool: 'search_items', arguments: {}, ok: true }, usage, { type: 'step', step: 2 },
       { type: 'done', text: 'Your pages are fine.' }]
     : [{ type: 'say', text: 'I would do it like this.' }, usage, { type: 'waiting', wait: { id: 'plan-1', kind: 'plan', plan } }];
