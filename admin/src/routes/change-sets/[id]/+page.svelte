@@ -12,6 +12,7 @@
   import { authorLabel, planSteps, riskText, summarizeSet, whyNot } from '#lib/changesets/summary.ts';
   import { formatTimestamp } from '#lib/datetime.ts';
   import { live } from '#lib/stores/live.svelte.ts';
+  import { proposedSites } from '#lib/website/proposal.ts';
 
   const id = $derived(page.params.id ?? '');
   // A plain copy of the id: the derived value is inert once the route is left, and these functions outlive it.
@@ -204,6 +205,9 @@
         </li>
       {/each}
     </ol>
+    {#each waiting ? proposedSites(set.ops) : [] as site, i (i)}
+      <div class="mb-4">{#await import('#lib/website/WebsitePreview.svelte') then { default: WebsitePreview }}<WebsitePreview {...site} />{:catch}<p class="text-warn-fg">The pages did not load. Reload this page to see them.</p>{/await}</div>
+    {/each}
     <p class="flex flex-wrap items-center gap-2" data-testid="risk-text"><ClassBadge cls={set.risk} /> {riskText(set.risk)}</p>
     {#if set.reason}
       <p class="reason"><span class="text-muted">Reason given:</span> {set.reason}</p>

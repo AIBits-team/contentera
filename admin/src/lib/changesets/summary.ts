@@ -150,9 +150,19 @@ function schemaSummary(p: Record<string, unknown>): { headline: string; details:
   }
 }
 
+/** A website is a whole document, which nobody can read as text: the approval shows its pages instead. */
+function websiteNote(p: Record<string, unknown>, data: Record<string, unknown>): string[] {
+  const others = Object.fromEntries(Object.entries(data).filter(([k]) => k !== 'document' && !(k === 'name' && p.kind === 'item_create')));
+  return [
+    ...(p.draft === true ? ['It is saved as a draft in Website Studio. Visitors see it after you publish it.'] : ['It is saved in Website Studio.']),
+    ...(Object.keys(others).length ? [`Also sets ${dataLine(others)}.`] : [])
+  ];
+}
+
 /** What one operation will do, in words. `plan` (the dry run's verdict for it) adds the numbers and problems. */
 export function summarizeOp(op: StoredChangeOp | { payload: ChangeOp; class?: PlanClass }, plan?: OpPlan): OpSummary {
   const p = op.payload as Record<string, unknown>;
+  const website = p.collection === 'studio_sites' && isObj(p.data) && 'document' in p.data ? p.data : null;
   let headline: string;
   let details: string[] = [];
   switch (p.kind) {
@@ -163,10 +173,12 @@ export function summarizeOp(op: StoredChangeOp | { payload: ChangeOp; class?: Pl
     case 'item_create':
       headline = `Create an item in ${q(p.collection)}`;
       details = [`Values: ${dataLine(p.data)}.`];
+      if (website) [headline, details] = [`Create the website ${q(website.name)}`, websiteNote(p, website)];
       break;
     case 'item_update':
       headline = `Edit an item of ${q(p.collection)}`;
       details = [`Sets ${dataLine(p.data)}.`];
+      if (website) [headline, details] = ['Change a website', websiteNote(p, website)];
       break;
     case 'item_delete':
       headline = `Delete an item of ${q(p.collection)}`;
