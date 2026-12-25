@@ -1,11 +1,11 @@
 {
   "id": "field-notes",
   "name": "Field Notes",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Contentera",
   "license": "Apache-2.0",
   "description": "A calm, ruled design for journals and guides.",
-  "changes": ["Own colors for the dark version", "Choose the lines between entries", "Buttons follow the theme settings"],
+  "changes": ["Visitors can open the picture of a hero large", "Visitors can tick off the stops of an itinerary", "Both need your permission first"],
   "colors": { "main": "#1f5f8b", "paper": "#fbfcfd", "text": "#17232d", "dark": { "main": "#7fb4d8", "paper": "#0f171d", "text": "#edf2f5" } },
   "shapes": { "corners": 0, "shadow": 0 },
   "fonts": {
@@ -22,7 +22,13 @@
     "text": "Inter"
   },
   "settings": {
-    "lines": { "type": "choice", "label": "Lines between entries", "options": ["Thin", "Strong", "None"] }
+    "lines": { "type": "choice", "label": "Lines between entries", "options": ["Thin", "Strong", "None"] },
+    "open": { "type": "text", "label": "Button for the large picture", "default": "Open the picture large" },
+    "close": { "type": "text", "label": "Button that closes it", "default": "Close the picture" }
+  },
+  "scripts": {
+    "parts/Viewer.astro": { "label": "Picture viewer", "does": "Opens a picture large" },
+    "parts/Planner.svelte": { "label": "Day planner", "does": "Visitors tick off the stops of an itinerary" }
   },
   "sections": {
     "Header": { "replaces": "Header" },
@@ -44,6 +50,10 @@
     "Itinerary": {
       "label": "Itinerary",
       "parts": ["heading", "text", "entries", "buttons"],
+      "fields": {
+        "left": { "type": "text", "label": "Words before the number of open stops", "default": "Stops left" },
+        "done": { "type": "text", "label": "Words when all stops are ticked", "default": "All done" }
+      },
       "start": {
         "heading": "A slow day",
         "text": "Times are a suggestion. Stay where you like it.",

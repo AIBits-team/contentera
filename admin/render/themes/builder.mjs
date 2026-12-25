@@ -28,10 +28,10 @@ export async function compile(files, ms = 60000) {
   }
 }
 /**
- * The checked HTML of each section of each page. A page is a list of `{ name, props }`. Scripts are left out
- * unless `allow` says that a person allowed them. `ms` is the time for all pages together.
+ * The checked `html` of each section of each page, and its `scripts`. A page is a list of `{ name, props }`.
+ * `allow` has the names of the scripts that a person allowed. `ms` is the time for all pages together.
  */
-export async function pages({ server, scripts = [], pages, allow = false }, ms = 20000) {
+export async function pages({ server, scripts = [], pages, allow = [] }, ms = 20000) {
   if (!Array.isArray(pages) || pages.length > mostPages || !pages.every(Array.isArray))
     throw new ThemeError('Ask for up to ' + mostPages + ' pages.');
   const mark = '<!--' + randomBytes(16).toString('hex') + '-->';
@@ -40,6 +40,6 @@ export async function pages({ server, scripts = [], pages, allow = false }, ms =
   return made.map((html, i) => {
     const parts = pages[i].length ? html.split(mark) : [];
     if (parts.length !== pages[i].length) throw new ThemeError('The theme mixed up its sections.');
-    return parts.map((part) => check(part.trim(), scripts, allow === true));
+    return parts.map((part) => check(part.trim(), scripts, allow));
   });
 }

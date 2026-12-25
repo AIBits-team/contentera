@@ -124,8 +124,10 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.getByRole('button', { name: 'Show password' }).click();
   expect(await page.locator('#login-password').getAttribute('type') === 'text', 'password visible');
   await page.getByRole('button', { name: 'Hide password' }).click();
-  await shot('01-login');
+  // Half faded words are hard to read. The picture comes last, because taking it starts the fade again.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   await checkAccessibility(page);
+  await shot('01-login');
 });
 
 await step('a script that is not part of the app does not run', async () => {

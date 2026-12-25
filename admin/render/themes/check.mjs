@@ -41,48 +41,61 @@ function address(tag, name, value) {
   }
 }
 /**
- * One section as clean HTML. `scripts` are the names of the theme's own scripts. Without `allow` every script is
- * left out, and components show what they show before a visitor uses them.
+ * One section as clean HTML, and the scripts that it needs, for the end of the page. `scripts` are the names of
+ * all scripts of the theme, and `allow` the ones that a person allowed. The others are left out, and their
+ * components show what they show before a visitor uses them.
  */
-export function check(html, scripts, allow) {
+export function check(html, scripts, allow = []) {
   const read = (text) => parseFragment(text, { scriptingEnabled: false });
   const tree = read(html);
-  walk(tree, new Set(scripts), allow);
+  const found = { all: new Set(scripts), allow: new Set(allow), starters: new Set(), files: new Set(), islands: 0 };
+  walk(tree, found);
   const clean = serialize(tree);
   // Some broken HTML changes its meaning each time it is read. A browser must see what was checked here.
   if (serialize(read(clean)) !== clean) refuse('broken HTML');
-  return clean;
+  return {
+    html: clean,
+    scripts: [
+      ...(found.islands ? [...found.starters].map((code) => '<script>' + code + '</script>') : []),
+      ...[...found.files].map((name) => '<script type="module" src="/' + name + '"></script>')
+    ]
+  };
 }
-function walk(node, scripts, allow) {
+function walk(node, found) {
   const kept = [];
   const all = [...node.childNodes];
   for (let child = all.shift(); child; child = all.shift()) {
     const tag = child.tagName;
     if (tag === 'script') {
-      script(child, scripts);
-      if (!allow) continue;
-    } else if (tag === 'style' && child.childNodes.length === 1 && child.childNodes[0].value === islandStyle) {
-      // It is in the theme's CSS file.
+      script(child, found);
       continue;
-    } else if (tag) element(child, tag, scripts);
-    if (tag === 'astro-island' && !allow) {
-      // Other widgets of the website could start it, so only what it shows is left.
-      all.unshift(...child.childNodes);
-      continue;
+    }
+    // It is in the theme's CSS file.
+    if (tag === 'style' && child.childNodes.length === 1 && child.childNodes[0].value === islandStyle) continue;
+    if (tag) element(child, tag, found.all);
+    if (tag === 'astro-island') {
+      const file = scriptFile.exec(child.attrs.find((a) => a.name === 'component-url')?.value ?? '')?.[1];
+      if (!found.allow.has(file)) {
+        // Other widgets of the website could start it, so only what it shows is left.
+        all.unshift(...child.childNodes);
+        continue;
+      }
+      found.islands++;
     }
     kept.push(child);
   }
   node.childNodes = kept;
-  for (const child of kept) if (child.childNodes) walk(child, scripts, allow);
+  for (const child of kept) if (child.childNodes) walk(child, found);
 }
-function script(node, scripts) {
+function script(node, found) {
   const attrs = Object.fromEntries(node.attrs.map((a) => [a.name, a.value]));
   const code = node.childNodes.map((c) => c.value).join('');
   const names = Object.keys(attrs).join();
-  if (names === '' && starters.has(code)) return;
+  if (names === '' && starters.has(code)) return found.starters.add(code);
   const file = scriptFile.exec(attrs.src ?? '')?.[1];
-  if (code || !file || !scripts.has(file) || attrs.type !== 'module' || (names !== 'type,src' && names !== 'src,type'))
+  if (code || !file || !found.all.has(file) || attrs.type !== 'module' || (names !== 'type,src' && names !== 'src,type'))
     refuse('a script that is not in its package');
+  if (found.allow.has(file)) found.files.add(file);
 }
 function element(node, tag, scripts) {
   // The website puts its own parts in place of elements with these names.

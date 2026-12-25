@@ -4,7 +4,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-  { ignores: ['build/', 'build-render/', 'build-mock/', 'build-real/', 'checks/dist/', 'pages/dist/', '.svelte-kit/', 'render/astro/.astro/', 'render/astro/src/', 'node_modules/', 'static/'] },
+  { ignores: ['build/', 'build-render/', 'build-mock/', 'build-real/', 'checks/dist/', 'pages/dist/', '.svelte-kit/', 'render/astro/.astro/', 'render/astro/src/', 'render/sample-themes/', 'node_modules/', 'static/'] },
   js.configs.recommended,
   ...ts.configs.recommended,
   ...svelte.configs.recommended,

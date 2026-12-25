@@ -12,14 +12,17 @@
   import type { Site } from './site';
   import ThemeFact from './ThemeFact.svelte';
   import ThemeGallery from './ThemeGallery.svelte';
+  import ThemeScripts from './ThemeScripts.svelte';
   import ThemeSettings from './ThemeSettings.svelte';
   import ThemePreview from './ThemePreview.svelte';
   import ThemeUpdate from './ThemeUpdate.svelte';
   import { openTheme, type OpenTheme } from './themed.svelte';
-  import { count, listed, newer, onlyIn, useTheme, type SampleTheme, type ThemeCard } from './themes';
+  import { allowed, allowScripts, count, dayOf, listed, newer, onlyIn, useTheme, type SampleTheme, type ThemeCard } from './themes';
 
-  let { site, name, opened, apply, visit }: {
+  let { site, id, name, opened, apply, visit }: {
     site: Site;
+    /** The saved website, or nothing yet. */
+    id: string;
     /** The name of the website. */
     name: string;
     opened: OpenTheme;
@@ -31,6 +34,7 @@
   type Use = { id: string; name: string; live: boolean };
   let gallery = $state(false),
     settings = $state(false),
+    scripts = $state(false),
     checking = $state(false),
     updating = $state(false),
     ask = $state<'' | 'install' | 'switch' | 'leave' | 'used'>(''),
@@ -50,6 +54,10 @@
   /** Sections that nothing could draw after the change. */
   const lost = $derived(now && next && next.package?.id !== now.id ? onlyIn(site, now.id) : []);
   const lostPages = $derived([...new Set(lost.map((l) => l.page.name))]);
+  /** The scripts that the theme brings, and the ones that may run. */
+  const brought = $derived(opened.pack?.scripts ?? []);
+  const running = $derived(allowed(now, brought));
+  const them = $derived(brought.length === 1 ? 'it' : 'them');
   const first = $derived(shown(site.theme));
   const facts = $derived([
     ['Visitors see', { light: 'Light', dark: 'Dark', device: 'Light or dark', switch: 'Light, dark, switch' }[site.theme?.mode ?? 'light']],
@@ -74,10 +82,14 @@
   $effect(() => {
     if (site.package && !themes && local) void load();
   });
+  const whoami = () => void api.me().then((me) => (admin = !!me.admin), () => undefined);
+  $effect(() => {
+    if (brought.length) whoami();
+  });
   async function choose() {
     picked = now?.id ?? '';
     gallery = true;
-    void api.me().then((me) => (admin = !!me.admin), () => undefined);
+    whoami();
     await load();
   }
   /** Asks first when the change means more than another look. */
@@ -101,7 +113,7 @@
     error = '';
     try {
       const pack = await openTheme({ id: now!.id, version: previous!.version });
-      apply(useTheme(site, pack.manifest, pack.fonts));
+      apply(useTheme(site, pack));
     } catch (e) {
       error = message(e);
     } finally {
@@ -127,7 +139,6 @@
       busy = false;
     }
   }
-  const day = (on: string) => new Date(on + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 </script>
 
 <section class="mb-5" aria-label="Theme">
@@ -149,12 +160,23 @@
         <span class="mb-2.5 block">Nothing changes until you try it.</span>
         <Button size="sm" onclick={showUpdate}>See what changes</Button>
       </Alert></div>
-  {:else if now?.from}<p class="mt-2.5 mb-0 text-sm text-muted">You updated from {now.from.version} on {day(now.from.on)}. Visitors see it after you publish.</p>
+  {:else if now?.from}<p class="mt-2.5 mb-0 text-sm text-muted">You updated from {now.from.version} on {dayOf(now.from.on)}. Visitors see it after you publish.</p>
     {#if previous}<Button variant="link" class="px-0!" {busy} onclick={goBack}>Go back to {previous.version}</Button>{/if}{/if}
   {#if modern(site.theme)}<dl class="mt-4 mb-0 text-sm">
       {#each facts as [what, now] (what)}<div class="flex justify-between gap-3 border-t border-line-soft py-2.5"><dt class="text-muted">{what}</dt><dd class="m-0 text-right">{now}</dd></div>{/each}
     </dl>
     {#if site.theme?.mode && darkParts(site).length}<button class="w-full" onclick={() => (checking = true)}>Check the dark version</button>{/if}{/if}
+  {#if brought.length}<div class="mt-4 flex flex-col gap-2 border-t border-line-soft pt-3" role="group" aria-label="Scripts of the theme">
+      <div class="flex items-center justify-between gap-3"><b class="font-label">{count(brought.length, 'script')}</b><span class={['tag', running.length === brought.length && 'ok']}>{running.length === brought.length ? 'Allowed' : running.length ? running.length + ' of ' + brought.length + ' allowed' : 'Off'}</span></div>
+      <p class="m-0 text-sm text-muted">
+        {#if running.length === brought.length}Allowed for this website on {dayOf(now!.scripts![running[0].file].on)}.
+        {:else if !admin}Only an administrator can allow scripts. You can try them.
+        {:else if running.length}{listed(brought.filter((s) => !running.includes(s)).map((s) => s.label))} {brought.length - running.length === 1 ? 'stays' : 'stay'} off until you allow {brought.length - running.length === 1 ? 'it' : 'them'}.
+        {:else}Pages work without {them}. What {them === 'it' ? 'it does' : 'they do'} is off: {listed(brought.map((s) => s.label))}.{/if}
+      </p>
+      <button class="w-full" onclick={() => (scripts = true)}>{admin ? 'Look at the script' + (brought.length === 1 ? '' : 's') : 'Try ' + them}</button>
+      {#if admin && running.length}<Button variant="link" onclick={() => apply(allowScripts(site, []))}>Turn {them} off</Button>{/if}
+    </div>{/if}
   {#if error && !gallery}<div class="mt-2.5"><Alert tone="danger" flush>{error}</Alert></div>{/if}
   {#if opened.error}<div class="mt-2.5"><Alert tone="warn" title="The theme cannot be shown" flush>
         <span class="mb-2.5 block">{opened.error}</span>
@@ -175,6 +197,9 @@
     close={() => (settings = false)}
   />
 {/if}
+{#if scripts && opened.pack}
+  <ThemeScripts {site} {id} {name} pack={opened.pack} {admin} {apply} close={() => (scripts = false)} />
+{/if}
 {#if checking}
   <DarkCheck
     {site}
@@ -190,7 +215,7 @@
   <ThemeGallery {site} {name} {opened} {themes} {admin} {busy} {error} bind:picked retry={load} {use} update={showUpdate} install={() => (ask = 'install')} {remove} close={() => (gallery = false)} />
 {/if}
 {#if updating && update}
-  <ThemeUpdate {site} {opened} to={update} {use} close={() => (updating = false)} />
+  <ThemeUpdate {site} {opened} {admin} to={update} {use} close={() => (updating = false)} />
 {/if}
 {#if ask === 'install'}
   <InstallTheme

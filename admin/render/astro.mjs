@@ -14,8 +14,8 @@ export async function astroPages(tree, data, job) {
   const shared = around(tree);
   const groups = [];
   let size = Infinity;
-  for (const { props, interactive, light, drawn, media, bindings } of pages) {
-    const page = { props, interactive, light, drawn };
+  for (const { props, interactive, light, drawn, scripts, media, bindings } of pages) {
+    const page = { props, interactive, light, drawn, scripts };
     const length = JSON.stringify(page).length;
     if (size + length > heavy || groups.at(-1).pages.length >= most) {
       groups.push({ pages: [], media: new Set(), tables: new Set() });

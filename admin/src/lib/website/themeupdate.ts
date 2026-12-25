@@ -40,7 +40,7 @@ class Side {
     this.sheet.replaceSync(pack.css);
   }
   async look(page: WebPage) {
-    const jobs = drawnBy(this.pack.manifest, page, { ...links, site: this.site }).map((job) => ({ ...job, key: JSON.stringify([job.name, job.props]) }));
+    const jobs = drawnBy(this.pack, page, { ...links, site: this.site }).map((job) => ({ ...job, key: JSON.stringify([job.name, job.props]) }));
     const open = jobs.filter((j, i) => !this.known.has(j.key) && jobs.findIndex((k) => k.key === j.key) === i);
     const html = await drawWith(this.pack.manifest, open);
     open.forEach(({ key, label }, i) => this.known.set(key, this.print(html[i], label)));
