@@ -1,0 +1,23 @@
+{
+  "name": "@contentera/website-checks",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "The checks that Website Studio runs on a website",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/website/package.d.ts",
+      "default": "./dist/website/package.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ]
+}
