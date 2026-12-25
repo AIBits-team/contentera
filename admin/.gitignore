@@ -10,3 +10,4 @@ build-real
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .astro
+checks/dist

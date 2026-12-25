@@ -3,12 +3,24 @@ import { createRawSnippet, flushSync, mount, unmount, type Component, type Snipp
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { THEME_KEY, parseTheme, theme } from '#lib/stores/theme.svelte.ts';
 import { MAX_TOASTS, toasts } from '#lib/stores/toasts.svelte.ts';
+import Icon from '../Icon.svelte';
 import Alert from './Alert.svelte';
+import Avatar from './Avatar.svelte';
+import Badge from './Badge.svelte';
 import Button from './Button.svelte';
+import Card from './Card.svelte';
 import DataTable from './DataTable.svelte';
 import Dialog from './Dialog.svelte';
+import Divider from './Divider.svelte';
+import Drawer from './Drawer.svelte';
 import EmptyState from './EmptyState.svelte';
 import Field from './Field.svelte';
+import IconButton from './IconButton.svelte';
+import ListRow from './ListRow.svelte';
+import Segmented from './Segmented.svelte';
+import Slider from './Slider.svelte';
+import Textarea from './Textarea.svelte';
+import TextInput from './TextInput.svelte';
 import Toaster from './Toaster.svelte';
 
 let mounted: ReturnType<typeof mount> | null = null;
@@ -229,5 +241,197 @@ describe('theme', () => {
     theme.set('system');
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
     expect(localStorage.getItem(THEME_KEY)).toBeNull();
+  });
+});
+
+describe('IconButton', () => {
+  it('names itself with the label and leaves aria-pressed out of a plain action', () => {
+    render(IconButton, { icon: 'star', label: 'Favourite' });
+    const b = $<HTMLButtonElement>('button');
+    expect(b.getAttribute('aria-label')).toBe('Favourite');
+    expect(b.hasAttribute('aria-pressed')).toBe(false);
+    expect(b.querySelector('svg.icon')).not.toBeNull();
+  });
+
+  it('exposes the pressed state of a toggle', () => {
+    render(IconButton, { icon: 'star', label: 'Favourite', pressed: true, variant: 'flat' });
+    expect($('button').getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('Segmented', () => {
+  const items = [
+    { id: 'design', label: 'Design' },
+    { id: 'layout', label: 'Layout', icon: 'template' }
+  ];
+
+  it('names the group and marks the selected item', () => {
+    render(Segmented, { items, value: 'design', label: 'Studio tools' });
+    const group = $('[role=group]');
+    expect(group.getAttribute('aria-label')).toBe('Studio tools');
+    expect($$('button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    expect($$('button')[1].querySelector('svg.icon')).not.toBeNull();
+  });
+
+  it('reports the chosen item', () => {
+    const onchange = vi.fn();
+    render(Segmented, { items, value: 'design', label: 'Studio tools', onchange });
+    $$<HTMLButtonElement>('button')[1].click();
+    expect(onchange).toHaveBeenCalledWith('layout');
+  });
+});
+
+describe('TextInput and Textarea', () => {
+  it('ties the label, hint and error to the input and passes the type through', () => {
+    render(TextInput, { label: 'Website name', type: 'url', hint: 'Shown in the header', error: 'Enter a name.', id: 'name' });
+    const input = $<HTMLInputElement>('input');
+    expect(input.type).toBe('url');
+    expect(input.id).toBe('name');
+    expect($('label').getAttribute('for')).toBe('name');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'Shown in the header',
+      'Enter a name.'
+    ]);
+  });
+
+  it('gives the textarea three rows and keeps Tab for moving on', () => {
+    render(Textarea, { label: 'Description' });
+    const ta = $<HTMLTextAreaElement>('textarea');
+    expect(ta.rows).toBe(3);
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    ta.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe('Slider', () => {
+  it('shows the value beside the label and keeps the label visible', () => {
+    render(Slider, { label: 'Heading size', value: 38, min: 24, max: 144, unit: 'px' });
+    const input = $<HTMLInputElement>('input[type=range]');
+    expect($('label').getAttribute('for')).toBe(input.id);
+    expect(input.min).toBe('24');
+    expect(input.max).toBe('144');
+    expect($('output').textContent?.trim()).toBe('38 px');
+  });
+});
+
+describe('Button icon', () => {
+  it('puts a decorative icon before the label, and swaps it for the spinner while busy', () => {
+    render(Button, { icon: 'add', children: text('Create') });
+    const b = $<HTMLButtonElement>('button');
+    expect(b.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(b.querySelector('svg.icon')?.getAttribute('aria-hidden')).toBe('true');
+    void unmount(mounted!);
+    render(Button, { icon: 'add', busy: true, children: text('Create') });
+    expect($('button').querySelector('svg.icon')).toBeNull();
+    expect($('button [role=status]')).not.toBeNull();
+  });
+});
+
+describe('Card', () => {
+  it('keeps the heading of a static panel a real h2 with its action', () => {
+    render(Card, { title: 'Needs your review', action: text('<button>View all</button>'), children: text('3 items') });
+    expect($('h2').textContent).toBe('Needs your review');
+    expect($('div button').textContent).toBe('View all');
+  });
+
+  it('makes an interactive card one button with one name', () => {
+    render(Card, { title: 'Forma Studio', interactive: true, children: text('5 pages') });
+    const b = $<HTMLButtonElement>('button');
+    expect(b.textContent).toContain('Forma Studio');
+    expect($('h2')).toBeNull();
+  });
+});
+
+describe('Divider', () => {
+  it('renders a decorative hairline, or a spacer block', () => {
+    render(Divider, {});
+    expect($('hr').getAttribute('aria-hidden')).toBe('true');
+    void unmount(mounted!);
+    render(Divider, { spacer: 24 });
+    expect($('hr')).toBeNull();
+    expect($('div[aria-hidden=true]')).not.toBeNull();
+  });
+});
+
+describe('ListRow', () => {
+  it('is one button with the title and subtitle, and hides the chevron on request', () => {
+    render(ListRow, { title: 'Add reading time to articles', subtitle: 'Copy Helper · 12 min ago', trailing: 'none' });
+    const b = $<HTMLButtonElement>('button');
+    expect(b.textContent).toContain('Add reading time to articles');
+    expect(b.textContent).toContain('Copy Helper · 12 min ago');
+    expect(b.querySelector('svg.icon')).toBeNull();
+  });
+
+  it('is a link when href is set', () => {
+    render(ListRow, { title: 'Publish Spring launch', href: '/content/2' });
+    expect($('a').getAttribute('href')).toBe('/content/2');
+    expect($('button')).toBeNull();
+  });
+});
+
+describe('Avatar', () => {
+  it('is decorative with initials, and named when it stands alone', () => {
+    render(Avatar, { initials: 'AN' });
+    expect($('span').textContent).toBe('AN');
+    expect($('span').getAttribute('aria-hidden')).toBe('true');
+    void unmount(mounted!);
+    render(Avatar, { icon: 'collections', tone: 'item', label: 'Collections' });
+    expect($('span').getAttribute('role')).toBe('img');
+    expect($('span').getAttribute('aria-label')).toBe('Collections');
+  });
+});
+
+describe('Badge and Icon', () => {
+  it('puts a 16px icon before the badge text', () => {
+    render(Badge, { tone: 'ok', icon: 'check-circle', children: text('Published') });
+    const svg = $('span svg.icon');
+    expect(svg.getAttribute('width')).toBe('16');
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('names an icon only when it carries meaning', () => {
+    render(Icon, { name: 'home' });
+    expect($('svg').getAttribute('aria-hidden')).toBe('true');
+    expect($('svg').hasAttribute('role')).toBe(false);
+    void unmount(mounted!);
+    render(Icon, { name: 'home', label: 'Home' });
+    expect($('svg').getAttribute('role')).toBe('img');
+    expect($('svg').getAttribute('aria-label')).toBe('Home');
+    expect($('svg').hasAttribute('aria-hidden')).toBe(false);
+  });
+});
+
+describe('Dialog description and dismissible', () => {
+  it('wires the description with aria-describedby', () => {
+    render(Dialog, { open: true, title: 'Start manually', description: 'Create a website with a name.', onclose: () => {} });
+    const d = $<HTMLDialogElement>('dialog');
+    expect(document.getElementById(d.getAttribute('aria-describedby')!)?.textContent).toBe('Create a website with a name.');
+  });
+
+  it('keeps a dialog that is not dismissible open on Escape', () => {
+    render(Dialog, { open: true, title: 'Publishing', dismissible: false, onclose: () => {} });
+    expect($('button[aria-label=Close]')).toBeNull();
+    const event = new Event('cancel', { cancelable: true });
+    $('dialog').dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+describe('Drawer', () => {
+  it('opens, is named by its title, and closes through the close button', () => {
+    const onclose = vi.fn();
+    render(Drawer, { open: true, title: 'Layers', onclose, children: text('19 sections') });
+    const d = $<HTMLDialogElement>('dialog');
+    expect(d.hasAttribute('open')).toBe(true);
+    expect(document.getElementById(d.getAttribute('aria-labelledby')!)?.textContent).toBe('Layers');
+    $<HTMLButtonElement>('button[aria-label=Close]').click();
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  it('slides in from the start edge when asked', () => {
+    render(Drawer, { open: true, title: 'Add a relation', side: 'start', onclose: () => {} });
+    expect($('dialog').className).toContain('open:animate-drawer-start');
   });
 });

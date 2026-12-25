@@ -5,19 +5,30 @@
 <script lang="ts">
   import {
     Alert,
+    Avatar,
     Badge,
     Button,
+    Card,
     DataTable,
     Dialog,
+    Divider,
+    Drawer,
     EmptyState,
     Field,
+    Icon,
+    IconButton,
+    ListRow,
     PageHeader,
+    Segmented,
+    Slider,
     Spinner,
+    Textarea,
+    TextInput,
     ThemeToggle,
     toasts,
-    type Column
+    type Column,
+    type SegmentedItem
   } from '#lib/components/kit/index.ts';
-  import Icon from '#lib/components/Icon.svelte';
   import { ICONS, type IconName } from '#lib/components/icons.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
@@ -71,6 +82,23 @@
   let busy = $state(false);
   let alertShown = $state(true);
 
+  let favourite = $state(true);
+  const layers = [
+    'Hero', 'Tabs', 'Accordion', 'Modal', 'Contact', 'Countdown', 'Collection list', 'Search',
+    'Filters', 'Pagination', 'Articles', 'Newsletter', 'Footer', 'Gallery', 'Pricing', 'Testimonials',
+    'Team', 'FAQ', 'Blog list', 'Case studies', 'Locations', 'Jobs', 'Press', 'Sitemap'
+  ];
+  let tool = $state('design');
+  const tools: SegmentedItem[] = [
+    { id: 'design', label: 'Design' },
+    { id: 'layout', label: 'Layout', icon: 'template' },
+    { id: 'widgets', label: 'Widgets' }
+  ];
+  let headingSize = $state(38);
+  let drawerOpen = $state(false);
+  let startDrawerOpen = $state(false);
+  let lockedOpen = $state(false);
+
   interface Row {
     id: number;
     name: string;
@@ -110,7 +138,7 @@
 
 <nav class="card" aria-label="Kit contents">
   <ul class="m-0 flex list-none flex-wrap gap-x-4 gap-y-2 p-0">
-    {#each ['Tokens', 'Icon', 'Button', 'Field', 'Alert', 'Toast', 'Dialog', 'DataTable', 'EmptyState', 'Badge', 'Spinner', 'PageHeader', 'Accessibility'] as s (s)}
+    {#each ['Tokens', 'Icon', 'Button', 'IconButton', 'Segmented', 'Field', 'TextInput', 'Slider', 'Alert', 'Toast', 'Dialog', 'Drawer', 'DataTable', 'EmptyState', 'Badge', 'Card', 'Divider', 'ListRow', 'Avatar', 'Spinner', 'PageHeader', 'Registry', 'Accessibility'] as s (s)}
       <li><a href="#kit-{s.toLowerCase()}">{s}</a></li>
     {/each}
   </ul>
@@ -173,14 +201,18 @@
 <section class="my-8" id="kit-icon" aria-labelledby="kit-icon-h">
   <h2 id="kit-icon-h">Icon</h2>
   <p>
-    The only icons in the admin, drawn on a 24 px grid. They are decorative: the button or link carries the words or
-    an <code>aria-label</code>. <code>active</code> gives the filled version for the current navigation item.
+    The only icons in the admin, drawn on a 24 px grid. They are decorative unless <code>label</code> gives one:
+    the button or link then carries the words or an <code>aria-label</code>. <code>active</code> gives the filled
+    version for the current navigation item.
   </p>
   <ul class="grid list-none grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2 p-0">
     {#each icons as name (name)}
       <li class="flex items-center gap-2"><Icon {name} /><code>{name}</code></li>
     {/each}
   </ul>
+  <p class="mt-3">
+    An icon that carries meaning takes a <code>label</code>: <Icon name="warning" label="Warning" size={16} /> is announced as an image named "Warning".
+  </p>
 </section>
 
 <section class="my-8" id="kit-button" aria-labelledby="kit-button-h">
@@ -197,6 +229,32 @@
     <Button size="sm">Small</Button>
     <Button href="#kit-button" variant="primary">A link</Button>
     <Button disabled>Disabled</Button>
+  </div>
+</section>
+
+<section class="my-8" id="kit-iconbutton" aria-labelledby="kit-iconbutton-h">
+  <h2 id="kit-iconbutton-h">IconButton</h2>
+  <p>
+    A square button with an icon and no visible label, so <code>label</code> is the accessible name and is never
+    shown. Pass <code>pressed</code> for a toggle: it sets <code>aria-pressed</code> and draws a border and a fill,
+    not colour alone.
+  </p>
+  <div class="actions mt-3">
+    <IconButton icon="undo" label="Undo" />
+    <IconButton icon="more" label="More" />
+    <IconButton icon="search" label="Search" variant="flat" />
+    <IconButton icon="star" label="Favourite" pressed={favourite} onclick={() => (favourite = !favourite)} />
+  </div>
+</section>
+
+<section class="my-8" id="kit-segmented" aria-labelledby="kit-segmented-h">
+  <h2 id="kit-segmented-h">Segmented</h2>
+  <p>
+    A few mutually exclusive tools in one pill. The group takes its name from <code>label</code>, each button exposes
+    <code>aria-pressed</code>, and the selected one is a raised tab with link text.
+  </p>
+  <div class="mt-3">
+    <Segmented label="Studio tools" items={tools} bind:value={tool} />
   </div>
 </section>
 
@@ -218,6 +276,30 @@
         <select {...a}><option>Draft</option><option>Published</option></select>
       {/snippet}
     </Field>
+  </div>
+</section>
+
+<section class="my-8" id="kit-textinput" aria-labelledby="kit-textinput-h">
+  <h2 id="kit-textinput-h">TextInput and Textarea</h2>
+  <p>
+    The label is always visible; a placeholder is never the label. Both build on Field, so the hint and the error are
+    read out with the control and the field text is 16 px, which stops iOS zooming on focus.
+  </p>
+  <div class="mt-3 grid max-w-96 gap-4">
+    <TextInput label="Website name" hint="Shown in the header." />
+    <TextInput label="Website URL" type="url" error="Enter a full URL, starting with https." />
+    <Textarea label="Summary" rows={4} />
+  </div>
+</section>
+
+<section class="my-8" id="kit-slider" aria-labelledby="kit-slider-h">
+  <h2 id="kit-slider-h">Slider</h2>
+  <p>
+    A range control with its value beside the label. Arrow keys, Home and End work as the browser provides them. Pair
+    it with a number field when the value has to be exact.
+  </p>
+  <div class="mt-3">
+    <Slider label="Heading size" min={24} max={144} bind:value={headingSize} />
   </div>
 </section>
 
@@ -260,12 +342,20 @@
   <p>
     Modal, on the native <code>&lt;dialog&gt;</code>: focus stays inside and returns afterwards, Escape closes it.
     <code>ConfirmDialog</code> asks a yes or no question; with <code>danger</code>, focus starts on Cancel.
+    <code>description</code> is wired with <code>aria-describedby</code>, and <code>dismissible={false}</code> keeps the
+    dialog open until an action runs.
   </p>
   <div class="actions mt-3">
     <Button onclick={() => (dialogOpen = true)}>Open a dialog</Button>
     <Button variant="danger" onclick={() => (confirmOpen = true)}>Open a confirmation</Button>
+    <Button onclick={() => (lockedOpen = true)}>Open a dialog that cannot be dismissed</Button>
   </div>
-  <Dialog open={dialogOpen} title="Rename collection" onclose={() => (dialogOpen = false)}>
+  <Dialog
+    open={dialogOpen}
+    title="Rename collection"
+    description="The new name shows in the sidebar and in every list."
+    onclose={() => (dialogOpen = false)}
+  >
     <Field label="New name">
       {#snippet control(a)}<input {...a} value="article" />{/snippet}
     </Field>
@@ -278,6 +368,18 @@
           toasts.ok('Renamed.');
         }}>Rename</Button
       >
+    {/snippet}
+  </Dialog>
+  <Dialog
+    open={lockedOpen}
+    title="Publishing"
+    description="Publishing replaces the published version of this page."
+    dismissible={false}
+    onclose={() => (lockedOpen = false)}
+  >
+    <p>Escape and the close button stay off until an action runs.</p>
+    {#snippet footer()}
+      <Button variant="primary" onclick={() => (lockedOpen = false)}>Publish</Button>
     {/snippet}
   </Dialog>
   <ConfirmDialog
@@ -329,13 +431,18 @@
 
 <section class="my-8" id="kit-badge" aria-labelledby="kit-badge-h">
   <h2 id="kit-badge-h">Badge</h2>
-  <p>A short status. The words carry the meaning; colour only supports them.</p>
+  <p>
+    A short status. The words carry the meaning; colour only supports them. <code>icon</code> puts a 16 px icon before
+    the text, so a tone never stands alone.
+  </p>
   <div class="actions mt-3">
     <Badge>neutral</Badge>
     <Badge tone="ok">published</Badge>
     <Badge tone="warn">pending review</Badge>
     <Badge tone="danger">rejected</Badge>
     <Badge tone="info">agent</Badge>
+    <Badge tone="ok" icon="check-circle">Published</Badge>
+    <Badge tone="warn" icon="warning">Needs review</Badge>
   </div>
 </section>
 
@@ -348,6 +455,118 @@
 <section class="my-8" id="kit-pageheader" aria-labelledby="kit-pageheader-h">
   <h2 id="kit-pageheader-h">PageHeader</h2>
   <p>Each screen starts with one: the page's only <code>&lt;h1&gt;</code>, a line of context, and its actions.</p>
+</section>
+
+<section class="my-8" id="kit-card" aria-labelledby="kit-card-h">
+  <h2 id="kit-card-h">Card</h2>
+  <p>
+    A panel on the page. A static card keeps its heading a real <code>h2</code> and takes an action in the header; an
+    interactive card is one button with one accessible name, so nothing interactive goes inside it.
+  </p>
+  <div class="mt-3 grid gap-6 sm:grid-cols-2">
+    <Card title="Needs your review">
+      {#snippet action()}<Button variant="link">View all</Button>{/snippet}
+      <p class="m-0">Three change sets are waiting.</p>
+    </Card>
+    <Card title="Forma Studio" interactive onclick={() => toasts.push('Opened Forma Studio.')}>
+      <p class="m-0">5 pages</p>
+    </Card>
+  </div>
+</section>
+
+<section class="my-8" id="kit-divider" aria-labelledby="kit-divider-h">
+  <h2 id="kit-divider-h">Divider</h2>
+  <p>
+    A hairline between groups, or an empty spacer block, both on the 4 px scale. Decorative by default: set
+    <code>decorative={false}</code> when the divider separates labelled groups.
+  </p>
+  <div class="mt-3 max-w-96">
+    <p class="m-0">Content above</p>
+    <Divider />
+    <p class="m-0">Content below</p>
+  </div>
+</section>
+
+<section class="my-8" id="kit-listrow" aria-labelledby="kit-listrow-h">
+  <h2 id="kit-listrow-h">ListRow</h2>
+  <p>
+    A full-width row that is one control: leading chip, title, subtitle, then a chevron or a badge. The chevron is
+    decorative and nudges on hover. Give <code>href</code> for navigation.
+  </p>
+  <div class="mt-3 max-w-96 rounded-lg bg-panel px-6 shadow-card">
+    <ListRow title="Add reading time to articles" subtitle="Copy Helper · 12 min ago">
+      {#snippet leading()}<Avatar icon="spark" tone="item" />{/snippet}
+    </ListRow>
+    <ListRow title="Publish Spring launch" subtitle="Linh · Yesterday" trailing="badge">
+      {#snippet leading()}<Avatar initials="ML" />{/snippet}
+      {#snippet badge()}<Badge tone="warn">Needs review</Badge>{/snippet}
+    </ListRow>
+  </div>
+</section>
+
+<section class="my-8" id="kit-avatar" aria-labelledby="kit-avatar-h">
+  <h2 id="kit-avatar-h">Avatar</h2>
+  <p>
+    Initials on an accent tint for a person, an icon on the selected fill for an item. Decorative when the name is
+    written next to it; give <code>label</code> when it stands alone.
+  </p>
+  <div class="actions mt-3">
+    <Avatar initials="AN" />
+    <Avatar initials="ML" />
+    <Avatar icon="collections" tone="item" label="Collections" />
+  </div>
+</section>
+
+<section class="my-8" id="kit-drawer" aria-labelledby="kit-drawer-h">
+  <h2 id="kit-drawer-h">Drawer</h2>
+  <p>
+    A side panel for detail that keeps the page visible: the page behind is inert, the content scrolls, and the title
+    and the actions stay in place. <code>side="start"</code> is for navigation and pickers.
+  </p>
+  <div class="actions mt-3">
+    <Button onclick={() => (drawerOpen = true)}>Open a drawer</Button>
+    <Button onclick={() => (startDrawerOpen = true)}>Open a start drawer</Button>
+  </div>
+  <Drawer open={drawerOpen} title="Layers" description="19 sections on this page." onclose={() => (drawerOpen = false)}>
+    <ul class="m-0 list-none p-0">
+      {#each layers as layer (layer)}
+        <li class="border-b border-line-soft py-3">{layer}</li>
+      {/each}
+    </ul>
+    {#snippet actions()}
+      <Button variant="link" onclick={() => (drawerOpen = false)}>Close</Button>
+      <Button variant="primary" onclick={() => (drawerOpen = false)}>Save</Button>
+    {/snippet}
+  </Drawer>
+  <Drawer open={startDrawerOpen} title="Add a relation" side="start" onclose={() => (startDrawerOpen = false)}>
+    <p>Choose articles to link from this page.</p>
+  </Drawer>
+</section>
+
+<section class="my-8" id="kit-registry" aria-labelledby="kit-registry-h">
+  <h2 id="kit-registry-h">Design system registry</h2>
+  <p>
+    The kit implements the 14 components of the design system registry
+    (<code>contentera-ui-design-system/ui_kits/app/components/definitions.json</code>). The registry's names differ in
+    a few places; this is the mapping.
+  </p>
+  <div class="table-wrap mt-3">
+    <table class="data">
+      <caption class="sr-only">Registry names and their admin equivalents</caption>
+      <thead>
+        <tr><th scope="col">Registry</th><th scope="col">Admin</th><th scope="col">Note</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>button secondary</td><td>Button <code>default</code></td><td></td></tr>
+        <tr><td>button flat</td><td>Button <code>link</code></td><td></td></tr>
+        <tr><td>button primary, danger</td><td>Button <code>primary</code>, <code>danger</code></td><td>same names</td></tr>
+        <tr><td>pill neutral, safe, risk</td><td>Badge <code>neutral</code>, <code>ok</code>, <code>warn</code></td><td>Badge also has <code>danger</code> and <code>info</code></td></tr>
+        <tr><td>dialog small, medium, large</td><td>Dialog <code>sm</code>, <code>md</code>, <code>lg</code></td><td>384, 520 and 768 px; the registry's large is 680 px</td></tr>
+        <tr><td>icon</td><td>Icon</td><td>an empty <code>label</code> means decorative</td></tr>
+        <tr><td>segmented</td><td>Segmented</td><td>44 px buttons; the registry's prototype uses 36 px</td></tr>
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <section class="my-8" id="kit-accessibility" aria-labelledby="kit-accessibility-h">

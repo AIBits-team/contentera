@@ -83,6 +83,9 @@
   --animate-orbit: spin 1.5s cubic-bezier(0.45, 0.1, 0.55, 0.9) infinite;
   --animate-breathe: breathe 2.4s ease-in-out infinite;
   --animate-halo: halo 1.8s ease-out infinite;
+  /* The drawer slides in from the edge it is docked to */
+  --animate-drawer: drawer-in 220ms var(--ease-standard);
+  --animate-drawer-start: drawer-in-start 220ms var(--ease-standard);
   --default-transition-duration: 150ms;
   --default-transition-timing-function: var(--ease-standard);
 
@@ -178,6 +181,22 @@
     from {
       opacity: 0;
       transform: translateY(6px);
+    }
+  }
+  @keyframes drawer-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes drawer-in-start {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: none;
     }
   }
 }

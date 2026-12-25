@@ -124,6 +124,8 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.getByRole('button', { name: 'Show password' }).click();
   expect(await page.locator('#login-password').getAttribute('type') === 'text', 'password visible');
   await page.getByRole('button', { name: 'Hide password' }).click();
+  // The picture of the slide fades in, and half faded words are hard to read.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity));
   await shot('01-login');
   await checkAccessibility(page);
 });

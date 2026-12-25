@@ -5,6 +5,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
+  import Icon from '../Icon.svelte';
+  import type { IconName } from '../icons.ts';
   import Spinner from './Spinner.svelte';
 
   type Variant = 'default' | 'primary' | 'danger' | 'link';
@@ -15,6 +17,9 @@
     busy?: boolean;
     /** Text for screen readers while busy (default "Working"). */
     busyLabel?: string;
+    /** Leading icon. Decorative: the label carries the meaning. Hidden while busy. */
+    icon?: IconName;
+    iconSize?: number;
     href?: string;
     children: Snippet;
   } & Omit<HTMLButtonAttributes, 'children'> &
@@ -25,6 +30,8 @@
     size = 'md',
     busy = false,
     busyLabel = 'Working',
+    icon,
+    iconSize = 17,
     href,
     type = 'button',
     disabled = false,
@@ -44,7 +51,8 @@
   <a
     {href}
     class="button {classes}"
-    {...rest as HTMLAnchorAttributes}>{@render children()}</a
+    {...rest as HTMLAnchorAttributes}
+    >{#if icon}<Icon name={icon} size={iconSize} />{/if}{@render children()}</a
   >
 {:else}
   <button
@@ -54,7 +62,7 @@
     aria-busy={busy || undefined}
     {...rest as HTMLButtonAttributes}
   >
-    {#if busy}<Spinner size="sm" label={busyLabel} />{/if}
+    {#if busy}<Spinner size="sm" label={busyLabel} />{:else if icon}<Icon name={icon} size={iconSize} />{/if}
     {@render children()}
   </button>
 {/if}
