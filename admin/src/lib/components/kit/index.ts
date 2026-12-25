@@ -1,13 +1,24 @@
 /** The admin component kit. Every screen builds from these; /kit documents each one. */
 export { default as Alert } from './Alert.svelte';
+export { default as Avatar } from './Avatar.svelte';
 export { default as Badge } from './Badge.svelte';
 export { default as Button } from './Button.svelte';
+export { default as Card } from './Card.svelte';
 export { default as DataTable, type Column } from './DataTable.svelte';
 export { default as Dialog } from './Dialog.svelte';
+export { default as Divider } from './Divider.svelte';
+export { default as Drawer } from './Drawer.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export { default as Field, type ControlAttrs } from './Field.svelte';
+export { default as IconButton } from './IconButton.svelte';
+export { default as ListRow } from './ListRow.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
+export { default as Segmented, type SegmentedItem } from './Segmented.svelte';
+export { default as Slider } from './Slider.svelte';
 export { default as Spinner } from './Spinner.svelte';
+export { default as Textarea } from './Textarea.svelte';
+export { default as TextInput } from './TextInput.svelte';
 export { default as ThemeToggle } from './ThemeToggle.svelte';
 export { default as Toaster } from './Toaster.svelte';
+export { default as Icon } from '../Icon.svelte';
 export { toasts, type ToastTone } from '#lib/stores/toasts.svelte.ts';
