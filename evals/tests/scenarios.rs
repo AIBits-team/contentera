@@ -17,7 +17,7 @@ use contentera_schema::{CollectionMode, SchemaSnapshot, WorkflowMode};
 use serde_json::{Value, json};
 
 /// EV1 started with 24 scenarios and MF3 added 35; the suite only grows.
-const MIN_SCENARIOS: usize = 64;
+const MIN_SCENARIOS: usize = 72;
 
 fn schema() -> Value {
     evals::read_json(&evals::dir().join("scenario.schema.json")).unwrap()

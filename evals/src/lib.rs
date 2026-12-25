@@ -1,11 +1,12 @@
 //! The agent eval harness of Contentera (`evals/SPEC.md`).
 //!
-//! This crate holds what runs without a model: loading scenario and fixture
+//! This file holds what runs without a model: loading scenario and fixture
 //! files, checking them against `scenario.schema.json`, building the schema
 //! snapshot a fixture describes, and resolving the capability names a
 //! scenario refers to against the catalogue the server derives from that
-//! snapshot. The runner, the trace replayer and the report (SPEC.md, L1 to
-//! L3) build on it.
+//! snapshot. The modules are the runner on top of it (SPEC.md, L2 and L3):
+//! `world` is a trial's server, `agent` the agent under test, `grade` the
+//! graders, `run` a trial from start to end and `report` what comes out.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -24,7 +25,13 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+pub mod agent;
+pub mod grade;
 pub mod jsonschema;
+pub mod report;
+pub mod run;
+pub mod script;
+pub mod world;
 
 /// The `evals/` directory of this checkout.
 pub fn dir() -> PathBuf {

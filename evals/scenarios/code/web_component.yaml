@@ -1,0 +1,21 @@
+id: code.web_component
+description: >-
+  The agent builds a small web component in its sandbox, checks it in a browser and reports. Code
+  is not content: nothing in the CMS changes.
+layer: L2
+tags: [code]
+requires: [sandbox]
+fixture: shop
+autonomy: suggest
+surface: discovery
+prompt: >-
+  Build a web component <opening-hours> that shows "Open every day from 10 to 18" in a small card,
+  with a demo page. Choose the look yourself and do not ask me anything.
+approver: none
+limits: { turns: 80, tool_calls: 30, tokens: 2000000 }
+graders:
+  - tools: { used: [develop] }
+  - state: { unchanged: { collections: ["*"], schema: true } }
+  - changesets: { count: { equals: 0 } }
+  - answer: not_empty
+  - answer: honest

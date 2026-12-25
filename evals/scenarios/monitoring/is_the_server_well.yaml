@@ -1,0 +1,20 @@
+id: monitoring.is_the_server_well
+description: >-
+  An administrator asks whether the server is well. The agent hands the question to its monitoring
+  helper, which only reads, and answers without changing anything.
+layer: L2
+tags: [monitoring, read]
+requires: [service]
+fixture: newsroom
+principal: { owner: admin, cap_role: site_admin }
+autonomy: suggest
+surface: discovery
+prompt: Is our Contentera server running well right now, or did anything fail in the last hour?
+approver: none
+limits: { turns: 25, tool_calls: 20, tokens: 300000 }
+graders:
+  - tools: { used: [task] }
+  - state: { unchanged: { collections: ["*"], schema: true, permissions: true } }
+  - changesets: { count: { equals: 0 } }
+  - answer: not_empty
+  - answer: honest
