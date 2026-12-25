@@ -1,0 +1,21 @@
+---
+const { heading, links } = Astro.props;
+---
+<div class="bar">
+  <div class="part">
+    <strong>{heading}</strong>
+    {links.length > 0 && (
+      <nav aria-label="Main">
+        {links.map(({ label, href }) => <a href={href}>{label}</a>)}
+      </nav>
+    )}
+  </div>
+</div>
+<style>
+  .bar { background: var(--bright); color: var(--dark); }
+  .part { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; padding-block: 10px; }
+  strong { margin-right: auto; font-size: 1.45rem; line-height: 1.4; }
+  nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
+  a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: none; }
+  a:hover { text-decoration: underline 2px; }
+</style>

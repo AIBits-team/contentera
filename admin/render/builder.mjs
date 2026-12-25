@@ -43,6 +43,13 @@ for (const name of ['site', 'consent', 'test', 'app', 'sw'])
 await import('./astro/build.mjs');
 const { webfonts, zipSync } = await import(resolve('build-render/compiler.js'));
 await collectFonts(Object.keys(webfonts), resolve('node_modules'), resolve('build-render/fonts'));
-// The theme that Contentera offers as a first one, as the file that an author would send.
-const { fieldNotes } = await import('./field-notes.mjs');
-await writeFile('build-render/field-notes.zip', zipSync(await fieldNotes(), { mtime: '2026-01-01' }));
+// The themes that come with Contentera, as the files that an author would send.
+const { sampleIds, sampleTheme } = await import('./sample-themes.mjs');
+const samples = [];
+for (const id of sampleIds) {
+  const files = await sampleTheme(id);
+  await writeFile('build-render/' + id + '.zip', zipSync(files, { mtime: '2026-01-01' }));
+  const { name, version } = JSON.parse(Buffer.from(files['theme.json']).toString());
+  samples.push({ id, name, version });
+}
+await writeFile('build-render/samples.json', JSON.stringify(samples));

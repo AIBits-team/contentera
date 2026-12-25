@@ -5,12 +5,15 @@
     value,
     save,
     typefaces = true,
+    palettes = true,
     own
   }: {
     value?: Theme;
     save: (v?: Theme) => void;
     /** Off where the Fonts panel is next to this one */
     typefaces?: boolean;
+    /** Off where the gallery of themes has them. */
+    palettes?: boolean;
     /** The colors of the theme that the website uses. */
     own?: { name: string; reset: () => void };
   } = $props();
@@ -28,14 +31,14 @@
 
 <h3>Site theme</h3>
 <p class="text-sm">Applies to all pages.</p>
-{#each Object.entries(themes) as [name, preset] (name)}<button
+{#if palettes}{#each Object.entries(themes) as [name, preset] (name)}<button
     style:background={preset.paper}
     style:color={preset.ink}
     style:border-color={preset.accent}
     onclick={() => save(repaint(value, preset))}
   >
     {name}
-  </button>{/each}
+  </button>{/each}{/if}
 {#each colors as key (key)}
   <label class="mx-0 my-4 block">
     {{ accent: 'Accent', paper: 'Background', ink: 'Text' }[key]}<input class="mt-1.5 block h-9 w-full"

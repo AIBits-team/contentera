@@ -3,7 +3,7 @@
  * the closed builder (themes/README part of README.md), which this service reaches through a socket file.
  */
 import { request } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { drawnBy, themeRef, within } from '../build-render/compiler.js';
 import { ByteCache, keyOf } from './content.mjs';
@@ -45,7 +45,10 @@ export function askBuilder(path, body, ms = 90000) {
 /** What a theme can count on, wherever it draws. The rest of its styles stay below this element. */
 const ground =
   '.theme{container:theme/inline-size;--theme-main:var(--accent);--theme-paper:var(--paper);--theme-text:var(--ink-base);' +
+  '--theme-on-main:var(--onbrand);--theme-corners:var(--round);--theme-shadow:var(--elevation);' +
   '--theme-font-headings:var(--display);--theme-font-text:var(--body);--theme-weight-headings:var(--weight)}';
+/** A theme is compiled again when the builder changes, or when themes can count on something new. */
+const stamp = (engine) => engine + '+' + createHash('sha256').update(ground).digest('hex').slice(0, 8);
 /** The most sections that one question to the builder has, and the most of them on one of its pages. */
 const most = { sections: 500, page: 5, bytes: 8000000 };
 
@@ -64,14 +67,21 @@ export class Themes {
     await mkdir(this.dir, { recursive: true });
     for (const name of await readdir(this.dir)) {
       if (!name.endsWith('.json')) continue;
-      const pack = JSON.parse(await readFile(this.dir + '/' + name, 'utf8'));
+      const pack = this.parse(await readFile(this.dir + '/' + name, 'utf8'));
       this.cards.set(this.key(pack.manifest), this.card(pack));
     }
   }
   key = ({ id, version }) => id + '@' + version;
+  /** Themes that were installed by an earlier Contentera have no shapes and changes. */
+  parse(text) {
+    const pack = JSON.parse(text);
+    pack.manifest = { changes: [], shapes: {}, ...pack.manifest };
+    return pack;
+  }
   card({ manifest, preview, fonts, files, bytes, digest }) {
     return { ...manifest, preview, fonts: fonts.list.length, pictures: Object.keys(files).length, font: fonts.headings, bytes, digest };
   }
+  has = (ref) => this.cards.has(this.key(ref));
   /** Installed themes by name, the newest version first. */
   list() {
     const number = (v) => v.split('.').reduce((n, part) => n * 10000 + Number(part), 0);
@@ -84,7 +94,7 @@ export class Themes {
       fail(422, 'The theme ' + (ref.name ?? ref.id) + ' ' + ref.version + ' is not installed. Install it again, or choose another theme.');
     let pack = this.open.get(key);
     if (pack) this.open.delete(key);
-    else pack = JSON.parse(await readFile(this.dir + '/' + key + '.json', 'utf8'));
+    else pack = this.parse(await readFile(this.dir + '/' + key + '.json', 'utf8'));
     this.open.set(key, pack);
     if (this.open.size > 4) this.open.delete(this.open.keys().next().value);
     return pack;
@@ -100,7 +110,7 @@ export class Themes {
     try {
       const { engine, css, server, scripts } = await this.ask('/compile', { files: pack.sources });
       const settled = Object.fromEntries(Object.entries(server).map(([name, code]) => [name, settle(code, pack.files)]));
-      return { ...pack, engine, made: { scripts, server: settled, css: ground + within(settle(css, pack.files), 'theme') } };
+      return { ...pack, engine: stamp(engine), made: { scripts, server: settled, css: ground + within(settle(css, pack.files), 'theme') } };
     } catch (e) {
       if (e.theme) throw wrong(e.message, pointed(e.message, pack.sources));
       throw e;
@@ -123,7 +133,8 @@ export class Themes {
     for (const [old, { expires }] of this.waiting) if (expires < Date.now()) this.waiting.delete(old);
     if (this.waiting.size >= 3) this.waiting.delete(this.waiting.keys().next().value);
     this.waiting.set(token, { pack, expires: Date.now() + 1800000 });
-    return { token, theme: card, installed: !!known };
+    const versions = this.list().filter((t) => t.id === card.id && t.version !== card.version).map((t) => t.version);
+    return { token, theme: card, installed: !!known, versions };
   }
   async install(token, by) {
     const found = this.waiting.get(token);
@@ -148,7 +159,7 @@ export class Themes {
   async ready(ref) {
     const pack = await this.read(ref);
     const { engine } = await this.ask('/health', undefined, 5000);
-    if (engine === pack.engine) return pack;
+    if (stamp(engine) === pack.engine) return pack;
     const next = await this.compile(pack);
     await this.write(next);
     this.open.set(this.key(ref), next);

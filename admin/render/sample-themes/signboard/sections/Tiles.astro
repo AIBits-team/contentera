@@ -1,0 +1,26 @@
+---
+import Title from '../parts/Title.astro';
+const { level, heading, text, entries, fields } = Astro.props;
+---
+<div class="part tiles">
+  <Title level={level}>{heading}</Title>
+  {text && <p class="words">{text}</p>}
+  <ul class:list={{ accent: fields.accent }}>
+    {entries.map(({ label, detail, url, image }) => (
+      <li>
+        {image && <img src={image.src} srcset={image.srcset} sizes="(max-width: 700px) 100vw, 33vw" loading="lazy" alt={image.alt} />}
+        <h3>{url ? <a href={url}>{label}</a> : label}</h3>
+        {detail && <p>{detail}</p>}
+      </li>
+    ))}
+  </ul>
+</div>
+<style>
+  .tiles { padding-block: clamp(28px, 4cqw, 64px); }
+  .words { margin-top: 10px; }
+  ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; margin-top: clamp(16px, 2cqw, 28px); }
+  li { display: flex; flex-direction: column; gap: 20px; min-height: 190px; padding: 20px; border: 2px solid currentColor; border-radius: var(--theme-corners); }
+  li p { margin-top: auto; white-space: pre-line; }
+  .accent li:nth-child(even) { background: var(--bright); border-color: var(--dark); color: var(--dark); }
+  img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+</style>

@@ -32,7 +32,7 @@ after(async () => {
   builder.close();
   await rm(dir, { recursive: true, force: true });
 });
-const ref = { id: 'field-notes', version: '1.0.0', name: 'Field Notes' };
+const ref = { id: 'field-notes', version: '1.1.0', name: 'Field Notes' };
 /** A website with the theme, as the document that Studio saves. */
 function website(edit = () => {}) {
   const site = upgrade(starter(), 'Kyoto');
@@ -53,9 +53,15 @@ async function draw(site) {
 
 test('the sample theme has what the install dialog says', () => {
   assert.equal(card.name, 'Field Notes');
-  assert.deepEqual(Object.values(card.sections).flatMap((s) => s.replaces ?? []), ['Header', 'Hero', 'Features', 'Testimonials', 'Newsletter', 'Footer']);
+  assert.deepEqual(Object.values(card.sections).flatMap((s) => s.replaces ?? []), ['Header', 'Hero', 'Features', 'Testimonials', 'Newsletter', 'Call to action', 'Footer']);
   assert.deepEqual([card.fonts, card.pictures, card.font], [1, 1, 'Newsreader']);
   assert.match(card.preview, /^data:image\/webp;base64,/);
+});
+test('every theme that comes with Contentera can be installed', async () => {
+  const samples = JSON.parse(await readFile(new URL('../build-render/samples.json', import.meta.url)));
+  assert.deepEqual(samples.map((s) => s.id), ['field-notes', 'signboard']);
+  const { theme } = await themes.check(await readFile(new URL('../build-render/signboard.zip', import.meta.url)));
+  assert.deepEqual([theme.name, theme.font, theme.sections.Hours.label], ['Signboard', 'Archivo', 'Opening hours']);
 });
 test('a page has the theme in place of the standard widgets, with its styles, and nothing of its code', async () => {
   const site = website((s) => {
@@ -112,13 +118,14 @@ test('a newer builder compiles an installed theme again', async () => {
 test('a version is installed once and another file with its number is refused', async () => {
   assert.equal((await themes.check(change({}))).installed, true);
   await assert.rejects(themes.check(change({ 'styles.css': text('a{color:red}') })), /installed already, and this file is different/);
-  const next = await themes.check(change({ 'theme.json': json((t) => (t.version = '1.1.0')) }));
+  const next = await themes.check(change({ 'theme.json': json((t) => (t.version = '1.2.0')) }));
+  assert.deepEqual(next.versions, ['1.1.0']);
   await themes.install(next.token);
-  assert.deepEqual(themes.list().map((t) => t.version), ['1.1.0', '1.0.0']);
+  assert.deepEqual(themes.list().map((t) => t.version), ['1.2.0', '1.1.0']);
   await assert.rejects(themes.install(next.token), /took too long/);
-  await themes.remove({ id: ref.id, version: '1.1.0' });
+  await themes.remove({ id: ref.id, version: '1.2.0' });
   assert.equal(themes.list().length, 1);
-  await assert.rejects(themes.read({ id: ref.id, version: '1.1.0' }), /not installed/);
+  await assert.rejects(themes.read({ id: ref.id, version: '1.2.0' }), /not installed/);
   await assert.rejects(themes.read({ id: '../x', version: '1.0.0' }), /Choose an installed theme/);
 });
 test('a file in one folder works too', async () => {

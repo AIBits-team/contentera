@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
-import { ownSection, starter, upgrade, useTheme } from '../build-render/compiler.js';
+import { ownSection, starter, unzipSync, upgrade, useTheme, zipSync } from '../build-render/compiler.js';
 
 const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const cover = await sharp({ create: { width: 1400, height: 900, channels: 3, background: '#775533' } }).png().toBuffer();
@@ -74,7 +74,7 @@ async function publish(document) {
   const review = await send('review');
   await send('deploy', { active: review.active, digest: review.digest });
 }
-const ref = { id: 'field-notes', version: '1.0.0' };
+const ref = { id: 'field-notes', version: '1.1.0' };
 function website(edit = () => {}) {
   const site = useTheme(upgrade(starter(), 'Kyoto Walks'), opened.manifest, opened.fonts);
   const [home, guides] = site.pages;
@@ -95,15 +95,15 @@ function website(edit = () => {}) {
 
 test('only administrators install a theme, and everybody can choose it', async () => {
   admin = false;
-  const refused = await ask('theme-check', { options: { sample: true } });
+  const refused = await ask('theme-check', { options: { sample: 'field-notes' } });
   assert.deepEqual([refused.status, refused.error], [403, 'Only administrators can install and remove themes.']);
   admin = true;
-  const { token, theme } = await send('theme-check', { options: { sample: true } });
+  const { token, theme, versions, used } = await send('theme-check', { options: { sample: 'field-notes' } });
   assert.equal((await send('themes')).themes.length, 0);
   await send('theme-install', { options: { token } });
   admin = false;
-  const { themes, sample } = await send('themes');
-  assert.deepEqual([themes[0].name, sample, theme.version], ['Field Notes', false, '1.0.0']);
+  const { themes, samples } = await send('themes');
+  assert.deepEqual([themes[0].name, samples.map((s) => s.name), theme.version, versions, used], ['Field Notes', ['Signboard'], '1.1.0', [], []]);
   opened = await send('theme-open', { options: ref });
   assert.equal(opened.made, undefined);
   const { html } = await send('theme-draw', {
@@ -176,6 +176,14 @@ test('publishing stops at a section that the theme cannot draw, and the live web
   assert.equal(details.theme.node, node);
   assert.equal(await (await fetch(url + '/guides')).text(), before);
 });
+test('an older version that a website uses is named when another one is checked', async () => {
+  const files = unzipSync(await readFile(new URL('../build-render/field-notes.zip', import.meta.url)));
+  const json = JSON.parse(new TextDecoder().decode(files['theme.json']));
+  files['theme.json'] = new TextEncoder().encode(JSON.stringify({ ...json, version: '1.2.0' }));
+  const zip = Buffer.from(zipSync(files)).toString('base64');
+  const { theme, versions, used } = await send('theme-check', { options: { zip } });
+  assert.deepEqual([theme.version, versions, used], ['1.2.0', ['1.1.0'], [{ id: 'kyoto', name: 'Kyoto Walks', live: true, version: '1.1.0' }]]);
+});
 test('a theme that a website uses is not removed', async () => {
   // The draft is without the theme already, but visitors still see it.
   item.document = upgrade(starter(), 'Kyoto Walks');
@@ -187,5 +195,5 @@ test('a theme that a website uses is not removed', async () => {
   item.document = website();
   const { status, error } = await ask('check', { document: item.document });
   assert.equal(status, 422);
-  assert.match(error, /Field Notes 1\.0\.0 is not installed/);
+  assert.match(error, /Field Notes 1\.1\.0 is not installed/);
 });

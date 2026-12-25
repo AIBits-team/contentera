@@ -623,10 +623,12 @@ function samples({ files, assets, first }) {
   const some = Object.fromEntries(Object.entries(first).map(([path, real]) => [path, files[real]]));
   return { files: some, assets: previewAssets(Object.values(some), assets) };
 }
+/** Themes that come with Contentera. */
+const sampleThemes = JSON.parse(await readFile(new URL('../build-render/samples.json', import.meta.url), 'utf8'));
 const nameOf = (user) => [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
-/** The websites that use a theme, in the draft or in the version that visitors see. */
+/** The websites that use a theme, in the draft or in the version that visitors see. Without a version, any of them. */
 async function usesOf({ id, version }, auth) {
-  const uses = (document) => document?.package?.id === id && document.package.version === version;
+  const uses = (document) => document?.package?.id === id && (!version || document.package.version === version);
   const found = [];
   for (let offset = 0; ; offset += 50) {
     const rows = await get('/items/studio_sites?limit=50&offset=' + offset + '&sort=id&fields=id,name,document', auth);
@@ -634,17 +636,20 @@ async function usesOf({ id, version }, auth) {
       const places = ['here', ...(await hosting.list(site.id)).map((t) => t.name)];
       const online = await Promise.all(places.map((place) => liveIn(site.id, place)));
       const live = online.some((r) => uses(r?.document));
-      if (live || uses(site.document)) found.push({ id: site.id, name: String(site.name ?? ''), live });
+      if (live || uses(site.document)) found.push({ id: site.id, name: String(site.name ?? ''), live, ...(uses(site.document) ? { version: site.document.package.version } : {}) });
     }
     if (rows.length < 50) return found;
   }
 }
 /** Themes belong to the whole installation, so these actions need no website. */
 async function manageThemes(action, options = {}, user, auth) {
-  if (action === '/themes') return { themes: themes.list(), sample: !themes.list().some((t) => t.id === 'field-notes') };
+  if (action === '/themes') return { themes: themes.list(), samples: sampleThemes.filter((s) => !themes.has(s)) };
   if (action === '/theme-check') {
-    const zip = options.sample ? await readFile(new URL('../build-render/field-notes.zip', import.meta.url)) : Buffer.from(String(options.zip ?? ''), 'base64');
-    return themes.check(zip);
+    const chosen = sampleThemes.find((s) => s.id === options.sample);
+    const zip = chosen ? await readFile(new URL('../build-render/' + chosen.id + '.zip', import.meta.url)) : Buffer.from(String(options.zip ?? ''), 'base64');
+    const found = await themes.check(zip);
+    // Websites stay on their version, so the person who installs another one sees which these are.
+    return { ...found, used: found.versions.length ? await usesOf({ id: found.theme.id }, auth) : [] };
   }
   if (action === '/theme-install') return { theme: await themes.install(options.token, nameOf(user)) };
   if (action === '/theme-remove') {

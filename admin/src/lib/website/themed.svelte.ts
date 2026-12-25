@@ -23,6 +23,15 @@ export function openTheme({ id, version }: { id: string; version: string }) {
   }
   return pack;
 }
+/** Draws sections with a theme. The service takes a limited number of them at once. */
+export async function drawWith({ id, version }: { id: string; version: string }, jobs: { name: string; props: object }[]) {
+  const all: Drawn[] = [];
+  for (let i = 0; i < jobs.length; i += 40) {
+    const some = jobs.slice(i, i + 40).map(({ name, props }) => ({ name, props }));
+    all.push(...(await delivery<{ html: Drawn[] }>('', 'theme-draw', { options: { id, version, jobs: some } })).html);
+  }
+  return all;
+}
 /**
  * The theme of the website in Studio. Its code runs only in the closed builder of the website service, so each
  * section is drawn there and shown here. Page.svelte finds this object with getContext(packKey).
@@ -86,9 +95,7 @@ export class OpenTheme {
     for (const { key } of jobs) this.wanted.delete(key);
     try {
       if (jobs.length) {
-        const { html } = await delivery<{ html: Drawn[] }>('', 'theme-draw', {
-          options: { id, version, jobs: jobs.map(({ name, props }) => ({ name, props })) }
-        });
+        const html = await drawWith({ id, version }, jobs);
         jobs.forEach(({ key }, i) => this.drawn.set(key, html[i]));
       }
     } catch (e) {

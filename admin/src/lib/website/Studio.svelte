@@ -2062,6 +2062,7 @@
               <hr class={hrClass2} />
               <ThemePanel
                 typefaces={false}
+                palettes={false}
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
                 own={opened.pack && {

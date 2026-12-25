@@ -1,11 +1,13 @@
 {
   "id": "field-notes",
   "name": "Field Notes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Contentera",
   "license": "Apache-2.0",
   "description": "A calm, ruled design for journals and guides.",
+  "changes": ["Own design for Call to action", "Larger pictures in the Features list", "Corners follow the website"],
   "colors": { "main": "#1f5f8b", "paper": "#fbfcfd", "text": "#17232d" },
+  "shapes": { "corners": 0, "shadow": 0 },
   "fonts": {
     "headings": {
       "name": "Newsreader",
@@ -34,6 +36,7 @@
     },
     "Quote": { "replaces": "Testimonials" },
     "Newsletter": { "replaces": "Newsletter" },
+    "Invitation": { "replaces": "Call to action" },
     "Footer": { "replaces": "Footer" },
     "Itinerary": {
       "label": "Itinerary",

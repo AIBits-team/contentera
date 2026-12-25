@@ -7,11 +7,11 @@
   import { delivery } from './publishing';
   import ThemeFact from './ThemeFact.svelte';
   import ThemePreview from './ThemePreview.svelte';
-  import { count, listed, partsOf, type ThemeCard } from './themes';
+  import { count, listed, newer, partsOf, type SampleTheme, type ThemeCard } from './themes';
 
-  let { sample, installed, use, close }: {
-    /** Contentera has a theme to start with, and nobody installed it yet. */
-    sample: boolean;
+  let { samples, installed, use, close }: {
+    /** Themes that come with Contentera, and nobody installed yet. */
+    samples: SampleTheme[];
     installed: (card: ThemeCard) => void;
     use: (card: ThemeCard) => void;
     close: () => void;
@@ -22,6 +22,8 @@
     token = '',
     card = $state.raw<ThemeCard>(),
     known = $state(false),
+    versions = $state.raw<string[]>([]),
+    used = $state.raw<{ name: string; version?: string }[]>([]),
     reason = $state(''),
     author = $state.raw<Author>(),
     over = $state(false),
@@ -41,15 +43,15 @@
     author = (e as { details?: { author?: Author } }).details?.author;
     step = 'broken';
   }
-  async function check(chosen?: File) {
+  async function check(chosen: File | SampleTheme) {
     const now = (request = new AbortController());
-    file = chosen?.name ?? 'field-notes.zip';
+    file = chosen.name;
     step = 'wait';
     try {
-      if (chosen && chosen.size > 10_000_000) throw Error('The theme is larger than 10 MB.');
-      const options = chosen ? { zip: await encode(chosen) } : { sample: true };
-      const found = await delivery<{ token: string; theme: ThemeCard; installed: boolean }>('', 'theme-check', { options }, now.signal);
-      ({ token, theme: card, installed: known } = found);
+      if (chosen instanceof File && chosen.size > 10_000_000) throw Error('The theme is larger than 10 MB.');
+      const options = chosen instanceof File ? { zip: await encode(chosen) } : { sample: chosen.id };
+      const found = await delivery<{ token: string; theme: ThemeCard; installed: boolean; versions: string[]; used: typeof used }>('', 'theme-check', { options }, now.signal);
+      ({ token, theme: card, installed: known, versions, used } = found);
       step = 'ready';
     } catch (e) {
       if (!now.signal.aborted) refuse(e);
@@ -118,9 +120,10 @@
         if (chosen) void check(chosen);
       }}
     />
-    {#if sample}<p class="mt-4 text-sm text-muted">
-        No theme at hand? <button class="link" onclick={() => check()}>Try Field Notes</button>, a theme by Contentera.
-      </p>{/if}
+    {#if samples.length}<div class="mt-4 text-sm text-muted">
+        <p class="mb-2!">No theme at hand? These come with Contentera.</p>
+        <div class="flex flex-wrap gap-2">{#each samples as s (s.id)}<Button size="sm" onclick={() => check(s)}>Try {s.name} {s.version}</Button>{/each}</div>
+      </div>{/if}
   {:else if step === 'wait'}
     <div class="flex flex-col items-center gap-3 py-9 text-center" role="status">
       <span class="motion-safe:animate-spin"><Icon name="loading" size={28} /></span>
@@ -134,7 +137,7 @@
       </div>
       <div class="min-w-0 wrap-anywhere">
         <h3 class="m-0">{card.name}</h3>
-        <span class="block text-sm text-muted">Version {card.version}, by {card.author}</span>
+        <span class="block text-sm text-muted">Version {card.version}, by {card.author}{versions.length ? (newer(card.version, versions[0]) ? '. Newer than your version ' : '. Older than your version ') + versions[0] : ''}</span>
         {#if card.description}<p class="mt-1.5 mb-0">{card.description}</p>{/if}
       </div>
     </div>
@@ -153,6 +156,9 @@
         text="The theme’s code only draws pages. It runs closed off, without internet, passwords or content that the page doesn’t show."
       />
     </ul>
+    {#if !known && used.length}<Alert title={(used.length === 1 ? '1 website stays on ' : used.length + ' websites stay on ') + listed([...new Set(used.flatMap((u) => u.version ?? []))])} flush>
+        {listed(used.slice(0, 5).map((u) => u.name)).trim()}{used.length > 5 ? ' and more' : ''}. {newer(card.version, versions[0]) ? (used.length === 1 ? 'It shows that ' : 'Each one shows that ') + card.version + ' is ready.' : ''}
+      </Alert>{/if}
     {#if known}<Alert flush>This version is installed already.</Alert>{/if}
   {:else if step === 'broken'}
     <Alert tone="warn" title="This theme can’t be installed" flush>{reason}</Alert>
@@ -168,14 +174,14 @@
     {#if step === 'choose' || step === 'wait'}<Button variant="link" onclick={leave}>Cancel</Button>
     {:else if step === 'ready' && card}
       <Button variant="link" disabled={busy} onclick={restart}>Cancel</Button>
-      {#if known}<Button variant="primary" onclick={() => use(card!)}>Use on this website</Button>
+      {#if known}<Button variant="primary" onclick={() => use(card!)}>Try on your pages</Button>
       {:else}<Button variant="primary" {busy} busyLabel="Installing" onclick={install}>Install</Button>{/if}
     {:else if step === 'broken'}
       <Button onclick={copy}>{copied ? 'Copied' : 'Copy message'}</Button>
       <Button variant="primary" onclick={restart}>Choose another file</Button>
     {:else if card}
       <Button variant="link" onclick={leave}>Done</Button>
-      <Button variant="primary" onclick={() => use(card!)}>Use on this website</Button>
+      <Button variant="primary" onclick={() => use(card!)}>Try on your pages</Button>
     {/if}
   {/snippet}
 </Dialog>
