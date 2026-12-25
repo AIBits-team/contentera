@@ -1,4 +1,6 @@
-import type { Site } from './site';
+import { elementName, isBox, nodeName, runsCode, whenRuns, type ElementCode } from './element';
+import type { Block, Site } from './site';
+import type { Snippet } from './snippets';
 
 /** What a visitor can allow. Everything else on a website works without asking. */
 export const purposes = ['statistics', 'marketing'] as const;
@@ -131,6 +133,7 @@ export function parseBanner(raw: unknown, pages: Set<string>): Banner | undefine
   return Object.keys(result).length ? result : undefined;
 }
 
+type Coded = Partial<Pick<Site, 'connections' | 'code' | 'pages'>>;
 /** Connected services that run their own code on the website. */
 export function outside(site: Pick<Site, 'connections'>) {
   return serviceIds.flatMap((id) => {
@@ -138,16 +141,104 @@ export function outside(site: Pick<Site, 'connections'>) {
     return code && services[id].needs.length ? [{ id, code }] : [];
   });
 }
-/** Names every outside service with its ID. Publishing repeats it, so only reviewed code goes live. */
-export const signature = (site: Pick<Site, 'connections'>) => outside(site).map((s) => s.id + ':' + s.code);
+/** Custom code that is on and has a page to run on. */
+export function snippets(site: Coded): Snippet[] {
+  return (site.code ?? []).flatMap((s) => {
+    const pages = s.pages && site.pages ? site.pages.map((p) => p.id).filter((id) => s.pages!.includes(id)) : s.pages;
+    return s.off || pages?.length === 0 ? [] : [pages ? { ...s, pages } : s];
+  });
+}
+/** Code that the owner put on one element, or a Code widget. */
+export type Placed = { page: string; index: number; node: string; name: string; box: boolean; block: Block };
+function placed(site: Coded): Placed[] {
+  return (site.pages ?? []).flatMap((page) =>
+    page.blocks.flatMap((block, index) =>
+      isBox(block) || runsCode(block)
+        ? [{ page: page.id, index, node: nodeName(page, index), name: elementName(block, page), box: isBox(block), block }]
+        : []
+    )
+  );
+}
+/** Everything in a Code widget, for a review. */
+export const boxText = ({ html, js, css }: ElementCode) =>
+  [
+    ['HTML', html],
+    ['JavaScript', js],
+    ['Stylesheet', css]
+  ]
+    .flatMap(([name, text]) => (text ? [name + '\n' + text] : []))
+    .join('\n\n');
+export type Outside = {
+  /** Stays the same when the code changes. */
+  key: string;
+  name: string;
+  needs: readonly Purpose[];
+  /** Everything a review has to see again after a change. */
+  sign: string;
+  code: string;
+} & (
+  | { service: Service; snippet?: undefined; element?: undefined }
+  | { snippet: Snippet; service?: undefined; element?: undefined }
+  | { element: Placed; service?: undefined; snippet?: undefined }
+);
+/** All code on a website that Contentera did not write: connected services, custom code, then code on elements. */
+export function codes(site: Coded): Outside[] {
+  return [
+    ...outside(site).map(({ id, code }) => ({
+      key: id,
+      name: nameOf(id),
+      needs: services[id].needs,
+      sign: id + ':' + code,
+      service: id,
+      code
+    })),
+    ...snippets(site).map((snippet) => {
+      const { id, name, code, place, needs, pages } = snippet;
+      return {
+        key: 'code:' + id,
+        name,
+        needs: needs === 'necessary' ? [] : [needs],
+        sign: 'code:' + id + ':' + JSON.stringify([code, place, needs, pages ?? null]),
+        snippet,
+        code
+      };
+    }),
+    ...placed(site).map((element) => {
+      const { page, node, name, box, block } = element;
+      const { js = '', html = '', css = '', on, needs = 'marketing' } = block.code!;
+      return {
+        key: 'element:' + page + ':' + node,
+        name,
+        needs: needs === 'necessary' ? [] : [needs],
+        sign: 'element:' + page + ':' + node + ':' + JSON.stringify(box ? [html, js, css, needs] : [js, on, needs]),
+        element,
+        code: box ? boxText(block.code!) : js
+      };
+    })
+  ];
+}
+/** What each piece of outside code needs from the security rules of the pages. A closed box has its own. */
+export const uses = (site: Coded) => codes(site).map((s) => s.service ?? (s.element?.box ? 'box' : 'code'));
+/** Names all outside code exactly. Publishing repeats it, so only reviewed code goes live. */
+export const signature = (site: Coded) => codes(site).map((s) => s.sign);
 /** What the banner has to ask, in the order it shows. */
-export const asks = (site: Pick<Site, 'connections'>): Purpose[] =>
-  purposes.filter((p) => outside(site).some(({ id }) => services[id].needs.includes(p)));
+export const asks = (site: Coded): Purpose[] => purposes.filter((p) => codes(site).some(({ needs }) => needs.includes(p)));
 /** The website without outside code and without the banner. The Search Console code is only text and stays. */
 export function withoutOutside(site: Site): Site {
   const search = site.connections?.search;
   const rest = { ...site, connections: search ? { search } : undefined };
   delete rest.banner;
+  delete rest.code;
+  rest.pages = site.pages.map((p) => ({
+    ...p,
+    blocks: p.blocks.map((b) => {
+      if (!isBox(b) && !runsCode(b)) return b;
+      const { css, tailwind } = b.code!;
+      const plain = { ...b };
+      delete plain.code;
+      return b.kind !== 'Code' && (css || tailwind) ? { ...plain, code: { tailwind, css } } : plain;
+    })
+  }));
   return rest;
 }
 /** Services that Tag Manager often contains too, so visits would count twice. */
@@ -166,7 +257,12 @@ const english = {
   again: 'Cookie choices',
   necessary: ['Necessary', 'Needed for the website to work.'],
   statistics: ['Statistics', 'Shows which pages people read.'],
-  marketing: ['Marketing', 'Shows if ads work, and can show you related ads.']
+  marketing: ['Marketing', 'Shows if ads work, and can show you related ads.'],
+  boxNote: {
+    statistics: 'This part comes from another provider. It loads after you accept statistics.',
+    marketing: 'This part comes from another provider. It loads after you accept marketing.'
+  },
+  boxAccept: { statistics: 'Accept statistics and show it', marketing: 'Accept marketing and show it' }
 };
 const vietnamese: typeof english = {
   title: 'Lựa chọn của bạn về cookie',
@@ -180,14 +276,49 @@ const vietnamese: typeof english = {
   again: 'Lựa chọn cookie',
   necessary: ['Cần thiết', 'Cần để trang web hoạt động.'],
   statistics: ['Thống kê', 'Cho biết mọi người đọc trang nào.'],
-  marketing: ['Tiếp thị', 'Cho biết quảng cáo có hiệu quả không và có thể hiển thị quảng cáo liên quan.']
+  marketing: ['Tiếp thị', 'Cho biết quảng cáo có hiệu quả không và có thể hiển thị quảng cáo liên quan.'],
+  boxNote: {
+    statistics: 'Phần này do nhà cung cấp khác cung cấp. Nội dung sẽ hiện sau khi bạn chấp nhận mục thống kê.',
+    marketing: 'Phần này do nhà cung cấp khác cung cấp. Nội dung sẽ hiện sau khi bạn chấp nhận mục tiếp thị.'
+  },
+  boxAccept: { statistics: 'Chấp nhận thống kê và hiển thị', marketing: 'Chấp nhận tiếp thị và hiển thị' }
 };
 /** The words of the banner: the owner's own, or the suggested ones in the language of the website. */
-export function wording(site: Pick<Site, 'connections' | 'banner' | 'seo'>) {
+export function wording(site: Coded & Pick<Site, 'banner' | 'seo'>) {
   const words = site.seo?.lang === 'vi' ? vietnamese : english;
   const asked = asks(site);
   const text =
     asked.length === 1 ? (asked[0] === 'statistics' ? words.onlyStatistics : words.onlyMarketing) : words.both;
   const { title, accept, refuse } = { ...words, ...site.banner };
   return { ...words, title, accept, refuse, text: site.banner?.text ?? text };
+}
+const whenAllowed = (needs: Snippet['needs'], site: Pick<Site, 'banner'>) =>
+  needs === 'necessary' || site.banner?.own ? 'right away' : 'after ' + needs + ' is accepted';
+/** Where and when the code of an element runs, in one line. */
+export function whereElement({ page, box, block }: Placed, site: Pick<Site, 'pages' | 'banner'>) {
+  const name = site.pages.find((p) => p.id === page)?.name;
+  const { on = 'click', needs = 'marketing' } = block.code!;
+  return name + ', ' + (box ? 'Code widget' : whenRuns[on]) + ', ' + whenAllowed(needs, site);
+}
+/** Every event on the pages, with its element. */
+export function signals(site: Pick<Site, 'pages'>) {
+  return site.pages.flatMap((page) =>
+    page.blocks.flatMap((b, index) =>
+      (b.events ?? []).map((e, n) => ({
+        key: page.id + ':' + index + ':' + n,
+        page: page.id,
+        index,
+        name: e.name,
+        on: e.on,
+        note: page.name + ', ' + elementName(b, page) + ', ' + whenRuns[e.on]
+      }))
+    )
+  );
+}
+/** Where and when custom code runs, in one line. */
+export function whereRuns({ pages, place, needs }: Snippet, site: Pick<Site, 'pages' | 'banner'>) {
+  const names = pages && site.pages.filter((p) => pages.includes(p.id)).map((p) => p.name);
+  const where = !names ? 'Whole website' : names.length ? names.join(', ') : 'No pages';
+  const when = whenAllowed(needs, site);
+  return where + ', ' + { head: 'in the head', start: 'start of the page', end: 'end of the page' }[place] + ', ' + when;
 }

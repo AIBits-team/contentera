@@ -4,14 +4,16 @@
 -->
 <script lang="ts">
   import { asks, wording } from './connections';
-  import { contrast, defaults, fontStack } from './catalog';
+  import { defaults, fontStack } from './catalog';
+  import { basics } from './look';
+  import { own } from './own';
   import type { Site } from './site';
   let {
     site,
     href,
     again = false
   }: {
-    site: Pick<Site, 'connections' | 'banner' | 'seo' | 'theme' | 'pages'>;
+    site: Pick<Site, 'connections' | 'code' | 'banner' | 'seo' | 'theme' | 'pages'>;
     href?: (id: string) => string;
     /** The button at the end of the page that opens the banner again. */
     again?: boolean;
@@ -29,13 +31,11 @@
 </script>
 
 <div
-  style:--accent={t.accent}
-  style:--paper={t.paper}
-  style:--ink-base={t.ink}
-  style:--line={'color-mix(in srgb, ' + t.ink + ' 18%, ' + t.paper + ')'}
-  style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
-  style:--round={t.radius + 'px'}
-  style:font-family={fontStack(t.body ?? 'system-ui', true, t.fonts)}
+  class={own({
+    ...basics(t),
+    '--line': 'color-mix(in srgb, var(--ink-base) 18%, var(--paper))',
+    'font-family': fontStack(t.body ?? 'system-ui', true, t.fonts)
+  })}
 >
 {#if again}
   <div data-cookies-again hidden class="site:bg-paper site:text-ink site:text-center site:px-5 site:py-1 site:[&[hidden]]:hidden">

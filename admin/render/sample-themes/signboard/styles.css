@@ -1,0 +1,31 @@
+/*
+ * Shared by all sections. The website sets the --theme values: its owner can change colors, fonts and corners.
+ * --bright is the light partner of the main color, so it changes with it. Dark words always fit on it.
+ */
+:root {
+  --bright: color-mix(in srgb, var(--theme-main) 18%, #fff);
+  --dark: #14110f;
+  --edge: clamp(20px, 4cqw, 72px);
+  font: 400 1rem/1.55 var(--theme-font-text);
+  color: var(--theme-text);
+}
+@supports (color: oklch(from red l c h)) {
+  :root { --bright: oklch(from var(--theme-main) 0.9 0.165 calc(h + 64)); }
+}
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+h1, h2, h3, strong {
+  font-family: var(--theme-font-headings);
+  font-weight: 800;
+  font-stretch: 112%;
+  font-variation-settings: 'wdth' 112;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+h2 { font-size: clamp(1.8rem, 1.2rem + 2.2cqw, 3.2rem); line-height: 1.02; }
+h3 { font-size: clamp(1.35rem, 1.1rem + 0.8cqw, 1.9rem); line-height: 1.08; }
+img { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 0.2em; }
+.part { max-width: 1400px; margin: 0 auto; padding: 0 var(--edge); }
+.words { max-width: 58ch; white-space: pre-line; }
+.words > * + * { margin-top: 1em; }

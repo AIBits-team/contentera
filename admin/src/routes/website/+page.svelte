@@ -15,7 +15,10 @@
   import '#lib/website/webfonts.ts';
   import { upgrade } from '#lib/website/upgrade.ts';
   import Page from '#lib/website/Page.svelte';
-  let manual = $state(false);
+  import WithTheme from '#lib/website/WithTheme.svelte';
+  import EngineOptions, { type EngineId } from '#lib/website/EngineOptions.svelte';
+  let manual = $state(false),
+    engine = $state<EngineId>('svelte');
   import Dialog from '#lib/components/kit/Dialog.svelte';
   let filter = $state('');
   function cover(item: Item) {
@@ -25,6 +28,9 @@
       return null;
     }
   }
+  import DeleteWebsite from '#lib/website/DeleteWebsite.svelte';
+  import { toasts } from '#lib/stores/toasts.svelte.ts';
+  let deleting = $state.raw<Item | null>(null);
   import Generator from '#lib/website/Generator.svelte';
   import type { Site } from '#lib/website/site.ts';
   import Studio from '#lib/website/Studio.svelte';
@@ -111,6 +117,10 @@
     loaded = null;
     throw Error('No website uses these answers any more. You find them under Content.');
   }
+  function started(): Site {
+    const site = upgrade(sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] }, name);
+    return engine === 'astro' ? parseSite({ ...site, engine }) : site;
+  }
   function open(id: string) {
     void run(async () => {
       loaded = await loadSite(id);
@@ -127,7 +137,7 @@
     initial={loaded}
     initialSite={loaded?.site ??
       generated ??
-      upgrade(sample ? starter() : { version: 2, pages: [makePage('Home', '/', 0)] }, name)}
+      started()}
     name={loaded?.name ?? name.trim()}
     {answers}
     close={() => {
@@ -144,7 +154,10 @@
   <div class="start mx-auto my-[clamp(16px,4vh,44px)] max-w-setup px-6 pt-0 pb-12 has-[.wizard.planning]:[&>.wizard~*]:hidden">
     <div class={['heading', headingClass]}>
       <h1 class="m-0">Website Studio</h1>
-      {#if ready}<button onclick={() => (manual = true)}><Icon name="add" />Start manually</button>{/if}
+      {#if ready}<button onclick={() => {
+            engine = 'svelte';
+            manual = true;
+          }}><Icon name="add" />Start manually</button>{/if}
     </div>
     {#if error}<p role="alert">{error}</p>
       <button onclick={() => run(list)}>Retry</button>{/if}
@@ -167,6 +180,11 @@
                 </option>
               </select>
             </label>
+            <div class="grid gap-1.5">
+              <span>Website engine</span>
+              <EngineOptions bind:picked={engine} notes={false} />
+              <span class="text-sm text-muted">Pages look the same with both. You can change it later in the Storyboard.</span>
+            </div>
             <button
               class="primary justify-self-start"
               disabled={!name.trim()}
@@ -198,10 +216,11 @@
           <article class="entry relative min-w-0 overflow-hidden rounded-lg bg-panel shadow-card transition-shadow duration-220 ease-[ease] hover:shadow-raised has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-link">
             <div inert class="@container aspect-[1.85] overflow-hidden bg-white text-[#191919]">
               {#if snapshot}<div class="w-250 [transform-origin:top_left] [zoom:calc(100cqw_/_1000px)]">
-                  <Page page={snapshot.pages[0]} theme={snapshot.theme} index={0} />
+                  <WithTheme site={snapshot}><Page page={snapshot.pages[0]} theme={snapshot.theme} index={0} /></WithTheme>
                 </div>{:else}<strong>{site.name}</strong>{/if}
             </div>
-            <button class="flex w-full items-center justify-between gap-2 rounded-none border-0 p-4 text-left font-semibold wrap-anywhere after:absolute after:inset-0" onclick={() => open(site.id)}>
+            <div class="flex items-center pr-2">
+            <button class="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-none border-0 p-4 text-left font-semibold wrap-anywhere after:absolute after:inset-0" onclick={() => open(site.id)}>
               <span>
                 {site.name}{#if snapshot}<small class="mt-1 block font-normal text-muted">
                     {snapshot.pages.length}
@@ -209,9 +228,25 @@
                   </small>{/if}
               </span><em class="rounded-[24px] bg-page px-2.5 py-1.25 font-sans text-xs leading-[normal] font-label capitalize not-italic [&.published]:bg-ok-bg [&.published]:text-ok-fg" class:published={site.status === 'published'}>{site.status}</em>
             </button>
+            <button class="relative grid size-11 flex-none place-items-center rounded-full border-0 bg-transparent p-0 text-muted hover:not-disabled:bg-danger-bg hover:not-disabled:text-danger-fg" aria-label={'Delete ' + site.name} title="Delete website" onclick={() => (deleting = site)}><Icon name="delete" size={20} /></button>
+            </div>
           </article>
         {:else}<p>{filter ? 'No matches on this page.' : 'No saved websites here yet.'}</p>{/each}
       </div>
+      {#if deleting}
+        <DeleteWebsite
+          id={deleting.id}
+          name={String(deleting.name)}
+          close={() => (deleting = null)}
+          deleted={() => {
+            toasts.ok(deleting?.name + ' was deleted.');
+            deleting = null;
+            // The last website of a page leaves that page empty.
+            if (sites.length === 1) offset = Math.max(0, offset - 20);
+            void run(list);
+          }}
+        />
+      {/if}
       {#if offset}<button
           onclick={() => {
             offset -= 20;

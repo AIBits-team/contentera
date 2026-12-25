@@ -99,5 +99,11 @@ export async function address(request, key, target, domain) {
 export async function dropAddress(request, key, target, domain) {
   await call(request, key, project(target) + '/domains/' + domain, 'DELETE');
 }
+/** Deletes the project and every version in it. */
+export async function remove(request, key, target, domain) {
+  // Cloudflare keeps a project that still has an address of its own.
+  if (domain) await dropAddress(request, key, target, domain);
+  await call(request, key, project(target), 'DELETE');
+}
 /** The DNS records that lead an address to the project. */
 export const records = (target, domain) => [{ type: 'CNAME', name: domain, value: target.domain }];

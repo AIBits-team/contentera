@@ -20,12 +20,13 @@ COPY admin/ ./
 RUN VITE_CONTENTERA_URL=/api pnpm build
 
 FROM admin AS render-build
+ENV ASTRO_TELEMETRY_DISABLED=1
 RUN node render/builder.mjs
 
 RUN mkdir /sharp && cp package.json pnpm-lock.yaml /sharp/ && cd /sharp && pnpm install --prod --frozen-lockfile --ignore-scripts
 FROM node:22-bookworm-slim AS delivery
 WORKDIR /app
-RUN mkdir /releases && chown node:node /releases
+RUN mkdir /releases /themes && chown node:node /releases /themes
 # Wrangler uploads websites to Cloudflare. Its 115 MB local runtime is only for development, so it is emptied.
 RUN npm install -g wrangler@4.54.0 --omit=dev --no-audit --no-fund \
     && for f in /usr/local/lib/node_modules/wrangler/node_modules/@cloudflare/workerd-*/bin/workerd; do : > "$f"; done \
@@ -36,6 +37,26 @@ COPY admin/render ./render
 COPY admin/package.json ./
 USER node
 CMD ["node","render/server.mjs"]
+
+# The Astro engine is finished when it is built, so its image needs only Node.
+FROM node:22-bookworm-slim AS astro
+WORKDIR /app
+COPY --from=render-build /admin/build-render/astro ./build-render/astro
+COPY admin/render/astro/server.mjs ./render/astro/
+COPY admin/package.json ./
+USER node
+CMD ["node","render/astro/server.mjs"]
+
+# The closed builder for website themes. It compiles themes, so it needs Astro itself, but nothing else of ours.
+FROM node:22-bookworm-slim AS themes
+WORKDIR /app
+COPY admin/render/themes/package.json admin/render/themes/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts && rm -rf /root/.cache /root/.local/share/pnpm
+COPY admin/render/themes ./render/themes
+# The socket file is here. A new volume takes the owner from this directory.
+RUN mkdir /themes && chown node:node /themes
+USER node
+CMD ["node","render/themes/server.mjs"]
 
 # The earlier name of this image, for installations that use infra/hosting.yml.
 FROM delivery AS cloudflare

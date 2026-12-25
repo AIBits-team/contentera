@@ -18,19 +18,30 @@
   import { vimeoVideo, youtubeVideo } from './video';
   import FormSettings from './FormSettings.svelte';
   import { menuParts } from './menu';
+  import { elementLimits } from './element';
+  import { codeNeeds, type Need } from './snippets';
   import type { Block, WebPage } from './site';
+  import type { ThemeSection } from './themes';
   let {
     block,
     page,
+    pages = [],
     save,
     media,
-    fresh = false
+    fresh = false,
+    code,
+    drawn
   }: {
     block: Block;
     page: WebPage;
+    pages?: WebPage[];
     save: (b: Block) => void;
     media: (i: number) => void;
     fresh?: boolean;
+    /** Opens the Code tab. */
+    code?: () => void;
+    /** The section of the theme that draws this element. Settings for the standard look have no effect then. */
+    drawn?: ThemeSection;
   } = $props();
   const styles = {
     split: 'Picture on the right',
@@ -113,7 +124,7 @@
 {/snippet}
 {#if nav.includes(k)}<small class="block leading-[1.4]">Uses this page’s storyboard links. Manage them under Page actions.</small>{/if}
 {#if k === 'Rich text'}<small class="block leading-[1.4]">Use **bold**, start a heading with ## or a list item with -.</small>{/if}
-{#if k === 'Hero' && fresh}
+{#if k === 'Hero' && fresh && !drawn}
   <label class="mx-0 my-2 block">
     Banner style<select class="block w-full min-w-0"
       value={o.variant ?? 'split'}
@@ -153,12 +164,12 @@
     </label>
     <small class="block leading-[1.4]">Visitors can pause it. It stays still for people who prefer less motion.</small>{/if}
 {/if}
-{#if k === 'Testimonials'}{@render toggle('slides', 'Show one after another as slides')}{/if}
-{#if k === 'Logo strip'}
+{#if k === 'Testimonials' && !drawn}{@render toggle('slides', 'Show one after another as slides')}{/if}
+{#if k === 'Logo strip' && !drawn}
   {@render toggle('marquee', 'Move the logos')}
   {#if o.marquee}<small class="block leading-[1.4]">Visitors can stop it. It stays still for people who prefer less motion.</small>{/if}
 {/if}
-{#if k === 'Gallery'}
+{#if k === 'Gallery' && !drawn}
   {@render toggle('zoom', 'Open pictures full screen')}
   {#if o.zoom}<small class="block leading-[1.4]">Works for entries with a picture from your library.</small>{/if}
 {/if}
@@ -191,8 +202,8 @@
         e.currentTarget.value = (o.heads ?? []).join('\n');
       }}></textarea>
   </label>{/if}
-{#if repeatable.includes(k)}
-  {#if !(k === 'Carousel' && fresh) && !['Comparison table', 'Timeline', 'Before and after'].includes(k)}<label class="mx-0 my-2 block">
+{#if repeatable.includes(k) || (k === 'Theme section' && drawn?.parts.includes('entries'))}
+  {#if !drawn && !(k === 'Carousel' && fresh) && !['Comparison table', 'Timeline', 'Before and after'].includes(k)}<label class="mx-0 my-2 block">
       Layout<select class="block w-full min-w-0" value={o.layout ?? 'Grid'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
         <option>Grid</option><option>Stack</option>
       </select>
@@ -237,18 +248,18 @@
       Add entry
     </button>{/if}
 {/if}
-{#if ['Image', 'Hero', 'Logo', 'Author', 'Card', 'Carousel', 'Gallery'].includes(k)}
+{#if ['Image', 'Hero', 'Logo', 'Author', 'Card', 'Carousel', 'Gallery'].includes(k) || (k === 'Theme section' && drawn?.parts.includes('image'))}
   {#if !['Gallery', 'Carousel'].includes(k)}<label class="mx-0 my-2 block">
       Image description<input class="block w-full" value={o.alt ?? ''} onchange={(e) => patch({ alt: e.currentTarget.value })} />
     </label>{/if}
-  <label class="mx-0 my-2 block">
+  {#if !drawn}<label class="mx-0 my-2 block">
     Vertical focal point<input class="block w-full min-w-0"
       type="range"
       value={o.focus ?? 50}
       onchange={(e) => patch({ focus: +e.currentTarget.value })}
     />
-  </label>
-  {#if k === 'Hero' || k === 'Image'}<label class="mx-0 my-2 block">
+  </label>{/if}
+  {#if !drawn && (k === 'Hero' || k === 'Image')}<label class="mx-0 my-2 block">
       Crop<select class="block w-full min-w-0" value={o.layout ?? 'Wide'} onchange={(e) => patch({ layout: e.currentTarget.value })}>
         <option value="Wide">Fill</option><option>Contain</option>
       </select>
@@ -388,6 +399,42 @@
     Paste an SVG drawing. Move its shapes with a style tag inside it. Scripts, links and other files are not
     allowed. The drawing stands still for visitors who ask for less motion.
   </small>{/if}
+{#if k === 'Code'}
+  {@const c = block.code}
+  <small class="block leading-[1.4]">Screen readers say this name. The widget shows a small tool of your own, or one from another provider, at this place on the page.</small>
+  <button onclick={() => code?.()}>Open the code</button>
+  <label class="mx-0 my-2 block">
+    Height<select
+      value={c?.height ? 'fixed' : 'fits'}
+      onchange={(e) => save({ ...block, code: { ...c, height: e.currentTarget.value === 'fixed' ? 420 : undefined } })}
+    >
+      <option value="fits">Fits its content</option><option value="fixed">Always the same</option>
+    </select>
+  </label>
+  {#if c?.height}<label class="mx-0 my-2 block">
+      Height in pixels<input
+        type="number"
+        min={elementLimits.height[0]}
+        max={elementLimits.height[1]}
+        value={c.height}
+        onchange={(e) => {
+          const [least, most] = elementLimits.height;
+          const height = Math.min(most, Math.max(least, Math.round(Number(e.currentTarget.value)) || 420));
+          e.currentTarget.value = String(height);
+          save({ ...block, code: { ...c, height } });
+        }}
+      />
+    </label>{/if}
+  <label class="mx-0 my-2 block">
+    When it may run<select value={c?.needs ?? 'marketing'} onchange={(e) => save({ ...block, code: { ...c, needs: e.currentTarget.value as Need } })}>
+      {#each ['necessary', 'statistics', 'marketing'] as const as n (n)}<option value={n}>{codeNeeds[n].label}</option>{/each}
+    </select>
+  </label>
+  <small class="block leading-[1.4]">
+    {c?.needs === 'necessary' ? 'Right for a tool of your own that follows nobody.' : 'Until then, visitors see a short text and a button to accept.'}
+  </small>
+  <small class="mt-3 block leading-[1.4]"><b>It runs in a closed box.</b> It cannot see or change the rest of the page, read cookies or read what visitors type elsewhere.</small>
+{/if}
 {#if k === 'HTML and CSS'}<small class="block leading-[1.4]">
     Static preview. Use headings, paragraphs, lists, divs, class names and a style tag. Scripts and external
     assets are disabled.
@@ -410,6 +457,21 @@
     />
   </label>{/if}
 {#if forms.includes(k)}<FormSettings {block} {save} />{/if}
+{#if k === 'Entry list'}
+  {@const content = pages.filter((p) => p.entries)}
+  {#if content.length}<label class="mx-0 my-2 block">
+      Entries of<select class="block w-full min-w-0" value={o.of ?? ''} onchange={(e) => patch({ of: e.currentTarget.value || undefined })}>
+        <option value="">Choose a content page</option>
+        {#each content as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+      </select>
+    </label>
+  {:else}<small class="block leading-[1.4]">Add a content page on the Storyboard first. Then choose it here.</small>{/if}
+  {#if content.some((p) => p.id === o.of && p.entries!.list === page.id)}
+    <small class="block leading-[1.4]">This page lists every entry. Change how many stand on each page under Change setup on the Storyboard.</small>
+  {:else}<label class="mx-0 my-2 block">
+      Entries to show<input class="block w-full" type="number" min="1" max="24" value={o.limit ?? 6} onchange={(e) => patch({ limit: +e.currentTarget.value })} />
+    </label>{/if}
+{/if}
 {#if feeds.includes(k)}
   {#await schema}<small class="block leading-[1.4]">Loading collections…</small>{:then data}
     <label class="mx-0 my-2 block">

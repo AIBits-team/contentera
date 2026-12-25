@@ -110,6 +110,10 @@ export async function address(request, key, target, domain) {
 export async function dropAddress(request, key, target) {
   await call(request, key, '/sites/' + target.siteId, { method: 'PATCH', body: { custom_domain: null } });
 }
+/** Deletes the site and every version of it. */
+export async function remove(request, key, target) {
+  await call(request, key, '/sites/' + target.siteId, { method: 'DELETE' });
+}
 /** The part of an address that its owner bought: example.com, or example.com.vn. */
 function bought(domain) {
   const parts = domain.split('.');

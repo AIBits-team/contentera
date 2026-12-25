@@ -1602,6 +1602,170 @@ fn backup_paths(paths: &mut Map<String, Value>) {
     );
 }
 
+/// Connected AI providers and the model behind the admin assistant.
+fn ai_paths(paths: &mut Map<String, Value>) {
+    let text = json!({ "type": "string" });
+    let dollars = json!({ "type": "string", "description": "US dollars, for example 12.50" });
+    let price = json!({ "type": "object", "description": "US dollars for a million tokens",
+        "properties": { "input": dollars, "cached_input": dollars, "output": dollars }, "required": ["input", "output"] });
+    let object = |description: &str| {
+        json!({ "description": description, "content": json_content(json!({
+        "type": "object", "properties": { "data": { "type": "object" } }, "required": ["data"] })) })
+    };
+    let refused = |mut responses: Value| {
+        responses["401"] = error_response("authentication required");
+        responses["403"] = error_response("an administrator who is a person is required");
+        responses
+    };
+    let send = |schema: Value| json!({ "required": true, "content": json_content(schema) });
+    let way = json!({
+        "provider": { "type": "string", "enum": ["anthropic", "openai", "google", "openrouter", "ollama", "custom"], "description": "left out: recognized by the key" },
+        "key": { "type": "string", "writeOnly": true }, "address": { "type": "string", "description": "for ollama and custom" }, "name": text,
+    });
+    let mut new = way.clone();
+    new["models"] = json!({ "type": "array", "items": text, "description": "the models to use; left out: a choice of ours" });
+    new["default"] =
+        json!({ "type": "string", "description": "the model that answers when nobody chose" });
+    new["monthly_limit"] = dollars.clone();
+    let tried = json!({ "400": error_response("ai_key_refused, ai_key_unknown or an invalid value"),
+        "409": error_response("ai_keys_not_set_up: the server has no place to keep keys"),
+        "502": error_response("ai_unavailable, ai_not_found or ai_no_models") });
+    let with = |status: &str, answer: Value| {
+        let mut all = tried.clone();
+        all[status] = answer;
+        refused(all)
+    };
+    let id = json!([{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }]);
+    let gone = || error_response("no such connection");
+    let tags = json!(["ai"]);
+    paths.insert(
+        "/ai/connections".into(),
+        json!({
+            "get": { "operationId": "listAiConnections", "summary": "The connected AI providers with their models; never a key (administrators who are people)", "tags": tags,
+                "responses": refused(json!({ "200": object("the connections") })) },
+            "post": { "operationId": "connectAi", "summary": "Connect an AI provider (administrators who are people)", "tags": tags,
+                "requestBody": send(json!({ "type": "object", "properties": new })),
+                "responses": with("201", object("the connection")) },
+        }),
+    );
+    paths.insert(
+        "/ai/connections/try".into(),
+        json!({ "post": { "operationId": "tryAi", "summary": "Try a key or an address without storing it (administrators who are people)", "tags": tags,
+            "requestBody": send(json!({ "type": "object", "properties": way, "additionalProperties": false })),
+            "responses": with("200", object("the provider and its models")) } }),
+    );
+    let signing = json!({ "provider": { "type": "string", "enum": ["chatgpt", "openrouter"] },
+        "redirect": { "type": "string", "description": "the page the browser comes back to; http://127.0.0.1 for chatgpt, https or this computer for openrouter" },
+        "connection": { "type": "string", "format": "uuid", "description": "sign in again for this connection" } });
+    let mut signed = signing.clone();
+    for (field, about) in [
+        ("code", "from the address the browser came back to"),
+        ("client_id", "from that address too; chatgpt only"),
+        ("verifier", "from POST /ai/sign-in"),
+        ("nonce", "from POST /ai/sign-in"),
+    ] {
+        signed[field] = json!({ "type": "string", "description": about });
+    }
+    signed["monthly_limit"] = dollars.clone();
+    paths.insert(
+        "/ai/sign-in".into(),
+        json!({ "post": { "operationId": "startAiSignIn", "summary": "Where to sign in at a provider, instead of a key (administrators who are people)", "tags": tags,
+            "requestBody": send(json!({ "type": "object", "properties": signing, "required": ["provider", "redirect"], "additionalProperties": false })),
+            "responses": with("200", object("url, and the state, verifier and nonce to keep until the browser is back")) } }),
+    );
+    paths.insert(
+        "/ai/sign-in/finish".into(),
+        json!({ "post": { "operationId": "finishAiSignIn", "summary": "Connect with the code of a sign-in (administrators who are people)", "tags": tags,
+            "requestBody": send(json!({ "type": "object", "properties": signed, "required": ["provider", "redirect", "code", "verifier"] })),
+            "responses": with("200", object("the connection")) } }),
+    );
+    paths.insert(
+        "/ai/connections/{id}".into(),
+        json!({ "parameters": id,
+            "patch": { "operationId": "changeAiConnection", "summary": "Change the name, key, limit or who may use it (administrators who are people)", "tags": tags,
+                "requestBody": send(json!({ "type": "object", "additionalProperties": false, "properties": {
+                    "name": text, "key": { "type": "string", "writeOnly": true },
+                    "access": { "type": "string", "enum": ["everyone", "roles", "owner"] },
+                    "roles": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+                    "monthly_limit": { "type": "string", "nullable": true, "description": "US dollars; null: no limit" },
+                } })),
+                "responses": refused(json!({ "200": object("the connection"), "400": error_response("invalid value or ai_key_refused"), "404": gone() })) },
+            "delete": { "operationId": "disconnectAi", "summary": "Disconnect a provider and remove its key (administrators who are people)", "tags": tags,
+                "responses": refused(json!({ "204": { "description": "disconnected" }, "404": gone() })) },
+        }),
+    );
+    paths.insert(
+        "/ai/connections/{id}/check".into(),
+        json!({ "parameters": id, "post": { "operationId": "checkAiConnection", "summary": "Ask the provider again whether the key works and which models it has (administrators who are people)", "tags": tags,
+            "responses": refused(json!({ "200": object("the connection"), "404": gone() })) } }),
+    );
+    paths.insert(
+        "/ai/connections/{id}/models".into(),
+        json!({ "parameters": id, "put": { "operationId": "setAiModels", "summary": "Choose models, their prices and the default; models left out stay as they are (administrators who are people)", "tags": tags,
+            "requestBody": send(json!({ "type": "object", "additionalProperties": false, "required": ["models"], "properties": {
+                "models": { "type": "array", "items": { "type": "object", "required": ["model"], "additionalProperties": false,
+                    "properties": { "model": text, "enabled": { "type": "boolean" }, "price": price } } },
+                "default": text } })),
+            "responses": refused(json!({ "200": object("the connection"), "400": error_response("invalid value"), "404": gone() })) } }),
+    );
+    paths.insert(
+        "/ai/local".into(),
+        json!({ "get": { "operationId": "findLocalAi", "summary": "An Ollama on this machine that is not connected yet, or null (administrators who are people)", "tags": tags,
+            "responses": refused(json!({ "200": { "description": "what was found" } })) } }),
+    );
+    paths.insert(
+        "/ai/models".into(),
+        json!({ "get": { "operationId": "listAiModels", "summary": "The models the signed-in person can use, the default first", "tags": tags,
+            "responses": { "200": { "description": "the models", "content": json_content(list_of(json!({ "type": "object" }))) },
+                "401": error_response("authentication required"), "403": error_response("only people who work in the admin use these models") } } }),
+    );
+    let turn = json!({ "type": "object", "required": ["messages"], "properties": {
+        "model": { "type": "string", "description": "an id from GET /ai/models; left out: the default" },
+        "system": text, "messages": { "type": "array", "items": { "type": "object" } }, "tools": { "type": "array", "items": { "type": "object" } } } });
+    let not_now = json!({ "401": error_response("authentication required"), "403": error_response("ai_not_connected: no AI that you can use"),
+        "404": error_response("ai_model_gone"), "429": error_response("ai_limit_reached") });
+    let mut answered = not_now.clone();
+    answered["200"] = json!({ "description": "the reply in the format of Claude's Messages stream, with a contentera_usage event before message_stop",
+        "content": { "text/event-stream": { "schema": { "type": "string" } } } });
+    paths.insert(
+        "/agent/model".into(),
+        json!({
+            "get": { "operationId": "getAssistantModel", "summary": "The name of the model that answers in the admin assistant", "tags": tags,
+                "responses": { "200": { "description": "the name, or null" }, "401": error_response("authentication required") } },
+            "post": { "operationId": "askAssistantModel", "summary": "One turn of the admin assistant, streamed", "tags": tags,
+                "requestBody": send(turn.clone()), "responses": answered },
+        }),
+    );
+    paths.insert(
+        "/agent/service".into(),
+        json!({ "get": { "operationId": "getAgentService", "summary": "Whether the assistant can also use the agent service", "tags": tags,
+            "responses": { "200": object("available: true or false"), "401": error_response("authentication required"), "403": error_response("only for people who work in the admin") } } }),
+    );
+    paths.insert(
+        "/agent/service/threads/{thread}/{action}".into(),
+        json!({
+            "parameters": [
+                { "name": "thread", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "the conversation, chosen by the client" },
+                { "name": "action", "in": "path", "required": true, "schema": { "type": "string", "enum": ["messages", "resume"] } },
+            ],
+            "post": { "operationId": "askAgentService", "summary": "A message to the agent service, or the person's answer to it, with the token of the agent it acts as", "tags": tags,
+                "requestBody": send(json!({ "type": "object", "properties": { "message": text, "wait": text, "answer": {}, "continue": { "type": "boolean", "description": "go on after a stop" } } })),
+                "responses": {
+                    "200": { "description": "the agent's events as they happen", "content": { "text/event-stream": { "schema": { "type": "string" } } } },
+                    "400": error_response("invalid input"), "401": error_response("authentication required"),
+                    "403": error_response("only the token of an agent"), "409": error_response("busy: the conversation is still at work"),
+                    "502": error_response("agent_service_unavailable"), "503": error_response("agent_service_disabled: none is set up") } } }),
+    );
+    let mut counted = not_now;
+    counted["200"] = json!({ "description": "the input tokens", "content": json_content(json!({ "type": "object", "properties": { "input_tokens": { "type": "integer" } } })) });
+    counted["409"] = error_response("ai_cannot_count: the provider does not offer it");
+    paths.insert(
+        "/agent/model/count".into(),
+        json!({ "post": { "operationId": "countAssistantTokens", "summary": "How many tokens a turn has, before it is sent", "tags": tags,
+            "requestBody": send(turn), "responses": counted } }),
+    );
+}
+
 /// Settings and GraphQL persisted queries (ADR-030).
 fn mesh_paths(paths: &mut Map<String, Value>) {
     let setting = json!({ "type": "object", "properties": {
@@ -1687,6 +1851,7 @@ pub fn build(snapshot: &SchemaSnapshot) -> Value {
     mesh_paths(&mut paths);
     monitoring_paths(&mut paths);
     backup_paths(&mut paths);
+    ai_paths(&mut paths);
     omni_paths(&mut paths);
     paths.insert("/plugins/{name}/invoke".into(), json!({"post":{
         "summary":"Invoke an approved plugin with an administrator session",

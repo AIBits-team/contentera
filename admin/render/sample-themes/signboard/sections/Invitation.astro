@@ -1,0 +1,19 @@
+---
+import Actions from '../parts/Actions.astro';
+import Title from '../parts/Title.astro';
+const { level, heading, text, html, buttons, buttonStyle } = Astro.props;
+---
+<div class="call">
+  <div class="part">
+    <div>
+      <Title level={level}>{heading}</Title>
+      {html ? <div class="words" set:html={html} /> : text && <p class="words">{text}</p>}
+    </div>
+    <Actions buttons={buttons} look={buttonStyle} />
+  </div>
+</div>
+<style>
+  .call { background: var(--theme-main); color: var(--theme-on-main); }
+  .part { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 24px 40px; padding-block: clamp(28px, 4cqw, 60px); }
+  .words { margin-top: 10px; }
+</style>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_CONVERSATIONS,
   MAX_ENTRIES,
@@ -163,5 +163,45 @@ describe('the conversation history', () => {
   it('gives every conversation its own id', () => {
     const ids = new Set(Array.from({ length: 50 }, () => newConversationId()));
     expect(ids.size).toBe(50);
+  });
+
+  it('makes a UUID without HTTPS as well', () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const id = newConversationId();
+    vi.unstubAllGlobals();
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+describe('plans, answers and reactions', () => {
+  const record = {
+    title: 'Plan', steps: [{ title: 'Look', detail: '', size: 'small' as const, approval: false, tokens: 5 }],
+    at: 0, started: true, planning: 3, used: { tokens: 8, cost: 0.01 }
+  };
+  const reopen = (entries: unknown[]) => {
+    const store = memoryStore();
+    saveConversation({ ...conversation('a', '2026-12-24T10:00:00Z'), entries: entries as Conversation['entries'] }, store);
+    return getConversation('a', store)!.entries;
+  };
+
+  it('come back as they were, and a plan that was still running as stopped', () => {
+    const entries = [
+      { kind: 'me', text: 'Hi', reaction: '👍' },
+      { kind: 'answers', answers: [{ question: 'Who?', answer: 'Everyone' }] },
+      { kind: 'plan', record },
+      { kind: 'proposal', changeSet: 'cs-1' }
+    ];
+    const read = reopen(entries);
+    expect(read.map((e) => e.kind)).toEqual(['me', 'answers', 'plan', 'proposal']);
+    expect(read[0]).toEqual(entries[0]);
+    expect(read[2]).toMatchObject({ record: { outcome: 'stopped', at: 0 } });
+  });
+
+  it('drops a plan that was only offered, a broken one and an unknown emoji', () => {
+    expect(reopen([
+      { kind: 'me', text: 'Hi', reaction: '<b>' },
+      { kind: 'plan', record: { ...record, started: false } },
+      { kind: 'plan', record: { ...record, steps: [{ title: 1 }] } }
+    ])).toEqual([{ kind: 'me', text: 'Hi' }]);
   });
 });

@@ -1,4 +1,6 @@
 import { assetName } from './images.mjs';
+import { farewell } from './installable.mjs';
+import { boxPolicy } from './policy.mjs';
 import { publish as sendNetlify } from './netlify.mjs';
 import { zipSync } from '../build-render/compiler.js';
 import { readFile, writeFile, mkdir, rename, symlink, appendFile, mkdtemp, rm } from 'node:fs/promises';
@@ -25,7 +27,7 @@ export function validateDomain(domain) {
 export const robots = 'User-agent: *\nAllow: /\n';
 // Names contain a digest of the content, so browsers can keep these files.
 const forever = 'public, max-age=31536000, immutable';
-const listed = ['robots.txt', 'sitemap.xml', '404.html'];
+const listed = ['robots.txt', 'sitemap.xml', '404.html', 'manifest.webmanifest', 'sw.js'];
 /** `flat` names pages the way Cloudflare Pages and Netlify serve without a redirect: about.html answers /about. */
 export function publicFiles(release, flat = false) {
   const out = new Map();
@@ -47,13 +49,14 @@ export function publicFiles(release, flat = false) {
     out.set(name, Buffer.from(data, 'base64'));
   }
   out.set('robots.txt', robots);
+  out.set('sw.js', farewell);
   out.set('contentera-release.txt', release.digest);
   out.set(
     '404.html',
     '<!doctype html><title>Page unavailable</title><h1>Page not found</h1><a href="/">Home</a>'
   );
   for (const [name, text] of Object.entries(release.extras ?? {})) {
-    check(listed.includes(name));
+    check(listed.includes(name) || /^(?:[a-z0-9-]+\/)*rss\.xml$/.test(name));
     out.set(name, text);
   }
   return out;
@@ -83,15 +86,20 @@ export const headers = Object.entries({
   img: ['webp', 'png', 'jpg', 'svg'],
   icon: ['png', 'svg'],
   font: ['woff2', 'woff', 'ttf', 'otf'],
-  site: ['js'],
-  studio: ['mjs']
+  site: ['js', 'css'],
+  studio: ['mjs'],
+  box: ['html']
 })
   .flatMap(([kind, ends]) => ends.map((end) => '/' + kind + '-*.' + end))
   .map((path) => path + '\n  Cache-Control: ' + forever + '\n')
+  // Cloudflare and Netlify also serve a page without its ending.
+  .concat('/box-*\n  Content-Security-Policy: ' + boxPolicy + '\n')
   .join('');
 const caddy =
-  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path_regexp ^/(img|icon|font|site|studio)-[a-f0-9]+\\.[a-z0-9]+$\n header @assets Cache-Control "' +
+  ' {\n root * /srv\n encode gzip zstd\n try_files {path} {path}/index.html\n @assets path_regexp ^/(img|icon|font|site|studio|box)-[a-f0-9]+\\.[a-z0-9]+$\n header @assets Cache-Control "' +
   forever +
+  '"\n @boxes path /box-*\n header @boxes Content-Security-Policy "' +
+  boxPolicy +
   '"\n handle_errors {\n  header Cache-Control no-cache\n  rewrite * /404.html\n  file_server\n }\n file_server\n}\n';
 export function bundle(release, { provider = 'static', project = '', domain = '' } = {}) {
   check(['static', 'workers', 'pages', 'docker'].includes(provider));
@@ -196,8 +204,16 @@ async function sendRemote(t, release, token, request) {
       check(false, 'Could not reach ' + t.endpoint + '. Check that the server is running and its DNS is set.');
     }
   };
-  const accepted = async (response) =>
-    check(response.ok, 'The website server answered: ' + (await response.text()).slice(0, 200));
+  const accepted = async (response) => {
+    if (response.ok) return;
+    const answer = await response.text();
+    // A package from before pages had a CSS file refuses it.
+    check(
+      answer !== 'Unexpected file in the package.',
+      'The package on ' + new URL(t.endpoint).hostname + ' is too old for this version. Update it, then publish again.'
+    );
+    check(false, 'The website server answered: ' + answer.slice(0, 200));
+  };
   const activate = () =>
     call(
       'POST',
@@ -295,6 +311,14 @@ async function verifySoon(t, digest, tries) {
       await new Promise((ok) => setTimeout(ok, 4000));
     }
 }
+/** The upload finished, whether or not its address answered yet. */
+export const arrived = ['Verified', 'HTTPS unverified'];
+/** The newest events, and always the one that says which version is online. */
+function recent(events, count) {
+  const some = events.slice(-count);
+  const online = events.findLast((e) => arrived.includes(e.state));
+  return online && !some.includes(online) ? [online, ...some] : some;
+}
 export class Hosting {
   locks = new Set();
   /** `stores` hold the places that were connected in the Publish tab. */
@@ -328,12 +352,49 @@ export class Hosting {
         provider: t.provider,
         domain: t.domain,
         revision: t.revision,
-        events: events.slice(-20).reverse(),
+        events: recent(events, 20).reverse(),
         // Only places that were connected in the Publish tab can be changed there.
         ...store?.describe(store.entry(t.name))
       });
     }
     return result;
+  }
+  /** Where people sign in to Contentera. Outside code there could act with their account. */
+  shared = () => false;
+  /**
+   * Forgets the places that were connected for a website. The ones in `offline` are taken offline first,
+   * the ones in `keep` stay as they are. A place that stops this keeps its connection, so it can be tried again.
+   */
+  async forget(site, { offline = [], keep = [] } = {}) {
+    check(Array.isArray(offline) && Array.isArray(keep));
+    const own = this.stores.flatMap((store) =>
+      store.targets.filter((t) => t.site === site).map(({ name }) => ({ store, name }))
+    );
+    // Nothing stays online without the administrator knowing.
+    check(
+      own.every(({ name }) => offline.includes(name) !== keep.includes(name)),
+      'The places of this website changed. Close this window, then try again.'
+    );
+    check(!own.some(({ name }) => this.locks.has(name)), 'This website is being published. Try again shortly.');
+    for (const { name } of own) this.locks.add(name);
+    try {
+      for (const { store, name } of own) {
+        if (offline.includes(name)) await store.takeDown(site, name);
+        await store.remove(site, name);
+        await rm(join(this.dir, name + '.log'), { force: true });
+      }
+    } finally {
+      for (const { name } of own) this.locks.delete(name);
+    }
+  }
+  /** Automatic updates write a lot, and nobody reads the oldest events. */
+  async trim({ name, revision }) {
+    const file = join(this.dir, name + '.log');
+    const lines = (await readFile(file, 'utf8').catch(() => '')).trim().split('\n');
+    if (lines.length < 400) return;
+    const events = lines.map((l) => JSON.parse(l)).filter((e) => e.revision === revision);
+    await writeFile(file + '.next', recent(events, 100).map((e) => JSON.stringify(e) + '\n').join(''));
+    await rename(file + '.next', file);
   }
   async deliver(site, release, request, user) {
     const t = this.targets.find(
@@ -348,6 +409,11 @@ export class Hosting {
         (status.events[0]?.id ?? null) === request.previous,
         'Deployment history changed. Refresh before continuing.'
       );
+      check(
+        !this.shared(release, { ...t, ...status }),
+        'This address is also where you sign in to Contentera. Give the website its own address, or publish without outside code.'
+      );
+      await this.trim(t);
       const record = (state) =>
         appendFile(
           join(this.dir, t.name + '.log'),

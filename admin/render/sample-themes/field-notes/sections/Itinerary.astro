@@ -1,0 +1,38 @@
+---
+import Actions from '../parts/Actions.astro';
+import Title from '../parts/Title.astro';
+const { level, heading, text, entries, buttons, settings, buttonStyle } = Astro.props;
+// The first line of the details names the stop.
+const stops = entries.map(({ label, detail, url }) => {
+  const [name, ...rest] = detail.split('\n');
+  return { time: label, name, rest: rest.join('\n'), url };
+});
+---
+<div class="part day">
+  <div>
+    <Title level={level}>{heading}</Title>
+    {text && <p class="quiet">{text}</p>}
+    <Actions buttons={buttons} look={buttonStyle} />
+  </div>
+  <ol class:list={["lines", settings.lines.toLowerCase()]}>
+    {stops.map(({ time, name, rest, url }) => (
+      <li>
+        <b>{time}</b>
+        <div>
+          <h3>{url ? <a href={url}>{name}</a> : name}</h3>
+          {rest && <p class="quiet">{rest}</p>}
+        </div>
+      </li>
+    ))}
+  </ol>
+</div>
+<style>
+  .day { display: grid; gap: 8px clamp(24px, 5cqw, 80px); padding-block: clamp(28px, 4cqw, 64px); }
+  .day .quiet { margin-top: 6px; }
+  .lines { margin-top: 0; }
+  li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+  b { color: var(--theme-main); font-weight: 500; font-variant-numeric: tabular-nums; }
+  @container (min-width: 800px) {
+    .day { grid-template-columns: 1fr 1.5fr; }
+  }
+</style>

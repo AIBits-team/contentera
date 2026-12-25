@@ -30,8 +30,8 @@ export const themes: Record<string, Theme> = {
 };
 /** A palette changes colours, shapes and the main font. The owner's fonts and text styles stay. */
 export function repaint(from: Theme | undefined, palette: Theme): Theme {
-  const { look, fonts, text } = from ?? {};
-  return { ...palette, ...(look ? { look } : {}), ...(fonts ? { fonts } : {}), ...(text ? { text } : {}) };
+  const { look, fonts, text, mode, buttons } = from ?? {};
+  return { ...palette, ...(look ? { look } : {}), ...(mode ? { mode } : {}), ...(buttons ? { buttons } : {}), ...(fonts ? { fonts } : {}), ...(text ? { text } : {}) };
 }
 export async function design(
   site: Site,

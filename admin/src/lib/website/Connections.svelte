@@ -1,28 +1,51 @@
 <!-- The Connections view of Website Studio: tools for visits and ads, and the cookie banner that asks first. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import type { IconName } from '../components/icons.ts';
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
+  import CodeTest from './CodeTest.svelte';
   import ConsentTest from './ConsentTest.svelte';
+  import CustomCode from './CustomCode.svelte';
   import { contrast, defaults } from './catalog';
   import {
     asks,
     doubled,
     limits,
     nameOf,
+    outside,
     readCode,
     reasons,
     serviceIds,
     services,
+    signals,
     wording,
     type Banner,
     type Service
   } from './connections';
   import type { Site } from './site';
+  import type { Snippet } from './snippets';
 
-  let { site, change }: { site: Site; change: (edit: (s: Site) => void) => void } = $props();
+  let {
+    site,
+    id,
+    change,
+    open: show,
+    trying = '',
+    back
+  }: {
+    site: Site;
+    /** Empty until the website is saved. */
+    id: string;
+    change: (edit: (s: Site) => void) => void;
+    /** Opens an element in the editor. */
+    open: (page: string, index: number, tab: 'Actions' | 'Code') => void;
+    /** The path of the page to test right away, for someone who comes from the editor. */
+    trying?: string;
+    back: () => void;
+  } = $props();
   const uid = $props.id();
   const icons: Record<Service, IconName> = {
     gtm: 'connect',
@@ -31,13 +54,15 @@
     tiktok: 'publish',
     search: 'search'
   };
-  let testing = $state(false),
+  let testing = $state<'' | 'banner' | 'code'>(untrack(() => (trying ? 'code' : ''))),
+    snippet = $state<Snippet | null>(null),
     editing = $state<Service | null>(null),
     code = $state(''),
     wrong = $state(''),
     banner = $state<Banner | null>(null);
   const own = $derived(!!site.banner?.own);
   const asked = $derived(asks(site));
+  const events = $derived(signals(site));
   const twice = $derived(doubled(site.connections).map(nameOf));
   const words = $derived(wording(site));
   const suggested = $derived(wording({ ...site, banner: undefined }));
@@ -83,17 +108,31 @@
 
 <div class="@container h-full overflow-auto bg-page text-md [--button-radius:980px] [--control-min:44px]">
   <div class="mx-auto flex max-w-shell flex-col gap-6 px-11 pt-9 pb-14 @max-[900px]:px-4 @max-[900px]:pt-6 @max-[900px]:pb-10">
-    {#if testing}<ConsentTest {site} close={() => (testing = false)} />
+    {#if testing === 'banner'}<ConsentTest {site} close={() => (testing = '')} />
+    {:else if testing}
+      <CodeTest
+        {site}
+        {id}
+        first={trying || '/'}
+        editor={!!trying}
+        close={() => (trying ? back() : (testing = ''))}
+        open={show}
+        edit={(s) => {
+          testing = '';
+          snippet = { ...s };
+        }}
+      />
     {:else}
       <div>
         <h1 class="m-0 text-xl">Connections</h1>
-        <p class="mx-0 mt-2 mb-0 text-body text-fg-2">Connect the tools you use to measure visits and ads. No code needed.</p>
+        <p class="mx-0 mt-2 mb-0 text-body text-fg-2">Connect the tools you use to measure visits and ads, or add code from another provider.</p>
       </div>
       {#if twice.length}<Alert tone="warn" flush>
           <b>Visits may be counted twice.</b> If your Tag Manager already contains {new Intl.ListFormat('en', { type: 'disjunction' }).format(twice)}, remove it
           here or there.
         </Alert>{/if}
       <div class="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start gap-5 @max-[900px]:grid-cols-1">
+        <div class="grid min-w-0 gap-5">
         <section class={panelClass} aria-labelledby={uid + '-services'}>
           <h2 class="m-0 mb-3.5 text-lg" id={uid + '-services'}>Services</h2>
           {#each serviceIds as id (id)}
@@ -112,6 +151,24 @@
           {/each}
           <p class="m-0 border-t border-line-soft pt-4 text-sm text-muted">Changes reach visitors the next time you publish.</p>
         </section>
+        <CustomCode {site} {change} open={show} test={() => (testing = 'code')} bind:editing={snippet} />
+        </div>
+        <div class="grid min-w-0 gap-5">
+        {#if events.length}<section class={panelClass} aria-labelledby={uid + '-events'}>
+            <h2 class="m-0 mb-2 text-lg" id={uid + '-events'}>Events</h2>
+            <p class="mx-0 mt-0 mb-3.5">
+              {outside(site).length ? 'Your services receive these from your website.' : 'Connect a service first. Then it receives these from your website.'}
+            </p>
+            {#each events as e (e.key)}
+              <div class="flex flex-wrap items-center gap-3.5 border-t border-line-soft py-4 last:pb-0">
+                <div class="min-w-0 flex-[1_1_110px] wrap-anywhere">
+                  <b class="font-label">{e.name}</b>
+                  <p class="m-0 text-sm text-muted">{e.note}</p>
+                </div>
+                <button aria-label={'Open ' + e.name} onclick={() => show(e.page, e.index, 'Actions')}>Open</button>
+              </div>
+            {/each}
+          </section>{/if}
         <section class={panelClass} aria-labelledby={uid + '-banner'}>
           <div class="mb-2 flex items-center justify-between gap-2.5">
             <h2 class="m-0 text-lg" id={uid + '-banner'}>Cookie banner</h2>
@@ -119,12 +176,12 @@
             {:else if own}<span class="tag warn">Your own</span>
             {:else}<span class="tag ok">On</span>{/if}
           </div>
-          {#if !asked.length}<p class="m-0">It turns on by itself when you connect a statistics or marketing tool.</p>
+          {#if !asked.length}<p class="m-0">It turns on by itself when you add a statistics or marketing tool.</p>
           {:else if own}
             <p class="mx-0 mt-0 mb-4">Contentera shows no banner. Your tools load right away, so your own banner must ask first.</p>
             <div><button onclick={() => (banner = { ...site.banner })}>Edit</button></div>
           {:else}
-            <p class="mx-0 mt-0 mb-4">Visitors choose before statistics and marketing tools load.</p>
+            <p class="mx-0 mt-0 mb-4">Visitors choose before statistics and marketing tools load. This includes your custom code.</p>
             <div
               class="rounded-md border border-line-soft p-4 wrap-anywhere"
               style:background={theme.paper}
@@ -142,10 +199,11 @@
             </div>
             <div class="mt-4 flex flex-wrap items-center gap-2">
               <button onclick={() => (banner = { ...site.banner })}>Edit banner</button>
-              <Button variant="link" onclick={() => (testing = true)}>Try it as a visitor</Button>
+              <Button variant="link" onclick={() => (testing = 'banner')}>Try it as a visitor</Button>
             </div>
           {/if}
         </section>
+        </div>
       </div>
     {/if}
   </div>

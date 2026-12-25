@@ -6,6 +6,7 @@
     Heading: 'H₁',
     Text: '¶',
     'Animated drawing': '◐ ~',
+    Code: '{ }',
     'Rich text': 'B  I',
     Icon: '✦',
     Author: '◉',

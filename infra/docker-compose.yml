@@ -120,13 +120,64 @@ services:
       STUDIO_ORIGINS: http://localhost:${CONTENTERA_ADMIN_PORT:-8081},http://127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}
       # Behind a proxy: the header that carries the visitor's address, for the form limits.
       FORMS_ADDRESS_HEADER: ${CONTENTERA_FORMS_ADDRESS_HEADER:-}
+      ASTRO_URL: http://astro:8084
+      THEMES_SOCKET: /themes/builder.sock
+    networks: [default, engine]
     ports:
       - "127.0.0.1:8082:8082"
       - "127.0.0.1:8083:8083"
     volumes:
       - contentera-sites:/releases
+      # Only the socket file of the theme builder is here.
+      - contentera-themes:/themes:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  # Builds the pages of websites that use the Astro engine. It has no keys, no volume and no way out: only
+  # delivery reaches it. Delivery starts without it, and websites on the Svelte engine do not need it.
+  astro:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: astro
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    networks: [engine]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8084/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  # The closed builder for website themes, which run code of other people. It has no network at all. Delivery
+  # reaches it through the socket file in the volume, and starts without it. Only websites with a theme need it.
+  themes:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: themes
+    restart: unless-stopped
+    # Ends the processes that a stopped theme leaves behind.
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 128
+    network_mode: none
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - contentera-themes:/themes
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/themes/builder.sock',path:'/health'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 5s
       timeout: 4s
       retries: 10
@@ -161,6 +212,11 @@ services:
       CONTENTERA_ADMIN_EMAIL: ${CONTENTERA_ADMIN_EMAIL:-admin@example.com}
       CONTENTERA_ADMIN_PASSWORD: ${CONTENTERA_ADMIN_PASSWORD:-change-me-please-123}
       CONTENTERA_CORS_ORIGINS: ${CONTENTERA_CORS_ORIGINS:-http://localhost:5173}
+      # Keeps the keys of connected AI providers: `openssl rand -base64 32`. Without it (and without the
+      # Secret Manager) only an AI that needs no key, such as Ollama, can be connected. Keep a copy of it.
+      CONTENTERA_AI_SECRET_KEY: ${CONTENTERA_AI_SECRET_KEY:-}
+      # The assistant's agent service (AIBits-team/contentera-agent), for example http://agent:8090.
+      CONTENTERA_AGENT_SERVICE_URL: ${CONTENTERA_AGENT_SERVICE_URL:-}
       # Backups are on when there is a key: `openssl rand -hex 32`. Keep a copy of it elsewhere, and copy
       # the backups off this machine or send them to S3 (docs/configuration.md): a volume dies with its disk.
       CONTENTERA_BACKUP_KEY: ${CONTENTERA_BACKUP_KEY:-}
@@ -176,8 +232,14 @@ services:
       - "127.0.0.1:${CONTENTERA_HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${CONTENTERA_ADMIN_PORT:-8081}:8081"
 
+networks:
+  # No route to the internet or to the other services.
+  engine:
+    internal: true
+
 volumes:
   contentera-sites:
+  contentera-themes:
   contentera-backups:
   contentera-pgdata:
     name: ${CONTENTERA_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_contentera-pgdata}

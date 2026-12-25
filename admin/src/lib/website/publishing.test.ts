@@ -5,11 +5,16 @@ import {
   changes,
   cleanAddress,
   dropWidgets,
+  folded,
   framed,
+  leaving,
   needs,
+  newsNote,
+  nextNote,
   pagesNote,
   projectFor,
   readable,
+  rhythmNote,
   serverFor,
   versions,
   type Target
@@ -32,6 +37,16 @@ describe('publishing', () => {
       ({ domain: 'a.pages.dev', address: { domain: 'www.example.com', live, records: [] } }) as unknown as Target;
     expect(addressOf(target(false))).toBe('a.pages.dev');
     expect(addressOf(target(true))).toBe('www.example.com');
+  });
+  it('asks only about places where a website can be online', () => {
+    const target = (name: string, more: object) => ({ name, events: [{}], ...more }) as unknown as Target;
+    const { asked, fixed } = leaving([
+      target('server', { server: 'deploy.example.com' }),
+      target('cloud', { owner: '' }),
+      target('settings', {}),
+      target('unused', { owner: 'Me', events: [] })
+    ]);
+    expect([asked, fixed].map((l) => l.map((t) => t.name))).toEqual([['server', 'cloud'], ['settings']]);
   });
   it('lists what visitors must be able to read, with only the fields in use', () => {
     const s = site();
@@ -109,6 +124,28 @@ describe('publishing', () => {
       row('c', 1, '1')
     ]);
   });
+  it('folds automatic versions in a row and keeps the live one apart', () => {
+    const row = (number: number, auto = true) => ({ id: String(number), number, at: '', ...(auto && { auto: [] }) });
+    const rows = [row(7), row(6), row(5), row(4, false), row(3), row(2, false)];
+    expect(folded(rows, 7).map((g) => g.map((r) => r.number))).toEqual([[7], [6, 5], [4], [3], [2]]);
+    expect(folded(rows, 4).map((g) => g.length)).toEqual([3, 1, 1, 1]);
+    expect(folded([])).toEqual([]);
+  });
+  it('says what an automatic update changed, what it costs and when the next one goes out', () => {
+    const news = { name: 'Stories', added: 2, edited: 1, gone: 0 };
+    expect(newsNote([news])).toBe('2 new and 1 changed in Stories.');
+    expect(newsNote([news, { name: 'Tips', added: 0, edited: 0, gone: 3 }])).toBe('2 new and 1 changed in Stories and 3 removed in Tips.');
+    expect(newsNote([])).toBe('Newest content.');
+    expect(rhythmNote('day', 'netlify', 'Netlify', 9)).toMatchObject({ warn: true });
+    expect(rhythmNote('week', 'netlify', 'Netlify', 9)).toMatchObject({ warn: false });
+    expect(rhythmNote('soon', 'pages', 'Cloudflare Pages', 280)).toEqual({
+      warn: false,
+      text: 'Goes to Cloudflare Pages, where the website is live now. A build of 280 pages takes a few seconds.'
+    });
+    expect(nextNote({ on: true, when: 'soon' })).toBe('Next: about 2 minutes after a change.');
+    expect(nextNote({ on: true, when: 'soon', waiting: { since: 0, count: 1 } })).toBe('1 change goes out in a few minutes.');
+    expect(nextNote({ on: true, when: 'week' })).toBe('Next: on Monday at 06:00, if something changed.');
+  });
   it('names pages that no link reaches', () => {
     const s = site();
     expect(pagesNote(s).ok).toBe(true);
@@ -129,5 +166,14 @@ describe('publishing', () => {
     );
     expect(html).toContain('src="data:image/webp;base64,AAAA"');
     expect(html).not.toMatch(/srcset|icon\.svg/);
+    const [css, font] = ['site-0123456789abcdef.css', 'font-0123456789abcdef.woff2'];
+    const styled = framed(
+      {
+        files: { '/': `<link rel="stylesheet" href="/${css}"><p>` },
+        assets: { [css]: btoa(`@font-face{src:url('/${font}')}`), [font]: 'BBBB' }
+      },
+      '/'
+    );
+    expect(styled).toContain("<style>@font-face{src:url('data:font/woff2;base64,BBBB')}</style><p>");
   });
 });

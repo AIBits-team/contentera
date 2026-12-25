@@ -1,0 +1,18 @@
+---
+import Actions from '../parts/Actions.astro';
+import Title from '../parts/Title.astro';
+const { level, heading, text, html, buttons, buttonStyle } = Astro.props;
+---
+<div class="part">
+  <div class="letter">
+    <div>
+      <Title level={level}>{heading}</Title>
+      {html ? <div class="prose" set:html={html} /> : text && <p class="quiet">{text}</p>}
+    </div>
+    <Actions buttons={buttons} look={buttonStyle} />
+  </div>
+</div>
+<style>
+  .letter { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 0 32px; margin-block: clamp(24px, 3cqw, 48px); padding: 24px 0; border-block: 1px solid var(--theme-text); }
+  .quiet { margin-top: 8px; }
+</style>

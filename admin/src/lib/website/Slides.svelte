@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { carousel } from './behaviors';
+  import { own } from './own';
   import type { Block } from './site';
   let {
     block,
@@ -20,11 +21,10 @@
 
 {#key JSON.stringify(o) + editing}
   <div
-    class="carousel site:mt-8 site:[--gap:clamp(16px,2cqw,40px)]"
+    class={['carousel site:mt-8 site:[--gap:clamp(16px,2cqw,40px)]', own({ '--columns': o.columns ?? 1 })]}
     role="group"
     aria-roledescription="carousel"
     aria-label={block.heading}
-    style:--columns={o.columns ?? 1}
     data-carousel
     data-every={o.autoplay && !editing ? (o.every ?? 6) : undefined}
     use:carousel

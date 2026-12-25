@@ -1,0 +1,32 @@
+---
+import Actions from '../parts/Actions.astro';
+import Title from '../parts/Title.astro';
+const { level, heading, text, html, image, buttons, fields, buttonStyle } = Astro.props;
+const look = { 'Main color': 'main', Bright: 'bright', Paper: 'paper' }[fields.ground];
+---
+<div class:list={['ground', look]}>
+  <div class:list={['part', { shown: image }]}>
+    <div>
+      <Title level={level} class="big">{heading}</Title>
+      <div class="low">
+        {html ? <div class="words" set:html={html} /> : text && <p class="words">{text}</p>}
+        <Actions buttons={buttons} look={buttonStyle} />
+      </div>
+    </div>
+    {image && <img src={image.src} srcset={image.srcset} sizes="(max-width: 800px) 100vw, 40vw" alt={image.alt} />}
+  </div>
+</div>
+<style>
+  .main { background: var(--theme-main); color: var(--theme-on-main); }
+  .bright { background: var(--bright); color: var(--dark); }
+  .paper { --button: var(--theme-main); --button-words: var(--theme-on-main); }
+  .part { display: grid; gap: clamp(24px, 4cqw, 56px); padding-block: clamp(36px, 6cqw, 96px); }
+  .big { font-size: clamp(2.7rem, 1.3rem + 6.4cqw, 7rem); line-height: 0.96; }
+  .low { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 24px 40px; margin-top: clamp(20px, 3cqw, 44px); }
+  .words { flex: 1 1 280px; font-size: 1.15em; }
+  img { width: 100%; height: 100%; max-height: 640px; object-fit: cover; border-radius: var(--theme-corners); }
+  @container (min-width: 800px) {
+    .shown { grid-template-columns: 1.5fr 1fr; }
+    .shown .big { font-size: clamp(2.7rem, 1.2rem + 4.4cqw, 5.2rem); }
+  }
+</style>

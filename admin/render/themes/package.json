@@ -1,0 +1,15 @@
+{
+  "name": "contentera-themes",
+  "private": true,
+  "type": "module",
+  "description": "What the closed builder for themes needs in its own image. The versions are those of ../../package.json.",
+  "packageManager": "pnpm@10.28.0",
+  "dependencies": {
+    "@astrojs/svelte": "9.1.7",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "astro": "7.5.3",
+    "parse5": "8.1.1",
+    "quickjs-emscripten-core": "0.32.0",
+    "svelte": "5.60.2"
+  }
+}

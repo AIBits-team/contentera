@@ -13,14 +13,16 @@ const hostname = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 const digest = /^[a-f0-9]{64}$/;
 const siteId = /^[a-zA-Z0-9_-]{1,90}$/;
 // No empty, "." or ".." segments and only the file types that Contentera writes.
-const fileName = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(html|txt|xml|webp|png|jpg|svg|woff2|woff|ttf|otf|js|mjs)$/;
-const hashed = /^(img|icon|font|site|studio)-[a-f0-9]+\.[a-z0-9]+$/;
+const fileName = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(html|txt|xml|webp|png|jpg|svg|woff2|woff|ttf|otf|js|mjs|css|webmanifest)$/;
+const hashed = /^(img|icon|font|site|studio|box)-[a-f0-9]+\.[a-z0-9]+$/;
 const types = {
   html: 'text/html; charset=utf-8',
   txt: 'text/plain; charset=utf-8',
   xml: 'application/xml; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  webmanifest: 'application/manifest+json',
   svg: 'image/svg+xml',
   webp: 'image/webp',
   png: 'image/png',
@@ -30,9 +32,12 @@ const types = {
   ttf: 'font/ttf',
   otf: 'font/otf'
 };
-const maxUpload = 80_000_000;
-const maxExpanded = 120_000_000;
-const maxFiles = 5000;
+// The same rules as in policy.mjs. This file must work alone.
+const boxPolicy =
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'";
+const maxUpload = 160_000_000;
+const maxExpanded = 240_000_000;
+const maxFiles = 10_000;
 const keep = 10;
 
 function fail(status, message) {
@@ -168,13 +173,16 @@ export class Sites {
   }
   // The same website got another main address, so its earlier entry is no longer used.
   async retire(domain, aliases) {
-    for (const main of new Set([domain, ...aliases].map((address) => this.addresses.get(address)))) {
-      if (!main || main === domain) continue;
-      for (const [address, target] of this.addresses) if (target === main) this.addresses.delete(address);
-      this.sites.delete(main);
-      this.files.delete(main);
-      await rm(this.folder(main), { recursive: true, force: true });
-    }
+    for (const main of new Set([domain, ...aliases].map((address) => this.addresses.get(address))))
+      if (main && main !== domain) await this.remove(main);
+  }
+  async remove(domain) {
+    for (const [address, main] of this.addresses) if (main === domain) this.addresses.delete(address);
+    this.sites.delete(domain);
+    this.files.delete(domain);
+    // Without its record a website does not come back after a restart, even if the rest cannot be deleted.
+    await rm(join(this.folder(domain), 'site.json'), { force: true });
+    await rm(this.folder(domain), { recursive: true, force: true });
   }
   async activate(domain, release, site, aliases) {
     if (!(await this.has(domain, release))) fail(404, 'This version is not on the server yet.');
@@ -201,6 +209,13 @@ async function manage(req, res, sites, key) {
   if (!timingSafeEqual(sha(sent), key)) fail(401, 'Wrong key.');
   if (req.method === 'GET' && req.url === '/v1/sites')
     return [...sites.sites].map(([domain, record]) => ({ domain, ...record }));
+  const [, whole] = /^\/v1\/sites\/([^/]+)$/.exec(req.url) ?? [];
+  if (whole && req.method === 'DELETE')
+    return sites.exclusive(async () => {
+      sites.claim(whole, req.headers['x-contentera-site']);
+      await sites.remove(whole);
+      return { removed: whole };
+    });
   const [, domain, release] = /^\/v1\/sites\/([^/]+)\/releases\/([^/]+)$/.exec(req.url) ?? [];
   if (!release) fail(404, 'Not found.');
   if (!digest.test(release)) fail(422, 'Invalid version.');
@@ -253,6 +268,7 @@ function visit(req, res, sites, host) {
   const fixed = hashed.test(name);
   const tag = 'W/"' + (fixed ? name : active + name) + '"';
   res.setHeader('Content-Type', types[name.split('.').pop()]);
+  if (name.startsWith('box-')) res.setHeader('Content-Security-Policy', boxPolicy);
   res.setHeader('Cache-Control', fixed ? 'public, max-age=31536000, immutable' : 'no-cache');
   res.setHeader('ETag', tag);
   if (res.statusCode === 200 && req.headers['if-none-match']?.split(/,\s*/).includes(tag)) {

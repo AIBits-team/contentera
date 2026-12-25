@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { unzipSync } from 'fflate';
 import { configured, push } from '../hosting.mjs';
+import { Servers } from '../servers.mjs';
 import { Sites, start } from './receiver.mjs';
 
 const key = 'k'.repeat(64);
@@ -19,7 +20,10 @@ const version = (text) => ({
   runtime: '',
   digest: hash(text),
   files: { '/': '<main>' + text + '</main>', '/guide/trails': 'Trails ' + text },
-  assets: { 'img-0123456789abcdef.webp': Buffer.from('picture').toString('base64') },
+  assets: {
+    'img-0123456789abcdef.webp': Buffer.from('picture').toString('base64'),
+    'site-0123456789abcdef.css': Buffer.from('p{color:red}').toString('base64')
+  },
   extras: { '404.html': 'Lost' }
 });
 const site = (domain, id = 'one', aliases) =>
@@ -80,6 +84,9 @@ test('publishes, updates and restores a whole website, and keeps it after a rest
   assert.equal(home.headers['cache-control'], 'no-cache');
   assert.equal(await (await call('www.example.org', '/guide/trails?a=1')).text(), 'Trails first');
   assert.match((await call('www.example.org', '/img-0123456789abcdef.webp')).headers['cache-control'], /immutable/);
+  const sheet = await call('www.example.org', '/site-0123456789abcdef.css');
+  assert.equal(sheet.headers['content-type'], 'text/css; charset=utf-8');
+  assert.match(sheet.headers['cache-control'], /immutable/);
   const cached = await call('www.example.org', '/', { headers: { 'if-none-match': home.headers.etag } });
   assert.equal(cached.status, 304);
   const lost = await call('www.example.org', '/nowhere');
@@ -127,12 +134,53 @@ test('websites on one server never replace each other', async (t) => {
   assert.equal(await ask('one.example.org'), 200);
 });
 
+test('a deleted website is gone from the server, and the others stay', async (t) => {
+  const { dir, call, publish, ask } = await setup(t);
+  const servers = new Servers(dir, {
+    request: (url, options) => call(new URL(url).host, new URL(url).pathname, options)
+  });
+  const name = await servers.add('one', { domain: 'www.example.org', server: host });
+  await publish(site('www.example.org', 'one', ['example.org']), version('one'));
+  await publish(site('two.example.org', 'two'), version('two'));
+  const secret = servers.entries[0].key;
+  servers.entries[0].key = 'wrong';
+  await assert.rejects(servers.takeDown('one', name), /Wrong key/);
+  servers.entries[0].key = key;
+  const remove = (domain, id) =>
+    call(host, '/v1/sites/' + domain, {
+      method: 'DELETE',
+      headers: { authorization: 'Bearer ' + key, 'x-contentera-site': id }
+    });
+  assert.equal((await remove('two.example.org', 'one')).status, 409);
+  assert.equal((await remove('..%2Fincoming', 'one')).status, 422);
+  assert.notEqual(secret, key);
+  await servers.takeDown('one', name);
+  assert.equal((await call('www.example.org')).status, 404);
+  assert.equal(await ask('example.org'), 404);
+  assert.equal(await (await call('two.example.org')).text(), '<main>two</main>');
+  assert.deepEqual(await readdir(join(dir, 'sites')), ['two.example.org']);
+  // Deleting it again is fine, and its address is free for another website.
+  await servers.takeDown('one', name);
+  await publish(site('www.example.org', 'three'), version('three'));
+  // A server package from before this existed answers 404.
+  servers.request = async () => new Response('Not found.', { status: 404 });
+  await assert.rejects(servers.takeDown('one', name), /too old/);
+  servers.request = async () => { throw Error('offline'); };
+  await assert.rejects(servers.takeDown('one', name), /still online/);
+});
+
 test('a refused or broken upload leaves the live website alone', async (t) => {
   const { dir, call, publish } = await setup(t);
   const target = site('www.example.org');
   await publish(target, version('live'));
   await assert.rejects(publish(target, version('next'), 'wrong'), /Wrong key/);
   await assert.rejects(publish(target, version('next'), ' '), /Deployment|settings/);
+  // A package from before pages had a CSS file.
+  const refuse = async (_, { method }) => new Response('Unexpected file in the package.', { status: method === 'PUT' ? 422 : 404 });
+  await assert.rejects(
+    push(target, version('next'), { secret: async () => key, request: refuse }),
+    /The package on deploy\.example\.org is too old for this version\. Update it/
+  );
   const release = hash('next');
   const page = Buffer.from('x').toString('base64');
   const marker = Buffer.from(release).toString('base64');

@@ -6,10 +6,12 @@
   import { art } from './art';
   import Art from './Art.svelte';
   import Buttons from './Buttons.svelte';
+  import LookSwitch from './LookSwitch.svelte';
   import Player from './Player.svelte';
   import Promo from './Promo.svelte';
   import Slides from './Slides.svelte';
   import { playback } from './behaviors';
+  import { own } from './own';
   import { cover } from './video';
   import CompareTable from './CompareTable.svelte';
   import BeforeAfter from './BeforeAfter.svelte';
@@ -19,6 +21,7 @@
   import { float, marquee, zoom } from './behaviors';
   import Form from './Form.svelte';
   import DataWidget from './DataWidget.svelte';
+  import EntryList from './EntryList.svelte';
   let {
     block,
     page,
@@ -26,15 +29,21 @@
     follow,
     editLink,
     phone,
-    fresh = false
+    fresh = false,
+    top = false,
+    flips
   }: {
     block: Block;
     page: WebPage;
     href?: (id: string) => string;
-    follow?: (id: string) => void;
+    follow?: (id: string, path?: string) => void;
     editLink?: (i: number) => void;
     phone: boolean;
     fresh?: boolean;
+    /** Its heading is the main one of the page. */
+    top?: boolean;
+    /** The header has the button for the dark version. */
+    flips?: false | { flip?: () => void; dark: boolean };
   } = $props();
   const kind = $derived(block.kind),
     o = $derived(block.settings ?? {}),
@@ -244,11 +253,11 @@
       muted={o.autoplay || undefined}
       playsinline={o.autoplay || undefined}
       data-autoplay={o.autoplay && !editLink ? '' : undefined}
-      style:aspect-ratio={o.ratio?.replace(':', '/')}
       class={[
         'site:block site:w-full site:object-cover site:rounded-theme',
         pick('site:aspect-[16/10] site:mb-2', 'site:aspect-[16/9] site:mt-6 site:mb-3.5 site:bg-[#000] site:overflow-hidden'),
-        o.ratio === '9:16' && 'site:max-w-[400px] site:mx-auto'
+        o.ratio === '9:16' && 'site:max-w-[400px] site:mx-auto',
+        own({ 'aspect-ratio': o.ratio?.replace(':', '/') })
       ]}
       aria-label={block.heading}
       use:playback
@@ -256,6 +265,7 @@
       <track kind="captions" label={items[0]?.label || 'Captions'} src={items[0]?.url || undefined} default />
     </video>{/key}
 {/snippet}
+{#snippet look()}{#if flips && kind === 'Header'}<LookSwitch {...flips} />{/if}{/snippet}
 {#snippet media(id: string, alt: string, i: number)}
   {#if id}{#await picture(id)}<small>Loading…</small>{:then img}{#if gallery && !editLink}<a
           class="site:block site:text-inherit site:cursor-zoom-in"
@@ -289,9 +299,9 @@
     pick('site:leading-[1.55]', 'site:leading-copy'),
     fresh &&
       (kind === 'FAQ' || kind === 'Accordion') &&
-      'site:roomy:grid site:roomy:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] site:roomy:grid-rows-[auto_1fr] site:roomy:gap-x-16'
+      'site:roomy:grid site:roomy:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] site:roomy:grid-rows-[auto_1fr] site:roomy:gap-x-16',
+    own({ '--focus': (o.focus ?? 50) + '%' })
   ]}
-  style:--focus={(o.focus ?? 50) + '%'}
 >
   {#if kind === 'HTML and CSS'}<iframe
       class="site:block site:w-full site:border-none"
@@ -311,6 +321,8 @@
     >
   {:else if forms.includes(kind)}
     {#key kind + JSON.stringify(o)}<Form {block} publicView={!!href} />{/key}
+  {:else if kind === 'Entry list'}
+    <EntryList {block} {href} {follow} {fresh} {top} {title} {words} />
   {:else if feeds.includes(kind)}
     {#key kind + JSON.stringify(o)}<DataWidget {block} publicView={!!href} />{/key}
   {:else if nav.includes(kind)}
@@ -329,7 +341,7 @@
       {#if fresh && kind === 'Call to action'}
         <Buttons {block} {page} {href} {follow} {editLink} />
       {:else}<nav class={list} aria-label={fresh && kind === 'Header' ? 'Main' : fresh && kind === 'Footer' ? 'Footer' : block.heading}>
-        {#if fresh && !page.links.length && !editLink}{:else if kind === 'Header' || kind === 'Menu'}
+        {#if fresh && !page.links.length && !editLink}{@render look()}{:else if kind === 'Header' || kind === 'Menu'}
           <div
             class={[
               phone ? 'site:hidden' : 'site:flex site:slim:hidden',
@@ -339,6 +351,7 @@
           >
             {@render links(flat, pick(bare, flat))}
           </div>
+          {@render look()}
           <details class={menu}><summary class={menuButton}>Menu</summary>{@render links(menuLink, pick(press.replace('site:inline-block', 'site:block site:m-2'), menuLink))}</details>
         {:else}{@render links(listed, pick(press, listed))}{/if}
       </nav>{/if}
@@ -356,7 +369,10 @@
     </nav>
   {:else if kind === 'Logo' || kind === 'Author'}
     <div class={row + 'site:gap-3'}>
-      {#if block.image}{@render media(block.image, o.alt ?? '', 0)}{/if}
+      {#if block.image && o.darkImage && fresh}
+        <span class="site:contents site:dusk:hidden">{@render media(block.image, o.alt ?? '', 0)}</span>
+        <span class="site:hidden site:dusk:contents">{@render media(o.darkImage, o.alt ?? '', 0)}</span>
+      {:else if block.image}{@render media(block.image, o.alt ?? '', 0)}{/if}
       <div>
         <strong class={strong}>{block.heading}</strong>
         <div>{block.text}</div>
@@ -364,7 +380,7 @@
     </div>
   {:else if kind === 'Badge' || kind === 'Icon'}<span class="site:inline-block site:px-4 site:py-[9px] site:rounded-theme site:bg-brand site:text-on-brand">{block.heading}</span>
   {:else if kind === 'Divider'}<hr />
-  {:else if kind === 'Spacer'}<div style:height={(o.size ?? 32) + 'px'}></div>
+  {:else if kind === 'Spacer'}<div class={own({ height: (o.size ?? 32) + 'px' })}></div>
   {:else if kind === 'Caption'}<small class={pick('', note) || undefined}>{block.heading}</small>
   {:else if kind === 'Rich text'}
     <h2 class={title}>{block.heading}</h2>

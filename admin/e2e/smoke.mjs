@@ -8,6 +8,7 @@
  */
 import { checkAccessibility, failureShot } from './browser-checks.mjs';
 import { omniFlow } from './omni.mjs';
+import { aiModelsFlow, aiSignInFlow } from './ai-models.mjs';
 import { developerFlow } from './developer.mjs';
 import { secretsFlow } from './secrets-unlock.mjs';
 import { monitoringFlow } from './monitoring.mjs';
@@ -15,11 +16,14 @@ import { overviewFlow } from './overview.mjs';
 import { integrationFlow } from './integrations.mjs';
 import { relationFlow } from './relations.mjs';
 import { websiteFlow } from './website.mjs';
+import { contentPagesFlow } from './content-pages.mjs';
+import { themesFlow } from './themes.mjs';
 import { studioFlow } from './studio.mjs';
 import { builderRelationsFlow } from './builder-relations.mjs';
 import { builderModeFlow } from './builder-mode.mjs';
 import { editModelFlow } from './edit-model.mjs';
 import { homeFlow } from './home.mjs';
+import { assistantFlow } from './assistant.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -544,6 +548,10 @@ await step('developer overview, keyboard, mobile and axe in both themes', () => 
 
 await step('health, logs, metrics and backups: search, detail, alert rule, plan, restore, themes, phone and axe', () => monitoringFlow(page, shot, 'contentera-admin'));
 
+await step('AI models: connect, refuse, search, prices, manage, disconnect, themes, phone and axe', () => aiModelsFlow(page, shot));
+
+await step('AI models: sign in at ChatGPT and OpenRouter, and come back', () => aiSignInFlow(browser, origin, shots));
+
 await step('agent budgets, MCP connection, eval reports and axe', () => developerFlow(page, shot));
 
 await step('Secrets page asks for the password again and explains a missing grant', () => secretsFlow(page, shot, 'contentera-admin'));
@@ -596,6 +604,22 @@ await step('Website Studio connects pages, tests navigation and separates saved 
   await websiteFlow(page, shot, true);
 });
 
+await step('Website Studio installs a theme and uses it', async () => {
+  await portal('User');
+  await page.getByRole('link', { name: 'Website Studio' }).click();
+  await themesFlow(page, shot);
+  await page.getByRole('link', { name: /Contentera/ }).click();
+  await page.getByRole('group', { name: 'Portal' }).waitFor();
+});
+
+await step('Website Studio makes a page for every entry of a collection', async () => {
+  await portal('User');
+  await page.getByRole('link', { name: 'Website Studio' }).click();
+  await contentPagesFlow(page, shot);
+  await page.getByRole('link', { name: /Contentera/ }).click();
+  await page.getByRole('group', { name: 'Portal' }).waitFor();
+});
+
 await step('collection builder: flex and hybrid mode, promotion to typed', async () => {
   await portal('Developer');
   await builderModeFlow(page);
@@ -632,6 +656,8 @@ await step('editor: limited navigation, no admin pages, field-restricted reads s
 });
 
 await step('User Home: ask from the landing page, resume the conversation, keep it private', () => homeFlow(page, shot));
+
+await step('Assistant: questions, a plan with its cost, approval in the chat, stop, undo and a phone', () => assistantFlow(page, shot));
 
 const real = problems.filter((p) => !/favicon|Failed to load resource/.test(p));
 console.log(`\nbrowser console problems: ${real.length}`);

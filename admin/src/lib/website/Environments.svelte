@@ -5,6 +5,7 @@
   import { collection, parseSite, type Site } from './site';
   import Icon from '../components/Icon.svelte';
   import Page from './Page.svelte';
+  import WithTheme from './WithTheme.svelte';
   import { delivery, framed, local, message, type Build } from './publishing';
   import type { Loaded } from './storage';
   let { site, loaded, index, close }: { site: Site; loaded: Loaded; index: number; close: () => void } = $props();
@@ -124,13 +125,13 @@
               title="Rendered website"
               srcdoc={framed(build, route)}
             ></iframe>
-          {:else}{#key page.id}<Page
+          {:else}{#key page.id}<WithTheme site={current}><Page
                 theme={current.theme}
                 {page}
                 index={current.pages.indexOf(page)}
                 play={{}}
                 follow={(id) => (pos = current.pages.findIndex((p) => p.id === id))}
-              />{/key}{/if}
+              /></WithTheme>{/key}{/if}
         </div>
       </div>
   {/if}

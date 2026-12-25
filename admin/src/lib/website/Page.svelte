@@ -1,10 +1,12 @@
 <script lang="ts">
   import { faceStyle } from './typography';
+  import { own } from './own';
   import Widget from './Widget.svelte';
-  import { legacy, nav, defaults, contrast, grows, type Theme } from './catalog';
+  import { legacy, nav, defaults, grows, type Theme } from './catalog';
   import Freeform from './Freeform.svelte';
   import { rows, balance, regions, type Cell } from './grid';
-  import { modern, band, joined, palette, paint } from './look';
+  import { basics, modern, band, joined, paint, versions } from './look';
+  import LookSwitch from './LookSwitch.svelte';
   import { fontStack, textVariables, usualWeight } from './fontset';
   import Art from './Art.svelte';
   import Buttons from './Buttons.svelte';
@@ -12,7 +14,11 @@
   import type { WebPage, Block } from './site';
   import { articles, picture } from './delivery';
   import { art } from './art';
+  import { canvas, hasPart, isBox, styleClass } from './element';
   import { condition, entering, motion, type Audience } from './animate';
+  import { getContext } from 'svelte';
+  import { hidden, packKey, sectionFor, titleAt } from './themes';
+  import type { OpenTheme } from './themed.svelte';
   let {
     theme,
     page,
@@ -36,7 +42,10 @@
     play,
     toolbar,
     append,
-    freeform
+    freeform,
+    island,
+    drawn,
+    dark
   }: {
     theme?: Theme;
     page: WebPage;
@@ -44,7 +53,8 @@
     active?: number;
     select?: (i: number) => void;
     update?: (i: number, b: Block, merge: boolean) => void;
-    follow?: (id: string) => void;
+    /** `path` is the address of an entry, for a content page. */
+    follow?: (id: string, path?: string) => void;
     editLink?: (i: number) => void;
     href?: (id: string) => string;
     device?: string;
@@ -65,7 +75,16 @@
     append?: Snippet;
     /** The editor's handles for a freeform row, by the number of its layout row. */
     freeform?: Snippet<[number]>;
+    /** Widgets that run in the browser. The Astro engine puts each of them in place of its marker. */
+    island?: (b: Block) => boolean;
+    /** The sections that the website's theme drew. The compiler puts them in place of their markers. */
+    drawn?: number[];
+    /** In Studio, whether to show the dark version of a website that has both. */
+    dark?: boolean;
   } = $props();
+  let flipped = $state(false);
+  /** In Studio, the theme of the website. */
+  const opened = getContext<OpenTheme | undefined>(packKey);
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
     let data = props;
     function sync(p: typeof data) {
@@ -105,9 +124,7 @@
       ? '#173930'
       : '#ffffff';
   }
-  const titleIndex = $derived(
-    page.blocks.findIndex((b) => legacy.includes(b.kind) && b.kind !== 'Button' && b.kind !== 'Image')
-  );
+  const titleIndex = $derived(titleAt(page.blocks));
   // The first large picture near the top decides how fast a page feels, so it never waits.
   const firstPicture = $derived(page.blocks.slice(0, 4).findIndex((b) => b.kind === 'Hero' || b.kind === 'Image'));
   const owned = $derived(page.blocks.map((b) => b.action));
@@ -187,23 +204,60 @@
   const t: Theme = $derived(theme ?? defaults);
   const fresh = $derived(modern(theme));
   const area = $derived(regions(page.grids, page.blocks));
+  /** Whether the theme draws this element, and not Contentera. */
+  function byTheme(i: number) {
+    if (drawn) return drawn.includes(i);
+    return fresh && !!opened?.pack && !!sectionFor(page.blocks[i], opened.pack.manifest);
+  }
+  /** Code and styles of the owner belong to the button or picture itself, unless a theme drew it. */
+  const inner = (b: Block) => hasPart(b, page) && !byTheme(page.blocks.indexOf(b));
   const roots = $derived(layout.flatMap((e, i) => (e.siblings === page.grids ? [i] : [])));
   const bands = $derived(
     roots.map((r) => {
       const { grid, start, size } = layout[r];
-      return band(grid, page.blocks.slice(start, start + size));
+      const found = band(grid, page.blocks.slice(start, start + size));
+      // A theme that draws the whole row also decides about its edges and space.
+      const alone = size > 0 && grid.spans.length === 1 && !grid.children && page.blocks.slice(start, start + size).every((_, k) => byTheme(start + k));
+      return alone ? { ...found, tone: 'paper' as const, space: 'none' as const, full: true, ...grid.band } : found;
     })
   );
   /** A section menu needs addresses for the parts of the page and stays in view. */
   const guided = $derived(page.blocks.some((b) => b.kind === 'Section menu'));
   const hasNav = $derived(page.blocks.some((b) => nav.includes(b.kind)));
   /** Hero styles belong to the new design. Earlier websites keep one style. */
-  const hero = (b: Block) => (fresh && b.kind === 'Hero' ? (b.settings?.variant ?? 'split') : '');
+  const hero = (b: Block) => (fresh && b.kind === 'Hero' && !byTheme(page.blocks.indexOf(b)) ? (b.settings?.variant ?? 'split') : '');
   function surface(b: Block) {
-    if (hero(b) === 'cover') return paint(palette(t, { image: 'cover' }));
+    if (hero(b) === 'cover') return paint(t, { image: 'cover' });
     if (!fresh) return 'background:' + bg(b) + ';color:' + (theme && bg(b) === t.paper ? t.ink : ink(bg(b)));
-    return b.settings?.override ? paint(palette(t, { tone: 'custom', color: b.color })) : undefined;
+    return b.settings?.override ? paint(t, { tone: 'custom', color: b.color }) : undefined;
   }
+  /** What the owner chose for one element: colors, picture position, and sizes for each device */
+  function sectionLook(b: Block) {
+    const values: Record<string, string | undefined> = {
+      '--focus': (b.settings?.focus ?? 50) + '%',
+      '--fit': b.settings?.layout === 'Contain' ? 'contain' : 'cover'
+    };
+    for (const screen of ['Desktop', 'Tablet', 'Phone'] as const) {
+      const r = b.responsive?.[screen];
+      if (!r) continue;
+      const set = (name: string, value?: string) => (values['--' + screen.toLowerCase() + '-' + name] = value);
+      set('width', r.width ? r.width + '%' : undefined);
+      set('padding', r.padding?.map((n) => n + 'px').join(' '));
+      set('space', r.space !== undefined ? r.space + 'px' : undefined);
+      set('align', r.align);
+      set('size', r.size !== undefined ? r.size + 'px' : undefined);
+      set('ink', r.ink);
+    }
+    return own(surface(b), values);
+  }
+  /** The class with the element's own styles. */
+  function ownStyle(b: Block) {
+    const name = styleClass(b);
+    if (name) canvas.show?.(name, b.code!);
+    return name;
+  }
+  /** Scripts look for this mark when the code belongs to what is inside the section. */
+  const mark = (b: Block) => (b.code || b.events ? '' : undefined);
   const live = $derived(!!href || !!play);
   const waiting = (b: Block) =>
     b.motions?.some((m) => entering.includes(m.effect) && ['view', 'load', 'delay'].includes(m.when));
@@ -239,8 +293,31 @@
     /* Clipped, not scrollable: an element that slides in never widens the page. */
     editing ? 'site:overflow-visible' : fresh || moving ? 'site:overflow-clip' : 'site:overflow-hidden'
   ]);
+  /** Published pages follow the visitor. In Studio the page shows one version at a time. */
+  const both = $derived(versions(t).length > 1);
+  const dusk = $derived(fresh && t.mode === 'dark' ? true : both && !href && (dark ?? flipped));
+  const flips = $derived(both && t.mode === 'switch');
+  const flip = $derived(href ? undefined : () => (flipped = !flipped));
   /** The owner's text styles */
   const styles = $derived(fresh ? textVariables(t) : undefined);
+  /** The theme, as variables that website.css reads */
+  const look = $derived(
+    own(styles, {
+      ...basics(t),
+      '--body': fontStack(t.body ?? 'system-ui', true, t.fonts),
+      '--weight': usualWeight(t.font, t.fonts),
+      '--brand': 'var(--accent)',
+      '--space': t.space + 'px',
+      '--display': fontStack(t.font, fresh, t.fonts),
+      '--scale': t.scale / 100,
+      '--elevation': '0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820',
+      '--width': t.width + 'px',
+      background: 'var(--paper)',
+      color: 'var(--ink-base)',
+      // A published page says this for the whole document.
+      'color-scheme': fresh && t.mode && !href ? (dusk ? 'dark' : 'light') : undefined
+    })
+  );
   const face = $derived(theme ? 'site:font-display' : 'site:font-[Georgia]');
   const away =
     'site:[&:has(section[data-away]):not(:has(section:not([data-away])))]:hidden';
@@ -347,7 +424,7 @@
     const tinted = fresh && !!b.settings?.override;
     return [
       'site:relative',
-      b.kind === 'Hero' ? 'hero ' + heroClass(b) : 'site:block',
+      b.kind === 'Hero' && !byTheme(i) ? 'hero ' + heroClass(b) : 'site:block',
       'site:data-away:hidden',
       theme && !fresh && 'site:rounded-theme site:shadow-theme',
       tinted && 'tinted site:rounded-theme site:overflow-hidden',
@@ -452,6 +529,9 @@
             : 'site:aspect-[4/3] site:short:aspect-[16/9] site:short:max-h-[62svh]')
     );
   }
+  /** Formatted text of an entry. The website's own rules reset the space around its parts. */
+  const prose =
+    'prose site:whitespace-normal! site:[&>*]:my-0 site:[&>*+*]:mt-[1em] site:[&>h2]:mt-[1.6em]! site:[&>h3]:mt-[1.4em]! site:[&_:is(h2,h3)]:font-display site:[&_:is(h2,h3)]:font-title site:[&_:is(h2,h3)]:leading-[1.25] site:[&_h2]:text-[1.5em] site:[&_h3]:text-[1.2em] site:[&_:is(ul,ol)]:pl-[1.4em] site:[&_ul]:list-disc site:[&_ol]:list-decimal site:[&_li+li]:mt-[0.4em] site:[&_a]:text-inherit site:[&_a]:underline site:[&_a]:underline-offset-4 site:[&_figure]:mx-0 site:[&_img]:block site:[&_img]:max-w-full site:[&_img]:h-auto site:[&_img]:rounded-theme site:[&_figcaption]:mt-2 site:[&_figcaption]:text-[0.85em] site:[&_blockquote]:mx-0 site:[&_blockquote]:pl-[1em] site:[&_blockquote]:border-0 site:[&_blockquote]:border-l-3 site:[&_blockquote]:border-solid site:[&_blockquote]:border-brand site:[&_pre]:overflow-x-auto site:[&_pre]:p-4 site:[&_pre]:rounded-theme site:[&_pre]:bg-[#80808022] site:[&_code]:text-[0.9em] site:[&_table]:block site:[&_table]:overflow-x-auto site:[&_table]:border-collapse site:[&_:is(td,th)]:px-3 site:[&_:is(td,th)]:py-2 site:[&_:is(td,th)]:text-left site:[&_:is(td,th)]:border-b site:[&_:is(td,th)]:border-[#80808055]';
   const cta = $derived(
     'cta site:inline-block site:px-4 site:py-[11px] site:border site:border-[#ffffff85] site:text-[length:var(--sz,14px)] site:no-underline site:whitespace-normal ' +
       (theme && !fresh
@@ -505,13 +585,15 @@
   }
 </script>
 
-{#snippet link(j: number)}
+{#snippet link(j: number, b?: Block)}
+  {@const look = [cta, b && hasPart(b, page) && ownStyle(b)]}
+  {@const part = b && mark(b)}
   {@const l = page.links[j]}
   {#if l}
-    {#if href}<a class={cta} href={href(l.to)}>{l.label} →</a>
+    {#if href}<a class={look} data-part={part} href={href(l.to)}>{l.label} →</a>
     {:else}<button
         disabled={!follow && !editLink}
-        class={cta}
+        class={look}
         onclick={() => (editLink ? editLink(j) : follow?.(l.to))}
       >
         {l.label} →
@@ -519,28 +601,15 @@
   {/if}
 {/snippet}
 <div
-  class={['site', ...root]}
+  class={['site', ...root, look]}
   class:themed={!!theme && !fresh}
   class:fresh
+  class:dusk
+  class:follows={both && !!href}
+  class:outlines={fresh && t.buttons?.style === 'outlined'}
   class:own-width={!grows(t)}
   class:typed={!!styles}
-  style={styles}
   class:sideways
-  style:--accent={t.accent}
-  style:--paper={t.paper}
-  style:--ink-base={t.ink}
-  style:--body={fontStack(t.body ?? 'system-ui', true, t.fonts)}
-  style:--weight={usualWeight(t.font, t.fonts)}
-  style:--brand={t.accent}
-  style:--onbrand={contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black'}
-  style:--round={t.radius + 'px'}
-  style:--space={t.space + 'px'}
-  style:--display={fontStack(t.font, fresh, t.fonts)}
-  style:--scale={t.scale / 100}
-  style:--elevation={'0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820'}
-  style:--width={t.width + 'px'}
-  style:background={t.paper}
-  style:color={t.ink}
   class:guided
   class:moving
   class:phone={device === 'Phone'}
@@ -560,6 +629,7 @@
                 {l.label}
               </button>{/if}{/each}
         </nav>{/if}
+      {#if flips}<LookSwitch {flip} dark={dusk} last={hasNav || !page.links.length} />{/if}
     </div>{/if}
   {#snippet element(cell: Cell, i: number)}
     {@const b = page.blocks[i]}
@@ -569,44 +639,10 @@
       data-show={live && b.show ? JSON.stringify(b.show) : undefined}
       data-enter={live && waiting(b) ? '' : undefined}
       use:perform={b}
+      data-events={href && b.events ? JSON.stringify(b.events) : undefined}
       id={href && (fresh || guided) ? b.nodeId : undefined}
-      class={sectionClass(b, i)}
+      class={[sectionClass(b, i), sectionLook(b), !inner(b) && ownStyle(b)]}
       use:zone={{ cell, at: i, key: 'b' + i }}
-      style:--desktop-width={b.responsive?.Desktop?.width
-        ? b.responsive.Desktop.width + '%'
-        : undefined}
-      style:--desktop-padding={b.responsive?.Desktop?.padding?.map((n) => n + 'px').join(' ')}
-      style:--phone-width={b.responsive?.Phone?.width ? b.responsive.Phone.width + '%' : undefined}
-      style:--phone-padding={b.responsive?.Phone?.padding?.map((n) => n + 'px').join(' ')}
-      style:--tablet-width={b.responsive?.Tablet?.width ? b.responsive.Tablet.width + '%' : undefined}
-      style:--tablet-padding={b.responsive?.Tablet?.padding?.map((n) => n + 'px').join(' ')}
-      style:--desktop-space={b.responsive?.Desktop?.space !== undefined
-        ? b.responsive.Desktop.space + 'px'
-        : undefined}
-      style:--desktop-align={b.responsive?.Desktop?.align}
-      style:--desktop-size={b.responsive?.Desktop?.size !== undefined
-        ? b.responsive.Desktop.size + 'px'
-        : undefined}
-      style:--desktop-ink={b.responsive?.Desktop?.ink}
-      style:--tablet-space={b.responsive?.Tablet?.space !== undefined
-        ? b.responsive.Tablet.space + 'px'
-        : undefined}
-      style:--tablet-align={b.responsive?.Tablet?.align}
-      style:--tablet-size={b.responsive?.Tablet?.size !== undefined
-        ? b.responsive.Tablet.size + 'px'
-        : undefined}
-      style:--tablet-ink={b.responsive?.Tablet?.ink}
-      style:--phone-space={b.responsive?.Phone?.space !== undefined
-        ? b.responsive.Phone.space + 'px'
-        : undefined}
-      style:--phone-align={b.responsive?.Phone?.align}
-      style:--phone-size={b.responsive?.Phone?.size !== undefined
-        ? b.responsive.Phone.size + 'px'
-        : undefined}
-      style:--phone-ink={b.responsive?.Phone?.ink}
-      style={surface(b)}
-      style:--focus={(b.settings?.focus ?? 50) + '%'}
-      style:--fit={b.settings?.layout === 'Contain' ? 'contain' : 'cover'}
     >
       {#if active === i && toolbar}{@render toolbar()}{/if}
       <div class={insideClass(b)}>
@@ -623,57 +659,82 @@
             ondragstart={(e) => start?.(e, i)}
             onclick={() => select?.(i)}
           >
-            {b.kind} · {i + 1}
+            {b.kind === 'Theme section' ? (opened?.pack && sectionFor(b, opened.pack.manifest)?.def.label) || b.own?.name : b.kind} · {i + 1}
           </button>{/if}
-        {#if !legacy.includes(b.kind)}
-          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} />
+        {#if byTheme(i)}
+          <div class={drawn && 'theme'} role={href && b.kind === 'Header' ? 'banner' : href && b.kind === 'Footer' ? 'contentinfo' : undefined}>
+            {#if drawn}<contentera-theme data-n={i}></contentera-theme>
+            {:else if opened?.pack}<opened.Part theme={opened} {page} {i} visit={!select} {follow} look={t} dark={dusk} {flip} />{/if}
+          </div>
+        {:else if b.kind === 'Theme section'}
+          {#if !href}<div class="rounded-lg border border-dashed border-current p-6 text-center text-sm">
+              <b class="block text-body">{b.heading}</b>
+              {opened?.pack && !hidden(opened.site, b, opened.pack.manifest) ? 'This section is not ready yet.' : opened?.busy ? 'Loading the theme…' : 'Only another theme can draw this section. Visitors do not see it.'}
+            </div>{/if}
+        {:else if island?.(b)}
+          <contentera-island data-n={i}></contentera-island>
+        {:else if b.kind === 'Code'}
+          {#if href}{#if isBox(b)}<contentera-box data-n={i}></contentera-box>{/if}
+          {:else}<div class="rounded-lg border border-dashed border-current p-6 text-center text-sm">
+              <b class="block text-body">{b.heading}</b>
+              {!b.code?.html && !b.code?.js
+                ? 'Add HTML or JavaScript in the Code tab.'
+                : b.code.off
+                  ? 'You turned this code off.'
+                  : 'Code does not run while you edit. Try it on the test page.'}
+            </div>{/if}
+        {:else if !legacy.includes(b.kind)}
+          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} top={i === titleIndex} flips={flips && { flip, dark: dusk }} />
           {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
         {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
-          <Buttons block={b} {page} {href} {follow} {editLink} />
+          <Buttons block={b} {page} {href} {follow} {editLink} own={hasPart(b, page) ? ownStyle(b) : undefined} part={hasPart(b, page) ? mark(b) : undefined} />
         {:else if b.kind === 'Button'}
-          {#if b.action !== undefined}{@render link(b.action)}{:else if select}<button
-              class={cta}
+          {#if b.action !== undefined}{@render link(b.action, b)}{:else if select}<button
+              class={[cta, ownStyle(b)]}
               onclick={() => select?.(i)}
             >
               Choose an action
             </button>{/if}
         {:else if b.kind !== 'Image'}
-          {#if update}
+          {#if update && !b.fields?.heading}
             <div
               role="textbox"
               aria-label={'Heading ' + (i + 1)}
               tabindex="0"
-              class={headingClass(b)}
-              style={faceStyle(b.typography?.heading, t.fonts)}
+              class={[headingClass(b), own(faceStyle(b.typography?.heading, t.fonts))]}
               contenteditable="plaintext-only"
               onfocus={() => select?.(i)}
               use:edit={{ i, key: 'heading', value: b.heading }}
             ></div>
-            {#if b.kind !== 'Heading'}<div
-                role="textbox"
-                aria-label={'Description ' + (i + 1)}
-                tabindex="0"
-                class={copyClass(b)}
-                style={faceStyle(b.typography?.text, t.fonts)}
-                contenteditable="plaintext-only"
-                onfocus={() => select?.(i)}
-                use:edit={{ i, key: 'text', value: b.text }}
-              ></div>{/if}
-          {:else}
+          {:else if b.heading || !b.fields?.heading}
             <svelte:element
               this={i === titleIndex ? 'h1' : 'h2'}
-              class={headingClass(b)}
-              style={faceStyle(b.typography?.heading, t.fonts)}
+              class={[headingClass(b), own(faceStyle(b.typography?.heading, t.fonts))]}
             >
               {#if b.typography?.heading?.href}<a
-                  style="color:inherit"
+                  class="site:text-inherit"
                   href={b.typography.heading.href}
                 >
                   {b.heading}
                 </a>{:else}{b.heading}{/if}
             </svelte:element>
-            {#if b.text && b.kind !== 'Heading'}<p class={copyClass(b)} style={faceStyle(b.typography?.text, t.fonts)}>
-                {#if b.typography?.text?.href}<a style="color:inherit" href={b.typography.text.href}>
+          {/if}
+          {#if b.html}
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- richHtml wrote it from a short list of tags. -->
+            <div class={[copyClass(b), prose, own(faceStyle(b.typography?.text, t.fonts))]}>{@html b.html}</div>
+          {:else if update && !b.fields?.text}
+            {#if b.kind !== 'Heading'}<div
+                role="textbox"
+                aria-label={'Description ' + (i + 1)}
+                tabindex="0"
+                class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}
+                contenteditable="plaintext-only"
+                onfocus={() => select?.(i)}
+                use:edit={{ i, key: 'text', value: b.text }}
+              ></div>{/if}
+          {:else}
+            {#if b.text && b.kind !== 'Heading'}<p class={[copyClass(b), own(faceStyle(b.typography?.text, t.fonts))]}>
+                {#if b.typography?.text?.href}<a class="site:text-inherit" href={b.typography.text.href}>
                     {b.text}
                   </a>{:else}{b.text}{/if}
               </p>{/if}
@@ -701,7 +762,7 @@
                 : 'Stories are unavailable.'}
             </p>{/await}
         {/if}
-        {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind)}<Buttons
+        {#if fresh && ['Hero', 'Newsletter', 'Text'].includes(b.kind) && !byTheme(i)}<Buttons
             block={b}
             {page}
             {href}
@@ -713,10 +774,11 @@
             1
           )}{/if}
       </div>
-      {#if b.kind === 'Hero' || b.kind === 'Image'}
+      {#if (b.kind === 'Hero' || b.kind === 'Image') && !b.bare && !byTheme(i)}
         {#if b.image}
           {#await picture(b.image)}<span>Loading image…</span>{:then img}<img
-              class={coverClass(b)}
+              class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]}
+              data-part={b.kind === 'Image' ? mark(b) : undefined}
               src={img.src}
               srcset={img.srcset}
               sizes={img.srcset && (b.kind === 'Hero' && !['center', 'cover'].includes(hero(b))
@@ -726,26 +788,30 @@
               fetchpriority={img.srcset && i === firstPicture ? 'high' : undefined}
               alt={b.settings?.alt || img.alt}
             />{:catch}<span>{select ? 'Image unavailable to public visitors.' : ''}</span>{/await}
-        {:else if fresh}<div class={coverClass(b)}><Art n={index + i} label={b.settings?.alt} /></div>
-        {:else}<img class={coverClass(b)} src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
-        {#if hero(b) === 'cover'}<div class="site:absolute site:inset-0 site:bg-[#000]" style:opacity={(b.settings?.shade ?? 55) / 100}></div>{/if}
+        {:else if fresh}<div class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]} data-part={b.kind === 'Image' ? mark(b) : undefined}><Art n={index + i} label={b.settings?.alt} /></div>
+        {:else}<img class={[coverClass(b), b.kind === 'Image' && ownStyle(b)]} data-part={b.kind === 'Image' ? mark(b) : undefined} src={art[index % 4]} alt={b.settings?.alt ?? ''} />{/if}
+        {#if hero(b) === 'cover'}<div class={['site:absolute site:inset-0 site:bg-[#000]', own({ opacity: (b.settings?.shade ?? 55) / 100 })]}></div>{/if}
       {/if}
     </section>
   {/snippet}
   {#snippet draw(r: number)}{@const group = layout[r].group}{@const widths =
       resizing?.r === r ? resizing.widths : (columns(r) ?? layout[r].grid.spans)}
-    <div class={gridClass(layout[r].siblings !== page.grids)} style:--gap={layout[r].grid.gap + 'px'}>
+    <div class={[gridClass(layout[r].siblings !== page.grids), own({ '--gap': layout[r].grid.gap + 'px' })]}>
       {#each group as cell, c (c)}
         {@const key = r + '-' + c}
         <div
-          class={cellClass(cell, key === target, over === key)}
-          style:--span={widths[c]}
-          style:--mid={device === 'Tablet' && resizing?.r === r
-            ? widths[c]
-            : (layout[r].grid.Tablet?.[c] ?? (group.length === 1 ? 12 : 6))}
-          style:--narrow={device === 'Phone' && resizing?.r === r
-            ? widths[c]
-            : (layout[r].grid.Phone?.[c] ?? 12)}
+          class={[
+            cellClass(cell, key === target, over === key),
+            own({
+              '--span': widths[c],
+              '--mid':
+                device === 'Tablet' && resizing?.r === r
+                  ? widths[c]
+                  : (layout[r].grid.Tablet?.[c] ?? (group.length === 1 ? 12 : 6)),
+              '--narrow':
+                device === 'Phone' && resizing?.r === r ? widths[c] : (layout[r].grid.Phone?.[c] ?? 12)
+            })
+          ]}
           use:zone={{ cell, key }}
         >
           {#if pick && !layout[r].grid.free}<button class={slotClass(cell, key === target)} onclick={() => pick?.(cell)}>
@@ -808,8 +874,7 @@
     {@const n = roots.indexOf(r)}
     {@const style = bands[n]}
     <div
-      class={bandClass(n)}
-      style={paint(palette(t, style))}
+      class={[bandClass(n), own(paint(t, style))]}
     >
       {#if style.image}{#await picture(style.image) then img}<img
             class="site:absolute site:inset-0 site:w-full site:h-full site:object-cover"
@@ -819,7 +884,7 @@
             loading={img.srcset && n > 1 ? 'lazy' : undefined}
             alt=""
           />{:catch}<span></span>{/await}
-        <div class="site:absolute site:inset-0 site:bg-[#000]" style:opacity={(style.shade ?? 55) / 100}></div>{/if}
+        <div class={['site:absolute site:inset-0 site:bg-[#000]', own({ opacity: (style.shade ?? 55) / 100 })]}></div>{/if}
       <div
         class={[
           'wrap site:relative site:w-full site:text-body',

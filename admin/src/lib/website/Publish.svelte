@@ -1,5 +1,7 @@
 <!-- The Publish view of Website Studio: checks with fixes, one button to go live, and versions to go back to. -->
 <script lang="ts">
+  import ThemeStopped from './ThemeStopped.svelte';
+  import type { ThemeStop } from './themes';
   import { onMount, untrack } from 'svelte';
   import { api } from '../api';
   import type { Permission, WorkflowMode } from '../api/types';
@@ -11,11 +13,30 @@
   import Page from './Page.svelte';
   import Places, { type Choice } from './Places.svelte';
   import AnswerStore from './AnswerStore.svelte';
+  import AppCard from './AppCard.svelte';
+  import AutoUpdates from './AutoUpdates.svelte';
+  import Engine from './Engine.svelte';
   import FormReach from './FormReach.svelte';
   import { completeStore, letVisitorsSend } from './answers';
   import { feeds, forms } from './catalog';
-  import { nameOf, outside, reasons, signature, withoutOutside } from './connections';
+  import {
+    asks,
+    codes,
+    nameOf,
+    outside,
+    reasons,
+    signals,
+    signature,
+    whereElement,
+    whereRuns,
+    withoutOutside,
+    type Outside
+  } from './connections';
+  import { elementName, styleClass } from './element';
   import { address } from './consent';
+  import { compareCode } from './snippets';
+  import { contentPages, survey, type Clash, type Stock } from './entries';
+  import { loadBrief } from './stock.svelte.ts';
   import { stateField } from './form';
   import { diagnose } from './checks';
   import { editableSite, type Block, type Site } from './site';
@@ -23,16 +44,23 @@
   import {
     addressOf,
     changes,
+    clashes,
+    contentKind,
+    contentNote,
+    entryChanges,
     closeToVisitors,
     credits,
     delivery,
     dropWidgets,
     findProblems,
+    folded,
     framed,
     letVisitorsRead,
     liveHost,
     local,
     message,
+    newsNote,
+    nextNote,
     pagesNote,
     readable,
     shared,
@@ -55,7 +83,9 @@
     change,
     undo,
     openSearch,
+    chooseIcon,
     openChecks,
+    openPart,
     working = $bindable(false),
     badge = $bindable({ text: '', tone: '' })
   }: {
@@ -68,7 +98,11 @@
     change: (edit: (s: Site) => void) => void;
     undo: () => void;
     openSearch: () => void;
+    /** Opens the library for the icon of the website. */
+    chooseIcon: () => void;
     openChecks: () => void;
+    /** Shows a page in the editor, with this element selected. */
+    openPart: (page: string, node?: string) => void;
     working?: boolean;
     badge?: { text: string; tone: string };
   } = $props();
@@ -83,6 +117,10 @@
     workflows = $state.raw<Record<string, WorkflowMode | undefined>>({}),
     build = $state.raw<Build | null>(null),
     checkError = $state(''),
+    /** The theme could not draw a page: found by a check, or while publishing. */
+    checkStop = $state.raw<ThemeStop>(),
+    stopped = $state.raw<ThemeStop>(),
+    told = $state(false),
     error = $state(''),
     notice = $state('');
   let place = $state('here'),
@@ -93,7 +131,10 @@
     busy = $state(false),
     copied = $state(false),
     agreed = $state(''),
-    leaving = $state(false);
+    leaving = $state(false),
+    turning = $state(false),
+    timing = $state(false),
+    unfolded = $state<number[]>([]);
   let path = $state('/'),
     phone = $state(false),
     space = $state(0);
@@ -111,37 +152,59 @@
   // Without the website service or administrator rights a publisher can still approve.
   const canGoLive = $derived(local && admin && !!status);
   // Releases made before versions kept their content are compared with the approved website.
-  const diff = $derived(live ? changes(readable(live.document) ?? loaded?.published ?? site, site) : []);
+  let stock = $state.raw<Stock>({});
+  const contents = $derived(contentPages(site));
+  const total = $derived(contents.every((p) => stock[p.id]) ? survey(site, stock).total : site.pages.length);
+  const entryNews = $derived(entryChanges(site, stock, live));
+  const auto = $derived(status?.updates?.[place]);
+  /** Content that changes without the design: entries, and lists that nothing else keeps up to date. */
+  const moving = $derived.by(() => {
+    const shown = live && readable(live.document);
+    if (!shown) return false;
+    return contentPages(shown).length > 0 || (!live.refresh && hasLists(shown));
+  });
+  // With automatic updates, new entries need nobody.
+  const diff = $derived(
+    live ? [...changes(readable(live.document) ?? loaded?.published ?? site, site), ...(auto?.on ? [] : entryNews)] : []
+  );
   // Code of other companies. What visitors already get was reviewed before.
-  const running = $derived(outside(site));
-  const reviewed = $derived(live ? outside(readable(live.document) ?? {}) : []);
+  const running = $derived(codes(site));
+  const reviewed = $derived(live ? codes(readable(live.document) ?? {}) : []);
   const fresh = $derived(
     running.flatMap((s) => {
-      const before = reviewed.find((v) => v.id === s.id);
-      return before?.code === s.code ? [] : [{ ...s, tag: before ? 'Changed' : 'New' }];
+      const before = reviewed.find((v) => v.key === s.key);
+      return before?.sign === s.sign ? [] : [{ ...s, before, tag: before ? 'Changed' : 'New' }];
     })
   );
-  const freshKey = $derived(fresh.map((s) => s.id + ':' + s.code).join());
+  const placeOf = (s: Outside, on: Site) => (s.snippet ? whereRuns(s.snippet, on) : s.element ? whereElement(s.element, on) : '');
+  /** Elements with styles of their own, and the events. Neither brings code from outside. */
+  const styled = $derived(site.pages.flatMap((p) => p.blocks.flatMap((b) => (styleClass(b) ? [elementName(b, p)] : []))));
+  const events = $derived(signals(site));
+  const receivers = $derived(outside(site).map((s) => nameOf(s.id)));
+  const freshKey = $derived(fresh.map((s) => s.sign).join());
   const unseen = $derived(canGoLive && fresh.length > 0 && agreed !== freshKey);
   const mode = $derived(step >= 0 ? 'publishing' : !live ? 'before' : diff.length ? 'changed' : 'live');
   const unsaved = $derived(!loaded || JSON.stringify(loaded.site) !== key);
   const waiting = $derived(unsaved || !loaded?.published || loaded.version > 0);
-  const lists = $derived(
-    site.pages.some((p) =>
-      p.blocks.some((b) => b.kind === 'Articles' || feeds.includes(b.kind))
-    )
-  );
+  const hasLists = (s: Site) => s.pages.some((p) => p.blocks.some((b) => b.kind === 'Articles' || feeds.includes(b.kind)));
+  const lists = $derived(hasLists(site));
   const formCount = $derived(site.pages.reduce((n, p) => n + p.blocks.filter((b) => forms.includes(b.kind)).length, 0));
   /** The website goes to another server, and nobody said yet how its forms work there. */
   const cut = $derived(!!target && formCount > 0 && !site.forms);
-  const todo = $derived((problems?.length ?? 0) + (cut ? 1 : 0));
+  /** People sign in to Contentera at the address of this website, so outside code there could act for them. */
+  const unsafe = $derived(
+    running.length > 0 &&
+      !!target &&
+      [target.domain, target.address?.domain].some((d) => !!d && !!status?.signIn?.includes(d))
+  );
+  const todo = $derived((problems?.length ?? 0) + (cut ? 1 : 0) + (unsafe ? 1 : 0));
   let storing = $state.raw<Problem | null>(null);
   const rows = $derived(versions(status?.history ?? []));
-  const pages = $derived(pagesNote(site));
+  const pages = $derived(pagesNote(site, total));
   const pictures = $derived(problems?.find((p) => p.source === library));
   const others = $derived(diagnose(site).filter((f) => !['seo', 'map'].includes(f.target ?? '')).length);
   const steps = $derived([
-    'Build ' + (site.pages.length === 1 ? '1 page' : site.pages.length + ' pages'),
+    'Build ' + (total === 1 ? '1 page' : total.toLocaleString('en') + ' pages'),
     'Check what visitors see',
     target ? 'Send it to ' + target.domain : 'Switch to the new version'
   ]);
@@ -158,6 +221,8 @@
           ? { text: waiting ? 'Draft' : 'Approved', tone: '' }
           : mode === 'before'
             ? { text: 'Not live yet', tone: '' }
+            : auto?.stopped
+              ? { text: 'Update stopped', tone: 'warn' }
             : mode === 'live'
               ? { text: 'Live', tone: 'ok' }
               : {
@@ -191,6 +256,20 @@
       statusError = message(e);
     }
   }
+  // Automatic updates make new versions while this view is open.
+  $effect(() => {
+    if (!auto?.on) return;
+    const timer = setInterval(async () => {
+      if (busy || step >= 0) return;
+      try {
+        const next = await call<Status>('history');
+        if (!busy && JSON.stringify(next) !== JSON.stringify(status)) status = next;
+      } catch {
+        // The next look tells.
+      }
+    }, 20000);
+    return () => clearInterval(timer);
+  });
   onMount(() => {
     void (async () => {
       admin = (await api.me()).admin;
@@ -210,15 +289,24 @@
   async function check() {
     const mine = ++round;
     checkError = '';
+    checkStop = undefined;
     try {
       const found = await findProblems(site);
+      // Only what visitors can read can be counted.
+      const open = contents.filter((p) => !found.some((f) => f.places.some((v) => v.kind === contentKind && v.id === p.id)));
+      const lists = await Promise.all(open.map((p) => loadBrief(p, true)));
       if (mine !== round) return;
+      stock = Object.fromEntries(open.map((p, i) => [p.id, lists[i]]));
+      found.push(...clashes(site, stock));
       problems = found;
       build = null;
       if (found.length || !local || !id) return;
       const result = await call<Build>('check', { document: editableSite(site) }).catch((e) => {
         // A missing service is shown under "Where it goes".
-        if (mine === round && status) checkError = message(e);
+        if (mine === round && status) {
+          checkError = message(e);
+          checkStop = stopOf(e);
+        }
         return null;
       });
       if (mine === round) build = result;
@@ -226,9 +314,10 @@
       if (mine === round) checkError = message(e);
     }
   }
+  const seen = $derived(status ? status.active + ':' + live?.id : '');
   $effect(() => {
     void key;
-    void status;
+    void seen;
     if (untrack(() => step >= 0)) return;
     const timer = setTimeout(() => void check(), 300);
     return () => clearTimeout(timer);
@@ -246,13 +335,28 @@
       busy = false;
     }
   }
+  const stopOf = (e: unknown) => (e as { details?: { theme?: ThemeStop } }).details?.theme;
+  async function copyStop() {
+    const { name, version, section, reason, pages } = stopped!;
+    await navigator.clipboard.writeText([name + ' ' + version, 'Section: ' + section, reason, 'Pages: ' + pages.map((p) => p.name).join(', ')].join('\n'));
+    told = true;
+  }
   function titleOf(p: Problem) {
     if (shared[p.source]) return shared[p.source].title;
+    if (p.clash) return p.places[0].page;
     const kinds = [...new Set(p.places.map((v) => v.kind))];
     return kinds.join(', ') + ' on ' + [...new Set(p.places.map((v) => v.page))].join(', ');
   }
   function reasonOf(p: Problem) {
     const more = p.places.length > 1;
+    if (p.clash)
+      return p.clash.fixed
+        ? 'An entry has the address of another page, ' + p.clash.path + '. Give it another slug, or leave it out.'
+        : p.clash.entries.length + ' entries have the same address, ' + p.clash.path + '. Give one of them another slug, or leave it out.';
+    if (p.places.every((v) => v.kind === contentKind))
+      return p.reason === 'missing'
+        ? 'The collection ' + p.source + ' or one of its fields does not exist any more. Change the setup on the Storyboard.'
+        : 'These pages show ' + p.source + ', but visitors are not allowed to read them yet.';
     if (p.reason === 'form')
       return p.source ? 'A question has no place for its answers yet.' : 'Choose where the answers go before you publish.';
     if (p.reason === 'send') return 'Visitors are not allowed to send answers yet.';
@@ -329,6 +433,19 @@
       { key: p.key, title, text: 'Removed from the website.', after: key, undo }
     ];
   }
+  /** Takes the newest of the entries with one address off the website. It stays in the collection. */
+  function leaveOut(p: Problem, { page: at, entries, fixed }: Clash) {
+    const newest = [...entries].sort((a, b) => b.at.localeCompare(a.at))[0];
+    const gone = fixed ? entries.map((e) => e.id) : [newest.id];
+    change((s) => {
+      const target = s.pages.find((v) => v.entries && v.id === at)!.entries!;
+      target.without = [...(target.without ?? []), ...gone];
+    });
+    fixes = [
+      ...fixes.filter((f) => f.key !== p.key),
+      { key: p.key, title: titleOf(p), text: newest.title + ' is left out. It stays in the collection.', after: key, undo }
+    ];
+  }
   function reverse(fix: Fix) {
     void run(async () => {
       await fix.undo();
@@ -370,8 +487,8 @@
           active: review.active,
           options: { outside: shown }
         });
+        status = result;
         if (target) await send(result.history[0].id);
-        else status = result;
         notice =
           'Version ' +
           (target ? result.history[0].number : result.live?.number) +
@@ -379,6 +496,8 @@
         fixes = [];
       } catch (e) {
         const reason = message(e);
+        stopped = stopOf(e);
+        told = false;
         await refresh();
         throw Error(target ? reason : reason + ' Nothing changed for visitors.', { cause: e });
       } finally {
@@ -386,11 +505,46 @@
       }
     });
   }
+  /** Takes outside code off the version that is live. The draft and its other changes stay as they are. */
+  function quiet() {
+    turning = false;
+    void run(async () => {
+      if (!live) return;
+      const result = await call<Status>('quiet', {
+        release: live.id,
+        active: status?.active,
+        options: { staged: !!target }
+      });
+      status = result;
+      if (target) await send(result.history[0].id);
+      notice = 'Outside code is off. Visitors get the website without it from now on.';
+    });
+  }
   function approveOnly() {
     void run(async () => {
       await approve();
       notice = 'Approved. Visitors see it after an administrator puts it live.';
     });
+  }
+  /** Updates the website now, with what an administrator decided about a stopped update. */
+  function update(options: { gone?: number; leave?: string[] } = {}) {
+    void run(async () => {
+      const result = await call<Status & { sent: boolean }>('update', { options: { place, ...options } });
+      status = result;
+      if (result.sent) notice = 'Version ' + live?.number + ' is published.';
+      else if (!auto?.stopped) notice = 'Nothing new. Visitors see the newest entries.';
+    });
+  }
+  function leaveOutNow({ page: at, entries, fixed }: { page: string; entries: { id: string; at: string }[]; fixed: boolean }) {
+    const [newest] = [...entries].sort((a, b) => b.at.localeCompare(a.at));
+    const leave = fixed ? entries.map((e) => e.id) : [newest.id];
+    // The draft leaves it out too. Otherwise the next publish would stop at the same address.
+    if (site.pages.some((p) => p.id === at && p.entries))
+      change((s) => {
+        const { entries: setup } = s.pages.find((p) => p.id === at)!;
+        setup!.without = [...new Set([...(setup!.without ?? []), ...leave])];
+      });
+    update({ leave });
   }
   function restore(release: Release) {
     void run(async () => {
@@ -492,8 +646,14 @@
     copied = true;
     setTimeout(() => (copied = false), 2000);
   }
+  const today = (at: string | number) => new Date(at).toDateString() === new Date().toDateString();
+  const clock = (at: string | number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const when = (at: string) =>
-    new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    today(at)
+      ? 'today at ' + clock(at)
+      : new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const day = (at: string) => (today(at) ? 'today' : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }));
+  const upper = (text: string) => text[0].toUpperCase() + text.slice(1);
 
   const rowClass = 'flex flex-wrap items-start gap-3.5 border-t border-line-soft pt-4';
   const growClass =
@@ -510,44 +670,142 @@
     'min-h-9.5 border-transparent bg-transparent px-3.5 py-0 aria-pressed:bg-panel aria-pressed:shadow-[0_1px_4px_rgb(0_0_0_/_0.14)]';
 </script>
 
+{#snippet versionRow(v: Release)}
+  <div class={rowClass}>
+    <div class={growClass}>
+      <div class={titleClass}>
+        <b class="font-label">Version {v.number}</b>
+        {#if live?.number === v.number}<span class="tag ok">Live</span>{/if}
+        {#if v.auto}<span class="tag">Automatic</span>{/if}
+      </div>
+      <p class="m-0 text-sm text-muted">{upper(when(v.at))}{v.by ? ' by ' + v.by : ''}{v.auto ? '. ' + newsNote(v.auto) : ''}</p>
+    </div>
+    {#if live?.number !== v.number && asking !== v.number}<button class="self-center"
+        disabled={busy || !canGoLive}
+        aria-label={'Go back to version ' + v.number}
+        onclick={() => (asking = v.number)}
+      >
+        Go back
+      </button>{/if}
+    {#if asking === v.number}
+      <div class="flex-[1_1_100%] rounded-md bg-page px-4 py-3.5">
+        <p class="m-0">
+          Visitors see version {v.number} right away{target ? ' at ' + target.domain : ''}. The other versions
+          and your draft are kept.{auto?.on ? ' Automatic updates turn off.' : ''}
+        </p>
+        {#if !target && status?.other !== null}<p class="m-0">
+            {status?.other || 'Another website'} is live here now and gets replaced.
+          </p>{/if}
+        <div class={buttonsClass}>
+          <Button variant="primary" {busy} onclick={() => restore(v)}>Go back to this version</Button>
+          <Button variant="link" disabled={busy} onclick={() => (asking = 0)}>Cancel</Button>
+        </div>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet autoRows()}
+  {@const stopped = auto?.on ? auto.stopped : undefined}
+  {#if stopped}
+    <div class={rowClass}>
+      <span class="text-warn-fg"><Icon name="warning" size={22} /></span>
+      <div class={growClass}>
+        {#if stopped.kind === 'gone'}
+          <b class="font-label">{stopped.gone} of {stopped.before} {stopped.name.toLowerCase()} are gone</b>
+          <p class="m-0 text-sm text-muted">
+            Automatic updates stopped before removing their pages. Visitors still see version {live?.number}. If you
+            removed them on purpose, publish without them.
+          </p>
+        {:else}
+          <b class="font-label">
+            {stopped.fixed ? 'An entry has the address of another page' : stopped.entries.length + ' ' + stopped.name.toLowerCase() + ' have the same address'}
+          </b>
+          <p class="m-0 text-sm text-muted">
+            {stopped.path}. Give {stopped.fixed ? 'the entry' : 'one of them'} another slug. The website then updates by
+            itself. Visitors still see version {live?.number}.
+          </p>
+        {/if}
+        <div class={buttonsClass}>
+          <a class="button" href={'/content/' + stopped.source} target="_blank">Open the entries</a>
+          {#if stopped.kind === 'gone'}
+            <Button variant="link" disabled={busy} onclick={() => update({ gone: stopped.gone })}>Publish without them</Button>
+          {:else}
+            <Button variant="link" disabled={busy} onclick={() => leaveOutNow(stopped)}>{stopped.fixed ? 'Leave it out' : 'Leave the newer one out'}</Button>
+          {/if}
+        </div>
+      </div>
+    </div>
+  {/if}
+  <div class={rowClass}>
+    <span class={auto?.on && !stopped && !auto.trouble ? 'text-ok-fg' : 'text-muted'}><Icon name="refresh" size={22} /></span>
+    <div class={growClass}>
+      <div class={titleClass}>
+        <b class="font-label">Automatic updates</b>
+        {#if !auto?.on}<span class="tag">Off</span>
+        {:else if stopped}<span class="tag warn">{stopped.kind === 'gone' ? 'Waiting for you' : 'Waiting'}</span>
+        {:else if auto.trouble}<span class="tag warn">Trying again</span>
+        {:else}<span class="tag ok">On</span>{/if}
+      </div>
+      {#if !auto?.on}
+        <p class="m-0 text-sm text-muted">Visitors keep seeing this version until you publish.</p>
+      {:else if stopped?.kind === 'gone'}
+        <p class="m-0 text-sm text-muted">They go on after you publish, or when the {stopped.name.toLowerCase()} are back.</p>
+      {:else if stopped}
+        <p class="m-0 text-sm text-muted">
+          {auto.waiting
+            ? (auto.waiting.count === 1 ? '1 change is' : auto.waiting.count + ' changes are') + ' waiting since ' + (today(auto.waiting.since) ? clock(auto.waiting.since) : when(new Date(auto.waiting.since).toISOString())) + '.'
+            : 'New entries are waiting.'}
+        </p>
+      {:else}
+        {#if auto.trouble}<p class="m-0 text-sm text-warn-fg">The last update did not work. {auto.trouble}</p>{/if}
+        {#if auto.last}<p class="m-0 text-sm text-muted">Last update {when(auto.last.at)}: {newsNote(auto.last.news)}</p>{/if}
+        <p class="m-0 text-sm text-muted">{auto.trouble ? 'Visitors still see version ' + live?.number + '. Contentera tries again by itself.' : nextNote(auto)}</p>
+      {/if}
+      <div class={buttonsClass}>
+        {#if auto?.on && !stopped}<button disabled={busy} onclick={() => update()}>Update now</button>{/if}
+        <Button
+          variant="link"
+          disabled={busy}
+          onclick={() => {
+            error = '';
+            timing = true;
+          }}>Change</Button
+        >
+      </div>
+    </div>
+  </div>
+{/snippet}
+
 {#snippet versionList()}
   <section class="flex min-w-0 flex-col items-stretch gap-3.5 rounded-lg bg-panel p-6 shadow-card @max-[900px]:order-2 @max-[900px]:p-4 [&>button.link]:ml-[calc(-1_*_12px)] [&>button.link]:self-start" aria-label="Versions">
-    <h2 class="m-0 text-lg">Published versions</h2>
-    {#each rows as v (v.number)}
-      <div class={rowClass}>
-        <div class={growClass}>
-          <b class="font-label">Version {v.number}</b>
-          <p class="m-0 text-sm text-muted">{when(v.at)}{v.by ? ' by ' + v.by : ''}</p>
-        </div>
-        {#if live?.number === v.number}<span class="tag ok self-center">Live</span>
-        {:else if asking !== v.number}<button class="self-center"
-            disabled={busy || !canGoLive}
-            aria-label={'Restore version ' + v.number}
-            onclick={() => (asking = v.number)}
-          >
-            Restore
-          </button>{/if}
-        {#if asking === v.number}
-          <div class="flex-[1_1_100%] rounded-md bg-page px-4 py-3.5">
-            <p class="m-0">
-              Visitors see version {v.number} right away{target ? ' at ' + target.domain : ''}. The other versions
-              and your draft are kept.
+    <h2 class="m-0 text-lg">Versions</h2>
+    {#each folded(rows, live?.number) as group (group[0].number)}
+      {@const [newest] = group}
+      {@const oldest = group[group.length - 1]}
+      {#if group.length === 1 || unfolded.includes(oldest.number)}
+        {#each group as v (v.number)}{@render versionRow(v)}{/each}
+      {:else}
+        <div class={rowClass}>
+          <div class={growClass}>
+            <b class="font-label">{group.length} automatic updates</b>
+            <p class="m-0 text-sm text-muted">
+              Versions {oldest.number} to {newest.number}, {day(oldest.at) === day(newest.at) ? 'from ' + day(oldest.at) : 'from ' + day(oldest.at) + ' to ' + day(newest.at)}.
             </p>
-            {#if !target && status?.other !== null}<p class="m-0">
-                {status?.other || 'Another website'} is live here now and gets replaced.
-              </p>{/if}
-            <div class={buttonsClass}>
-              <Button variant="primary" {busy} onclick={() => restore(v)}>Restore this version</Button>
-              <Button variant="link" disabled={busy} onclick={() => (asking = 0)}>Cancel</Button>
-            </div>
           </div>
-        {/if}
-      </div>
+          <Button variant="link" class="self-center" onclick={() => (unfolded = [...unfolded, oldest.number])}>Show</Button>
+        </div>
+      {/if}
     {:else}
       <p class={rowClass2}>
         Nothing published yet. Each time you publish, a version is kept here so you can go back to it.
       </p>
     {/each}
+    {#if auto?.on && rows.length > 1}
+      <p class={rowClass2}>
+        Going back to an older version turns automatic updates off. Otherwise the next one would undo it.
+      </p>
+    {/if}
   </section>
 {/snippet}
 
@@ -559,6 +817,22 @@
 {/snippet}
 
 {#snippet problemRows()}
+  {#if unsafe}
+    <div class={rowClass}>
+      <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
+      <div class={growClass}>
+        <div class={titleClass}><b class="font-label">Use another address</b><span class="tag warn">Needs you</span></div>
+        <p class="m-0 text-sm text-muted">
+          {spot.address} is also where you sign in to Contentera. Outside code there could act with your account. Give
+          the website its own address, or publish it without the code.
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button disabled={busy} onclick={() => open('place')}>Change address</button>
+          {#if todo === 1}{@render withoutCode()}{/if}
+        </div>
+      </div>
+    </div>
+  {/if}
   {#if cut && target}
     <div class={rowClass}>
       <span class="bad text-warn-fg"><Icon name="warning" size={22} /></span>
@@ -587,7 +861,11 @@
           {#if p.reason === 'private' && admin}<button disabled={busy} onclick={() => allow(p)}>
               {shared[p.source]?.allow ?? 'Let visitors read ' + p.source}
             </button>{/if}
-          {#if !shared[p.source]}<Button variant="link" disabled={busy} onclick={() => drop(p)}>
+          {#if p.clash}
+            <a class="button" href={'/content/' + p.source} target="_blank">Open the entries</a>
+            <Button variant="link" disabled={busy} onclick={() => leaveOut(p, p.clash!)}>{p.clash.fixed ? 'Leave it out' : 'Leave the newer one out'}</Button>
+          {/if}
+          {#if !shared[p.source] && !p.places.some((v) => v.kind === contentKind)}<Button variant="link" disabled={busy} onclick={() => drop(p)}>
               Remove the {p.places.length > 1 ? 'widgets' : 'widget'}
             </Button>{/if}
         </div>
@@ -615,6 +893,16 @@
       </div>
     </div>
   {/each}
+{/snippet}
+
+{#snippet contentRows()}
+  {#if contents.length && contents.every((p) => stock[p.id])}
+    {@render checked(true, contentKind, contentNote(site, stock).join(' '))}
+    {@render checked(total < 20000, 'Website size', total.toLocaleString('en') + ' pages. Cloudflare Pages takes up to 20,000 files.')}
+    {#if !site.seo?.url && contents.some((p) => p.entries!.feed)}
+      {@render checked(false, 'RSS feed', 'Add a web address under Search and sharing. Without it, the website has no feed. You can still publish.')}
+    {/if}
+  {/if}
 {/snippet}
 
 {#snippet refusedKey()}
@@ -722,19 +1010,35 @@
       <span class={unseen ? 'bad text-warn-fg' : 'good text-ok-fg'}><Icon name={unseen ? 'warning' : 'check-circle'} size={22} /></span>
       <div class={growClass}>
         <div class={titleClass}><b class="font-label">Outside code</b>{#if unseen}<span class="tag warn">Needs a review</span>{/if}</div>
-        <p class="m-0 text-sm text-muted">
-          These companies’ code will run on your website. It can see what visitors do there.
-        </p>
-        {#each fresh as s (s.id)}
+        <p class="m-0 text-sm text-muted">This code will run on your website. It can see what visitors do and type there.</p>
+        {#each fresh as s (s.key)}
           <div class="mt-3 border-t border-line-soft pt-3">
-            <div class={titleClass2}><b class="font-label">{nameOf(s.id)}</b><span class="tag">{s.tag}</span></div>
-            <p class="m-0 text-sm text-muted">
-              {s.code}. Every page{site.banner?.own ? '' : ', after the visitor accepts ' + reasons(s.id)}.
-            </p>
-            <details class="mt-1 text-sm">
-              <summary class="min-h-11 cursor-pointer content-center text-link">Code address</summary>
-              <code class="block rounded-md bg-page p-3 font-mono wrap-anywhere">{s.id === 'search' ? '' : address[s.id](s.code)}</code>
-            </details>
+            <div class={titleClass2}><b class="min-w-0 font-label wrap-anywhere">{s.name}</b>
+              {#if s.element?.block.code?.ai}<span class="tag">Written with AI</span>{/if}{#if s.element?.box}<span class="tag">Closed box</span>{/if}<span class="tag">{s.tag}</span>
+            </div>
+            {#if s.snippet || s.element}
+              {@const lines = compareCode(s.before?.code ?? s.code, s.code)}
+              {@const now = placeOf(s, site)}
+              {@const was = s.before && placeOf(s.before, readable(live?.document) ?? site)}
+              <p class="m-0 text-sm text-muted">{now}.{s.element?.box ? ' It cannot see the rest of the page.' : ''}</p>
+              {#if was && was !== now}<p class="m-0 text-sm text-muted">Before: {was}.</p>{/if}
+              <details class="mt-1 text-sm" open={lines.some((l) => l.change)}>
+                <summary class="min-h-11 cursor-pointer content-center text-link">Code</summary>
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard must reach it) -->
+                <pre
+                  class="m-0 max-h-80 overflow-auto rounded-md bg-page p-3 font-mono whitespace-pre-wrap wrap-anywhere"
+                  tabindex="0"
+                  aria-label={'Code of ' + s.name}>{#each lines as l, i (i)}{#if l.change === 'added'}<ins class="block bg-ok-bg text-ok-fg no-underline">+ {l.text}</ins>{:else if l.change}<del class="block bg-warn-bg text-warn-fg">- {l.text}</del>{:else}<span class="block">{l.text || ' '}</span>{/if}{/each}</pre>
+              </details>
+            {:else if s.service && s.service !== 'search'}
+              <p class="m-0 text-sm text-muted">
+                {s.code}. Every page{site.banner?.own ? '' : ', after the visitor accepts ' + reasons(s.service)}.
+              </p>
+              <details class="mt-1 text-sm">
+                <summary class="min-h-11 cursor-pointer content-center text-link">Code address</summary>
+                <code class="block rounded-md bg-page p-3 font-mono wrap-anywhere">{address[s.service](s.code)}</code>
+              </details>
+            {/if}
           </div>
         {/each}
         {#if canGoLive}
@@ -745,7 +1049,7 @@
               checked={!unseen}
               onchange={(e) => (agreed = e.currentTarget.checked ? freshKey : '')}
             />
-            <span>I know these services and want them on this website.</span>
+            <span>I know this code and want it on this website.</span>
           </label>
         {:else}<p class="mx-0 mt-3 mb-0 text-sm text-muted">An administrator reviews this before it goes live.</p>{/if}
       </div>
@@ -769,7 +1073,7 @@
         {:else}Everything is ready. Your website can go live.{/if}
       </p>
     </div>
-    {#if error && !choosing}<Alert tone="danger" flush>{error}</Alert>{/if}
+    {#if error && !choosing && !timing && !stopped}<Alert tone="danger" flush>{error}</Alert>{/if}
     {#if notice}<p class="m-0 flex items-center gap-2 text-ok-fg" role="status"><Icon name="check-circle" size={20} />{notice}</p>{/if}
     <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-5 @max-[900px]:grid-cols-1">
       <div class={columnClass}>
@@ -868,19 +1172,34 @@
                 {:else if unseen}<span class="tag warn">1 to review</span>
                 {:else if problems && !checkError}<span class="tag ok">Ready</span>{/if}
               </div>
-              {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
+              {#if checkStop}<ThemeStopped stop={checkStop} live={live ? when(live.at) : undefined} open={openPart} />
+              {:else if checkError}<Alert tone="danger" flush>{checkError}</Alert>{/if}
+              {#if checkError}
                 <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
               {#if !problems && !checkError}<p class={rowClass2} role="status">Checking as a visitor…</p>{/if}
               {@render problemRows()}
               {@render codeRow()}
-              {#if running.length}{@render checked(
+              {#if styled.length}{@render checked(
+                  true,
+                  'Stylesheets',
+                  styled.length + ' for ' + new Intl.ListFormat('en').format([...new Set(styled)]) + '. A stylesheet only changes how that element looks and loads nothing from outside.'
+                )}{/if}
+              {#if events.length}{@render checked(
+                  receivers.length > 0,
+                  'Events',
+                  receivers.length
+                    ? (events.length === 1 ? '1 event' : events.length + ' events') + ' for ' + new Intl.ListFormat('en').format(receivers) + '.'
+                    : 'No service is connected, so nobody receives them.'
+                )}{/if}
+              {#if asks(site).length}{@render checked(
                   !site.banner?.own,
                   'Cookie banner',
                   site.banner?.own
-                    ? 'You use your own banner. Services load right away.'
-                    : 'Services wait until the visitor accepts.'
+                    ? 'You use your own banner. Outside code loads right away.'
+                    : 'Statistics and marketing wait until the visitor accepts.'
                 )}{/if}
               {@render checked(pages.ok, 'Pages and links', pages.text)}
+              {@render contentRows()}
               {#if problems && !pictures}{@render checked(true, 'Pictures', 'All pictures are ready for visitors.')}{/if}
               <div class={rowClass}>
                 <span class="later text-muted"><Icon name="globe" size={22} /></span>
@@ -917,10 +1236,13 @@
                   {:else if unseen}<span class="tag warn">1 to review</span>
                   {:else if problems && !checkError}<span class="tag ok">Checks passed</span>{/if}
                 </div>
-                {#if checkError}<Alert tone="danger" flush>{checkError}</Alert>
+                {#if checkStop}<ThemeStopped stop={checkStop} live={live ? when(live.at) : undefined} open={openPart} />
+              {:else if checkError}<Alert tone="danger" flush>{checkError}</Alert>{/if}
+              {#if checkError}
                   <button disabled={busy} onclick={() => void check()}>Check again</button>{/if}
                 {@render problemRows()}
                 {@render codeRow()}
+                {@render contentRows()}
                 {#each diff as c, i (i)}
                   <div class={rowClass}>
                     <div class={growClass}><b class="font-label">{c.title}</b><p class="m-0 text-sm text-muted">{c.note}</p></div>
@@ -935,7 +1257,8 @@
               </section>
             {/if}
             <section class={panelClass} class:first={mode === 'live'} aria-label="Live website">
-              <div class={titleClass2}><h2 class="m-0 text-lg">Live website</h2><span class="tag ok">Live</span></div>
+              <div class={titleClass2}><h2 class="m-0 text-lg">Live website</h2>
+                {#if auto?.on && auto.stopped}<span class="tag warn">Update stopped</span>{:else}<span class="tag ok">Live</span>{/if}</div>
               <div class="flex items-center gap-3 rounded-md bg-page py-1.5 pr-1.5 pl-4">
                 <span class="min-w-0 flex-1 wrap-anywhere">{spot.address}</span>
                 <Button variant="link" onclick={() => void copy()}>{copied ? 'Copied' : 'Copy link'}</Button>
@@ -964,9 +1287,10 @@
               {#if live}
                 {@render checked(
                   true,
-                  live.pages === 1 ? '1 page is live' : live.pages + ' pages are live',
+                  live.pages === 1 ? '1 page is live' : live.pages.toLocaleString('en') + ' pages are live',
                   'Version ' + live.number + ', live since ' + when(live.at) + '.'
                 )}
+                {#if moving && canGoLive}{@render autoRows()}{/if}
                 {#if lists}
                   <div class={rowClass}>
                     <span class="later text-muted"><Icon name="clock" size={22} /></span>
@@ -975,9 +1299,11 @@
                       <p class="m-0 text-sm text-muted">
                         {live.refresh
                           ? 'Refresh within a minute of publishing an article.'
-                          : 'Stay as they are until you publish again.'}
+                          : auto?.on
+                            ? 'Change with the automatic updates.'
+                            : 'Stay as they are until you publish again.'}
                       </p>
-                      {#if mode === 'live' && !live.refresh}<Button variant="link" disabled={busy} onclick={() => publish()}>
+                      {#if mode === 'live' && !live.refresh && !auto?.on}<Button variant="link" disabled={busy} onclick={() => publish()}>
                           Publish again
                         </Button>{/if}
                     </div>
@@ -1027,8 +1353,8 @@
                   <span class="later text-muted"><Icon name="connect" size={22} /></span>
                   <div class={growClass}>
                     <b class="font-label">Outside code</b>
-                    <p class="m-0 text-sm text-muted">{new Intl.ListFormat('en').format(reviewed.map((s) => nameOf(s.id)))}.</p>
-                    {#if mode === 'live' && canGoLive}{@render withoutCode()}{/if}
+                    <p class="m-0 text-sm text-muted">{new Intl.ListFormat('en').format(reviewed.map((s) => s.name))}.</p>
+                    {#if canGoLive}<Button class="self-start" disabled={busy} onclick={() => (turning = true)}>Turn off now</Button>{/if}
                   </div>
                 </div>
               {/if}
@@ -1039,6 +1365,24 @@
             {@render versionList()}
           {/if}
         {/if}
+        {#if mode !== 'publishing'}<AppCard
+            {site}
+            live={!!live && !!readable(live.document)?.app}
+            address={target ? spot.address : ''}
+            {busy}
+            {chooseIcon}
+            save={(app) =>
+              change((s) => {
+                if (app) s.app = app;
+                else delete s.app;
+              })}
+          />
+          <Engine
+            engine={site.engine}
+            needed={contents.length > 0}
+            disabled={busy}
+            save={(engine) => change((s) => (s.engine = engine))}
+          />{/if}
       </div>
     </div>
   </div>
@@ -1046,16 +1390,63 @@
 {#if leaving}
   <Dialog open title="Publish without outside code?" onclose={() => (leaving = false)}>
     <p>
-      Visitors get the website without these services and without the cookie banner. Your connections stay in the
-      draft, so you can publish them later.
+      Visitors get the website without services, custom code and the cookie banner. Everything stays in the draft, so
+      you can publish it again later.
     </p>
     {#if mode === 'changed'}<p>Your other changes in the draft go live too.</p>{/if}
-    <p>Use this if a service breaks the website.</p>
+    <p>Use this if outside code breaks the website.</p>
     {#snippet footer()}
       <Button variant="link" onclick={() => (leaving = false)}>Cancel</Button>
       <Button variant="primary" onclick={() => publish(true)}>Publish without code</Button>
     {/snippet}
   </Dialog>
+{/if}
+{#if turning}
+  <Dialog open title="Turn off outside code now?" onclose={() => (turning = false)}>
+    <p>
+      Visitors get the website without services, custom code and the cookie banner. Everything stays in the draft, so
+      you can publish it again later.
+    </p>
+    <p>This publishes the version that is live now, only without its code. Your other unpublished changes stay in the draft.</p>
+    {#snippet footer()}
+      <Button variant="link" onclick={() => (turning = false)}>Cancel</Button>
+      <Button variant="primary" onclick={quiet}>Turn off</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+{#if stopped}
+  <Dialog open title="Publishing stopped" onclose={() => ((stopped = undefined), (error = ''))}>
+    <ThemeStopped stop={stopped} live={live ? when(live.at) : undefined} open={openPart} />
+    {#snippet footer()}
+      <Button onclick={copyStop}>{told ? 'Copied' : 'Copy details'}</Button>
+      <Button
+        variant="primary"
+        onclick={() => {
+          stopped = undefined;
+          publish();
+        }}>Publish again</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+{#if timing && live}
+  <AutoUpdates
+    {auto}
+    provider={target?.provider ?? ''}
+    where={target ? spot.label : 'this computer'}
+    pages={live.pages}
+    {busy}
+    {error}
+    close={() => {
+      timing = false;
+      error = '';
+    }}
+    save={(options) =>
+      void run(async () => {
+        status = await call<Status>('updates', { options: { place, ...options } });
+        timing = false;
+        notice = options.on ? 'The website updates by itself from now on.' : 'Automatic updates are off.';
+      })}
+  />
 {/if}
 {#if choosing}<Places
     {name}

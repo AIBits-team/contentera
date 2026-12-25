@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { appFlow, appOffFlow } from './app.mjs';
 import { checkAccessibility } from './browser-checks.mjs';
 import { cloudFlow, cloudStandIn } from './cloud.mjs';
+import { codeFlow } from './code.mjs';
 import { formFlow } from './forms.mjs';
 import { serverFlow, serverStandIn } from './server.mjs';
 
@@ -18,19 +20,57 @@ const libraryFont = {
 };
 
 // The website service runs beside a real server. Here a small stand-in keeps one version live.
-async function websiteService(page) {
+export async function websiteService(page) {
   const url = /:8083\//;
   const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-  const status = { targets: [], active: '', live: null, other: null, history: [] };
+  const status = { targets: [], active: '', live: null, other: null, history: [], updates: {} };
   let document;
+  // The test page is a page of the website service, so this one only reports what the real one would.
+  const frames = /:8082\/_test\//;
+  await page.route(frames, (route) => {
+    const [, key] = new URL(route.request().url()).pathname.match(/_test\/([^/]+)/);
+    const chat = document.code?.find((s) => s.name === 'Opening hours');
+    const said = [
+      { kind: 'ready' },
+      { kind: 'choice', choice: { statistics: true, marketing: false } },
+      { kind: 'error', id: chat.id, line: 2, text: 'ReferenceError: hours is not defined' }
+    ];
+    for (const b of document.pages[0].blocks) {
+      if (b.code?.js && b.kind !== 'Code') said.push({ kind: 'ran', id: b.nodeId });
+      for (const e of b.events ?? []) said.push({ kind: 'sent', name: e.name, to: ['ga'] });
+    }
+    return route.fulfill({
+      contentType: 'text/html',
+      body: `<title>Test</title><h1>A walk in Kyoto</h1><script>for (const m of ${JSON.stringify(said).replaceAll('</', '<\\/')}) parent.postMessage({ test: '${key}', ...m }, '*')</script>`
+    });
+  });
   await page.route(url, async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const action = new URL(route.request().url()).pathname.slice(1);
     if (action === 'font') return route.fulfill({ headers, json: libraryFont });
     if (action === 'form-address') return route.fulfill({ headers, json: {} });
     const build = { files: { '/': '<h1>Built page</h1>' }, assets: {} };
-    if (action === 'check') document = route.request().postDataJSON().document;
-    if (action.startsWith('deploy')) {
+    if (action === 'check' || action === 'test') document = route.request().postDataJSON().document;
+    if (action === 'test') return route.fulfill({ headers, json: { key: 'one' } });
+    if (action === 'quiet') {
+      document = { ...status.live.document };
+      for (const part of ['connections', 'banner', 'code']) delete document[part];
+    }
+    const { options } = action === 'update' || action === 'updates' ? route.request().postDataJSON() : {};
+    if (action === 'updates') status.updates[options.place] = { on: options.on, when: options.when };
+    // The real service does this alone, a while after a change.
+    if (action === 'update') {
+      const auto = [{ name: 'Stories', added: 2, edited: 1, gone: 0 }];
+      const at = new Date().toISOString();
+      const release = { id: 'v' + (status.live.number + 1), number: status.live.number + 1, at, auto };
+      status.history.unshift(release);
+      Object.assign(status.live, release);
+      status.active = release.id;
+      status.updates[options.place] = { on: true, when: 'soon', last: { at, news: auto } };
+      status.asked = options;
+      return route.fulfill({ headers, json: { ...status, sent: true } });
+    }
+    if (action.startsWith('deploy') || action === 'quiet') {
       const release = { id: 'one', number: 1, at: new Date().toISOString(), pages: document.pages.length };
       status.live = { ...release, refresh: true, document };
       status.history = [release];
@@ -43,7 +83,61 @@ async function websiteService(page) {
     const json = action === 'check' ? build : action === 'review' ? { ...build, digest: 'one', active: status.active } : status;
     await route.fulfill({ headers, json });
   });
-  return () => page.unroute(url);
+  const stop = async () => {
+    await page.unroute(url);
+    await page.unroute(frames);
+  };
+  return Object.assign(stop, { status });
+}
+
+/** Deletes a website that is online in three places. One stays online, and one refuses at first. */
+async function deleteFlow(page, shot) {
+  const url = /:8083\//;
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  const place = { events: [{ id: 'a', state: 'Verified' }], live: null, revision: 'one' };
+  const status = {
+    live: { id: 'one' },
+    history: [],
+    targets: [
+      { ...place, name: 'cloud-one', provider: 'pages', owner: 'Me', domain: 'walks.pages.dev' },
+      { ...place, name: 'server-one', provider: 'remote', server: 'deploy.example.com', domain: 'www.example.com' },
+      { ...place, name: 'settings-one', provider: 'vps', domain: 'old.example.com' }
+    ]
+  };
+  const asked = [];
+  let down = true;
+  await page.route(url, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (down) return route.abort();
+    if (!route.request().url().endsWith('/site-remove')) return route.fulfill({ headers, json: status });
+    asked.push(route.request().postDataJSON().options);
+    if (asked.length > 1) return route.fulfill({ headers, json: {} });
+    await route.fulfill({ status: 422, headers, json: { error: 'Cloudflare does not accept this key.' } });
+  });
+  const dialog = page.getByRole('dialog', { name: 'Delete My website?' });
+  const open = page.getByRole('button', { name: 'Delete My website', exact: true });
+  await open.first().waitFor();
+  const count = await open.count();
+  await shot('website-list');
+  await open.first().click();
+  await dialog.getByText('cannot tell whether this website is online').waitFor();
+  await checkAccessibility(page);
+  down = false;
+  await dialog.getByRole('button', { name: 'Check again' }).click();
+  await dialog.getByText('It goes offline at').waitFor();
+  await dialog.getByText('old.example.com stays online.').waitFor();
+  await dialog.getByRole('checkbox', { name: /^www/ }).uncheck();
+  await dialog.getByText('Stays online, but').waitFor();
+  await checkAccessibility(page);
+  await shot('website-delete');
+  await dialog.getByRole('button', { name: 'Delete website' }).click();
+  await dialog.getByText('Cloudflare does not accept this key.').waitFor();
+  assert.equal(await dialog.getByRole('checkbox', { name: /^www/ }).isChecked(), false);
+  await dialog.getByRole('button', { name: 'Delete website' }).click();
+  await page.getByText('My website was deleted.').waitFor();
+  assert.deepEqual(asked, Array(2).fill({ offline: ['cloud-one'], keep: ['server-one', 'settings-one'] }));
+  await page.waitForFunction((n) => document.querySelectorAll('[aria-label="Delete My website"]').length === n, count - 1);
+  await page.unroute(url);
 }
 
 /** Connects two services, changes the banner and answers it as a visitor. */
@@ -87,6 +181,60 @@ async function connectionsFlow(page, shot) {
   await click('No, thanks');
   assert.equal(await loads.getByText('Waits', { exact: true }).count(), 2);
   await click('Back to connections');
+  await click('Storyboard');
+}
+
+/** Adds custom code, meets its checks, and tries it on the test page. */
+async function customCodeFlow(page, shot, live) {
+  const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await click('Connections');
+  await page.getByText('Paste the code its provider gave you.').waitFor();
+  await click('Add code');
+  const add = dialog.getByRole('button', { name: 'Add code', exact: true });
+  await dialog.getByLabel('Name').fill('Live chat');
+  await dialog.getByLabel('Code', { exact: true }).fill("<script>\nload('https://www.googletagmanager.com/gtm.js', 'GTM-ABC1234');\n</script>");
+  await dialog.getByText('This is Google Tag Manager.').waitFor();
+  assert.equal(await add.isDisabled(), true);
+  await shot('website-code-known');
+  await dialog.getByLabel('Code', { exact: true }).fill('<script>\nchat.open();');
+  await dialog.getByText('The script tag on line 1 has no end. Add </script> after the code.').waitFor();
+  assert.equal(await add.isDisabled(), true);
+  await checkAccessibility(page);
+  await shot('website-code-broken');
+  await dialog.getByLabel('Code', { exact: true }).fill('<script src="https://chat.example/widget.js"></script>\n<script>\n  chat.open();\n</script>');
+  await checkAccessibility(page);
+  await shot('website-code-add');
+  await add.click();
+  await page.getByText('Whole website, end of the page, after marketing is accepted').waitFor();
+  await click('Add code');
+  await dialog.getByLabel('Name').fill('Opening hours');
+  await dialog.getByLabel('Code', { exact: true }).fill('<script>\nhours.show();\n</script>');
+  await dialog.getByLabel('Chosen pages').check();
+  assert.equal(await add.isDisabled(), true);
+  await dialog.getByLabel('Home').check();
+  await dialog.getByLabel('When it loads').selectOption('necessary');
+  await dialog.getByText('Choose this only for code that the website cannot work without.').waitFor();
+  await add.click();
+  await page.getByText('Home, end of the page, right away').waitFor();
+  await page.getByLabel('Run Live chat').uncheck();
+  await page.getByText('Off', { exact: true }).waitFor();
+  await page.getByLabel('Run Live chat').check();
+  await checkAccessibility(page);
+  await shot('website-code');
+  if (live) {
+    await click('Open test page');
+    const result = page.getByRole('region', { name: 'What happened' });
+    await result.getByText('Line 2: hours.show();').waitFor();
+    assert.equal(await result.getByText('Waits', { exact: true }).count(), 2);
+    assert.equal(await result.getByText('Ran', { exact: true }).count(), 1);
+    // The test page is a website at another address.
+    await checkAccessibility(page, 'test page', { iframes: false });
+    await shot('website-code-test');
+    await click('Edit code');
+    assert.equal(await dialog.getByLabel('Name').inputValue(), 'Opening hours');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  }
   await click('Storyboard');
 }
 
@@ -199,6 +347,23 @@ async function freeformFlow(page, shot) {
   await click('Widgets');
 }
 
+/** The engine is chosen on the Publish view, and the draft keeps the choice. */
+async function engineFlow(page, shot) {
+  const card = page.getByRole('region', { name: 'Website engine' });
+  const dialog = page.getByRole('dialog', { name: 'Choose the website engine' });
+  for (const [name, other] of [['Astro', 'Svelte'], ['Svelte', 'Astro']]) {
+    await card.getByText(other, { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Change engine' }).click();
+    await dialog.getByRole('radio', { name: other }).and(page.locator(':checked')).waitFor();
+    await dialog.getByRole('radio', { name }).check();
+    if (name === 'Astro') {
+      await checkAccessibility(page);
+      await shot('website-engine');
+    }
+    await dialog.getByRole('button', { name: 'Use ' + name }).click();
+    await card.getByText(name, { exact: true }).waitFor();
+  }
+}
 /** `live`: the build can reach the website service. Elsewhere the Publish view only approves changes. */
 export async function websiteFlow(page, shot, live = false) {
   const btn = (name) => page.getByRole('button', { name, exact: true });
@@ -206,8 +371,17 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Preview setup');
   await click('Create website collection');
   await click('Start manually');
+  // The engine is chosen before the first page, and changed from the Storyboard.
+  await page.getByRole('radio', { name: 'Astro' }).check();
+  await checkAccessibility(page);
+  await shot('website-start');
   await click('Open storyboard');
   await btn('Open Home').waitFor();
+  await click('Engine: Astro');
+  const engines = page.getByRole('dialog', { name: 'Choose the website engine' });
+  await engines.getByRole('radio', { name: 'Svelte' }).check();
+  await engines.getByRole('button', { name: 'Use Svelte' }).click();
+  await btn('Engine: Svelte').waitFor();
   const dismiss = btn('Dismiss');
   if (await dismiss.first().isVisible()) await dismiss.first().click();
   await shot('pbBoard');
@@ -623,12 +797,17 @@ export async function websiteFlow(page, shot, live = false) {
   await connectionsFlow(page, shot);
   await click('Save draft');
   const stop = live && (await websiteService(page));
+  await customCodeFlow(page, shot, live);
+  await codeFlow(page, shot, live);
+  await click('Save draft');
   await click('Publish');
   await page.getByRole('heading', { name: 'Publish My website', level: 1 }).waitFor();
   await page.getByRole('region', { name: 'Checks' }).getByText('Pages and links').waitFor();
   await page.getByText('Checking as a visitor…').waitFor({ state: 'detached' });
   await checkAccessibility(page);
   await shot('pbPublish');
+  await engineFlow(page, shot);
+  await appFlow(page, shot);
   if (live) await serverFlow(page, shot);
   if (live) await cloudFlow(page, shot);
   // Lists that visitors cannot read stop publishing until they are allowed or removed.
@@ -648,10 +827,13 @@ export async function websiteFlow(page, shot, live = false) {
   if (live) {
     await btn('Review 1 item to publish').waitFor();
     await code.getByText('Code address').last().click();
+    assert.equal(await code.getByText('New', { exact: true }).count(), 6);
+    await code.getByText('Home, end of the page, right away.').waitFor();
+    await code.getByText('Code', { exact: true }).last().click();
     await code.getByText('https://connect.facebook.net/en_US/fbevents.js').waitFor();
     await checkAccessibility(page);
     await shot('website-outside-code');
-    await code.getByLabel(/I know these services/).check();
+    await code.getByLabel(/I know this code/).check();
     await click('Publish without outside code');
     await page.getByRole('dialog', { name: 'Publish without outside code?' }).getByRole('button', { name: 'Cancel' }).click();
   } else await code.getByText('An administrator reviews this before it goes live.').waitFor();
@@ -671,19 +853,30 @@ export async function websiteFlow(page, shot, live = false) {
   await click('Phone');
   assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'29px');
   await click('Desktop');
-  assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
-  await page.getByRole('textbox', { name: 'Heading 2' }).fill('Changed draft');
+  assert.equal(await page.getByRole('textbox', { name: 'Heading 4' }).innerText(), 'Spring in Kyoto');
+  await page.getByRole('textbox', { name: 'Heading 4' }).fill('Changed draft');
   await page.getByText(/^Saved \d/).waitFor({timeout:10000});
   await page.getByLabel('Autosave').uncheck();
   await click('Undo');
-  assert.equal(await page.getByRole('textbox', { name: 'Heading 2' }).innerText(), 'Spring in Kyoto');
+  assert.equal(await page.getByRole('textbox', { name: 'Heading 4' }).innerText(), 'Spring in Kyoto');
   await click('Redo');
   await click('Publish');
-  if (live) await page.getByRole('region', { name: 'Changes' }).getByText('1 change to publish').waitFor();
+  if (live) {
+    await page.getByRole('region', { name: 'Changes' }).getByText('1 change to publish').waitFor();
+    await appOffFlow(page, shot);
+    // Outside code can go off without the changes in the draft.
+    await click('Turn off now');
+    await shot('website-code-off');
+    await page.getByRole('dialog', { name: 'Turn off outside code now?' }).getByRole('button', { name: 'Turn off' }).click();
+    await page.getByText('Outside code is off. Visitors get the website without it from now on.').waitFor();
+    await checkAccessibility(page);
+    await page.getByLabel(/I know this code/).check();
+  }
   await btn(live ? 'Publish changes' : 'Approve changes').waitFor();
   if (live) await formFlow(page, shot);
   if (stop) await stop();
   await click('Back to websites');
+  if (live) await deleteFlow(page, shot);
   await page.getByRole('link', { name: /Contentera/ }).click();
   await page.getByRole('group', { name: 'Portal' }).waitFor();
 }

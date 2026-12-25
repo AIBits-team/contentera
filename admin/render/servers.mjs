@@ -90,6 +90,28 @@ export class Servers extends Store {
       entries.map((e) => (hostOf(e.target) === host && e.key === key ? { ...e, connected: true } : e))
     );
   }
+  /** Deletes the website on its server. The server and its other websites stay. */
+  async takeDown(site, name) {
+    const { target, key } = this.find(site, name);
+    const host = hostOf(target);
+    let response;
+    try {
+      response = await this.request(target.endpoint + '/v1/sites/' + target.domain, {
+        method: 'DELETE',
+        headers: { authorization: 'Bearer ' + key, 'x-contentera-site': site },
+        redirect: 'error',
+        signal: AbortSignal.timeout(30000)
+      });
+    } catch {
+      check(false, host + ' does not answer, so ' + target.domain + ' is still online.');
+    }
+    // A package from before websites could be deleted does not know this address.
+    check(
+      response.status !== 404,
+      'The package on ' + host + ' is too old to delete a website. Update it first, or leave ' + target.domain + ' online.'
+    );
+    check(response.ok, host + ' answered: ' + (await response.text()).slice(0, 200));
+  }
   /** The website addresses that do not lead to the server yet. A proxy in front can cause a false alarm. */
   async astray(target) {
     const find = (host) =>

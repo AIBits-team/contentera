@@ -37,6 +37,7 @@ export const groups = {
   ],
   Content: [
     'Articles',
+    'Entry list',
     'Collection list',
     'Article detail',
     'Author',
@@ -47,7 +48,7 @@ export const groups = {
   ],
   Forms: ['Contact', 'Signup', 'Registration', 'Consent'],
   Interactive: ['Tabs', 'Accordion', 'Modal', 'Countdown'],
-  Custom: ['HTML and CSS']
+  Custom: ['HTML and CSS', 'Code', 'Theme section']
 } as const;
 export type WidgetKind = (typeof groups)[keyof typeof groups][number];
 export const legacy = ['Hero', 'Text', 'Articles', 'Newsletter', 'Heading', 'Button', 'Image'];
@@ -76,6 +77,8 @@ export const feeds = [
   'Filters',
   'Pagination'
 ];
+/** People set these up by hand, so AI does not propose them. */
+export const manual = ['HTML and CSS', 'Code', 'Animated drawing', 'Entry list', 'Theme section'];
 export const forms = ['Contact', 'Signup', 'Registration', 'Consent'];
 export const nav = ['Header', 'Menu', 'Footer', 'Button group', 'Call to action'];
 export const defaults = {
@@ -97,7 +100,17 @@ export type Theme = typeof defaults & {
   /** Fonts that the owner added to the built-in ones */
   fonts?: SiteFont[];
   text?: TextStyles;
+  /** Which colors visitors see. Without it, always the light ones. */
+  mode?: (typeof modes)[number];
+  /** The colors of the dark version. Without them, they are made from the light ones. */
+  dark?: Pick<typeof defaults, 'accent' | 'paper' | 'ink'>;
+  /** Buttons of the whole website. What is missing stays as in the theme. */
+  buttons?: { style?: (typeof buttonStyles)[number]; shape?: keyof typeof buttonShapes };
 };
+/** Always dark, as the visitor's device, or as the device until the visitor presses a button in the header. */
+export const modes = ['dark', 'device', 'switch'] as const;
+export const buttonStyles = ['filled', 'outlined'] as const;
+export const buttonShapes = { square: '0px', rounded: '10px', pill: '99px' };
 export function grows(theme: Theme) {
   return theme.grow ?? theme.width === defaults.width;
 }
@@ -117,6 +130,8 @@ export type Options = {
   filterField?: string;
   match?: string;
   limit?: number;
+  /** The content page whose entries a list shows. */
+  of?: string;
   focus?: number;
   alt?: string;
   size?: number;
@@ -160,6 +175,8 @@ export type Options = {
   place?: string;
   /** Widgets that a section menu leaves out. */
   omit?: string[];
+  /** The picture of a logo in the dark version of the website. */
+  darkImage?: string;
 };
 export const heroes = ['split', 'reverse', 'center', 'cover'] as const;
 export const ratios = ['16:9', '4:3', '1:1', '9:16'] as const;
@@ -279,6 +296,7 @@ export function initial(kind: string): Options | undefined {
       success: 'Thank you.'
     };
   if (kind === 'Spacer') return { size: 32 };
+  if (kind === 'Entry list') return { limit: 6 };
   if (kind === 'Flash banner') return { dismiss: true };
   if (kind === 'Popup') return { wait: 8, again: 7 };
   return undefined;
@@ -296,14 +314,17 @@ function integer(v: unknown, min: number, max: number) {
     throw Error('Choose a value between ' + min + ' and ' + max + '.');
   return v;
 }
+function colors(data: Record<string, unknown>) {
+  const color = (k: string) => {
+    const value = string(data[k], 7);
+    if (!/^#[0-9a-f]{6}$/i.test(value)) throw Error('Choose a valid theme color.');
+    return value;
+  };
+  return { accent: color('accent'), paper: color('paper'), ink: color('ink') };
+}
 export function theme(raw: unknown): Theme {
   const data = object(raw),
-    result: Theme = { ...defaults };
-  for (const k of ['accent', 'ink', 'paper'] as const) {
-    const color = string(data[k], 7);
-    if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error('Choose a valid theme color.');
-    result[k] = color;
-  }
+    result: Theme = { ...defaults, ...colors(data) };
   result.font = string(data.font, 40);
   if (data.body !== undefined) result.body = string(data.body, 40);
   const own = parseFonts(data.fonts);
@@ -318,6 +339,15 @@ export function theme(raw: unknown): Theme {
   if (data.grow !== undefined) {
     if (typeof data.grow !== 'boolean') throw Error('Choose how the page width behaves.');
     result.grow = data.grow;
+  }
+  if (data.mode !== undefined) result.mode = oneOf(data.mode, modes, 'Choose what visitors see.');
+  if (data.dark !== undefined) result.dark = colors(object(data.dark));
+  if (data.buttons !== undefined) {
+    const { style, shape } = object(data.buttons);
+    const buttons: Theme['buttons'] = {};
+    if (style !== undefined) buttons.style = oneOf(style, buttonStyles, 'Choose a button style.');
+    if (shape !== undefined) buttons.shape = oneOf(shape, Object.keys(buttonShapes) as (keyof typeof buttonShapes)[], 'Choose a button shape.');
+    if (style || shape) result.buttons = buttons;
   }
   for (const k of Object.keys(ranges) as (keyof typeof ranges)[])
     result[k] = integer(data[k], ranges[k][0], ranges[k][1]);
@@ -374,6 +404,10 @@ export function options(raw: unknown): Options {
   if (d.url !== undefined) out.url = https(d.url);
   if (d.focus !== undefined) out.focus = integer(d.focus, 0, 100);
   if (d.limit !== undefined) out.limit = integer(d.limit, 1, 24);
+  if (d.of) {
+    out.of = string(d.of, 80);
+    if (!/^[a-z0-9_-]+$/i.test(out.of)) throw Error('Choose a content page.');
+  }
   if (d.size !== undefined) out.size = integer(d.size, 0, 240);
   if (d.revision !== undefined) out.revision = integer(d.revision, 1, 100000);
   if (d.override === true) out.override = true;
@@ -408,6 +442,11 @@ export function options(raw: unknown): Options {
   if (d.place) {
     out.place = string(d.place, 2048);
     if (!parsePlace(out.place)) throw Error('Paste a map link, or type a latitude and longitude.');
+  }
+  if (d.darkImage !== undefined && d.darkImage !== '') {
+    const image = string(d.darkImage, 80);
+    if (!/^[a-z0-9_-]+$/i.test(image)) throw Error('Choose a library image.');
+    out.darkImage = image;
   }
   if (d.omit !== undefined) {
     if (!Array.isArray(d.omit) || d.omit.length > 120) throw Error('Choose sections for the menu.');

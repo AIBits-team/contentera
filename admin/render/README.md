@@ -6,6 +6,16 @@ In Website Studio open the **Publish** tab. It checks the website as a visitor a
 - **Where it goes** starts with this computer, port 8082. That place holds one website at a time, so publishing a second website replaces the first one after a warning. Configured destinations are listed here too.
 - **Download** gives the newest version as a static ZIP with the website at its root. Before the first publish it saves version 1 without putting it live. Extract to a dedicated domain root with directory index support. Serve `404.html` for unknown addresses if the host allows it.
 
+**Delete a website** with the bin on its card in Website Studio. This removes its pages, its versions and its connections, and port 8082 shows the sample again if the website was live there.
+
+- For each connected place the administrator chooses: take the website offline, or leave it. Taking it offline deletes the Pages project or Netlify site with everything in it, or the website's files on your own server.
+- Nothing is deleted in Contentera until every chosen place is offline. After an error the remaining places keep their connection, so it can be tried again.
+- A website that stays online keeps its pages, but its forms stop working.
+- Destinations from a settings file are not changed. Take the website offline there yourself.
+- Your own server needs a package that knows how to delete websites. For an older one, copy the new files over the old ones and run `docker compose up -d --force-recreate`. The websites stay.
+- Pictures, fonts and form answers stay in the CMS.
+- From another address than localhost:8081 Studio cannot see where a website is online. It says so, and a version that is online stays there.
+
 The tab works from the admin at localhost:8081. From another address publishers can only approve changes.
 
 The Docker package includes Caddy and a Compose file. Extract into a fresh directory on the VPS. With a hostname configured, point DNS to the VPS and allow inbound ports 80 and 443 for certificate management. Run `docker compose up -d`. Without a hostname it binds to loopback port 8090 for testing. Workers packages include Wrangler configuration. Pages packages target an existing project. Both include upload instructions. Never upload the whole provider bundle as a public directory. Only serve the public subdirectory.
@@ -64,8 +74,10 @@ walks.example.org {
     root * /srv/contentera/sites/kyoto-vps/current
     encode gzip zstd
     try_files {path} {path}/index.html
-    @assets path_regexp ^/(img|icon|font|site|studio)-[a-f0-9]+\.[a-z0-9]+$
+    @assets path_regexp ^/(img|icon|font|site|studio|box)-[a-f0-9]+\.[a-z0-9]+$
     header @assets Cache-Control "public, max-age=31536000, immutable"
+    @boxes path /box-*
+    header @boxes Content-Security-Policy "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'"
     handle_errors {
         header Cache-Control no-cache
         rewrite * /404.html
@@ -122,6 +134,17 @@ Publishing fetches data with guest permissions. Collection widgets include up to
 Exports and staged releases retain reviewed snapshots. For local delivery, **Keep article lists up to date** turns refresh on. Pages containing CMS lists or articles refresh on the first visit and again on demand after 60 seconds. Concurrent requests share the refresh. If a read fails or the installed runtime differs from the release, delivery serves the reviewed snapshot. Replace the release to remove previously published content, including copies in snapshots.
 
 Full reviews check dependencies and reuse unchanged HTML in a bounded process cache. Countdown pages bypass it. 
+
+## Styles
+
+Each page has one CSS file, `site-<digest>.css`, and no inline styles. Pages with the same styles share a file. Browsers keep it until its content changes.
+
+- `sheet.mjs` takes only the rules for classes that the page uses from the website sheet, in the same order. Pages with tabs or lists also get the classes that those can change to.
+- Values that the owner chose, such as a color or a width, become a short class (`src/lib/website/own.ts`). The same values give the same class on the server, in the browser and in both engines.
+- The security policy of the local website allows styles from files only. Exceptions: the closed box of the HTML and CSS widget, by digest, and websites with Google Tag Manager or custom code, which bring their own styles. Versions published before this change keep their styles inside the page.
+- Scripts still set a few values while a page runs, such as the position of a before and after slider.
+- Your own server needs a package that accepts CSS files. For an older one, publishing stops with a message. Copy the new files over the old ones and run `docker compose up -d --force-recreate`.
+
 ## Pictures
 
 Each library photo becomes WebP files at 480, 960, 1440 and up to 1920 pixels wide, next to the page instead of inside it. The browser downloads the size that fits the screen. Pictures below the first section load when a visitor scrolls near them. Animated pictures keep their original file. File names contain a digest of the content, so they are served with a one-year immutable cache header. A release can hold up to 36 MB of pictures and fonts. Releases saved by earlier versions still activate and roll back.
@@ -164,15 +187,166 @@ The sandboxed build preview blocks scripts and shows the finished page. Use **Te
 
 ## Connected services and the cookie banner
 
-Studio's **Connections** view stores the IDs of Google Tag Manager, Google Analytics, Meta Pixel, TikTok Pixel and Google Search Console in `connections`, and the banner's words and position in `banner`. The document never holds code (`src/lib/website/connections.ts`).
+Studio's **Connections** view stores the IDs of Google Tag Manager, Google Analytics, Meta Pixel, TikTok Pixel and Google Search Console in `connections`, and the banner's words and position in `banner` (`src/lib/website/connections.ts`).
 
 - Pages of such a website load a second `site-*.js` with the banner and the services (`render/consent.mjs`, under 2 KB compressed). Other websites do not get it. Nothing contacts a service before the visitor accepts its purpose, statistics or marketing. The choice is kept in local storage for a year.
 - Google's tags get consent mode signals: everything denied first, then the visitor's answer. When a visitor takes a choice back, the script removes the services' cookies and reloads the page.
 - With **I use another cookie banner** the services load right away and no signals are sent.
 - The Search Console code is a `<meta>` tag on the home page.
 
-An administrator reviews new or changed services when publishing. The service enforces it: `/deploy`, `/deploy-live`, `/stage` and the review `/export` need `options.outside`, a list such as `["gtm:GTM-ABC1234"]` that matches the reviewed build exactly. `/review` with `options.outside: false` builds the website without services and banner.
+An administrator reviews new or changed services when publishing. The service enforces it: `/deploy`, `/deploy-live`, `/stage` and the review `/export` need `options.outside`, a list such as `["gtm:GTM-ABC1234"]` that matches the reviewed build exactly. Custom code adds `code:<id>:<JSON of the code, place, permission and pages>`, so a changed letter needs a new review. `/review` with `options.outside: false` builds the website without services, custom code and banner. `/quiet` with `release`, `active` and `options.staged` takes them off the live version and leaves the draft alone.
 
-Local delivery widens its Content Security Policy only for a release with connected services, and only for their hosts (`render/policy.mjs`). Google Tag Manager can load any tool, so with it scripts from every HTTPS address and inline code are allowed. Other hosts send no policy. If your own server sends one, use `policyFor` as the list of addresses to allow.
+Outside code is never delivered to an address that is also in `STUDIO_ORIGINS` or `CMS_URL`, because it could act with the account of a signed-in person there.
 
-`pnpm test:screens` runs the banner in Chrome with stand-ins for the services.
+Local delivery widens its Content Security Policy only for a release with outside code, and only for the hosts of its services (`render/policy.mjs`). Google Tag Manager and custom code can load anything, so with them scripts from every HTTPS address and inline code are allowed. Other hosts send no policy. If your own server sends one, use `policyFor` as the list of addresses to allow.
+
+### Custom code
+
+`code` in the document holds pieces of HTML for the whole website or for chosen pages (`src/lib/website/snippets.ts`). Each has a place: the head, the start or the end of the page. Tags must be complete, so that a piece cannot break the page around it.
+
+- Code that needs permission is published inside `<template data-wait="marketing">`, where nothing runs. After the visitor accepts, `src/lib/website/run.ts` puts it in its place and runs its scripts in order. Listeners for `DOMContentLoaded` and `load` still get their event.
+- `document.write` does not work in code that waits, because the page has finished loading by then.
+- Studio, its previews and the viewer never run custom code. **Open test page** sends the draft to `/test`, which answers with a key. The live port then serves it at `/_test/<key>/` for 30 minutes, only in a frame of `STUDIO_ORIGINS`. That is another origin than Studio, so the code cannot read a sign-in. The server keeps the last six in memory and nothing on disk.
+- `render/test.mjs` runs first on the test page and tells Studio about errors, with the piece and its line.
+
+`pnpm test:screens` runs the banner, custom code and the test page in Chrome with stand-ins for the services.
+
+### Code on elements
+
+An element can have JavaScript and a stylesheet (`code`), and up to three events for the connected services (`signals`), see `src/lib/website/element.ts`. Documents that use them are version 22.
+
+- `prepare` in `compiler.mjs` runs before either engine. It turns the Tailwind classes and the CSS of each element into rules under one class, `c-<digest>`, and puts them at the end of the CSS file of the page. It also writes the files of Code widgets. A Tailwind class that does not exist is a warning. A mistake in JavaScript stops publishing, with the element, the page and the line.
+- A stylesheet cannot load files or contain rules for the whole website.
+- All entries of a content page share the code of their design, and it is prepared once (`page.of ?? page.id`).
+- JavaScript runs as the body of `async function (element, event)`, when the page opens, or when the element is clicked or scrolls into view (`src/lib/website/acting.ts`). Code that needs permission waits like custom code. One failing element does not stop the others.
+- A **Code widget** is its own file, `box-<digest>.html`, in a sandboxed frame. It cannot see the page, its cookies or its storage. `boxPolicy` in `policy.mjs` is its security policy. Local delivery, `_headers` and the Caddy example send it. **Your own server must send it too**, otherwise someone who opens the file itself runs its code at your address.
+- JavaScript and Code widgets are outside code, so they need the same confirmation when publishing. Stylesheets and events do not.
+- An own server needs a package that accepts these files. For an older one, publishing stops with a message.
+
+## Two engines
+
+The **Website engine** card in the Publish tab chooses how a website is built. The choice is saved in the website document (`engine: 'astro'`, version 20). Without it the Svelte engine builds the website, as before.
+
+- Both engines render the same `Page.svelte` and the same head, styles, banner and custom code (`parts` in `compiler.mjs`), and `dress` gives both the same CSS file, so pages look the same.
+- With Svelte, a page with a widget that runs in the browser loads the runtime for the whole page. With Astro, each such widget (tabs, modal, countdown, collection lists) is an island that loads its code when it comes into view. Other pages have no engine scripts.
+- `astro/build.mjs` builds the Astro app once, with everything it needs in one folder. Publishing only runs it, so no package is installed and no code of a website is compiled.
+- The `astro` container has no keys, no volumes and no way to the internet. The delivery service sends it the document and its public content, and gets finished pages back. Set `ASTRO_URL` for the delivery service. The port of the engine is `ENGINE_PORT`, 8084 by default.
+- When the engine is missing or does not answer, publishing stops with the reason and the live website stays.
+- Astro starts islands with short scripts inside the page. The security policy of the local website allows them by digest.
+
+## Closed builder for themes
+
+A theme is a package of Astro components, so it is code of other people. `themes/` compiles it and writes pages with it in a container of its own, `themes`. The next section says how websites use it.
+
+- **Compile, once per install** (`compile.mjs`). It reads the theme's code but does not run it. A theme has sections such as `sections/Header.astro`, and may have parts, Svelte components, CSS, TypeScript and JSON. It imports only its own files and Svelte. Packages, settings files, `import.meta`, source maps, and styles that read other files are refused. Pictures and fonts are checked before that, in `pack.mjs`.
+- **Pages** (`closed.mjs`). For each request, up to 100 pages, the theme gets a new JavaScript engine (QuickJS) inside WebAssembly. That engine has no files, network, settings or modules besides the theme itself. It stops after 20 seconds or at 128 MB.
+- **Check** (`check.mjs`). The finished HTML may not hold inline styles, forms, frames, event attributes, files from other addresses, or scripts that are not in the package. Every script is left out unless the request says that a person allowed them.
+- **Container.** No network at all, a read-only disk and no keys. It is reached through a socket file, `/themes/builder.sock` (`THEMES_SOCKET`). `POST /compile` takes `{ files }`, and `POST /pages` takes `{ server, scripts, pages, allow }`. An error with status 422 is for the author of the theme.
+
+The limit for memory is the size of the WebAssembly memory. QuickJS has a limit of its own, which does not hold. Node's `--permission` is on as well, but its documentation says that it does not stop harmful code.
+
+`world.js` stands in for the few things that Astro expects from a server, such as `URL` and `Response`. `Intl` and the internet are missing on purpose, with an error that says so. After an update of Astro, change the version in `themes/package.json` and `package.json`, update both lock files and run the tests. They compare the closed engine with Astro itself.
+
+`themes.test.mjs` holds every way out that we know. Add a test there for each new idea.
+
+## Theme packages
+
+An administrator installs a theme in the Theme tab of Studio, from a `.zip` file of up to 10 MB. Every editor can then use it. A website with a theme uses the Astro engine, and its document (version 24, or 25 with the settings below) keeps the ID, version and name of the theme in `package`. Its colors and fonts are copied to the usual website theme, so the owner can change them.
+
+- **Install.** `pack.mjs` reads the file: names, sizes, `theme.json`, pictures (decoded and written again), drawings without scripts, and fonts. `themed.mjs` asks the closed builder to compile it and to draw every section once. A mistake is reported with its file and line, and nothing is installed. Themes are files in `themes/` of the release volume, with their sources, so a newer builder compiles them again by itself.
+- **Versions.** A version never changes: another file with the same number is refused. A website stays on its version until somebody chooses another one. A theme that a draft or a live website uses is not removed.
+- **Gallery.** "Change theme" opens a full-screen gallery with every installed theme and the six looks of the standard design. It shows them on a page of the website before anything changes. The owner can keep the colors, fonts or shapes of the website. Fonts that came with a theme leave with it.
+- **Updates.** An update is a newer version that an administrator installed. Contentera does not look for updates on the internet. The Theme tab says that a version is ready, and the update screen shows the author's list of changes, which pages look different, and settings or sections that the new version no longer has. Pages are compared by the HTML of their theme sections and the styles that reach them (`themeupdate.ts`), so a page can count as changed when people hardly see a difference. The change goes into the draft. `package.from` keeps the version before, so the owner can go back while that version is installed.
+- **Draw.** `Page.svelte` leaves a marker for each section that the theme draws, and `parts` in `compiler.mjs` puts the checked HTML there. Widgets without a design in the theme stay as they are. The styles of the theme apply only inside its own sections (`within` in `sheet.mjs`).
+- **Studio** draws each section with the same builder (`theme-draw`) and shows it in a shadow root, so what people see is what visitors get.
+- **When a section cannot be drawn**, publishing stops with the page, the section and the reason. The live website stays.
+- **Limits.** Scripts for visitors are not allowed yet. Themes get no content beyond what the page shows.
+
+### The theme file
+
+`sample-themes/` has two complete examples, `field-notes/` and `signboard/`. The build writes them to `build-render/` as `.zip` files, and the install dialog offers those that are not installed. After a change to a sample, raise its version, because a version never changes.
+
+```
+theme.json        name, version, changes, colors, shapes, fonts, settings and sections
+LICENSE
+styles.css        shared styles, loaded by itself
+preview.png       a picture for the theme list
+sections/*.astro  one file for each section in theme.json
+parts/*.astro     components that sections import
+assets/           pictures and fonts of the theme
+```
+
+In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. `changes` lists what is new in this version, as up to 12 short texts. `shapes` can set `corners` (0 to 40), `spacing` (0 to 64) and `shadow` (0 to 24); without them, the website keeps its own. `colors.dark` has `main`, `paper` and `text` for the dark version; without it, Studio makes them from the light ones. `settings` are fields like those of a section, but for the whole website: the owner changes them once in Theme settings, and every section gets them. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
+
+Each section gets these in `Astro.props`:
+
+| Name | What it is |
+| --- | --- |
+| `level` | `1` for the main heading of the page, `2` for the others. Use it for the heading element. |
+| `heading`, `text` | What the owner wrote, as plain text |
+| `html` | Formatted text of an entry on a content page, or `null` |
+| `image` | `{ src, srcset, alt }` or `null` |
+| `buttons` | `{ label, href, outline }` |
+| `links` | The links of the page, for menus: `{ label, href }` |
+| `entries` | `{ label, detail, url, image }` |
+| `columns`, `highlight` | For comparison tables and pricing |
+| `fields` | The values of the section's own fields |
+| `settings` | The values of the theme's own settings for the whole website |
+| `buttonStyle` | `theme`, `filled` or `outlined`: what the owner chose for all buttons. With `theme`, draw them as you like |
+
+Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text`, `--theme-weight-headings`, `--theme-on-main` (words on the main color), `--theme-corners`, `--theme-button-corners` and `--theme-shadow`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.
+
+Colors that come from these variables have a light and a dark version, so a section that uses only them needs nothing for the dark version. Put `<theme-switch></theme-switch>` in the header where the button for visitors belongs. Without it, the button stands next to the header. `theme-light` and `theme-dark` are classes for something that only one version shows, such as a picture.
+
+## Light and dark
+
+A theme document with `mode`, `dark` or `buttons` is version 25. This works with both engines, with and without a theme package, for websites on the new design. Without `mode` a website is always light, as before.
+
+- **Modes.** `dark` is always dark, `device` follows the visitor's device, and `switch` also puts a button in the header.
+- **Colors.** `versions` in `look.ts` gives the light and the dark theme. Without `theme.dark`, `darkColors` makes the dark one from the light colors and keeps it readable. Every section tone is calculated for both, and a color that differs becomes one value, `light-dark(a, b)`. `color-scheme` on the page decides which one shows, so there is one set of styles and no second page.
+- **Older browsers** without `light-dark()` get the light version. The button is hidden there and without scripts.
+- **The visitor's choice** is kept in the browser under `contentera-look` and never sent. A small script in the head (`look.mjs`, its own file) sets it before the page shows, so the page does not flash. The device decides until somebody uses the button.
+- **Code boxes** get the version by a message, because they cannot see the page.
+- **What does not change:** pictures, a background or words with a color of their own, and the owner's own styles. `darkParts` in `darkcheck.ts` finds these, and the Theme tab lists them under "Check the dark version". A Logo can have a second picture for the dark version.
+- **Buttons.** `buttons.style` and `buttons.shape` apply to all buttons of the website. Sections of a theme get them as `buttonStyle` and `--theme-button-corners`.
+
+## Content pages
+
+A page with `entries` is one design for every entry of a collection (document version 21, Astro engine only). `src/lib/website/entries.ts` holds the rules, and Studio, the checks and the build share them.
+
+- `entries.mjs` reads the entries as a visitor, 1,000 at a time, so drafts and private entries never reach a website. A collection holds at most 2,000 entries for a website.
+- `expand` turns the design into pages: `/stories/<slug>` for each entry, `/stories`, `/stories/page/2` and so on for the list, and `/stories/<field>/<category>` for the categories. Two pages with one address stop the build with the address.
+- Texts from Writing Studio keep their headings, lists, links and pictures. `richtext.ts` lets only known elements through. Other texts become paragraphs.
+- Pictures inside entries become files at 480 and 1280 pixels, shared by all pages that show them.
+- `/stories/rss.xml` has the 50 newest entries. It needs the web address of the website.
+- Studio previews and test frames read the first 24 entries. The review before publishing builds everything and returns one page per design with the totals.
+- Entry pages change with a new version: the next publish or an automatic update.
+- 2,000 entries with 2,340 pages took 4 seconds in the build container, with three pictures. Limits: 64 MB of pages, 96 MB of pictures and fonts, 10,000 files for a server of your own.
+
+## Automatic updates
+
+`updates.mjs` publishes the live version of a website again when its entries changed. Each place where a website is live has its own setting in `updates.json` in the release volume.
+
+- Twice a minute the service asks the CMS as a visitor for the ID and `updated_at` of each entry, and compares them with the ones the live version was built from. It needs no key and no message bus, and a restart loses nothing.
+- **Soon** waits for 2 minutes without a change, and 15 minutes at most. **Hour**, **day** and **week** look at their time, 06:00 in the time zone of the administrator who saved the setting, on Mondays for a week.
+- An update builds the document of the live version, never the draft, so its outside code is what an administrator approved. When no page looks different, there is no new version and nothing is sent.
+- It stops, and the live version stays, when more than half of the entries of a content page are gone (5 or more, or all of them), or when two pages get one address. It goes on when the entries are right again. `/update` with `gone` or `leave` is the decision of an administrator.
+- Other failures are tried again after 30 seconds, then less often, up to once an hour. Studio shows the reason from the second one on. An upload that failed is sent again as the same version.
+- The first publish of a website with content pages turns updates on, except for Netlify, where each one costs credits. Going back to an older version turns them off. `/updates` changes the setting. Both need an administrator.
+- The 10 newest automatic versions of a website are kept, and every version that is online somewhere. Versions keep their number.
+- Lists of articles or collections count too, where nothing else refreshes them. A picture that changes in the media library without a change of its entry is not noticed.
+- Versions from before this feature have no list of entries. The first update after turning it on builds them once.
+
+## App and offline
+
+A website document with `app` (version 23) becomes a website that visitors can install and that works without a connection. Both engines use the same parts.
+
+- `installable.mjs` makes the icons (192, 512, a maskable one and one for Apple), `/manifest.webmanifest` and `/sw.js`. Without a picture the icon is the first letter of the name, from the outlines in `letters.json` (Inter SemiBold, SIL Open Font License), because the server has no fonts.
+- Pages come from the network first, so a new version replaces the old one at the next visit. Without a connection the saved page is shown, or an offline page that lists what is saved. Files with a digest in their name never change, so the saved one is used.
+- The chosen pages are saved on the first visit, with their styles, scripts and pictures. Beyond those, a browser keeps the 60 pages it opened last and 400 files.
+- Only `GET` requests of the website itself are saved. Form answers go straight to the network. Without a connection the form says so and keeps the text in its fields.
+- When a website is not an app, `/sw.js` deletes the saved pages and removes itself. Every version has one, so going back to an older version or turning the app off also cleans the browsers of visitors.
+- Closed Code boxes, outside code and videos need a connection. A font is saved when a page uses it.
+- Studio previews and test pages leave the app out, so nothing is saved while somebody edits.
+- Phones install a website only over HTTPS. A server of your own needs a package that accepts the manifest. For an older one, publishing stops with a message.
+- `app.test.mjs` publishes with both engines and checks this in Chrome, with the server stopped.

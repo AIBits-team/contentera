@@ -4,7 +4,7 @@ import { ByteCache, keyOf } from './content.mjs';
 // Phones, tablets and desktops each download a file close to the size they show.
 const widths = [480, 960, 1440];
 const largest = 1920;
-const cache = new ByteCache(48000000);
+const cache = new ByteCache(96000000);
 const kinds = { webp: 'webp', png: 'png', jpeg: 'jpg' };
 export const types = {
   webp: 'image/webp',
@@ -16,15 +16,19 @@ export const types = {
   ttf: 'font/ttf',
   otf: 'font/otf',
   js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  html: 'text/html; charset=utf-8',
+  webmanifest: 'application/manifest+json',
   txt: 'text/plain; charset=utf-8'
 };
 /** File names for release assets. The digest changes with the content, so browsers can keep a file forever. */
-export const assetName = /^(?:(?:font|img|icon|site)-[a-f0-9]{16}\.(?:woff2?|ttf|otf|webp|png|jpg|svg|js)|font-licenses\.txt)$/;
-const used = /\/((?:img|icon|site)-[a-f0-9]{16}\.(?:webp|png|jpg|svg|js))/g;
+export const assetName = /^(?:(?:font|img|icon|site)-[a-f0-9]{16}\.(?:woff2?|ttf|otf|webp|png|jpg|svg|js|css)|box-[a-f0-9]{16}\.html|font-licenses\.txt)$/;
+const used = /\/((?:img|icon|site|box)-[a-f0-9]{16}\.(?:webp|png|jpg|svg|js|css|html))/g;
 export function named(prefix, bytes, ext) {
   return prefix + '-' + createHash('sha256').update(bytes).digest('hex').slice(0, 16) + '.' + ext;
 }
-async function cached(kind, src, make) {
+/** Keeps what `make` returns for a picture, by `kind`. */
+export async function cached(kind, src, make) {
   const key = keyOf([kind, src]);
   const known = cache.get(key);
   if (known) return JSON.parse(known);
@@ -32,9 +36,14 @@ async function cached(kind, src, make) {
   cache.set(key, JSON.stringify(result));
   return result;
 }
-/** Turn a library picture into files of several sizes with the attributes that let a browser choose one. */
-export function responsive(src) {
-  return cached('responsive', src, async (image) => {
+/**
+ * Turn a library picture into files of several sizes with the attributes that let a browser choose one. A website
+ * can have thousands of entries with pictures, so those get fewer and lighter files with `many`.
+ */
+export function responsive(src, many = false) {
+  const top = many ? 1280 : largest;
+  const less = many ? [480] : widths;
+  return cached(many ? 'many' : 'responsive', src, async (image) => {
     const raw = Buffer.from(src.split(',')[1], 'base64');
     const original = () => {
       const name = named('img', raw, kinds[src.slice(11, src.indexOf(';'))]);
@@ -46,12 +55,12 @@ export function responsive(src) {
       image
         .clone()
         .rotate()
-        .resize({ width: n, height: n === largest ? largest : undefined, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 80 })
+        .resize({ width: n, height: n === top ? top : undefined, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: many ? 74 : 80 })
         .toBuffer({ resolveWithObject: true });
-    const full = await size(largest);
+    const full = await size(top);
     if (full.data.length >= raw.length && full.info.width <= widths[0]) return original();
-    const steps = await Promise.all(widths.filter((n) => n < full.info.width * 0.85).map(size));
+    const steps = await Promise.all(less.filter((n) => n < full.info.width * 0.85).map(size));
     const files = {};
     const set = [...steps, full].map(({ data, info }) => {
       const name = named('img', data, 'webp');
@@ -95,12 +104,14 @@ export function pick(pages, files) {
   const names = new Set(pages.flatMap((html) => [...html.matchAll(used)].map((m) => m[1])));
   return Object.fromEntries([...names].sort().flatMap((n) => (files[n] ? [[n, files[n]]] : [])));
 }
-/** Files that Studio needs to show a page in its sandboxed preview: one size of each picture, and the fonts. */
+/** Files that Studio needs to show a page in its sandboxed preview: one size of each picture, the fonts and the CSS. */
 export function previewAssets(pages, assets) {
-  const names = new Set(
-    pages.flatMap((html) =>
-      [...html.matchAll(/(?:\ssrc="|url\(')\/((?:font|img)-[a-f0-9]{16}\.\w+)/g)].map((m) => m[1])
-    )
-  );
-  return Object.fromEntries(Object.entries(assets).filter(([name]) => names.has(name)));
+  const seen = (texts) =>
+    texts.flatMap((text) =>
+      [...text.matchAll(/(?:\ssrc="|url\(['"]?|rel="stylesheet" href=")\/((?:font|img|site)-[a-f0-9]{16}\.(?!js\b)\w+)/g)].map((m) => m[1])
+    );
+  const names = seen(pages);
+  const styles = names.filter((n) => n.endsWith('.css') && assets[n]).map((n) => Buffer.from(assets[n], 'base64').toString());
+  const wanted = new Set([...names, ...seen(styles)]);
+  return Object.fromEntries(Object.entries(assets).filter(([name]) => wanted.has(name)));
 }

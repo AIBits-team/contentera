@@ -6,6 +6,7 @@
 //! requests, [`openapi`] renders the live API description.
 
 pub mod admin_site;
+pub mod ai;
 pub mod audit;
 pub mod backups;
 pub mod budget;
@@ -427,6 +428,8 @@ impl Node {
             .with_trusted_proxies(&opts.trusted_proxies)
             .with_monitoring(opts.monitoring.clone())
             .with_backups(opts.backups.clone())
+            .with_ai(opts.ai.clone())
+            .with_agent_service(opts.agent_service.clone())
             .with_events(events.clone())
             .with_budgets(match (&valkey, &opts.valkey) {
                 (Some(v), Some(settings)) => {

@@ -9,7 +9,7 @@
 @layer theme, base, components, utilities;
 
 @import 'tailwindcss/utilities.css' layer(utilities) prefix(site) source(none);
-@source '../website/{Art,BeforeAfter,Buttons,CompareTable,CookieBanner,DataWidget,Form,Freeform,Page,Player,Popup,Promo,SectionMenu,Slides,Widget}.svelte';
+@source '../website/{Art,BeforeAfter,Buttons,CodeBox,CompareTable,CookieBanner,DataWidget,EntryList,Form,Freeform,Page,Player,Popup,Promo,SectionMenu,Slides,Widget}.svelte';
 
 @theme inline prefix(site) {
   --*: initial;
@@ -73,7 +73,8 @@
   --color-pale: color-mix(in srgb, var(--accent) 40%, var(--paper));
   --color-deep: color-mix(in srgb, var(--accent) 45%, var(--ink-base));
 
-  --radius-button: min(var(--round), 24px);
+  --radius-button: var(--button-corners, min(var(--round), 24px));
+  --radius-press: var(--button-corners, var(--round));
 }
 
 /*
@@ -92,6 +93,19 @@
 @custom-variant half (@container (max-width: 700px));
 @custom-variant roomy (@container (min-width: 1400px));
 @custom-variant hover (&:hover);
+/* The dark version: in Studio, for everybody, by the visitor's device, or as the visitor chose. */
+@custom-variant dusk {
+  &:is(.dusk *, :root[data-look='dark'] .follows *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:is(:root:not([data-look='light']) .follows *) {
+      @slot;
+    }
+  }
+}
+/* The owner chose buttons with only a line around them. */
+@custom-variant outlines (&:is(.outlines *));
 @custom-variant noscript (@media (scripting: none));
 /*
  * A freeform row follows the screen that Studio previews, and the real one on a published page.

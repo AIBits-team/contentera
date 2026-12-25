@@ -21,9 +21,10 @@ through-service = ["contentera-connect/through-service"]
 [dependencies]
 chacha20poly1305 = "0.11"
 getrandom.workspace = true
+jsonwebtoken = { workspace = true, default-features = false, features = ["rust_crypto"] }
 zeroize = "1"
 futures-util = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
 contentera-plugin.workspace = true
 contentera-connect.workspace = true
 contentera-core.workspace = true
@@ -34,6 +35,7 @@ contentera-auth.workspace = true
 contentera-changeset.workspace = true
 contentera-graphql.workspace = true
 async-trait.workspace = true
+base64.workspace = true
 async-nats.workspace = true
 contentera-soap.workspace = true
 contentera-mcp.workspace = true
@@ -58,7 +60,6 @@ uuid.workspace = true
 [dev-dependencies]
 contentera-db.workspace = true
 wat = "1.252"
-base64.workspace = true
 contentera-omni = { workspace = true, features = ["test-support"] }
 http-body-util.workspace = true
 tempfile = "3"
