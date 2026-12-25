@@ -4,6 +4,7 @@
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
+  import { encode, where, type Place } from './drafts';
   import { delivery } from './publishing';
   import ThemeFact from './ThemeFact.svelte';
   import ThemePreview from './ThemePreview.svelte';
@@ -16,7 +17,6 @@
     use: (card: ThemeCard) => void;
     close: () => void;
   } = $props();
-  type Author = { file: string; line?: number; code?: string };
   let step = $state<'choose' | 'wait' | 'ready' | 'broken' | 'done'>('choose'),
     file = $state(''),
     token = '',
@@ -25,7 +25,7 @@
     versions = $state.raw<string[]>([]),
     used = $state.raw<{ name: string; version?: string }[]>([]),
     reason = $state(''),
-    author = $state.raw<Author>(),
+    author = $state.raw<Place>(),
     over = $state(false),
     busy = $state(false),
     copied = $state(false);
@@ -41,7 +41,7 @@
   }
   function refuse(e: unknown) {
     reason = e instanceof Error ? e.message : String(e);
-    author = (e as { details?: { author?: Author } }).details?.author;
+    author = (e as { details?: { author?: Place } }).details?.author;
     step = 'broken';
   }
   async function check(chosen: File | SampleTheme) {
@@ -58,13 +58,6 @@
       if (!now.signal.aborted) refuse(e);
     }
   }
-  const encode = (f: File) =>
-    new Promise<string>((ok, no) => {
-      const reader = new FileReader();
-      reader.onload = () => ok(String(reader.result).split(',')[1] ?? '');
-      reader.onerror = () => no(Error('This file cannot be read.'));
-      reader.readAsDataURL(f);
-    });
   async function install() {
     busy = true;
     try {
@@ -77,7 +70,7 @@
       busy = false;
     }
   }
-  const place = $derived(author && author.file + (author.line ? ', line ' + author.line : '') + (author.code ? '\n' + author.code : ''));
+  const place = $derived(author && where(author) + (author.code ? '\n' + author.code : ''));
   async function copy() {
     await navigator.clipboard.writeText([file, reason, place].filter(Boolean).join('\n'));
     copied = true;

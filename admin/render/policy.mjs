@@ -92,6 +92,9 @@ export const sealedPolicy = (frames, scripts) =>
     "form-action 'none'",
     "frame-ancestors 'self' " + frames.join(' ')
   ].join('; ');
+/** For looking at a theme that nobody installed yet. The page shows, and nothing in it runs. */
+export const stillPolicy =
+  "sandbox; default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const fills = 'html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}';
 /** The page around a sealed one, and its rules. */
 export const sealedFrame = (src, frames) => ({

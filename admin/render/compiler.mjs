@@ -29,6 +29,7 @@ import picture from '../src/lib/website/Art.svelte?raw';
 import { classesIn, link, stylist } from './sheet.mjs';
 import { withoutHidden } from '../src/lib/website/themes';
 export { within } from './sheet.mjs';
+export { blankFiles, brandValues, canHave, editManifest, guide, hardToRead, idFrom, isText, lookFiles, nextVersion, showcase } from '../src/lib/website/themeauthor';
 export { allowed, allowScripts, drawnBy, fontTheme, ownKind, ownSection, parseManifest, themeRef, useTheme } from '../src/lib/website/themes';
 import { rule, valuesOf } from '../src/lib/website/own';
 export { own } from '../src/lib/website/own';

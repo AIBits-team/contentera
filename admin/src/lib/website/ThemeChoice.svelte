@@ -10,12 +10,17 @@
   import { modern, shown } from './look';
   import { delivery, local } from './publishing';
   import type { Site } from './site';
+  import { listDrafts, type Draft } from './drafts';
+  import ThemeBrand from './ThemeBrand.svelte';
+  import ThemeDraft from './ThemeDraft.svelte';
   import ThemeFact from './ThemeFact.svelte';
   import ThemeGallery from './ThemeGallery.svelte';
   import ThemeScripts from './ThemeScripts.svelte';
   import ThemeSettings from './ThemeSettings.svelte';
   import ThemePreview from './ThemePreview.svelte';
+  import ThemeStart from './ThemeStart.svelte';
   import ThemeUpdate from './ThemeUpdate.svelte';
+  import ThemeWorkshop from './ThemeWorkshop.svelte';
   import { openTheme, type OpenTheme } from './themed.svelte';
   import { allowed, allowScripts, count, dayOf, listed, newer, onlyIn, useTheme, type SampleTheme, type ThemeCard } from './themes';
 
@@ -46,6 +51,11 @@
     error = $state(''),
     busy = $state(false),
     used = $state.raw<{ card: ThemeCard; by: Use[] }>();
+  let drafts = $state.raw<Draft[]>([]),
+    /** The screen for making a theme that is open over the gallery. */
+    making = $state<'' | 'start' | 'brand' | 'draft' | 'workshop' | 'try'>(''),
+    draft = $state.raw<Draft>(),
+    news = $state('');
   const now = $derived(site.package);
   const here = $derived(themes?.find((t) => t.id === now?.id && t.version === now?.version));
   /** The newest version, when the website uses an older one. */
@@ -74,6 +84,7 @@
     try {
       if (!local) throw Error('Contentera can only show themes at localhost:8081, on the computer that runs it.');
       ({ themes, samples } = await delivery<{ themes: ThemeCard[]; samples: SampleTheme[] }>('', 'themes'));
+      if (gallery) drafts = await listDrafts();
     } catch (e) {
       error = message(e);
     }
@@ -89,6 +100,7 @@
   async function choose() {
     picked = now?.id ?? '';
     gallery = true;
+    news = '';
     whoami();
     await load();
   }
@@ -102,7 +114,24 @@
   function finish() {
     apply(next!);
     ask = '';
-    gallery = updating = false;
+    updating = false;
+    // A look from a brand can still be saved as a theme, or changed for another one.
+    if (making !== 'brand') gallery = false;
+  }
+  function work(chosen: Draft, how: typeof making) {
+    draft = chosen;
+    making = how;
+  }
+  /** Back to the gallery, which shows the theme that is new there. */
+  function added(card: ThemeCard) {
+    making = '';
+    picked = card.id;
+    news = card.name + ' ' + card.version + ' is installed. Your websites did not change.';
+    void load();
+  }
+  function back() {
+    making = '';
+    void load();
   }
   function showUpdate() {
     gallery = false;
@@ -212,7 +241,22 @@
   />
 {/if}
 {#if gallery}
-  <ThemeGallery {site} {name} {opened} {themes} {admin} {busy} {error} bind:picked retry={load} {use} update={showUpdate} install={() => (ask = 'install')} {remove} close={() => (gallery = false)} />
+  <ThemeGallery {site} {name} {opened} {themes} {drafts} {admin} {busy} {error} {news} bind:picked retry={load} {use} update={showUpdate} install={() => (ask = 'install')} make={() => (making = 'start')} draft={(d) => work(d, 'draft')} {remove} close={() => (gallery = false)} />
+{/if}
+{#if making === 'start'}
+  <ThemeStart themes={themes ?? []} {samples} {admin} brand={() => (making = 'brand')} started={(d) => work(d, 'workshop')} close={back} />
+{:else if making === 'brand'}
+  <ThemeBrand
+    {site} {name} {opened} {admin} {use}
+    themes={(themes ?? []).filter((t, i, all) => all.findIndex((o) => o.id === t.id) === i)}
+    used={site}
+    kept={() => void load()}
+    close={back}
+  />
+{:else if making === 'draft' && draft}
+  <ThemeDraft {draft} {admin} open={(code) => (making = code ? 'workshop' : 'try')} installed={added} removed={back} close={back} />
+{:else if draft && making}
+  <ThemeWorkshop {site} {name} id={draft.id} {admin} code={making === 'workshop'} installed={added} close={back} />
 {/if}
 {#if updating && update}
   <ThemeUpdate {site} {opened} {admin} to={update} {use} close={() => (updating = false)} />

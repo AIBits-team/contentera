@@ -81,7 +81,7 @@ test('a page has the theme in place of the standard widgets, with its styles, an
   const css = sheets[/site-[a-f0-9]{16}\.css/.exec(html)[0]];
   assert.match(css, /:where\(\.theme\) \.kicker/);
   // Every rule of the theme stays inside its own sections.
-  assert.doesNotMatch(css.slice(css.indexOf('.theme{container')), /(^|})(h1|h2|img|a|:root|body)[,{]/);
+  assert.doesNotMatch(css.slice(css.indexOf('.theme:not(.theme *){container')), /(^|})(h1|h2|img|a|:root|body)[,{]/);
 });
 test('the same section is drawn once, and a menu is the same on every page', async () => {
   const asked = [];
@@ -223,7 +223,7 @@ test('mistakes in the code tell their place', async () => {
 });
 test('the styles of a theme stay below its element', () => {
   const css = within(':root{--a:1}body h1,a:is(b,c){color:red}@media print{p{margin:0}}@keyframes x{from{top:0}}@font-face{src:url("data:,})")}', 'theme');
-  assert.equal(css, ':where(.theme){--a:1}:where(.theme) h1,:where(.theme) a:is(b,c){color:red}@media print{:where(.theme) p{margin:0}}@keyframes x{from{top:0}}@font-face{src:url("data:,})")}');
+  assert.equal(css, ':where(.theme:not(.theme *)){--a:1}:where(.theme) h1,:where(.theme) a:is(b,c){color:red}@media print{:where(.theme) p{margin:0}}@keyframes x{from{top:0}}@font-face{src:url("data:,})")}');
 });
 test('without the builder the message says what to do', async () => {
   const before = process.env.THEMES_SOCKET;

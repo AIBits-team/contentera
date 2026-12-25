@@ -112,6 +112,8 @@ function names(tree) {
  */
 export function within(css, name) {
   const inside = ':where(.' + name + ')';
+  // The element itself, and not one inside it that has a class with the same name.
+  const itself = ':where(.' + name + ':not(.' + name + ' *))';
   const place = (list) =>
     list
       .map(({ head, body }) => {
@@ -120,7 +122,7 @@ export function within(css, name) {
         if (head.startsWith('@')) return head + '{' + body + '}';
         const below = selectors(head).map((s) => {
           const rest = s.trim().replace(/^(?:(?::root|:host|html|body)(?![\w-])\s*)+/, '');
-          return rest ? inside + ' ' + rest : inside;
+          return rest ? inside + ' ' + rest : itself;
         });
         return below.join(',') + '{' + body + '}';
       })

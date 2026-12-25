@@ -410,6 +410,8 @@ export interface AgentInput {
   max_runs_per_day?: number | null;
   max_tokens_per_day?: number | null;
   max_tool_calls_per_day?: number | null;
+  /** Patterns of the tools that the agent may use, such as themes.*. Without it, its role alone decides. */
+  capability_scope?: { allow: string[]; deny?: string[] } | null;
 }
 
 export interface AgentToken {

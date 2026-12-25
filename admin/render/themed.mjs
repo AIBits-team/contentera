@@ -44,7 +44,8 @@ export function askBuilder(path, body, ms = 90000) {
 }
 /** What a theme can count on, wherever it draws. The rest of its styles stay below this element. */
 const ground =
-  '.theme{container:theme/inline-size;--theme-main:var(--accent);--theme-paper:var(--paper);--theme-text:var(--ink-base);' +
+  // Not for an element of the theme that has a class with this name too.
+  '.theme:not(.theme *){container:theme/inline-size;--theme-main:var(--accent);--theme-paper:var(--paper);--theme-text:var(--ink-base);' +
   '--theme-on-main:var(--onbrand);--theme-corners:var(--round);--theme-shadow:var(--elevation);' +
   '--theme-font-headings:var(--display);--theme-font-text:var(--body);--theme-weight-headings:var(--weight);' +
   '--theme-button-corners:var(--button-corners)}' +
@@ -118,6 +119,11 @@ export class Themes {
   }
   /** Compiles a theme. What the builder says about its code goes to the author. */
   async compile(pack) {
+    // Colors, fonts and shapes alone need no code.
+    if (!Object.keys(pack.manifest.sections).length) {
+      const { engine } = await this.ask('/health', undefined, 5000);
+      return { ...pack, engine: stamp(engine), made: { scripts: {}, entries: {}, uses: {}, server: {}, css: ground } };
+    }
     try {
       const { engine, css, server, scripts, entries, uses } = await this.ask('/compile', { files: pack.sources });
       const settled = Object.fromEntries(Object.entries(server).map(([name, code]) => [name, settle(code, pack.files)]));
@@ -127,9 +133,9 @@ export class Themes {
       throw e;
     }
   }
-  /** Reads and compiles a zip file without installing it. Returns what the person sees before that. */
-  async check(bytes) {
-    const pack = await this.compile(await open(bytes));
+  /** Compiles a theme and draws each section once. */
+  async examine(read) {
+    const pack = await this.compile(read);
     named(pack);
     // Mistakes that show only while a section is drawn are found here, not on somebody's website.
     const sections = Object.entries(pack.manifest.sections);
@@ -137,6 +143,11 @@ export class Themes {
       if (!e.theme) throw e;
       throw wrong('The section ' + def.label + ' cannot be drawn. ' + e.message, pointed(e.message, pack.sources) ?? { file: 'sections/' + name + '.astro' });
     });
+    return pack;
+  }
+  /** Reads and compiles a zip file without installing it. Returns what the person sees before that. */
+  async check(bytes) {
+    const pack = await this.examine(await open(bytes));
     const card = this.card(pack);
     const known = this.cards.get(this.key(pack.manifest));
     if (known && known.digest !== pack.digest)
@@ -144,10 +155,12 @@ export class Themes {
     const token = randomUUID();
     for (const [old, { expires }] of this.waiting) if (expires < Date.now()) this.waiting.delete(old);
     if (this.waiting.size >= 3) this.waiting.delete(this.waiting.keys().next().value);
-    this.waiting.set(token, { pack, expires: Date.now() + 1800000 });
+    this.waiting.set(token, { pack, zip: bytes, expires: Date.now() + 1800000 });
     const versions = this.list().filter((t) => t.id === card.id && t.version !== card.version).map((t) => t.version);
     return { token, theme: card, installed: !!known, versions };
   }
+  /** What a section of the theme gets before anybody filled it in. */
+  sample = ({ manifest }, name) => sampleProps(manifest.sections[name], manifest.settings);
   /** Draws a section with its first words, with and without its scripts. */
   async try(pack, name, def) {
     const jobs = [false, ...(pack.made.uses[name].length ? [true] : [])].map((scripts) => ({ name, props: { ...sampleProps(def, pack.manifest.settings), scripts } }));
@@ -156,9 +169,11 @@ export class Themes {
   async install(token, by) {
     const found = this.waiting.get(token);
     if (!found || found.expires < Date.now()) fail(409, 'This took too long. Choose the theme file again.');
-    const { pack } = found;
+    const { pack, zip } = found;
     const key = this.key(pack.manifest);
     if (!this.cards.has(key)) {
+      // The files of the author, for somebody who makes another theme from this one.
+      await writeFile(this.dir + '/' + key + '.zip', zip);
       await this.write({ ...pack, at: new Date().toISOString(), by });
       this.cards.set(key, this.card(pack));
     }
@@ -169,8 +184,14 @@ export class Themes {
     await this.read(ref);
     const key = this.key(ref);
     await rm(this.dir + '/' + key + '.json', { force: true });
+    await rm(this.dir + '/' + key + '.zip', { force: true });
     this.cards.delete(key);
     this.open.delete(key);
+  }
+  /** The zip file that an installed theme came from, or nothing for themes from before Contentera kept it. */
+  async zip(ref) {
+    await this.read(ref);
+    return readFile(this.dir + '/' + this.key(ref) + '.zip').catch(() => null);
   }
   /** The theme, ready to draw. A newer builder compiles it again from its sources. */
   async ready(ref) {

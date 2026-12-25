@@ -76,7 +76,7 @@ describe('theme.json', () => {
     wrong({ colour: 1 }, /cannot have "colour"/);
     wrong({ colors: { ...json.colors, main: 'blue' } }, /color main/);
     wrong({ fonts: { text: 'Comic Sans' } }, /font that websites do not have/);
-    wrong({ sections: {} }, /1 to 40 sections/);
+    wrong({ sections: Object.fromEntries(Array.from({ length: 41 }, (_, i) => ['A' + i, {}])) }, /up to 40 sections/);
     wrong({ sections: { hero: {} } }, /capital letter/);
     wrong({ sections: { A: { replaces: 'Contact' } } }, /cannot draw/);
     wrong({ sections: { A: { replaces: 'Hero' }, B: { replaces: 'Hero' } } }, /Two sections replace/);

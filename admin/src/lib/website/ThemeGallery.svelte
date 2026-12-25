@@ -4,6 +4,7 @@
   import Icon from '../components/Icon.svelte';
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
+  import type { Draft } from './drafts';
   import { loadSaved } from './fontfiles';
   import { modern } from './look';
   import type { Site } from './site';
@@ -14,15 +15,19 @@
   import { upgrade } from './upgrade';
   import { themes as looks } from './visual';
 
-  let { site, name, opened, themes, admin, busy = false, error = '', picked = $bindable(), retry, use, update, install, remove, close }: {
+  let { site, name, opened, themes, drafts = [], admin, busy = false, error = '', news = '', picked = $bindable(), retry, use, update, install, make, draft, remove, close }: {
     site: Site;
     /** The name of the website. */
     name: string;
     opened: OpenTheme;
     themes?: ThemeCard[];
+    /** Themes that somebody still works on. */
+    drafts?: Draft[];
     admin: boolean;
     busy?: boolean;
     error?: string;
+    /** What just happened. */
+    news?: string;
     /** The ID of a theme, or '' for the standard design. */
     picked: string;
     retry: () => void;
@@ -30,6 +35,9 @@
     /** Shows what a newer version of the website's theme changes. */
     update: (card: ThemeCard) => void;
     install: () => void;
+    /** Starts a new theme. */
+    make: () => void;
+    draft: (d: Draft) => void;
     remove: (card: ThemeCard) => void;
     close: () => void;
   } = $props();
@@ -131,10 +139,18 @@
     </div>
   {/snippet}
   {#snippet problem()}
+    {#if news}<Alert tone="ok" flush>{news}</Alert>{/if}
     {#if failed || error}<Alert tone="danger" flush>{failed || error}{#snippet actions()}{#if failed || !themes}<Button size="sm" onclick={() => (failed ? open() : retry())}>Try again</Button>{/if}{/snippet}</Alert>{/if}
   {/snippet}
   {#snippet before()}
-    <nav class="flex w-73 flex-none flex-col gap-3.5 overflow-auto border-r border-line-soft bg-panel p-5 max-lg:w-full max-lg:flex-row max-lg:border-r-0 max-lg:border-b max-lg:p-3.5" aria-label="Themes">
+    <nav class="flex w-73 flex-none flex-col gap-3.5 overflow-auto border-r border-line-soft bg-panel p-5 max-lg:w-full max-lg:flex-row lg:scroll-pb-36 max-lg:border-r-0 max-lg:border-b max-lg:p-3.5" aria-label="Themes">
+      {#if drafts.length}<div class="flex flex-col gap-1.5 max-lg:w-60 max-lg:flex-none" role="group" aria-label="Drafts of themes">
+          <h3 class="m-0 text-sm text-muted">Drafts</h3>
+          {#each drafts as d (d.id)}<button type="button" class="flex min-h-13 items-center justify-between gap-2 rounded-md border border-line bg-panel px-3 py-2 text-left whitespace-normal" onclick={() => draft(d)}>
+              <span class="min-w-0 text-sm font-normal text-muted wrap-anywhere"><b class="block text-control font-label text-fg">{d.name} {d.version}</b>By {d.agent?.name ?? d.by}</span>
+              {#if d.ready}<span class="tag ok flex-none">Ready</span>{/if}
+            </button>{/each}
+        </div>{/if}
       {#each newest as t (t.id)}{@render tile(t.id, t.name, about(t), t)}{/each}
       {@render tile('', 'Standard', now ? 'Made by Contentera' : 'In use on this website')}
       {#if !picked}<div class="grid grid-cols-3 gap-1.5 max-lg:flex max-lg:items-center" role="group" aria-label="Looks of the standard design">
@@ -142,8 +158,11 @@
           {#each Object.entries(looks) as [key, t] (key)}{@render swatch(key, key, t.paper, t.accent)}{/each}
         </div>{/if}
       {#if !themes && !error}<p class="m-0 text-sm text-muted" role="status">Loading themes…</p>{/if}
-      {#if admin && themes}<Button class="flex flex-none items-center justify-center gap-2 max-lg:self-center" onclick={install}><Icon name="add" size={18} /> Install a theme</Button>
-      {:else if themes && !themes.length}<p class="m-0 text-sm text-muted">An administrator can install more themes.</p>{/if}
+      {#if themes}<div class="flex flex-none flex-col gap-2 border-line-soft bg-panel max-lg:justify-center lg:sticky lg:-bottom-5 lg:-mx-5 lg:mt-auto lg:-mb-5 lg:border-t lg:px-5 lg:py-3.5">
+          <Button class="flex items-center justify-center gap-2" onclick={make}><Icon name="spark" size={18} /> Make a theme</Button>
+          {#if admin}<Button class="flex items-center justify-center gap-2" onclick={install}><Icon name="add" size={18} /> Install a theme</Button>
+          {:else if !themes.length}<p class="m-0 text-sm text-muted">An administrator can install more themes.</p>{/if}
+        </div>{/if}
     </nav>
   {/snippet}
   {#snippet after()}

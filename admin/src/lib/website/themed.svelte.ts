@@ -1,6 +1,7 @@
 /* eslint-disable svelte/prefer-svelte-reactivity -- only `drawn` has to update the page, the other maps are notes */
 import { SvelteMap } from 'svelte/reactivity';
 import { picture } from './delivery';
+import type { Checked } from './drafts';
 import { delivery } from './publishing';
 import ThemePart from './ThemePart.svelte';
 import type { SitePackage, ThemePack } from './themes';
@@ -87,15 +88,17 @@ export class OpenTheme {
     // Somebody who types makes many versions. Only the last one has to be drawn.
     return () => this.wanted.delete(job.key);
   }
+  protected ask(jobs: { name: string; props: object }[]) {
+    return drawWith(this.pack!.manifest, jobs);
+  }
   private async draw() {
     if (this.running || !this.pack) return;
     this.running = true;
-    const { id, version } = this.pack.manifest;
     const jobs = [...this.wanted.values()].slice(0, 60);
     for (const { key } of jobs) this.wanted.delete(key);
     try {
       if (jobs.length) {
-        const html = await drawWith({ id, version }, jobs);
+        const html = await this.ask(jobs.map(({ name, props }) => ({ name, props })));
         jobs.forEach(({ key }, i) => this.drawn.set(key, html[i]));
       }
     } catch (e) {
@@ -138,5 +141,29 @@ export class OpenTheme {
   async fill(html: string, ids: Map<string, string>) {
     const found = new Map(await Promise.all([...ids].map(async ([at, id]) => [at, await this.shot(id)] as const)));
     return this.settle(html).replace(/\/media\/p\d+\b/g, (at) => found.get(at) ?? at);
+  }
+}
+/** A theme that nobody installed yet. It is drawn as it was at its last check. */
+export class DraftTheme extends OpenTheme {
+  private digest = $state('');
+  constructor(private lost: () => void) {
+    super();
+  }
+  show({ digest, pack }: Checked) {
+    this.digest = digest;
+    this.pack = pack;
+  }
+  override async use(site: Pick<Site, 'package'>) {
+    this.site = site;
+  }
+  override key = (name: string, props: object) => JSON.stringify([this.digest, name, props]);
+  protected override async ask(jobs: { name: string; props: object }[]) {
+    try {
+      return (await delivery<{ html: Drawn[] }>('', 'theme-draft-draw', { options: { digest: this.digest, jobs } })).html;
+    } catch (e) {
+      // The service forgets old versions of a draft. Another check brings this one back.
+      if ((e as { status?: number }).status === 409) this.lost();
+      throw e;
+    }
   }
 }

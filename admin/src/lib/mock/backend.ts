@@ -1981,7 +1981,7 @@ function applyAgentFields(agent: Agent, b: Record<string, unknown>): void {
   if (calls !== undefined) agent.max_tool_calls_per_day = calls;
 }
 
-const AGENT_KEYS = ['name', 'description', 'owner_user_id', 'autonomy_level', 'cap_role_id', 'max_runs_per_day', 'max_tokens_per_day', 'max_tool_calls_per_day'];
+const AGENT_KEYS = ['name', 'description', 'owner_user_id', 'autonomy_level', 'cap_role_id', 'max_runs_per_day', 'max_tokens_per_day', 'max_tool_calls_per_day', 'capability_scope'];
 
 /** An agent with today's counters next to its budgets. */
 function withUsage(agent: Agent): Agent {

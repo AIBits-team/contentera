@@ -6,15 +6,12 @@
 -->
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { loadModels } from '../agent/models';
-  import { serverModel } from '../agent/local';
-  import { isMock } from '../api';
   import Icon from '../components/Icon.svelte';
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
   import Spinner from '../components/kit/Spinner.svelte';
   import CodeLines from './CodeLines.svelte';
-  import { explainScript } from './coder';
+  import { aiFault, explainScript, usualModel } from './coder';
   import { delivery, liveHost, local, message } from './publishing';
   import Segments from './Segments.svelte';
   import { editableSite, type Site } from './site';
@@ -82,13 +79,9 @@
   async function explain(script: ThemeScript) {
     words[script.file] = {};
     try {
-      const models = isMock ? [] : (await loadModels(life.signal)).filter((m) => m.status === 'ready');
-      if (!isMock && !models.length) throw Error('AI is offline. Ask an administrator to turn on the model.');
-      const model = models.find((m) => m.preferred) ?? models[0];
-      words[script.file] = { text: await explainScript(script, life.signal, serverModel(model?.id)) };
+      words[script.file] = { text: await explainScript(script, life.signal, await usualModel(life.signal)) };
     } catch (e) {
-      // Browsers have words of their own for a lost connection.
-      words[script.file] = { error: e instanceof Error && !(e instanceof TypeError) ? e.message : 'AI did not answer. Try again.' };
+      words[script.file] = { error: aiFault(e) };
     }
   }
 </script>

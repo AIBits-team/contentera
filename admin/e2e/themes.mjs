@@ -56,11 +56,14 @@ async function sealedPages(page, dir) {
 async function themeService(page) {
   const dir = await mkdtemp(join(tmpdir(), 'theme-studio-'));
   process.env.THEMES_SOCKET = join(dir, 'builder.sock');
-  const [{ builder }, { drawingOf, Themes }] = [await import('../render/themes/server.mjs'), await import('../render/themed.mjs')];
+  const [{ builder }, { drawingOf, Themes }, { Drafts, shown }] = [await import('../render/themes/server.mjs'), await import('../render/themed.mjs'), await import('../render/drafts.mjs')];
   if (!builder.listening) await once(builder, 'listening');
   const themes = new Themes(dir);
   await themes.init();
   const read = (id) => readFile(new URL('../build-render/' + id + '.zip', import.meta.url));
+  const drafts = new Drafts(dir, themes, (theme) => read(theme.id));
+  await drafts.init();
+  const alan = { id: 'owner', name: 'Alan Nguyen' };
   const samples = JSON.parse(await readFile(new URL('../build-render/samples.json', import.meta.url)));
   // The version before this one had no design for Call to action, and a setting that is gone now.
   const files = unzipSync(await read('field-notes'));
@@ -77,6 +80,9 @@ async function themeService(page) {
   files['theme.json'] = new TextEncoder().encode(JSON.stringify(json));
   const old = Buffer.from(zipSync(files));
   const say = { stop: undefined, used: [], broken: undefined };
+  const drawing = (pack) => ({ ...drawingOf(pack), css: pack.made.css, files: pack.files, fonts: pack.fonts });
+  const drawn = async (pack, jobs) => ({ html: await Promise.all(jobs.map((job) => themes.draw(pack, [job]).then(([h]) => h.html, (e) => ({ error: e.message })))) });
+  const described = ({ files, ...draft }) => ({ draft, files: shown(files) });
   const answers = {
     themes: () => ({ themes: themes.list(), samples: samples.filter((s) => !themes.has(s)) }),
     'theme-check': async (o) => {
@@ -88,13 +94,22 @@ async function themeService(page) {
       if (!say.used.length) await themes.remove(o);
       return { used: say.used };
     },
-    'theme-open': async (o) => {
-      const pack = await themes.ready(o);
-      return { ...drawingOf(pack), css: pack.made.css, files: pack.files, fonts: pack.fonts };
+    'theme-open': async (o) => drawing(await themes.ready(o)),
+    'theme-draw': async (o) => drawn(await themes.ready(o), o.jobs),
+    'theme-drafts': () => ({ drafts: drafts.list() }),
+    'theme-draft-start': async (o) => described(await drafts.start(o, alan)),
+    'theme-draft': async (o) => described(await drafts.open(o.id)),
+    'theme-draft-write': async (o) => ({ draft: described(await drafts.write(o.id, o.revision, o.files, alan)).draft }),
+    'theme-draft-check': async (o) => {
+      const pack = await drafts.check(o.id, o.files);
+      return { digest: pack.digest, theme: themes.card(pack), pack: drawing(pack) };
     },
-    'theme-draw': async (o) => {
-      const pack = await themes.ready(o);
-      return { html: await Promise.all(o.jobs.map((job) => themes.draw(pack, [job]).then(([h]) => h.html, (e) => ({ error: e.message })))) };
+    'theme-draft-draw': async (o) => drawn(await drafts.pack(o.digest), o.jobs),
+    'theme-draft-zip': (o) => drafts.zip(o.id),
+    'theme-draft-install': async (o) => ({ theme: await drafts.install(o.id, o.revision, alan.name) }),
+    'theme-draft-remove': async (o) => {
+      await drafts.remove(o.id);
+      return {};
     }
   };
   let pages;
@@ -110,7 +125,8 @@ async function themeService(page) {
     if (!answers[action] && !sealed) return route.fallback();
     try {
       if (sealed) return await route.fulfill({ headers, json: await (await (pages ??= sealedPages(page, dir))).test(body) });
-      await route.fulfill({ headers, json: await answers[action](body.options) });
+      const answer = await answers[action](body.options);
+      await route.fulfill(Buffer.isBuffer(answer) ? { headers, contentType: 'application/zip', body: answer } : { headers, json: answer });
     } catch (e) {
       await route.fulfill({ status: e.status ?? 500, headers, json: { error: e.message, details: e.details } });
     }
@@ -118,6 +134,11 @@ async function themeService(page) {
   return {
     say,
     old,
+    /** A draft that an agent wrote and gave to a person. */
+    agentDraft: async () => {
+      const { id } = await drafts.start({ theme: { id: 'signboard', version: '1.1.0' }, name: 'Morning Loaf' }, { ...alan, agent: { id: 'a1', name: 'Theme author' } });
+      await drafts.ready(id, 'A theme for a bakery, with a section for the bread of the day.');
+    },
     stop: async () => {
       await page.unroute(url);
       await (await pages)?.stop();
@@ -125,6 +146,216 @@ async function themeService(page) {
       await rm(dir, { recursive: true, force: true });
     }
   };
+}
+
+/** AI answers with these texts, one after another, and the last one again. */
+async function aiSays(page, ...texts) {
+  const url = '**/agent/model';
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  await page.route(url, (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const text = texts.length > 1 ? texts.shift() : texts[0];
+    if (!text) return route.abort();
+    const events = [{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, { type: 'message_stop' }];
+    return route.fulfill({ headers, contentType: 'text/event-stream', body: events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
+  });
+  return () => page.unroute(url);
+}
+
+/** Themes that somebody makes here: from a brand, in the workshop, and with an agent. */
+async function authorsFlow(page, shot, service) {
+  const dialog = page.getByRole('dialog');
+  const phone = () => page.setViewportSize({ width: 390, height: 844 });
+  const desktop = () => page.setViewportSize({ width: 1280, height: 860 });
+  const dark = async (look) => {
+    const before = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    await look();
+    await page.evaluate((v) => (v ? (document.documentElement.dataset.theme = v) : delete document.documentElement.dataset.theme), before);
+  };
+  await service.agentDraft();
+  await page.getByRole('button', { name: 'Change theme', exact: true }).click();
+  const gallery = page.getByRole('dialog', { name: 'Themes', exact: true });
+  const waiting = gallery.getByRole('group', { name: 'Drafts of themes' });
+  await waiting.getByText('By Theme author').waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open] nav');
+  await shot('theme-drafts');
+  const make = async () => {
+    await gallery.getByRole('button', { name: 'Make a theme' }).click();
+    return page.getByRole('dialog', { name: 'Make a theme' });
+  };
+
+  // From a logo. AI is off first, so the looks come from the colors alone.
+  await (await make()).getByText('Everything you make stays a draft').waitFor();
+  await checkAccessibility(page);
+  await shot('theme-make');
+  await dialog.getByRole('button', { name: /^From your brand/ }).click();
+  const brand = page.getByRole('dialog', { name: 'A theme from your brand' });
+  await brand.getByText('The picture stays in your browser.').waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open] aside');
+  await shot('theme-brand-start');
+  await phone();
+  await shot('theme-brand-start-phone');
+  await desktop();
+  const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="#0b5563"/><circle cx="48" cy="48" r="22" fill="#ff8a3d"/></svg>';
+  await brand.getByLabel('Logo file').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(logo) });
+  await brand.getByText('Teal').waitFor();
+  await brand.getByText('Orange').waitFor();
+  await brand.getByLabel('How should it feel?').fill('Calm and trustworthy, for families who travel with children');
+  let quiet = await aiSays(page);
+  await brand.getByRole('button', { name: 'Suggest three directions' }).click();
+  await brand.getByText('These come from your colors alone.').waitFor();
+  await quiet();
+  const looks = [
+    { name: 'Harbor', base: 'signboard', about: 'Clear and open.', colors: { main: '#0b5563', paper: '#ffffff', text: '#12262b' }, headings: 'Manrope', text: 'Inter', corners: 18, spacing: 24, shadow: 4 },
+    { name: 'Ledger', base: 'field-notes', about: 'Warm paper and calm lines.', colors: { main: '#ff8a3d', paper: '#fbf6ee', text: '#2b1d12' }, headings: 'Fraunces', text: 'Inter', corners: 4, spacing: 32, shadow: 0 },
+    { name: 'Dockside', base: 'standard', about: 'Bold headlines.', colors: { main: '#0b5563', paper: '#eef6f6', text: '#0c2024' }, headings: 'Space Grotesk', text: 'Inter', corners: 28, spacing: 24, shadow: 10 }
+  ];
+  quiet = await aiSays(page, 'These could fit.', JSON.stringify(looks));
+  await brand.getByRole('button', { name: 'Suggest others' }).click();
+  await brand.getByText('AI chose this. It can be wrong.').waitFor();
+  await quiet();
+  await brand.getByText('Your orange is too light for words, so buttons and links use teal.').waitFor();
+  await brand.locator('.site h1').first().waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-brand');
+  await brand.getByRole('button', { name: /^Ledger/ }).click();
+  await brand.getByText('Your orange is too light for words, so buttons and links use a darker one.').waitFor();
+  await brand.locator('h1.big').waitFor();
+  // A class of the theme with the name of the element around it keeps its size.
+  assert.ok((await brand.locator('.actions.theme').last().boundingBox()).width > 40);
+  await shot('theme-brand-ledger');
+  await phone();
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-brand-phone');
+  await desktop();
+  await brand.getByRole('button', { name: /^Dockside/ }).click();
+  await brand.getByRole('button', { name: 'Use in my draft' }).click();
+  await brand.getByText('Dockside is in your draft.').waitFor();
+  await brand.getByRole('button', { name: 'Save as a theme' }).click();
+  await brand.getByText('Dockside 1.0.0 is in your themes.').waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-brand-saved');
+  await dark(async () => {
+    await checkAccessibility(page, '', {}, 'dialog[open]');
+    await shot('theme-brand-dark');
+  });
+  await brand.getByRole('button', { name: 'Close' }).click();
+  await gallery.getByRole('button', { name: /^Dockside/ }).waitFor();
+
+  // The workshop starts from a theme. A mistake shows its line, and AI can change the files.
+  await (await make()).getByRole('button', { name: /^From a theme you have/ }).click();
+  await dialog.getByLabel('Theme', { exact: true }).selectOption('field-notes');
+  await dialog.getByLabel('Name of your theme').fill('Trail Paper');
+  await checkAccessibility(page);
+  await shot('theme-copy');
+  await dialog.getByRole('button', { name: 'Open the workshop' }).click();
+  const shop = page.getByRole('dialog', { name: 'Trail Paper' });
+  await shop.getByText('Draft of 1.0.0, copied from Field Notes 1.3.0').waitFor();
+  const files = shop.getByRole('navigation', { name: 'Files' });
+  await files.getByRole('button', { name: 'sections/Hero.astro' }).click();
+  await shop.getByText(/^No mistakes\./).waitFor();
+  await shop.locator('h1.big').waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-workshop');
+  const code = shop.getByLabel('Code of sections/Hero.astro');
+  const good = await code.inputValue();
+  await code.fill(good.replace('<Title', '{fields.missing.word}\n<Title'));
+  await shop.getByRole('button', { name: 'Fix with AI' }).waitFor();
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-workshop-mistake');
+  await dark(async () => {
+    await checkAccessibility(page, '', {}, 'dialog[open]');
+    await shot('theme-workshop-dark');
+  });
+  await code.fill(good);
+  await shop.getByText(/^No mistakes\./).waitFor();
+  await shop.getByLabel('Change it with AI').fill('Make the title italic');
+  quiet = await aiSays(page, 'EXPLANATION: The big title leans to the right.\nFILE: sections/Hero.astro\n```astro\n' + good.replace(/<style>/, '<style>\n  h1 { font-style: italic }') + '\n```');
+  await shop.getByRole('button', { name: 'Write', exact: true }).click();
+  await shop.getByText('The big title leans to the right.').waitFor();
+  await quiet();
+  const leaning = async (style) => {
+    for (let i = 0; i < 80; i++) {
+      if ((await shop.locator('h1.big').first().evaluate((e) => getComputedStyle(e).fontStyle)) === style) return;
+      await page.waitForTimeout(100);
+    }
+    assert.fail('The title is not ' + style);
+  };
+  await leaning('italic');
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-workshop-ai');
+  await shop.getByRole('button', { name: 'Leave it' }).click();
+  await leaning('normal');
+  assert.equal(await code.inputValue(), good);
+  quiet = await aiSays(page, 'EXPLANATION: The big title leans to the right.\nFILE: sections/Hero.astro\n```astro\n' + good.replace(/<style>/, '<style>\n  h1 { font-style: italic }') + '\n```');
+  await shop.getByRole('button', { name: 'Write', exact: true }).click();
+  await shop.getByRole('button', { name: 'Use it' }).click();
+  await quiet();
+  await shop.getByText(/^No mistakes\./).waitFor();
+  await leaning('italic');
+  await files.getByRole('button', { name: 'Add a section' }).click();
+  const adding = page.getByRole('dialog', { name: 'Add a section' });
+  await adding.getByLabel('Name').fill('Packing list');
+  await checkAccessibility(page);
+  await shot('theme-workshop-add');
+  await adding.getByRole('button', { name: 'Add', exact: true }).click();
+  await shop.getByLabel('Code of sections/PackingList.astro').waitFor();
+  await shop.locator('.site').getByText('Packing list').first().waitFor();
+  await shop.getByText(/^No mistakes\./).waitFor();
+  await shot('theme-workshop-section');
+  await shop.getByRole('button', { name: 'Delete this file' }).click();
+  await page.getByRole('dialog', { name: 'Delete this file?' }).getByRole('button', { name: 'Delete' }).click();
+  await files.getByRole('button', { name: 'sections/PackingList.astro' }).waitFor({ state: 'detached' });
+  await files.getByLabel('Picture for the theme').setInputFiles({ name: 'my logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(logo) });
+  await files.getByRole('button', { name: 'assets/my-logo.svg' }).waitFor();
+  const saved = page.waitForEvent('download');
+  await shop.getByRole('button', { name: 'Download' }).click();
+  const file = await saved;
+  assert.equal(file.suggestedFilename(), 'trail-paper-1.0.0.zip');
+  const inside = unzipSync(await readFile(await file.path()));
+  assert.match(new TextDecoder().decode(inside['sections/Hero.astro']), /italic/);
+  assert.ok(inside['assets/my-logo.svg']);
+  await phone();
+  await shop.getByLabel('File', { exact: true }).selectOption('styles.css');
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-workshop-phone');
+  await desktop();
+  await shop.getByRole('button', { name: 'Install', exact: true }).click();
+  await gallery.getByText('Trail Paper 1.0.0 is installed. Your websites did not change.').waitFor();
+  await gallery.locator('h1.big').waitFor();
+  await shot('theme-made');
+
+  // A key for an agent, and the draft that an agent gave back.
+  await (await make()).getByRole('button', { name: /^With Claude Code/ }).click();
+  await dialog.getByText('It ends after 7 days').waitFor();
+  await dialog.getByRole('button', { name: 'Make a key' }).click();
+  await dialog.getByText('claude mcp add').waitFor();
+  await checkAccessibility(page);
+  await shot('theme-agent-key');
+  await page.getByRole('dialog', { name: 'Let an agent build it' }).getByRole('button', { name: 'Close' }).last().click();
+  await waiting.getByRole('button', { name: /^Morning Loaf/ }).click();
+  const loaf = page.getByRole('dialog', { name: 'Morning Loaf 1.0.0' });
+  await loaf.getByText('Theme author made this theme for Alan Nguyen.').waitFor();
+  await loaf.getByText('No scripts for visitors').waitFor();
+  await checkAccessibility(page);
+  await shot('theme-agent-draft');
+  await dark(async () => {
+    await checkAccessibility(page);
+    await shot('theme-agent-draft-dark');
+  });
+  await loaf.getByRole('button', { name: 'Try on my pages' }).click();
+  const trying = page.getByRole('dialog', { name: 'Morning Loaf' });
+  await trying.locator('h1').waitFor();
+  assert.equal(await trying.getByRole('navigation', { name: 'Files' }).count(), 0);
+  await checkAccessibility(page, '', {}, 'dialog[open]');
+  await shot('theme-agent-try');
+  await trying.getByRole('button', { name: 'Close' }).click();
+  await waiting.getByRole('button', { name: /^Morning Loaf/ }).click();
+  await loaf.getByRole('button', { name: 'Delete this draft' }).click();
+  await page.getByRole('dialog', { name: 'Delete this draft?' }).getByRole('button', { name: 'Delete' }).click();
+  await waiting.waitFor({ state: 'detached' });
+  await gallery.getByRole('button', { name: 'Close' }).click();
 }
 
 export async function themesFlow(page, shot) {
@@ -495,6 +726,7 @@ export async function themesFlow(page, shot) {
   await choice.getByText('Field Notes', { exact: true }).waitFor();
   assert.ok(await canvas.isVisible());
   await click('Redo');
+  await authorsFlow(page, shot, service);
   await service.stop();
   await stopWebsite();
   await click('Save draft');
