@@ -133,7 +133,7 @@ export function parseBanner(raw: unknown, pages: Set<string>): Banner | undefine
   return Object.keys(result).length ? result : undefined;
 }
 
-type Coded = Partial<Pick<Site, 'connections' | 'code' | 'pages'>>;
+type Coded = Partial<Pick<Site, 'connections' | 'code' | 'pages' | 'package'>>;
 /** Connected services that run their own code on the website. */
 export function outside(site: Pick<Site, 'connections'>) {
   return serviceIds.flatMap((id) => {
@@ -177,11 +177,13 @@ export type Outside = {
   sign: string;
   code: string;
 } & (
-  | { service: Service; snippet?: undefined; element?: undefined }
-  | { snippet: Snippet; service?: undefined; element?: undefined }
-  | { element: Placed; service?: undefined; snippet?: undefined }
+  | { service: Service; snippet?: undefined; element?: undefined; theme?: undefined }
+  | { snippet: Snippet; service?: undefined; element?: undefined; theme?: undefined }
+  | { element: Placed; service?: undefined; snippet?: undefined; theme?: undefined }
+  /** A script of the website's theme. The document has only its digest, and the installed theme the code. */
+  | { theme: { id: string; name: string; version: string; file: string; on: string }; service?: undefined; snippet?: undefined; element?: undefined }
 );
-/** All code on a website that Contentera did not write: connected services, custom code, then code on elements. */
+/** All code on a website that Contentera did not write: connected services, custom code, code on elements, then scripts of the theme. */
 export function codes(site: Coded): Outside[] {
   return [
     ...outside(site).map(({ id, code }) => ({
@@ -214,11 +216,16 @@ export function codes(site: Coded): Outside[] {
         element,
         code: box ? boxText(block.code!) : js
       };
+    }),
+    ...Object.entries(site.package?.scripts ?? {}).map(([file, { label, digest, on }]) => {
+      const { id, name, version } = site.package!;
+      const key = 'theme:' + id + ':' + file;
+      return { key, name: label, needs: [], sign: key + ':' + digest, theme: { id, name, version, file, on }, code: '' };
     })
   ];
 }
-/** What each piece of outside code needs from the security rules of the pages. A closed box has its own. */
-export const uses = (site: Coded) => codes(site).map((s) => s.service ?? (s.element?.box ? 'box' : 'code'));
+/** What each piece of outside code needs from the security rules of the pages. A closed box has its own, and scripts of a theme get nothing more. */
+export const uses = (site: Coded) => codes(site).map((s) => s.service ?? (s.theme ? 'theme' : s.element?.box ? 'box' : 'code'));
 /** Names all outside code exactly. Publishing repeats it, so only reviewed code goes live. */
 export const signature = (site: Coded) => codes(site).map((s) => s.sign);
 /** What the banner has to ask, in the order it shows. */
@@ -229,6 +236,7 @@ export function withoutOutside(site: Site): Site {
   const rest = { ...site, connections: search ? { search } : undefined };
   delete rest.banner;
   delete rest.code;
+  if (rest.package) rest.package = { ...rest.package, scripts: undefined };
   rest.pages = site.pages.map((p) => ({
     ...p,
     blocks: p.blocks.map((b) => {

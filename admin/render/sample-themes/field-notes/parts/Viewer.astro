@@ -1,0 +1,35 @@
+---
+/** A picture that opens large. The script below runs only on websites that allowed it. */
+interface Props { image: { src: string; srcset?: string; alt: string }; open: string; close: string }
+const { image, open, close } = Astro.props;
+---
+<div data-viewer>
+  <button class="open" type="button" aria-label={image.alt ? open + ': ' + image.alt : open}>
+    <img src={image.src} srcset={image.srcset} sizes="(max-width: 700px) 100vw, 50vw" alt={image.alt} />
+  </button>
+  <dialog aria-label={image.alt || open}>
+    <button class="close" type="button" aria-label={close}>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+    </button>
+    <img src={image.src} alt={image.alt} loading="lazy" />
+  </dialog>
+</div>
+<script>
+  for (const viewer of document.querySelectorAll('[data-viewer]')) {
+    const large = viewer.querySelector('dialog')!;
+    viewer.querySelector('button')!.addEventListener('click', () => large.showModal());
+    // A click on the button, or anywhere around the picture.
+    large.addEventListener('click', (event) => {
+      if (!(event.target instanceof HTMLImageElement)) large.close();
+    });
+  }
+</script>
+<style>
+  .open { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--theme-corners); background: none; cursor: zoom-in; }
+  .open img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: inherit; }
+  .open:focus-visible, .close:focus-visible { outline: 3px solid var(--theme-main); outline-offset: 3px; }
+  dialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 20px; border: 0; background: #0f171df0; }
+  dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; justify-items: center; align-items: center; }
+  dialog img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .close { display: grid; place-items: center; justify-self: end; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: #fff; color: #17232d; cursor: pointer; }
+</style>

@@ -240,7 +240,7 @@ A theme is a package of Astro components, so it is code of other people. `themes
 
 - **Compile, once per install** (`compile.mjs`). It reads the theme's code but does not run it. A theme has sections such as `sections/Header.astro`, and may have parts, Svelte components, CSS, TypeScript and JSON. It imports only its own files and Svelte. Packages, settings files, `import.meta`, source maps, and styles that read other files are refused. Pictures and fonts are checked before that, in `pack.mjs`.
 - **Pages** (`closed.mjs`). For each request, up to 100 pages, the theme gets a new JavaScript engine (QuickJS) inside WebAssembly. That engine has no files, network, settings or modules besides the theme itself. It stops after 20 seconds or at 128 MB.
-- **Check** (`check.mjs`). The finished HTML may not hold inline styles, forms, frames, event attributes, files from other addresses, or scripts that are not in the package. Every script is left out unless the request says that a person allowed them.
+- **Check** (`check.mjs`). The finished HTML may not hold inline styles, forms, frames, event attributes, files from other addresses, or scripts that are not in the package. Every script is left out unless the request names it in `allow`. An interactive component without permission keeps its HTML and loses its script.
 - **Container.** No network at all, a read-only disk and no keys. It is reached through a socket file, `/themes/builder.sock` (`THEMES_SOCKET`). `POST /compile` takes `{ files }`, and `POST /pages` takes `{ server, scripts, pages, allow }`. An error with status 422 is for the author of the theme.
 
 The limit for memory is the size of the WebAssembly memory. QuickJS has a limit of its own, which does not hold. Node's `--permission` is on as well, but its documentation says that it does not stop harmful code.
@@ -251,7 +251,7 @@ The limit for memory is the size of the WebAssembly memory. QuickJS has a limit 
 
 ## Theme packages
 
-An administrator installs a theme in the Theme tab of Studio, from a `.zip` file of up to 10 MB. Every editor can then use it. A website with a theme uses the Astro engine, and its document (version 24, or 25 with the settings below) keeps the ID, version and name of the theme in `package`. Its colors and fonts are copied to the usual website theme, so the owner can change them.
+An administrator installs a theme in the Theme tab of Studio, from a `.zip` file of up to 10 MB. Every editor can then use it. A website with a theme uses the Astro engine, and its document (version 24, 25 with the settings below, or 26 with allowed scripts) keeps the ID, version and name of the theme in `package`. Its colors and fonts are copied to the usual website theme, so the owner can change them.
 
 - **Install.** `pack.mjs` reads the file: names, sizes, `theme.json`, pictures (decoded and written again), drawings without scripts, and fonts. `themed.mjs` asks the closed builder to compile it and to draw every section once. A mistake is reported with its file and line, and nothing is installed. Themes are files in `themes/` of the release volume, with their sources, so a newer builder compiles them again by itself.
 - **Versions.** A version never changes: another file with the same number is refused. A website stays on its version until somebody chooses another one. A theme that a draft or a live website uses is not removed.
@@ -260,7 +260,17 @@ An administrator installs a theme in the Theme tab of Studio, from a `.zip` file
 - **Draw.** `Page.svelte` leaves a marker for each section that the theme draws, and `parts` in `compiler.mjs` puts the checked HTML there. Widgets without a design in the theme stay as they are. The styles of the theme apply only inside its own sections (`within` in `sheet.mjs`).
 - **Studio** draws each section with the same builder (`theme-draw`) and shows it in a shadow root, so what people see is what visitors get.
 - **When a section cannot be drawn**, publishing stops with the page, the section and the reason. The live website stays.
-- **Limits.** Scripts for visitors are not allowed yet. Themes get no content beyond what the page shows.
+- **Limits.** Themes get no content beyond what the page shows. Scripts for visitors need permission, as the next part says.
+
+### Scripts for visitors
+
+A theme may bring scripts in its Astro components and interactive Svelte components (`client:load`, `client:idle`, `client:visible`). Installing a theme starts none of them.
+
+- **Permission** is for one website and one script. `package.scripts` in the document has the file, its label, the day and a digest of the author's code. An update that changes the code or a file it imports turns that script off until an administrator allows it again. Changes to markup, styles, Astro or Svelte do not. `allowed` in `themes.ts` compares the digests, for Studio and for publishing.
+- **Publishing** needs an administrator, and lists each script with its code under Outside code. "Publish without outside code" leaves them out.
+- **Without permission** the pages are complete. Sections get `scripts` in `Astro.props`, and draw something that works without a script when it is `false`.
+- **On the live website** scripts are files of the website, with digests for the few starting lines that Astro writes into the page. The rules of the page allow no other source. An allowed script can still see what visitors do and type there.
+- **The sealed preview** (`/test` with `sealed`) lets people try the scripts first. The frame in Studio holds a page without scripts, and that holds the page with the scripts of the theme and no other outside code. It has no origin, so there is no storage, no cookies and no access to Studio, and its rules refuse requests, forms, pop-ups and other pages. `themed-site.test.mjs` tries these ways out. Browsers have no rule against three of them: a refused navigation and `preconnect` still contact the other host, and WebRTC can send data. So a harmful script could send out the words of that one draft page, and the screen does not promise otherwise.
 
 ### The theme file
 
@@ -276,7 +286,7 @@ parts/*.astro     components that sections import
 assets/           pictures and fonts of the theme
 ```
 
-In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. `changes` lists what is new in this version, as up to 12 short texts. `shapes` can set `corners` (0 to 40), `spacing` (0 to 64) and `shadow` (0 to 24); without them, the website keeps its own. `colors.dark` has `main`, `paper` and `text` for the dark version; without it, Studio makes them from the light ones. `settings` are fields like those of a section, but for the whole website: the owner changes them once in Theme settings, and every section gets them. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
+In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. `changes` lists what is new in this version, as up to 12 short texts. `shapes` can set `corners` (0 to 40), `spacing` (0 to 64) and `shadow` (0 to 24); without them, the website keeps its own. `colors.dark` has `main`, `paper` and `text` for the dark version; without it, Studio makes them from the light ones. `scripts` names every file with a script for visitors, with a `label` and what it `does`. The installation stops when a file is missing there, or is named without a script. A script may import only files of the theme and Svelte. `settings` are fields like those of a section, but for the whole website: the owner changes them once in Theme settings, and every section gets them. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
 
 Each section gets these in `Astro.props`:
 
@@ -292,6 +302,7 @@ Each section gets these in `Astro.props`:
 | `columns`, `highlight` | For comparison tables and pricing |
 | `fields` | The values of the section's own fields |
 | `settings` | The values of the theme's own settings for the whole website |
+| `scripts` | `true` when every script that this section uses is allowed on this website. Draw a version without them when it is `false` |
 | `buttonStyle` | `theme`, `filled` or `outlined`: what the owner chose for all buttons. With `theme`, draw them as you like |
 
 Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text`, `--theme-weight-headings`, `--theme-on-main` (words on the main color), `--theme-corners`, `--theme-button-corners` and `--theme-shadow`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.

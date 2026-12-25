@@ -1,7 +1,8 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, html, image, buttons, fields, buttonStyle } = Astro.props;
+import Viewer from '../parts/Viewer.astro';
+const { level, heading, text, html, image, buttons, fields, settings, buttonStyle, scripts } = Astro.props;
 ---
 <div class:list={['part', 'hero', fields.picture.toLowerCase()]}>
   <div class="words">
@@ -12,7 +13,9 @@ const { level, heading, text, html, image, buttons, fields, buttonStyle } = Astr
   </div>
   {fields.picture !== 'None' && (
     <figure>
-      {image
+      {image && scripts
+        ? <Viewer image={image} open={settings.open} close={settings.close} />
+        : image
         ? <img src={image.src} srcset={image.srcset} sizes="(max-width: 700px) 100vw, 50vw" alt={image.alt} />
         : <img src="theme:assets/hills.svg" alt="" />}
     </figure>

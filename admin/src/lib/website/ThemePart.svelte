@@ -32,11 +32,11 @@
   } = $props();
   const job = $derived.by(() => {
     const manifest = theme.pack!.manifest;
-    const { name, def } = sectionFor(page.blocks[i], manifest)!;
+    const section = sectionFor(page.blocks[i], manifest)!;
     // Pictures can be large, so only a short address goes to the builder.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- it is complete before anybody reads it
     const ids = new Map<string, string>();
-    const props = propsOf(i, page, manifest, def, {
+    const props = propsOf(i, page, theme.pack!, section, {
       site: { package: theme.site.package, theme: look },
       href: (id) => '#page-' + id,
       picture(id) {
@@ -54,7 +54,7 @@
       const usual = dress;
       dress = (html) => withDarkPicture(usual(html), src, { src: other });
     }
-    return { name, props, ids, dress, key: theme.key(name, props) };
+    return { name: section.name, props, ids, dress, key: theme.key(section.name, props) };
   });
   // Only another question matters, not a new object with the same content.
   const key = $derived(job.key);

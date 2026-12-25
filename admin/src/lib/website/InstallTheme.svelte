@@ -32,6 +32,7 @@
   let picker = $state<HTMLInputElement>();
   let request: AbortController | undefined;
   const parts = $derived(card && partsOf(card));
+  const scripts = $derived(Object.values(card?.scripts ?? {}));
 
   function restart() {
     request?.abort();
@@ -149,11 +150,12 @@
           title={listed([...(card.fonts ? [count(card.fonts, 'font')] : []), ...(card.pictures ? [count(card.pictures, 'picture')] : [])])}
           text="Served from your website, not from other servers"
         />{/if}
+      {#if scripts.length}<ThemeFact icon="settings" title={count(scripts.length, 'script')} text={scripts.map((s) => s.label).join(', ') + '. Installing does not start ' + (scripts.length === 1 ? 'it' : 'them') + ': you decide for each website.'}><span class="tag">Off</span></ThemeFact>{/if}
       <ThemeFact
         icon="lock"
         tone="ok"
-        title="No scripts for visitors"
-        text="The theme’s code only draws pages. It runs closed off, without internet, passwords or content that the page doesn’t show."
+        title={scripts.length ? 'The rest only draws pages' : 'No scripts for visitors'}
+        text="The theme’s code runs closed off, without internet, passwords or content that the page doesn’t show."
       />
     </ul>
     {#if !known && used.length}<Alert title={(used.length === 1 ? '1 website stays on ' : used.length + ' websites stay on ') + listed([...new Set(used.flatMap((u) => u.version ?? []))])} flush>

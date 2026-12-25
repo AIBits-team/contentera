@@ -4,17 +4,22 @@
   import Icon from '../components/Icon.svelte';
   import Alert from '../components/kit/Alert.svelte';
   import Button from '../components/kit/Button.svelte';
+  import Dialog from '../components/kit/Dialog.svelte';
+  import CodeLines from './CodeLines.svelte';
   import { loadSaved } from './fontfiles';
   import type { Site } from './site';
   import Segments from './Segments.svelte';
+  import { compareCode } from './snippets';
+  import ThemeFact from './ThemeFact.svelte';
   import ThemeStage from './ThemeStage.svelte';
   import { openTheme, type OpenTheme } from './themed.svelte';
-  import { listed, lostIn, useTheme, type ThemePack } from './themes';
+  import { allowed, allowScripts, listed, lostIn, outdated, useTheme, type ThemePack } from './themes';
   import { changes, type Change } from './themeupdate';
 
-  let { site, opened, to, use, close }: {
+  let { site, opened, admin, to, use, close }: {
     site: Site;
     opened: OpenTheme;
+    admin: boolean;
     /** The newer version. */
     to: { id: string; version: string };
     use: (next: Site) => void;
@@ -27,7 +32,17 @@
     found = $state<Record<string, Change>>({}),
     left = false;
   const from = $derived(site.package!.version);
-  const next = $derived(pack && useTheme(site, pack.manifest, pack.fonts));
+  const next = $derived(pack && useTheme(site, pack));
+  /** Scripts that this website runs, and that are not the same in the new version. */
+  const changed = $derived(pack ? outdated(site.package, pack.scripts) : []);
+  const kept = $derived(next && pack ? allowed(next.package, pack.scripts) : []);
+  let deciding = $state(false);
+  const codeBefore = (file: string) => opened.pack?.scripts.find((s) => s.file === file)?.code;
+  function amount(before: string, code: string) {
+    const lines = compareCode(before, code);
+    const [added, gone] = ['added', 'removed'].map((c) => lines.filter((l) => l.change === c).length);
+    return [added && (added === 1 ? '1 line is new' : added + ' lines are new'), gone && (gone === 1 ? '1 is gone' : gone + ' are gone')].filter(Boolean).join(', ') || 'Its shared code changed';
+  }
   const lost = $derived(pack && opened.pack ? lostIn(site, opened.pack.manifest, pack.manifest) : []);
   const shown = $derived(old ? site : next);
 
@@ -96,9 +111,30 @@
         <p class="m-0 text-sm text-muted">Your words, pictures, colors and settings stay. Visitors see the update when you publish.</p>
         <div class="flex flex-wrap justify-end gap-2">
           <Button variant="link" onclick={close}>Not now</Button>
-          <Button variant="primary" disabled={!next} onclick={() => use(next!)}>Use {to.version} in my draft</Button>
+          <Button variant="primary" disabled={!next} onclick={() => (changed.length ? (deciding = true) : use(next!))}>Use {to.version} in my draft</Button>
         </div>
       </div>
     </aside>
   {/snippet}
 </ThemeStage>
+{#if deciding && pack}
+  <Dialog open title="Scripts in the update" onclose={() => (deciding = false)}>
+    <p>
+      Version {to.version} changes {changed.length === 1 ? 'a script' : changed.length + ' scripts'} that {admin ? 'you' : 'an administrator'} allowed. The changed {changed.length === 1 ? 'script stays' : 'scripts stay'} off until {admin ? 'you allow' : 'an administrator allows'} {changed.length === 1 ? 'it' : 'them'} again.
+    </p>
+    <ul class="m-0 list-none p-0">
+      {#each kept as s (s.file)}<ThemeFact icon="check" tone="ok" title={s.label} text="The same as before. It stays allowed." />{/each}
+      {#each changed as s (s.file)}
+        {@const before = codeBefore(s.file)}
+        <ThemeFact icon="warning" title={s.label} text={before === undefined ? 'Its code changed' : amount(before, s.code)} />
+        <li class="mb-3"><CodeLines name={s.label} {before} code={s.code} /></li>
+      {/each}
+    </ul>
+    {#snippet footer()}
+      {#if admin}
+        <Button variant="link" onclick={() => use(next!)}>Keep {changed.length === 1 ? 'it' : 'them'} off</Button>
+        <Button variant="primary" onclick={() => use(allowScripts(next!, [...kept, ...changed]))}>Allow the new version</Button>
+      {:else}<Button variant="primary" onclick={() => use(next!)}>Continue without {changed.length === 1 ? 'it' : 'them'}</Button>{/if}
+    {/snippet}
+  </Dialog>
+{/if}

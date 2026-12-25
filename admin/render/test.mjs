@@ -1,6 +1,7 @@
 /** Runs first on the test page of Studio, and tells Studio which code failed and where. */
 const { test } = document.documentElement.dataset;
-const tell = (message) => parent.postMessage({ test, ...message }, '*');
+// A sealed page stands in a frame of its own inside the one that Studio has.
+const tell = (message) => parent.parent.postMessage({ test, ...message }, '*');
 const read = (script) => {
   const [id, line, start] = script.dataset.code.split(':');
   // Code that waited for the visitor counts its lines from its own start.

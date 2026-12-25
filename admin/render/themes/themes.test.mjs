@@ -31,7 +31,7 @@ const x = [[{ name: 'X', props: {} }]];
 /** The words that the harmful code managed to put on the page. */
 async function attempt(code, ms) {
   const { server } = await compile(one(code));
-  return (await pages({ server, pages: x }, ms))[0][0].replace(/<[^>]+>/g, '');
+  return (await pages({ server, pages: x }, ms))[0][0].html.replace(/<[^>]+>/g, '');
 }
 
 test('the closed engine writes what Astro writes', async () => {
@@ -41,14 +41,14 @@ test('the closed engine writes what Astro writes', async () => {
   }
   const { render } = await import(join(dir, 'entry.mjs'));
   const jobs = [page(1), page(2, 40)];
-  const closed = await pages({ server: made.server, scripts: names(), pages: jobs, allow: true });
+  const closed = await pages({ server: made.server, scripts: names(), pages: jobs, allow: names() });
   for (const [i, job] of jobs.entries()) {
-    const plain = (await render(job, '<!--cut-->')).split('<!--cut-->').map((h) => check(h.trim(), names(), true));
+    const plain = (await render(job, '<!--cut-->')).split('<!--cut-->').map((h) => check(h.trim(), names(), names()));
     assert.deepEqual(closed[i], plain);
   }
-  assert.match(closed[0][0], /Kyoto &lt;Walks&gt; 1/);
-  assert.match(closed[0][1], /Day: 3/);
-  assert.match(closed[0][2], /Liked 3 times/);
+  assert.match(closed[0][0].html, /Kyoto &lt;Walks&gt; 1/);
+  assert.match(closed[0][1].html, /Day: 3/);
+  assert.match(closed[0][2].html, /Liked 3 times/);
 });
 test('styles are in one text and scripts are files', () => {
   for (const part of ['.head', '.row', '.like', 'astro-island']) assert.ok(made.css.includes(part), part);
@@ -56,13 +56,46 @@ test('styles are in one text and scripts are files', () => {
 });
 test('without permission no script is left, and components still show', async () => {
   const [[header, list, like]] = await pages({ server: made.server, scripts: names(), pages: [page(1)] });
-  assert.doesNotMatch(header + list + like, /<script|<style| style=|<astro-island/);
-  assert.match(like, /Liked 3 times/);
+  assert.deepEqual([header, list, like].flatMap((s) => s.scripts), []);
+  assert.doesNotMatch(header.html + list.html + like.html, /<script|<style| style=|<astro-island/);
+  assert.match(like.html, /Liked 3 times/);
+});
+test('each script is allowed by itself', async () => {
+  const { entries, uses } = made;
+  assert.deepEqual(Object.keys(entries).sort(), ['parts/Count.svelte', 'sections/List.astro']);
+  assert.deepEqual(uses, { Header: [], Like: ['parts/Count.svelte'], List: ['sections/List.astro'] });
+  const draw = async (file) => (await pages({ server: made.server, scripts: names(), pages: [page(1)], allow: entries[file].files }))[0];
+  const [, list, like] = await draw('sections/List.astro');
+  assert.deepEqual([list.scripts, like.scripts], [['<script type="module" src="/' + entries['sections/List.astro'].names[0] + '"></script>'], []]);
+  assert.doesNotMatch(like.html, /<astro-island/);
+  const [, quiet, count] = await draw('parts/Count.svelte');
+  assert.deepEqual(quiet.scripts, []);
+  assert.match(count.html, /<astro-island/);
+  assert.ok(count.scripts.length && count.scripts.every((s) => s.startsWith('<script>')));
+});
+test('people read the script that runs, as its author wrote it', () => {
+  const source = theme['sections/List.astro'];
+  assert.match(made.entries['sections/List.astro'].code, /^for \(const b of document\.querySelectorAll\('\[data-less\]'\)\)\n {2}b\./);
+  assert.ok(source.includes(made.entries['sections/List.astro'].code.split('\n')[0]));
+  assert.equal(made.entries['parts/Count.svelte'].code, theme['parts/Count.svelte']);
+  assert.ok(made.entries['parts/Count.svelte'].size > 10000);
+});
+test('a permission belongs to the code of the script and to what it imports', async () => {
+  const files = { 'sections/A.astro': '<p>a</p><script>import { b } from "../parts/b"; b();</script>', 'parts/b.ts': 'export const b = () => console.log(1);' };
+  const digest = async (edit) => (await compile({ ...files, ...edit })).entries['sections/A.astro'].digest;
+  const first = await digest({});
+  assert.equal(await digest({ 'sections/A.astro': files['sections/A.astro'].replace('<p>a</p>', '<h2>Other</h2>'), 'styles.css': 'p{color:red}' }), first);
+  assert.notEqual(await digest({ 'parts/b.ts': 'export const b = () => console.log(2);' }), first);
+  assert.notEqual(await digest({ 'sections/A.astro': files['sections/A.astro'].replace('b();', 'b(); b();') }), first);
+});
+test('installing refuses a script from another website', async () => {
+  for (const code of ['import "https://a.example/x.js";', 'await import("https://a.example/x.js");'])
+    await assert.rejects(compile({ 'sections/A.astro': '<p>a</p><script>' + code + '</script>' }), /cannot import/, code);
 });
 test('a component script is on a page once, also when the section is there twice', async () => {
   const [, list] = page(1);
-  const [parts] = await pages({ server: made.server, scripts: names(), pages: [[list, list]], allow: true });
-  assert.equal(parts.join('').match(/<script/g).length, 1);
+  const [parts] = await pages({ server: made.server, scripts: names(), pages: [[list, list]], allow: names() });
+  assert.equal(parts.flatMap((p) => p.scripts).length, 1);
 });
 test('the author learns what is wrong in the code', () =>
   assert.rejects(compile(one('const r = ;')), /could not be compiled: sections\/X\.astro:2:10 .*Unexpected token$/));
@@ -147,7 +180,7 @@ for (const [what, [code, message]] of Object.entries(endless))
   });
 test('the memory of a theme has a limit that holds', async () => {
   const { server } = await compile(one('const all = []; try { for (;;) all.push(new Uint8Array(1e6)); } catch {} const r = all.length;'));
-  const used = Number((await pages({ server, pages: x }))[0][0].replace(/<[^>]+>/g, ''));
+  const used = Number((await pages({ server, pages: x }))[0][0].html.replace(/<[^>]+>/g, ''));
   assert.ok(used > 20 && used < 128, used + ' MB');
 });
 test('addresses and texts work without a browser or Node', async () => {
@@ -160,7 +193,7 @@ test('nothing stays from one job to the next', async () => {
   const { server } = await compile(one('globalThis.n = (globalThis.n ?? 0) + 1; const r = globalThis.n;'));
   const job = () => pages({ server, pages: [...x, ...x] });
   const first = await job();
-  assert.match(first[1][0], />2</);
+  assert.match(first[1][0].html, />2</);
   assert.deepEqual(await job(), first);
 });
 test('a theme cannot fake the answer', async () => {
@@ -204,12 +237,12 @@ const bad = {
 };
 for (const [what, html] of Object.entries(bad))
   test('the website refuses ' + what, () => {
-    for (const allow of [true, false]) assert.throws(() => check(html, ['site-1111111111111111.js'], allow), /not allowed/);
+    for (const allow of [['site-1111111111111111.js'], []]) assert.throws(() => check(html, ['site-1111111111111111.js'], allow), /not allowed/);
   });
 test('a section cannot close the elements around it', () => {
-  assert.equal(check('</div></main><p>x', [], false), '<p>x</p>');
+  assert.equal(check('</div></main><p>x', []).html, '<p>x</p>');
   const fine = '<section class="a"><a href="/b?c=1&amp;d=2">x</a><a href="mailto:a@b.example">y</a><img src="/a.png" srcset="/a.png 1x, /b.png 2x" alt=""><svg viewBox="0 0 1 1"><use href="#a"></use></svg></section>';
-  assert.equal(check(fine, [], false), fine);
+  assert.equal(check(fine, []).html, fine);
 });
 
 test('the service answers through its socket file', async () => {
@@ -229,7 +262,7 @@ test('the service answers through its socket file', async () => {
     assert.deepEqual(await ask('/health', undefined, 'GET'), [200, { engine }]);
     const [status, { server, sections }] = await ask('/compile', { files: one('const r = 7;') });
     assert.deepEqual([status, sections], [200, ['X']]);
-    assert.match((await ask('/pages', { server, pages: x }))[1].pages[0][0], />7</);
+    assert.match((await ask('/pages', { server, pages: x }))[1].pages[0][0].html, />7</);
     assert.deepEqual(await ask('/compile', { files: {} }), [422, { error: 'The theme has no section. Add a file such as sections/Header.astro.' }]);
     assert.equal((await ask('/constructor', {}))[0], 404);
     assert.equal((await ask('/pages', { server, pages: Array(101).fill([]) }))[0], 422);

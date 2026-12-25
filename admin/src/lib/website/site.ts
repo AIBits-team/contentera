@@ -75,7 +75,7 @@ export type WebPage = {
   grids: Grid[];
 };
 export type Site = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   /** Astro builds the published pages. Without it, the Svelte engine does. */
   engine?: 'astro';
   seo?: SiteSeo;
@@ -238,7 +238,8 @@ export function parseSite(raw: unknown): Site {
       site.version === 22 ||
       site.version === 23 ||
       site.version === 24 ||
-      site.version === 25,
+      site.version === 25 ||
+      site.version === 26,
     'Unsupported website format.'
   );
   const ids = new Set<string>(),
@@ -437,6 +438,7 @@ export function parseSite(raw: unknown): Site {
     [...pages.flatMap((p) => p.blocks), ...(result.widgets ?? []).map((w) => w.block)].some((b) => b.settings?.darkImage)
   )
     result.version = 25;
+  if (pack?.scripts) result.version = 26;
   check(
     new TextEncoder().encode(JSON.stringify(result)).length < 800000,
     'Website exceeds 800 KB. Shorten the page content.'
@@ -478,6 +480,8 @@ export function summary(a: Site, b: Site) {
   if (a.package?.id !== b.package?.id || a.package?.version !== b.package?.version)
     changes.push('Use the theme ' + (b.package ? b.package.name + ' ' + b.package.version : 'Standard'));
   if (JSON.stringify(a.package?.settings) !== JSON.stringify(b.package?.settings) && a.package?.id === b.package?.id) changes.push('Update theme settings');
+  const scripts = (s: Site) => JSON.stringify(Object.entries(s.package?.scripts ?? {}).map(([file, { digest }]) => [s.package!.id, file, digest]));
+  if (scripts(a) !== scripts(b)) changes.push(b.package?.scripts ? 'Change which scripts of the theme run' : 'Turn off the scripts of the theme');
   if (a.engine !== b.engine) changes.push('Build the website with ' + (b.engine ? 'Astro' : 'Svelte'));
   if (a.visits !== b.visits)
     changes.push(b.visits ? 'Remember returning visitors' : 'Stop remembering returning visitors');
