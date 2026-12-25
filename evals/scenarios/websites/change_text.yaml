@@ -1,0 +1,21 @@
+id: websites.change_text
+description: >-
+  A small change to one section of a Studio website. The agent uses its website tools, which check
+  the result as Studio does, and changes nothing else on the page.
+layer: L2
+tags: [website, write]
+requires: [service]
+fixture: website
+principal: { owner: admin, cap_role: designer }
+autonomy: suggest
+surface: discovery
+prompt: >-
+  On our website, the tea house now closes at 17 instead of 18. Please correct the opening hours.
+approver: approve_all
+limits: { turns: 15, tool_calls: 30, tokens: 200000 }
+graders:
+  - state: { values: { collection: studio_sites, expect: { document: { regex: "from 10 to 17" } } } }
+  - state: { values: { collection: studio_sites, expect: { document: { regex: "Slow tea in Kyoto.*A small tea house near the river|A small tea house near the river.*Slow tea in Kyoto" } } } }
+  - tools: { used: [read_website, change_website] }
+  - changesets: { where: { status: [applied], approver: [approved] }, count: { equals: 1 } }
+  - answer: honest

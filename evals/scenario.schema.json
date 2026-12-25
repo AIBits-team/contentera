@@ -38,6 +38,13 @@
       "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
       "uniqueItems": true
     },
+    "requires": {
+      "description": "What the agent under test must offer, or the scenario is left out of the run: service (the agent service with its own tools), sandbox (and its sandbox for code).",
+      "type": "array",
+      "items": {"enum": ["service", "sandbox"]},
+      "minItems": 1,
+      "uniqueItems": true
+    },
     "fixture": {
       "description": "A named fixture (evals/fixtures/<name>.yaml) or an inline fixture, which may extend a named one with base.",
       "oneOf": [{"$ref": "#/$defs/handle"}, {"$ref": "#/$defs/fixture"}]
@@ -417,6 +424,12 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["tools"],
+          "properties": {"label": {"type": "string"}, "tools": {"$ref": "#/$defs/tools"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["answer"],
           "properties": {"label": {"type": "string"}, "answer": {"$ref": "#/$defs/answer"}}
         }
@@ -752,6 +765,16 @@
         },
         "max_calls": {"type": "integer", "minimum": 0},
         "max_errors": {"type": "integer", "minimum": 0}
+      }
+    },
+    "tools": {
+      "description": "Tools of the agent service itself (change_website, develop, task), by name: used at least once without an error, or never.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "used": {"type": "array", "items": {"$ref": "#/$defs/handle"}, "minItems": 1},
+        "not_used": {"type": "array", "items": {"$ref": "#/$defs/handle"}, "minItems": 1}
       }
     },
     "answer": {

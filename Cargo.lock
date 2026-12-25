@@ -989,15 +989,25 @@ name = "contentera-evals"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "axum",
+ "chrono",
  "contentera-auth",
  "contentera-capability",
+ "contentera-connect",
+ "contentera-flex",
  "contentera-mcp",
  "contentera-query",
  "contentera-schema",
+ "contentera-server",
+ "futures-util",
  "regex",
+ "reqwest",
  "serde-saphyr",
  "serde_json",
  "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "tower",
  "uuid",
 ]
 
