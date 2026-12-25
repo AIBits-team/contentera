@@ -76,6 +76,29 @@ more.code = {
 export const boxPolicy =
   "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss:; base-uri 'none'";
 /**
+ * For trying the scripts of a theme before anybody allowed them. The page has no address of its own, so it cannot
+ * reach Studio, the website, its cookies or its storage. It sends nothing, and it loads only its own files.
+ * It could still open another address in its own frame, so it stands inside `sealedFrame`, which refuses that.
+ */
+export const sealedPolicy = (frames, scripts) =>
+  [
+    'sandbox allow-scripts',
+    "default-src 'none'",
+    "script-src 'self' " + scripts.join(' '),
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self' " + frames.join(' ')
+  ].join('; ');
+const fills = 'html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}';
+/** The page around a sealed one, and its rules. */
+export const sealedFrame = (src, frames) => ({
+  html: '<!doctype html><html lang="en"><head><title>Preview</title><style>' + fills + '</style></head><body><iframe title="Your page" sandbox="allow-scripts" src="' + src + '"></iframe></body></html>',
+  policy: "default-src 'none'; frame-src 'self'; style-src " + digest(fills) + "; base-uri 'none'; form-action 'none'; frame-ancestors " + frames.join(' ')
+});
+/**
  * `frames` are the addresses that may show the page inside their own. `scripts` come from `inlineScripts`.
  * `boxes` are the styles inside closed boxes, the only ones that are not in a file. Without a list every
  * style is allowed.

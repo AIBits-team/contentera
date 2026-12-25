@@ -5,7 +5,7 @@
 import { request } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { drawnBy, themeRef, within } from '../build-render/compiler.js';
+import { allowed, drawnBy, themeRef, within } from '../build-render/compiler.js';
 import { ByteCache, keyOf } from './content.mjs';
 import { open, pointed, settle, wrong } from './pack.mjs';
 
@@ -57,8 +57,11 @@ const ground =
   '@media not (prefers-color-scheme:dark){:root:not([data-look]) .follows .theme-dark{display:none}}';
 /** A theme is compiled again when the builder changes, or when themes can count on something new. */
 const stamp = (engine) => engine + '+' + createHash('sha256').update(ground).digest('hex').slice(0, 8);
-/** The most sections that one question to the builder has, and the most of them on one of its pages. */
-const most = { sections: 500, page: 5, bytes: 8000000 };
+/**
+ * The most sections that one question to the builder has, and the most of them on one of its pages. Astro names
+ * a script only once on a page, so sections that may use scripts stand alone.
+ */
+const most = { sections: 500, page: 5, alone: 100, bytes: 8000000 };
 
 export class Themes {
   cards = new Map();
@@ -80,10 +83,10 @@ export class Themes {
     }
   }
   key = ({ id, version }) => id + '@' + version;
-  /** Themes that were installed by an earlier Contentera have no shapes, changes and settings. */
+  /** Themes that were installed by an earlier Contentera have no shapes, changes, settings and scripts. */
   parse(text) {
     const pack = JSON.parse(text);
-    pack.manifest = { changes: [], shapes: {}, settings: {}, ...pack.manifest };
+    pack.manifest = { changes: [], shapes: {}, settings: {}, scripts: {}, ...pack.manifest };
     return pack;
   }
   card({ manifest, preview, fonts, files, bytes, digest }) {
@@ -116,9 +119,9 @@ export class Themes {
   /** Compiles a theme. What the builder says about its code goes to the author. */
   async compile(pack) {
     try {
-      const { engine, css, server, scripts } = await this.ask('/compile', { files: pack.sources });
+      const { engine, css, server, scripts, entries, uses } = await this.ask('/compile', { files: pack.sources });
       const settled = Object.fromEntries(Object.entries(server).map(([name, code]) => [name, settle(code, pack.files)]));
-      return { ...pack, engine: stamp(engine), made: { scripts, server: settled, css: ground + within(settle(css, pack.files), 'theme') } };
+      return { ...pack, engine: stamp(engine), made: { scripts, entries, uses, server: settled, css: ground + within(settle(css, pack.files), 'theme') } };
     } catch (e) {
       if (e.theme) throw wrong(e.message, pointed(e.message, pack.sources));
       throw e;
@@ -127,9 +130,10 @@ export class Themes {
   /** Reads and compiles a zip file without installing it. Returns what the person sees before that. */
   async check(bytes) {
     const pack = await this.compile(await open(bytes));
+    named(pack);
     // Mistakes that show only while a section is drawn are found here, not on somebody's website.
     const sections = Object.entries(pack.manifest.sections);
-    for (const [name, def] of sections) await this.ask('/pages', this.question(pack, [{ name, props: sampleProps(def, pack.manifest.settings) }])).catch((e) => {
+    for (const [name, def] of sections) await this.try(pack, name, def).catch((e) => {
       if (!e.theme) throw e;
       throw wrong('The section ' + def.label + ' cannot be drawn. ' + e.message, pointed(e.message, pack.sources) ?? { file: 'sections/' + name + '.astro' });
     });
@@ -143,6 +147,11 @@ export class Themes {
     this.waiting.set(token, { pack, expires: Date.now() + 1800000 });
     const versions = this.list().filter((t) => t.id === card.id && t.version !== card.version).map((t) => t.version);
     return { token, theme: card, installed: !!known, versions };
+  }
+  /** Draws a section with its first words, with and without its scripts. */
+  async try(pack, name, def) {
+    const jobs = [false, ...(pack.made.uses[name].length ? [true] : [])].map((scripts) => ({ name, props: { ...sampleProps(def, pack.manifest.settings), scripts } }));
+    await this.ask('/pages', this.question(pack, jobs, Object.keys(pack.made.scripts)));
   }
   async install(token, by) {
     const found = this.waiting.get(token);
@@ -173,30 +182,33 @@ export class Themes {
     this.open.set(this.key(ref), next);
     return next;
   }
-  question({ made }, jobs) {
+  question({ made }, jobs, allow = []) {
     const pages = [];
-    for (let i = 0; i < jobs.length; i += most.page) pages.push(jobs.slice(i, i + most.page).map(({ name, props }) => ({ name, props })));
-    return { server: made.server, scripts: Object.keys(made.scripts), pages };
+    const size = allow.length ? 1 : most.page;
+    for (let i = 0; i < jobs.length; i += size) pages.push(jobs.slice(i, i + size).map(({ name, props }) => ({ name, props })));
+    return { server: made.server, scripts: Object.keys(made.scripts), allow, pages };
   }
   /**
-   * The HTML of sections, `{ name, props }`. The same question is asked once. When the theme fails, the error has
-   * the place of the section that it could not draw as `job`.
+   * The `html` of sections, `{ name, props }`, and the `scripts` that they start. `allow` has the names of the
+   * scripts that may run. The same question is asked once. When the theme fails, the error has the place of the
+   * section that it could not draw as `job`.
    */
-  async draw(pack, jobs) {
-    const keys = jobs.map(({ name, props }) => keyOf([pack.digest, pack.engine, name, props]));
+  async draw(pack, jobs, allow = []) {
+    const keys = jobs.map(({ name, props }) => keyOf([pack.digest, pack.engine, name, props, allow]));
     const found = new Map(keys.map((key) => [key, this.drawn.get(key)]));
-    const open = [...found].filter(([, html]) => html === undefined).map(([key]) => keys.indexOf(key));
+    const open = [...found].filter(([, text]) => text === undefined).map(([key]) => keys.indexOf(key));
     const ask = async (some) => {
-      const { pages } = await this.ask('/pages', this.question(pack, some.map((n) => jobs[n])));
-      pages.flat().forEach((html, k) => {
-        found.set(keys[some[k]], html);
-        this.drawn.set(keys[some[k]], html);
+      const { pages } = await this.ask('/pages', this.question(pack, some.map((n) => jobs[n]), allow));
+      pages.flat().forEach((section, k) => {
+        const text = JSON.stringify(section);
+        found.set(keys[some[k]], text);
+        this.drawn.set(keys[some[k]], text);
       });
     };
     while (open.length) {
       let size = 0;
       let count = 0;
-      while (count < open.length && count < most.sections && (!count || size < most.bytes)) size += JSON.stringify(jobs[open[count++]].props).length;
+      while (count < open.length && count < (allow.length ? most.alone : most.sections) && (!count || size < most.bytes)) size += JSON.stringify(jobs[open[count++]].props).length;
       let some = open.splice(0, count);
       try {
         await ask(some);
@@ -214,17 +226,22 @@ export class Themes {
         throw Object.assign(last, { job: some[0] });
       }
     }
-    return keys.map((key) => found.get(key));
+    return keys.map((key) => JSON.parse(found.get(key)));
   }
-  /** Draws every section of the planned website that the theme has a design for. */
+  /**
+   * Draws every section of the planned website that the theme has a design for. Returns the files that the
+   * allowed scripts need, by their names.
+   */
   async dress(tree, pack, images) {
     const { manifest, made } = pack;
+    const drawing = drawingOf(pack);
+    const files = new Set(allowed(tree.package, drawing.scripts).flatMap(({ file }) => made.entries[file].files));
     const pages = [...tree.pages, ...(tree.missing ? [tree.missing] : [])];
     const links = { href: (id) => tree.paths[id], picture: (id) => images[id], site: { package: tree.package, theme: tree.pages[0]?.props.theme } };
-    const jobs = pages.flatMap((p) => drawnBy(manifest, p.props.page, links).map((job) => ({ ...job, page: p })));
+    const jobs = pages.flatMap((p) => drawnBy(drawing, p.props.page, links).map((job) => ({ ...job, page: p })));
     let html;
     try {
-      html = await this.draw(pack, jobs);
+      html = await this.draw(pack, jobs, [...files].sort());
     } catch (e) {
       if (!e.theme) throw e;
       const bad = jobs[e.job];
@@ -236,13 +253,38 @@ export class Themes {
         theme: { name: manifest.name, version: manifest.version, title: words, section: bad.label, node: bad.node, reason, pages: places.slice(0, 20) }
       });
     }
-    jobs.forEach(({ page, i }, k) => (page.drawn ??= {})[i] = html[k]);
+    jobs.forEach(({ page, i }, k) => {
+      (page.drawn ??= {})[i] = html[k].html;
+      // Each script once, also when several sections of the page use it.
+      if (html[k].scripts.length) page.scripts = [...new Set([...(page.scripts ?? []), ...html[k].scripts])];
+    });
     for (const { props, drawn } of pages) {
       const design = props.page.of ?? props.page.id;
       // In front of the owner's own styles, so that those still win.
       if (drawn && !tree.styles[design]?.startsWith(made.css)) tree.styles[design] = made.css + (tree.styles[design] ?? '');
     }
+    if (!pages.some((p) => p.scripts)) return {};
+    return Object.fromEntries([...files].map((name) => [name, Buffer.from(made.scripts[name]).toString('base64')]));
   }
+}
+/** What the editor and the pages need to know about a theme before it draws. */
+export function drawingOf({ manifest, made }) {
+  const scripts = Object.entries(manifest.scripts).flatMap(([file, about]) => {
+    const { code, size, digest } = made.entries[file] ?? {};
+    return digest ? [{ file, ...about, code, size, digest }] : [];
+  });
+  return { manifest, scripts, uses: made.uses };
+}
+/** Everybody who allows a script reads its name first, so a theme names all of them. */
+function named({ manifest: { scripts }, made: { entries } }) {
+  const [file] = Object.keys(entries).filter((f) => !Object.hasOwn(scripts, f));
+  if (file)
+    throw wrong('The file ' + file + ' has a script that theme.json does not name. Add it under "scripts", with a label and a sentence about what it does.', {
+      file: 'theme.json',
+      code: '"scripts": { "' + file + '": { "label": "Picture viewer", "does": "Opens a picture large" } }'
+    });
+  const [none] = Object.keys(scripts).filter((f) => !Object.hasOwn(entries, f));
+  if (none) throw wrong('theme.json names the script ' + none + ', but no section uses a script from this file.', { file: 'theme.json' });
 }
 /** What a section gets before anybody filled it in. */
 function sampleProps({ label, start = {}, fields }, settings) {
@@ -260,6 +302,7 @@ function sampleProps({ label, start = {}, fields }, settings) {
     highlight: null,
     fields: starts(fields),
     settings: starts(settings),
-    buttonStyle: 'theme'
+    buttonStyle: 'theme',
+    scripts: false
   };
 }

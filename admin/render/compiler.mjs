@@ -29,7 +29,7 @@ import picture from '../src/lib/website/Art.svelte?raw';
 import { classesIn, link, stylist } from './sheet.mjs';
 import { withoutHidden } from '../src/lib/website/themes';
 export { within } from './sheet.mjs';
-export { drawnBy, fontTheme, ownKind, ownSection, parseManifest, themeRef, useTheme } from '../src/lib/website/themes';
+export { allowed, allowScripts, drawnBy, fontTheme, ownKind, ownSection, parseManifest, themeRef, useTheme } from '../src/lib/website/themes';
 import { rule, valuesOf } from '../src/lib/website/own';
 export { own } from '../src/lib/website/own';
 /** The owner's values in finished HTML, for an engine that did not write it. */
@@ -469,7 +469,7 @@ function finished(html, { kind, image, settings }, theme, { images }) {
   return light && dark ? withDarkPicture(text, light.src, dark) : text;
 }
 /** Everything around the content of one page. Both engines write the same page from it. */
-function parts(tree, { props, light, drawn }, data, faces, small, consent, island) {
+function parts(tree, { props, light, drawn, scripts = [] }, data, faces, small, consent, island) {
   const { paths, connected } = tree;
   const services = Object.keys(connected?.services ?? {}).length;
   const [banner, again] = connected?.banner ?? ['', ''];
@@ -516,8 +516,8 @@ function parts(tree, { props, light, drawn }, data, faces, small, consent, islan
     start: banner + code.start + '<' + tag + ' id="site">',
     body,
     end: '</' + tag + '>' + (tree.app?.offer ?? '') + again,
-    // One copy is enough when a banner already loads it.
-    last: (light && timely === markup ? script : '') + code.end
+    // Allowed scripts of the theme come last. One copy of ours is enough when a banner already loads it.
+    last: (light && timely === markup ? script : '') + code.end + scripts.join('')
   };
 }
 /** The pictures and collection items that widgets need in the browser. */

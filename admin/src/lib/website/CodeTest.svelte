@@ -131,6 +131,8 @@
     }),
     ...used.map((c) => {
       if (c.element) return elementRow(c.element, c.name, c.needs);
+      if (c.theme)
+        return { key: c.key, name: c.name, state: 'Allowed', note: 'From ' + c.theme.name + ' ' + c.theme.version + '. Try it on a page that has it.', snippet: undefined, element: undefined, code: '', found: [] as Fault[] };
       const { snippet } = c;
       const found = faults.filter((f) =>
         snippet ? f.id === snippet.id : !!f.file && c.service !== 'search' && f.file === address[c.service!](c.code)
@@ -209,7 +211,7 @@
         <div class="border-t border-line-soft py-4">
           <div class="flex flex-wrap items-center gap-2">
             <b class="min-w-0 flex-[1_1_110px] font-label wrap-anywhere">{r.name}</b>
-            <span class={['tag', (r.state === 'Ran' || r.state === 'Sent') && 'ok', r.state === 'Error' && 'warn']}>{r.state}</span>
+            <span class={['tag', ['Ran', 'Sent', 'Allowed'].includes(r.state) && 'ok', r.state === 'Error' && 'warn']}>{r.state}</span>
           </div>
           {#if r.note}<p class="mx-0 mt-1 mb-0 text-sm text-muted">{r.note}</p>{/if}
           {#each r.found.slice(0, 5) as f, i (i)}{@render detail(f, r.code)}{/each}

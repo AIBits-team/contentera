@@ -50,6 +50,20 @@ export type ThemeManifest = {
   /** A built-in font by its name, or one that the theme brings. */
   fonts: { headings?: string | ThemeFont; text?: string | ThemeFont };
   sections: Record<string, ThemeSection>;
+  /** Files with code for the browser of the visitors, and what that code does. */
+  scripts: Record<string, { label: string; does: string }>;
+};
+/** One script of an installed theme, as people review it. */
+export type ThemeScript = {
+  /** Its place in the theme, such as parts/Viewer.astro. */
+  file: string;
+  label: string;
+  does: string;
+  code: string;
+  /** Everything that visitors load for it, in bytes. */
+  size: number;
+  /** Changes with the code that the author wrote. */
+  digest: string;
 };
 /** What the document keeps about its theme. */
 export type SitePackage = {
@@ -62,6 +76,8 @@ export type SitePackage = {
   from?: { version: string; on: string };
   /** What the owner chose for the settings that the theme has for the whole website. */
   settings?: Record<string, FieldValue>;
+  /** Scripts that an administrator allowed, by file. The digest names the code that this person could read. */
+  scripts?: Record<string, { label: string; digest: string; on: string }>;
 };
 /** A section that only one theme can draw. */
 export type OwnPart = { theme: string; name: string };
@@ -82,14 +98,24 @@ export type ThemeStop = {
   pages: { id: string; name: string }[];
 };
 /** Everything that the editor needs to draw with a theme. */
-export type ThemePack = { manifest: ThemeManifest; css: string; files: Record<string, string>; fonts: PackFonts };
+export type ThemePack = {
+  manifest: ThemeManifest;
+  css: string;
+  files: Record<string, string>;
+  fonts: PackFonts;
+  scripts: ThemeScript[];
+  /** The files with scripts that each section uses. */
+  uses: Record<string, string[]>;
+};
 export type PackFonts = { headings?: string; text?: string; list: SiteFont[]; items: Record<string, { parts: { data: string; range?: string }[]; licence?: string }> };
 
 const idPattern = /^[a-z][a-z0-9-]{1,39}$/;
 const versionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const sectionPattern = /^[A-Z][A-Za-z0-9]{0,40}$/;
 const fieldPattern = /^[a-z][A-Za-z0-9]{0,30}$/;
-const max = { sections: 40, fields: 20, options: 12, themes: 8 };
+const filePattern = /^(sections|parts|[a-z][\w-]*)(\/[\w-]+)*\.(astro|svelte)$/;
+const dayPattern = /^\d{4}-\d\d-\d\d$/;
+const max = { sections: 40, fields: 20, options: 12, themes: 8, scripts: 12 };
 export const themeRef = (id: unknown, version: unknown) =>
   typeof id === 'string' && idPattern.test(id) && typeof version === 'string' && versionPattern.test(version);
 
@@ -190,10 +216,23 @@ function parseFont(raw: unknown, what: string): string | ThemeFont {
   });
   return { name: fontName(data.name), kind, files, ...(data.license ? { licence: words(data.license, 'The license of ' + what, 200) } : {}) };
 }
+function parseScripts(raw: unknown): ThemeManifest['scripts'] {
+  const scripts = Object.entries(record(raw ?? {}, 'The scripts'));
+  if (scripts.length > max.scripts) throw Error('A theme has up to ' + max.scripts + ' files with scripts.');
+  return Object.fromEntries(
+    scripts.map(([file, about]) => {
+      const what = 'The script ' + file.slice(0, 80);
+      if (!filePattern.test(file)) throw Error(what + ' must be an .astro or .svelte file, as in parts/Viewer.astro.');
+      const data = record(about, what);
+      only(data, ['label', 'does'], what);
+      return [file, { label: words(data.label, 'The label of ' + file, 40), does: words(data.does, 'What ' + file + ' does', 160) }];
+    })
+  );
+}
 /** Reads a theme.json. The messages are for the author of the theme. */
 export function parseManifest(raw: unknown): ThemeManifest {
   const data = record(raw, 'theme.json');
-  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'changes', 'colors', 'fonts', 'shapes', 'settings', 'sections'], 'theme.json');
+  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'changes', 'colors', 'fonts', 'shapes', 'settings', 'sections', 'scripts'], 'theme.json');
   const id = words(data.id, 'The id', 40);
   if (!idPattern.test(id)) throw Error('The id has small letters, numbers and hyphens, as in field-notes.');
   const version = words(data.version, 'The version', 14);
@@ -231,24 +270,37 @@ export function parseManifest(raw: unknown): ThemeManifest {
       ...(fonts.headings ? { headings: parseFont(fonts.headings, 'the font for headings') } : {}),
       ...(fonts.text ? { text: parseFont(fonts.text, 'the font for text') } : {})
     },
-    sections: Object.fromEntries(sections)
+    sections: Object.fromEntries(sections),
+    scripts: parseScripts(data.scripts)
   };
 }
 
 export function parsePackage(raw: unknown, theme: (v: unknown) => Theme): SitePackage | undefined {
   if (raw === undefined) return;
-  const { id, version, name, before, from, settings } = record(raw, 'The website theme');
+  const { id, version, name, before, from, settings, scripts } = record(raw, 'The website theme');
   if (!themeRef(id, version)) throw Error('Choose an installed theme.');
   const last = from === undefined ? undefined : record(from, 'The update of the theme');
-  if (last && (!themeRef(id, last.version) || !/^\d{4}-\d\d-\d\d$/.test(String(last.on)))) throw Error('Invalid update of the theme.');
+  if (last && (!themeRef(id, last.version) || !dayPattern.test(String(last.on)))) throw Error('Invalid update of the theme.');
   return {
     id: id as string,
     version: version as string,
     name: words(name, 'The name of the theme', 40),
     ...(before ? { before: theme(before) } : {}),
     ...(last ? { from: { version: last.version as string, on: last.on as string } } : {}),
-    ...(settings && Object.keys(settings).length ? { settings: parseValues(settings) } : {})
+    ...(settings && Object.keys(settings).length ? { settings: parseValues(settings) } : {}),
+    ...(scripts && Object.keys(scripts).length ? { scripts: parseAllowed(scripts) } : {})
   };
+}
+function parseAllowed(raw: unknown): SitePackage['scripts'] {
+  const scripts = Object.entries(record(raw, 'The allowed scripts'));
+  if (scripts.length > max.scripts) throw Error('Invalid scripts of the theme.');
+  return Object.fromEntries(
+    scripts.map(([file, about]) => {
+      const { label, digest, on } = record(about, 'An allowed script');
+      if (!filePattern.test(file) || !/^[a-f0-9]{64}$/.test(String(digest)) || !dayPattern.test(String(on))) throw Error('Invalid scripts of the theme.');
+      return [file, { label: words(label, 'The label of ' + file, 40), digest: digest as string, on: on as string }];
+    })
+  );
 }
 function parseValues(raw: unknown) {
   const value = record(raw, 'Theme settings');
@@ -301,12 +353,27 @@ export function titleAt(blocks: Block[]) {
   return first < 0 ? blocks.findIndex((b) => b.kind === 'Entry list') : first;
 }
 export type Shot = { src: string; alt: string; srcset?: string };
+/** What a page needs to know about a theme before it is drawn. */
+export type Drawing = Pick<ThemePack, 'manifest' | 'scripts' | 'uses'>;
+/** Scripts that somebody allowed on the website, with the code that they have now. */
+export const allowed = (chosen: SitePackage | undefined, scripts: ThemeScript[]) =>
+  scripts.filter((s) => chosen?.scripts?.[s.file]?.digest === s.digest);
+/** Scripts that somebody allowed, but with other code than the theme has now. */
+export const outdated = (before: SitePackage | undefined, scripts: ThemeScript[]) =>
+  scripts.filter((s) => before?.scripts?.[s.file] && before.scripts[s.file].digest !== s.digest);
+/** Allows these scripts of the theme on a website, and no others. */
+export function allowScripts(site: Site, scripts: ThemeScript[]): Site {
+  const { scripts: before, ...rest } = site.package!;
+  const today = new Date().toLocaleDateString('sv');
+  const list = scripts.map((s) => [s.file, { label: s.label, digest: s.digest, on: before?.[s.file]?.digest === s.digest ? before[s.file].on : today }]);
+  return { ...site, package: { ...rest, ...(list.length ? { scripts: Object.fromEntries(list) } : {}) } };
+}
 /** What a component of a theme gets in `Astro.props`. The README of the themes explains each of them. */
 export function propsOf(
   i: number,
   page: WebPage,
-  manifest: ThemeManifest,
-  def: ThemeSection,
+  { manifest, scripts, uses }: Drawing,
+  { name, def }: { name: string; def: ThemeSection },
   { href, picture, site }: { href: (id: string) => string; picture: (id: string) => Shot | undefined; site: Pick<Site, 'package' | 'theme'> }
 ) {
   const block = page.blocks[i];
@@ -330,14 +397,16 @@ export function propsOf(
     fields: valuesFor(def, block.themed?.[manifest.id]),
     settings: valuesFor({ fields: manifest.settings }, site.package?.settings),
     /** What the owner chose for the buttons of the whole website. */
-    buttonStyle: site.theme?.buttons?.style ?? 'theme'
+    buttonStyle: site.theme?.buttons?.style ?? 'theme',
+    /** The section may use its scripts. Without them it leaves out what would do nothing. */
+    scripts: !!uses[name]?.length && uses[name].every((file) => allowed(site.package, scripts).some((s) => s.file === file))
   };
 }
 /** The elements of a page that the theme draws, with what each section gets. */
-export function drawnBy(manifest: ThemeManifest, page: WebPage, links: Parameters<typeof propsOf>[4]) {
+export function drawnBy(pack: Drawing, page: WebPage, links: Parameters<typeof propsOf>[4]) {
   return page.blocks.flatMap((b, i) => {
-    const found = sectionFor(b, manifest);
-    return found ? [{ i, node: b.nodeId, name: found.name, label: found.def.label, props: propsOf(i, page, manifest, found.def, links) }] : [];
+    const found = sectionFor(b, pack.manifest);
+    return found ? [{ i, node: b.nodeId, name: found.name, label: found.def.label, props: propsOf(i, page, pack, found, links) }] : [];
   });
 }
 /** Sections that this website cannot show, because they belong to a theme that it does not use. */
@@ -377,8 +446,11 @@ export const colorsFrom = ({ main: accent, paper, text: ink }: ThemeColors) => (
 const fontsOf = ({ font, body, text }: Theme) => ({ font, body, text });
 /** The main fonts came with a theme, so they cannot stay without it. */
 export const borrowed = (theme?: Theme) => !!theme?.fonts?.some((f) => fromTheme(f) && (f.name === theme.font || f.name === theme.body));
-/** Puts a theme on a website with the new design. Words, pictures and pages stay as they are. */
-export function useTheme(input: Site, manifest: ThemeManifest, fonts: PackFonts, keep: Keep = {}): Site {
+/**
+ * Puts a theme on a website with the new design. Words, pictures and pages stay as they are. Another version
+ * keeps the permission for the scripts that did not change.
+ */
+export function useTheme(input: Site, { manifest, fonts, scripts }: Pick<ThemePack, 'manifest' | 'fonts' | 'scripts'>, keep: Keep = {}): Site {
   const site: Site = JSON.parse(JSON.stringify(input));
   const now = site.theme ?? { ...defaults, look: 2 as const };
   const old = site.package;
@@ -402,8 +474,8 @@ export function useTheme(input: Site, manifest: ThemeManifest, fonts: PackFonts,
   const updated = same && newer(manifest.version, old.version);
   const from = updated ? { version: old.version, on: new Date().toLocaleDateString('sv') } : same && old.version === manifest.version ? old.from : undefined;
   site.engine = 'astro';
-  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}), ...(from ? { from } : {}), ...(same && old.settings ? { settings: old.settings } : {}) };
-  return JSON.parse(JSON.stringify(site));
+  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}), ...(from ? { from } : {}), ...(same && old.settings ? { settings: old.settings } : {}), ...(same && old.scripts ? { scripts: old.scripts } : {}) };
+  return JSON.parse(JSON.stringify(allowScripts(site, allowed(site.package, scripts))));
 }
 function leaveFonts(site: Site) {
   for (const f of (site.theme?.fonts ?? []).filter(fromTheme)) replaceFont(site, f.name, site.package?.before?.font ?? defaults.font);
@@ -492,6 +564,8 @@ export function partsOf(theme: Pick<ThemeManifest, 'sections'>) {
   const all = Object.values(theme.sections);
   return { drawn: all.flatMap((s) => s.replaces ?? []) as string[], extra: all.filter((s) => !s.replaces).map((s) => s.label) };
 }
+/** A day from the document, such as "25 December". */
+export const dayOf = (on: string) => new Date(on + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 export const count = (n: number, what: string) => n + ' ' + what + (n === 1 ? '' : 's');
 /** "A", "A and B" or "A, B and C". */
 export const listed = (all: string[]) => (all.length < 2 ? (all[0] ?? '') : all.slice(0, -1).join(', ') + ' and ' + all.at(-1));

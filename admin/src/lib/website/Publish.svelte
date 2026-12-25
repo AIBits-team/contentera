@@ -34,7 +34,9 @@
   } from './connections';
   import { elementName, styleClass } from './element';
   import { address } from './consent';
-  import { compareCode } from './snippets';
+  import CodeLines from './CodeLines.svelte';
+  import { openTheme } from './themed.svelte';
+  import { dayOf, type ThemeScript } from './themes';
   import { contentPages, survey, type Clash, type Stock } from './entries';
   import { loadBrief } from './stock.svelte.ts';
   import { stateField } from './form';
@@ -176,6 +178,22 @@
       return before?.sign === s.sign ? [] : [{ ...s, before, tag: before ? 'Changed' : 'New' }];
     })
   );
+  /** The code of theme scripts by theme and version. The document has only what somebody allowed. */
+  let themeCode = $state.raw<Record<string, ThemeScript[]>>({});
+  const scriptCode = (on: Site | null | undefined, file: string) => {
+    const chosen = on?.package;
+    const script = chosen && themeCode[chosen.id + '@' + chosen.version]?.find((s) => s.file === file);
+    // Only the code that was allowed is the code that runs.
+    return script && script.digest === chosen.scripts?.[file]?.digest ? script.code : '';
+  };
+  $effect(() => {
+    if (!fresh.some((s) => s.theme)) return;
+    for (const chosen of [site.package, live && readable(live.document)?.package]) {
+      const at = chosen && chosen.id + '@' + chosen.version;
+      if (!at || untrack(() => themeCode[at])) continue;
+      openTheme(chosen).then(({ scripts }) => (themeCode = { ...themeCode, [at]: scripts }), () => undefined);
+    }
+  });
   const placeOf = (s: Outside, on: Site) => (s.snippet ? whereRuns(s.snippet, on) : s.element ? whereElement(s.element, on) : '');
   /** Elements with styles of their own, and the events. Neither brings code from outside. */
   const styled = $derived(site.pages.flatMap((p) => p.blocks.flatMap((b) => (styleClass(b) ? [elementName(b, p)] : []))));
@@ -1017,18 +1035,21 @@
               {#if s.element?.block.code?.ai}<span class="tag">Written with AI</span>{/if}{#if s.element?.box}<span class="tag">Closed box</span>{/if}<span class="tag">{s.tag}</span>
             </div>
             {#if s.snippet || s.element}
-              {@const lines = compareCode(s.before?.code ?? s.code, s.code)}
               {@const now = placeOf(s, site)}
               {@const was = s.before && placeOf(s.before, readable(live?.document) ?? site)}
               <p class="m-0 text-sm text-muted">{now}.{s.element?.box ? ' It cannot see the rest of the page.' : ''}</p>
               {#if was && was !== now}<p class="m-0 text-sm text-muted">Before: {was}.</p>{/if}
-              <details class="mt-1 text-sm" open={lines.some((l) => l.change)}>
+              <details class="mt-1 text-sm" open={!!s.before && s.before.code !== s.code}>
                 <summary class="min-h-11 cursor-pointer content-center text-link">Code</summary>
-                <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard must reach it) -->
-                <pre
-                  class="m-0 max-h-80 overflow-auto rounded-md bg-page p-3 font-mono whitespace-pre-wrap wrap-anywhere"
-                  tabindex="0"
-                  aria-label={'Code of ' + s.name}>{#each lines as l, i (i)}{#if l.change === 'added'}<ins class="block bg-ok-bg text-ok-fg no-underline">+ {l.text}</ins>{:else if l.change}<del class="block bg-warn-bg text-warn-fg">- {l.text}</del>{:else}<span class="block">{l.text || ' '}</span>{/if}{/each}</pre>
+                <CodeLines name={s.name} before={s.before?.code} code={s.code} />
+              </details>
+            {:else if s.theme}
+              {@const code = scriptCode(site, s.theme.file)}
+              {@const was = s.before && live && scriptCode(readable(live.document), s.theme.file)}
+              <p class="m-0 text-sm text-muted">From {s.theme.name} {s.theme.version}. Allowed on {dayOf(s.theme.on)}.</p>
+              <details class="mt-1 text-sm" open={!!was && was !== code}>
+                <summary class="min-h-11 cursor-pointer content-center text-link">Code</summary>
+                {#if code}<CodeLines name={s.name} before={was || code} {code} />{:else}<p class="m-0 text-muted">The code cannot be shown now. Open it in the Theme tab.</p>{/if}
               </details>
             {:else if s.service && s.service !== 'search'}
               <p class="m-0 text-sm text-muted">
@@ -1390,7 +1411,7 @@
 {#if leaving}
   <Dialog open title="Publish without outside code?" onclose={() => (leaving = false)}>
     <p>
-      Visitors get the website without services, custom code and the cookie banner. Everything stays in the draft, so
+      Visitors get the website without services, custom code, scripts of the theme and the cookie banner. Everything stays in the draft, so
       you can publish it again later.
     </p>
     {#if mode === 'changed'}<p>Your other changes in the draft go live too.</p>{/if}
@@ -1404,7 +1425,7 @@
 {#if turning}
   <Dialog open title="Turn off outside code now?" onclose={() => (turning = false)}>
     <p>
-      Visitors get the website without services, custom code and the cookie banner. Everything stays in the draft, so
+      Visitors get the website without services, custom code, scripts of the theme and the cookie banner. Everything stays in the draft, so
       you can publish it again later.
     </p>
     <p>This publishes the version that is live now, only without its code. Your other unpublished changes stay in the draft.</p>

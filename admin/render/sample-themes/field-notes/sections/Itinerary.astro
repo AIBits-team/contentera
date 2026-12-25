@@ -1,12 +1,14 @@
 ---
 import Actions from '../parts/Actions.astro';
+import Planner from '../parts/Planner.svelte';
 import Title from '../parts/Title.astro';
-const { level, heading, text, entries, buttons, settings, buttonStyle } = Astro.props;
+const { level, heading, text, entries, buttons, fields, settings, buttonStyle, scripts } = Astro.props;
 // The first line of the details names the stop.
 const stops = entries.map(({ label, detail, url }) => {
   const [name, ...rest] = detail.split('\n');
   return { time: label, name, rest: rest.join('\n'), url };
 });
+const lines = settings.lines.toLowerCase();
 ---
 <div class="part day">
   <div>
@@ -14,7 +16,8 @@ const stops = entries.map(({ label, detail, url }) => {
     {text && <p class="quiet">{text}</p>}
     <Actions buttons={buttons} look={buttonStyle} />
   </div>
-  <ol class:list={["lines", settings.lines.toLowerCase()]}>
+  {scripts ? <div><Planner stops={stops} lines={lines} left={fields.left} done={fields.done} client:visible /></div> : (
+  <ol class:list={['lines', lines]}>
     {stops.map(({ time, name, rest, url }) => (
       <li>
         <b>{time}</b>
@@ -25,6 +28,7 @@ const stops = entries.map(({ label, detail, url }) => {
       </li>
     ))}
   </ol>
+  )}
 </div>
 <style>
   .day { display: grid; gap: 8px clamp(24px, 5cqw, 80px); padding-block: clamp(28px, 4cqw, 64px); }

@@ -70,7 +70,7 @@
     if (picked === now && !(picked === '' && look)) return site;
     if (!picked) return useStandard(site, keep, looks[look]);
     if (pack?.manifest.id !== picked) return;
-    return useTheme(modern(site.theme) ? site : upgrade(site, name), pack.manifest, pack.fonts, keep);
+    return useTheme(modern(site.theme) ? site : upgrade(site, name), pack, keep);
   });
   const shown = $derived(today ? site : next);
   $effect(() => void loadSaved(shown?.theme?.fonts, shown === site ? opened.pack : pack));

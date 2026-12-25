@@ -20,9 +20,9 @@ before(async () => {
     compile(theme)
   ]);
   for (const allow of [true, false]) {
-    const [parts] = await pages({ server: made.server, scripts: Object.keys(made.scripts), pages: [page(1)], allow });
+    const [parts] = await pages({ server: made.server, scripts: Object.keys(made.scripts), pages: [page(1)], allow: allow ? Object.keys(made.scripts) : [] });
     shown['/' + allow] =
-      '<!doctype html><html lang="en"><head><title>Walks</title><link rel="stylesheet" href="/site.css"></head><body>' + parts.join('') + '</body></html>';
+      '<!doctype html><html lang="en"><head><title>Walks</title><link rel="stylesheet" href="/site.css"></head><body>' + parts.map((p) => p.html).join('') + parts.flatMap((p) => p.scripts).join('') + '</body></html>';
   }
   const rules = policyFor([], [], inlineScripts(Object.values(shown)));
   web = createServer((req, res) => {

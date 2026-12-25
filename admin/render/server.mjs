@@ -33,10 +33,10 @@ import { icon, named, pick, previewAssets, responsive, social, types } from './i
 import { appIcons, farewell, manifest, worker } from './installable.mjs';
 import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
-import { boxPolicy, inlineScripts, policyFor } from './policy.mjs';
+import { boxPolicy, inlineScripts, policyFor, sealedFrame, sealedPolicy } from './policy.mjs';
 import { astroPages } from './astro.mjs';
 import { heaviest, loadEntries } from './entries.mjs';
-import { Themes } from './themed.mjs';
+import { drawingOf, Themes } from './themed.mjs';
 import { largest as largestTheme } from './pack.mjs';
 import { arrived, bundle, Hosting, robots } from './hosting.mjs';
 import { listStamps, readStamps, Updates } from './updates.mjs';
@@ -178,7 +178,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
     const item = await load(id);
     data.images[id] = { ...use(await responsive(item.picture)), alt: String(item.alt ?? '') };
   }
-  if (pack) await themes.dress(tree, pack, data.images);
+  const scripts = pack ? await themes.dress(tree, pack, data.images) : {};
   data.icon = use(tree.seo.icon ? await icon((await load(tree.seo.icon)).picture) : letterIcon(tree)).src;
   let icons;
   if (tree.app) {
@@ -220,7 +220,6 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
   const files = Object.create(null);
   // The same pages for other servers, where forms need a full address or give way to an email button.
   const away = Object.create(null);
-  const scripts = {};
   const sheets = {};
   /** The chosen engine turns these pages into HTML, by their path. */
   const write = async (some, content) => {
@@ -254,6 +253,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
       p.asks && site,
       p.props,
       p.drawn,
+      p.scripts,
       tree.seo,
       tree.visits,
       tree.feeds.map((f) => [f.path, f.title]),
@@ -538,13 +538,14 @@ async function serve(req, res, owner, path, body, fixed) {
  * use anybody's account, and open only inside Studio. They are gone after a while.
  */
 const tests = new Map();
-function serveTest(req, res, path) {
+function serveTest(req, res, path, inside) {
   const [, key, page] = /^\/_test\/([\w-]{36})(\/.*)$/.exec(path) ?? [];
   const test = tests.get(key);
   if (!test || test.expires < Date.now() || req.headers['sec-fetch-dest'] !== 'iframe') fail(404, 'Page not found');
-  const html = Object.hasOwn(test.files, page) ? test.files[page] : test.missing;
-  if (!html) fail(404, 'Page not found');
-  res.setHeader('Content-Security-Policy', test.policy);
+  const body = Object.hasOwn(test.files, page) ? test.files[page] : test.missing;
+  if (!body) fail(404, 'Page not found');
+  const { html, policy } = test.sealed && !inside ? sealedFrame(path + '?inside', [...origins]) : { html: body, policy: test.policy };
+  res.setHeader('Content-Security-Policy', policy);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -559,7 +560,7 @@ export const live = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
     if (path.startsWith('/_forms/')) return await receive(req, res, path);
     if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Read only');
-    if (path.startsWith('/_test/')) return serveTest(req, res, path);
+    if (path.startsWith('/_test/')) return serveTest(req, res, path, req.url.endsWith('?inside'));
     const release = target.current;
     const extras = release ? (release.extras ?? {}) : sampleExtras;
     if (path.endsWith('/rss.xml') && Object.hasOwn(extras, path.slice(1))) {
@@ -584,6 +585,8 @@ export const live = createServer(async (req, res) => {
       const bytes = Buffer.from(file, 'base64');
       const type = name.split('.').pop();
       res.setHeader('Content-Type', types[type]);
+      // A sealed page has no address, so its browser asks for scripts and fonts as if from another website.
+      if (['js', 'woff2', 'woff', 'ttf', 'otf'].includes(type) && tests.size) res.setHeader('Access-Control-Allow-Origin', '*');
       if (name.startsWith('box-')) res.setHeader('Content-Security-Policy', boxPolicy);
       // Drawings, scripts and styles are text, so they compress well. The other files are compressed already.
       if (['svg', 'js', 'css', 'html'].includes(type)) return await serve(req, res, release ?? sample, path, bytes.toString(), true);
@@ -665,23 +668,25 @@ async function manageThemes(action, options = {}, user, auth) {
   }
   // What the editor needs to draw with a theme. The code of the theme itself stays here.
   if (action === '/theme-open') {
-    const { manifest, made, files, fonts } = await themes.ready(options);
-    return { manifest, css: made.css, files, fonts };
+    const pack = await themes.ready(options);
+    return { ...drawingOf(pack), css: pack.made.css, files: pack.files, fonts: pack.fonts };
   }
   if (action === '/theme-draw') {
     const { jobs } = options;
     if (!Array.isArray(jobs) || jobs.length > 200) fail(400, 'Ask for up to 200 sections.');
     const pack = await themes.ready(options);
     const clean = jobs.map(({ name, props }) => ({ name: String(name), props: { ...props } }));
-    const html = await themes.draw(pack, clean).catch(async (e) => {
+    const still = (all) => all.map(({ html }) => html);
+    // Only what a section shows before anything runs. Studio starts no scripts of a theme.
+    const drawn = await themes.draw(pack, clean).then(still, async (e) => {
       if (!e.theme) throw e;
       // The editor marks the section that fails and shows the others.
-      const one = (job) => themes.draw(pack, [job]).then(([h]) => h, (e) => (e.theme ? { error: e.message } : Promise.reject(e)));
+      const one = (job) => themes.draw(pack, [job]).then(([h]) => h.html, (e) => (e.theme ? { error: e.message } : Promise.reject(e)));
       const all = [];
       for (const job of clean) all.push(await one(job));
       return all;
     });
-    return { html };
+    return { html: drawn };
   }
   fail(404, 'Unknown action.');
 }
@@ -731,15 +736,19 @@ async function manage(req) {
   // The website with its unpublished code, for a frame in Studio. Nothing is stored on disk.
   if (req.url === '/test') {
     const key = randomUUID();
-    const { files, extras, assets, first } = await build(document, undefined, id, key, true);
+    // Somebody who tries the scripts of a theme gets nothing else that runs, and no way out of the frame.
+    const sealed = options?.sealed === true;
+    const shown = sealed ? { ...withoutOutside(document), package: document.package } : document;
+    const { files, extras, assets, first } = await build(shown, undefined, id, key, true);
     for (const [path, real] of Object.entries(first)) files[path] ??= files[real];
     for (const [old, t] of tests) if (t.expires < Date.now()) tests.delete(old);
-    if (tests.size >= 6) tests.delete(tests.keys().next().value);
+    if (tests.size >= 12) tests.delete(tests.keys().next().value);
     tests.set(key, {
       files,
       missing: extras['404.html'],
+      sealed,
       assets,
-      policy: policyFor(used(document), [...origins], ownScripts(document, files), boxes(document)),
+      policy: sealed ? sealedPolicy([...origins], ownScripts(shown, files)) : policyFor(used(document), [...origins], ownScripts(document, files), boxes(document)),
       expires: Date.now() + 1800000
     });
     return { key };

@@ -2067,6 +2067,7 @@
               {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to add code to it.</small>{/if}
             {:else if tab === 'Theme'}<ThemeChoice
                 {site}
+                id={loaded?.id ?? ''}
                 {name}
                 {opened}
                 {apply}

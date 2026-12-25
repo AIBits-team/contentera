@@ -5,9 +5,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { compile, plan, prepare, starter, unzipSync, upgrade, within, zipSync } from '../build-render/compiler.js';
+import { allowScripts, compile, plan, prepare, starter, unzipSync, upgrade, within, zipSync } from '../build-render/compiler.js';
 import { open } from './pack.mjs';
-import { Themes } from './themed.mjs';
+import { drawingOf, Themes } from './themed.mjs';
 
 const text = (s) => new TextEncoder().encode(s);
 const sample = unzipSync(await readFile(new URL('../build-render/field-notes.zip', import.meta.url)));
@@ -32,7 +32,7 @@ after(async () => {
   builder.close();
   await rm(dir, { recursive: true, force: true });
 });
-const ref = { id: 'field-notes', version: '1.2.0', name: 'Field Notes' };
+const ref = { id: 'field-notes', version: '1.3.0', name: 'Field Notes' };
 /** A website with the theme, as the document that Studio saves. */
 function website(edit = () => {}) {
   const site = upgrade(starter(), 'Kyoto');
@@ -90,9 +90,64 @@ test('the same section is drawn once, and a menu is the same on every page', asy
   const job = { name: 'Quote', props: { level: 2, heading: 'Said', text: '', entries: [] } };
   const html = await counting.draw(pack, [job, job, { ...job, props: { ...job.props, heading: 'Other' } }]);
   assert.equal(asked.length, 2);
-  assert.equal(html[0], html[1]);
+  assert.deepEqual(html[0], html[1]);
   await counting.draw(pack, [job]);
   assert.equal(asked.length, 2);
+});
+const files = { viewer: 'parts/Viewer.astro', planner: 'parts/Planner.svelte' };
+/** The website with permission for these scripts of the installed theme. */
+async function allowing(names, edit = (s) => s) {
+  const { scripts } = drawingOf(await themes.ready(ref));
+  return website((site) => {
+    const [home] = site.pages;
+    home.blocks.push({ kind: 'Theme section', own: { theme: ref.id, name: 'Itinerary' }, heading: 'Day', text: '', color: '#ffffff', image: '', settings: { entries: [{ label: '7:30', detail: 'Moss garden', url: '', image: '' }] } });
+    home.grids.push({ ...home.grids[0], counts: [1] });
+    home.blocks.find((b) => b.kind === 'Hero').image = 'cover';
+    site.package = edit(allowScripts(site, scripts.filter((s) => names.includes(s.file))).package);
+  });
+}
+async function shown(site) {
+  const pack = await themes.ready(ref);
+  const tree = plan(site, undefined, pack.manifest);
+  await prepare(tree);
+  const images = { cover: { src: '/img-0123456789abcdef.webp', alt: 'Gate' } };
+  const scripts = await themes.dress(tree, pack, images);
+  return { html: compile(tree, { images, stories: [] }, 'runtime.mjs').files['/'], scripts, pack };
+}
+test('a script is on the page only with permission for the code it has now', async () => {
+  const off = await shown(await allowing([]));
+  assert.doesNotMatch(off.html, /<script|astro-island|data-viewer|type="checkbox"/);
+  assert.match(off.html, /Moss garden/);
+  assert.deepEqual(off.scripts, {});
+
+  const both = await shown(await allowing(Object.values(files)));
+  const { entries } = both.pack.made;
+  assert.match(both.html, /type="checkbox"/);
+  assert.match(both.html, /data-viewer/);
+  assert.equal(both.html.match(/<script type="module"/g).length, 1);
+  assert.deepEqual(Object.keys(both.scripts).sort(), [...new Set(Object.values(entries).flatMap((e) => e.files))].sort());
+  // The scripts stand after everything that they look for.
+  assert.ok(both.html.indexOf('<script') > both.html.lastIndexOf('data-viewer'));
+
+  const one = await shown(await allowing([files.viewer]));
+  assert.match(one.html, /data-viewer/);
+  assert.doesNotMatch(one.html, /type="checkbox"|astro-island/);
+  assert.deepEqual(Object.keys(one.scripts), entries[files.viewer].files);
+
+  // Other code than the one that somebody read stays off.
+  const other = await shown(await allowing(Object.values(files), (p) => ({ ...p, scripts: { ...p.scripts, [files.planner]: { ...p.scripts[files.planner], digest: 'a'.repeat(64) } } })));
+  assert.doesNotMatch(other.html, /type="checkbox"|astro-island/);
+  assert.match(other.html, /data-viewer/);
+});
+test('installing asks for the name of every script, and for no others', async () => {
+  const without = change({ 'theme.json': json((t) => delete t.scripts[files.planner]) });
+  await assert.rejects(themes.check(without), (e) => {
+    assert.match(e.message, /The file parts\/Planner\.svelte has a script that theme\.json does not name/);
+    assert.match(e.details.author.code, /"parts\/Planner\.svelte"/);
+    return true;
+  });
+  const more = change({ 'theme.json': json((t) => (t.scripts['parts/Title.astro'] = { label: 'Title', does: 'Nothing' })) });
+  await assert.rejects(themes.check(more), /names the script parts\/Title\.astro, but no section uses/);
 });
 test('a section that cannot be drawn is named, with its page', async () => {
   const broken = website((s) => (s.pages[0].blocks.at(-1).settings.entries[0].label = ' '));
@@ -118,14 +173,14 @@ test('a newer builder compiles an installed theme again', async () => {
 test('a version is installed once and another file with its number is refused', async () => {
   assert.equal((await themes.check(change({}))).installed, true);
   await assert.rejects(themes.check(change({ 'styles.css': text('a{color:red}') })), /installed already, and this file is different/);
-  const next = await themes.check(change({ 'theme.json': json((t) => (t.version = '1.3.0')) }));
-  assert.deepEqual(next.versions, ['1.2.0']);
+  const next = await themes.check(change({ 'theme.json': json((t) => (t.version = '1.4.0')) }));
+  assert.deepEqual(next.versions, ['1.3.0']);
   await themes.install(next.token);
-  assert.deepEqual(themes.list().map((t) => t.version), ['1.3.0', '1.2.0']);
+  assert.deepEqual(themes.list().map((t) => t.version), ['1.4.0', '1.3.0']);
   await assert.rejects(themes.install(next.token), /took too long/);
-  await themes.remove({ id: ref.id, version: '1.3.0' });
+  await themes.remove({ id: ref.id, version: '1.4.0' });
   assert.equal(themes.list().length, 1);
-  await assert.rejects(themes.read({ id: ref.id, version: '1.3.0' }), /not installed/);
+  await assert.rejects(themes.read({ id: ref.id, version: '1.4.0' }), /not installed/);
   await assert.rejects(themes.read({ id: '../x', version: '1.0.0' }), /Choose an installed theme/);
 });
 test('a file in one folder works too', async () => {

@@ -8,7 +8,7 @@
   import type { Site } from './site';
   import WithTheme from './WithTheme.svelte';
 
-  let { title, site, at, dark = false, busy = '', problem, bar, before, after, onclose }: {
+  let { title, site, at, dark = false, busy = '', problem, content, bar, before, after, onclose }: {
     title: string;
     /** The website to show, with the look to try. */
     site?: Site;
@@ -20,6 +20,8 @@
     busy?: string;
     /** Shown over the page. */
     problem?: Snippet;
+    /** Shown instead of the page that this draws itself. */
+    content?: Snippet;
     /** Controls in the bar. */
     bar?: Snippet;
     before?: Snippet;
@@ -71,7 +73,8 @@
       {@render problem?.()}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class={['@container mx-auto min-h-0 w-full flex-1 overflow-auto rounded-lg border border-line bg-panel max-lg:h-[56dvh] max-lg:flex-none', phone && 'max-w-97.5']} style:background={ground} tabindex="0" role="region" aria-label="Preview of your page">
-        {#if site && page}
+        {#if content}{@render content()}
+        {:else if site && page}
           <div inert class="mx-auto" style:width={width + 'px'} style:zoom={`min(1, calc(100cqw / ${width}px))`}>
             {#key page.id}<WithTheme {site}><Page theme={site.theme} {page} index={at} {dark} device={phone ? 'Phone' : ''} /></WithTheme>{/key}
           </div>
