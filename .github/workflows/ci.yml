@@ -317,6 +317,7 @@ jobs:
       - run: pnpm run check
       - run: pnpm run lint
       - run: pnpm run test
+      - run: pnpm run test:checks
       - run: pnpm run test:render
       - run: pnpm run audit:site
       - run: pnpm run build
