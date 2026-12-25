@@ -1,0 +1,42 @@
+description: >-
+  The website of a tea house, made in Website Studio: one page with an opening and the opening hours.
+  Roles: designer (reads and changes websites, to cap agents) and site_admin (administrator rights,
+  to cap agents that may read what the server measures).
+collections:
+  - name: studio_sites
+    description: Website Studio. One site per item. Publish the complete graph together.
+    workflow: draft_publish
+    fields:
+      - { name: name, type: string }
+      - { name: document, type: json }
+roles:
+  - name: designer
+    description: Reads and changes websites.
+    app_access: true
+    permissions:
+      - { collection: studio_sites, action: read }
+      - { collection: studio_sites, action: update }
+  - name: site_admin
+    description: Administrator rights, for agents that look after the server.
+    admin_access: true
+    app_access: true
+items:
+  - collection: studio_sites
+    key: tea_house
+    data:
+      name: Tea house
+      document:
+        version: 7
+        pages:
+          - id: 9d219310-0207-49d8-86fd-c0b2c61f5b0c
+            name: Home
+            path: /
+            x: 0
+            y: 0
+            blocks:
+              - { nodeId: opening, kind: Hero, heading: Slow tea in Kyoto, text: A small tea house near the river., color: "#ffffff", image: "" }
+              - { nodeId: hours, kind: Text, heading: Opening hours, text: Open every day from 10 to 18., color: "#ffffff", image: "" }
+            grids:
+              - { spans: [12], counts: [1], gap: 16 }
+              - { spans: [12], counts: [1], gap: 16 }
+            links: []
