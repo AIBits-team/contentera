@@ -16,6 +16,7 @@ function says(...answers: string[]) {
   } as unknown as ModelAdapter;
   return { model, asked };
 }
+const words = (message: unknown) => (message as { text: string }).text;
 const pixels = (...parts: [string, number, number?][]) =>
   new Uint8ClampedArray(parts.flatMap(([c, n, alpha = 255]) => Array.from({ length: n }, () => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).concat(alpha)).flat()));
 const direction = (more = {}) => ({
@@ -47,9 +48,9 @@ it('asks AI once more when an answer does not fit, and keeps values in their ran
   expect(looks.map((l) => l.base)).toEqual(['field-notes', '', '']);
   expect(looks[0].about).toBe('Built on Field Notes. Calm and open.');
   expect(looks[0].shapes.corners).toBe(40);
-  expect(asked[1].messages.at(-1)!.text).toContain('"Comic Sans" does not exist');
+  expect(words(asked[1].messages.at(-1))).toContain('"Comic Sans" does not exist');
   // The picture is not sent, only the colors.
-  expect(JSON.parse(asked[0].messages[0].text!)).toEqual({ brand: [{ color: '#ff8a00', name: 'orange' }], feeling: 'calm', alreadySeen: ['Old'], wish: 'Something different' });
+  expect(JSON.parse(words(asked[0].messages[0]))).toEqual({ brand: [{ color: '#ff8a00', name: 'orange' }], feeling: 'calm', alreadySeen: ['Old'], wish: 'Something different' });
   await expect(suggestLooks(['#ff8a00'], '', bases, [], signal, says('no', 'no').model)).rejects.toThrow('AI could not suggest');
 });
 it('has three different directions without AI', () => {

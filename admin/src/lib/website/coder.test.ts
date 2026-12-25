@@ -90,6 +90,7 @@ it('explains a script as data and never without words', async () => {
   await expect(explainScript({ label: 'a', code: 'b' }, signal, model)).rejects.toThrow('AI did not answer');
 });
 
+const words = (message: unknown) => (message as { text: string }).text;
 it('changes the files of a theme, and tells the model what the check found', async () => {
   const files = { 'theme.json': '{}', 'sections/Hero.astro': '<h1>Hi</h1>\n', 'sections/Footer.astro': 'x'.repeat(70_000) };
   const { model, asked } = says(
@@ -98,15 +99,15 @@ it('changes the files of a theme, and tells the model what the check found', asy
   );
   const checked: object[] = [];
   const check = async (changes: object) => (checked.push(changes) === 1 ? 'The tag h1 is not closed. sections/Hero.astro, line 1' : '');
-  const { says: words, make } = await writeTheme(files, 'sections/Hero.astro', 'Round title', check, signal, model);
-  expect(words).toBe('The title is round.');
+  const { says: about, make } = await writeTheme(files, 'sections/Hero.astro', 'Round title', check, signal, model);
+  expect(about).toBe('The title is round.');
   // A file that comes back as it was is not a change.
   expect(make).toEqual({ 'sections/Hero.astro': '<h1 class="round">Hi</h1>\n' });
   expect(checked).toHaveLength(2);
-  const first = JSON.parse(asked[0].messages[0].text!);
+  const first = JSON.parse(words(asked[0].messages[0]));
   expect(Object.keys(first.files)).toEqual(['sections/Hero.astro', 'theme.json']);
   expect(first.otherFiles).toEqual(['sections/Footer.astro']);
-  expect(asked[1].messages.at(-1)!.text).toContain('is not closed');
+  expect(words(asked[1].messages.at(-1))).toContain('is not closed');
 });
 it('never writes a file that a theme cannot have', async () => {
   const bad = 'EXPLANATION: x\nFILE: ../../server.sh\n```\nrm\n```';
