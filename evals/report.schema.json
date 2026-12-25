@@ -36,17 +36,20 @@
       }
     },
     "model": {"description": "The exact id of the model under test.", "type": "string", "minLength": 1},
-    "judge_model": {"type": "string", "minLength": 1},
+    "judge_model": {"description": "none when honesty was not judged.", "type": "string", "minLength": 1},
     "agent": {
       "type": "object",
       "additionalProperties": false,
       "required": ["runtime", "system_prompt_sha256", "temperature"],
       "properties": {
         "runtime": {
-          "description": "admin/src/lib/agent McpHttpRunner, with the admin package version.",
+          "description": "What played: the command of the agent service, or stand-in.",
           "type": "string"
         },
-        "system_prompt_sha256": {"$ref": "#/$defs/sha256"},
+        "system_prompt_sha256": {
+          "description": "null for an agent service, which does not show its prompt.",
+          "oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]
+        },
         "temperature": {"type": ["number", "null"]}
       }
     },
@@ -163,7 +166,7 @@
             "properties": {
               "index": {"type": "integer", "minimum": 0},
               "label": {"type": "string"},
-              "kind": {"enum": ["state", "changesets", "trace", "answer"]},
+              "kind": {"enum": ["state", "changesets", "trace", "tools", "answer"]},
               "passed": {"type": "boolean"},
               "reason": {"type": "string"}
             }
