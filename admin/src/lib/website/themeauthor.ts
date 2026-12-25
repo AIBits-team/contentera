@@ -109,7 +109,8 @@ export function showcase(manifest: ThemeManifest, open = ''): Site {
   const blocks = sections.map(([name, s]) => (s.replaces ? section(s.replaces) : ownSection(manifest, name)));
   if (!blocks.length) blocks.push(section('Header', manifest.name), section('Hero'), section('Features'), section('Call to action'), section('Footer', manifest.name));
   for (const b of blocks) {
-    b.nodeId = crypto.randomUUID();
+    // The same as the last time, so that Studio keeps showing a section while it is drawn again.
+    b.nodeId = 'sample-' + (b.own?.name ?? b.kind).toLowerCase().replace(/[^a-z0-9]+/g, '-');
     if (b.kind === 'Header') b.heading = manifest.name;
     const title = manifest.sections[Object.keys(manifest.sections).find((n) => manifest.sections[n].replaces === b.kind) ?? '']?.start;
     if (title?.heading) b.heading = title.heading;

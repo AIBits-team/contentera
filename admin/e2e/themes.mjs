@@ -321,6 +321,8 @@ async function authorsFlow(page, shot, service) {
   await checkAccessibility(page, '', {}, 'dialog[open]');
   await shot('theme-workshop-phone');
   await desktop();
+  // Every change was checked, one after another.
+  await shop.getByText(/^No mistakes\./).waitFor({ timeout: 30000 });
   await shop.getByRole('button', { name: 'Install', exact: true }).click();
   await gallery.getByText('Trail Paper 1.0.0 is installed. Your websites did not change.').waitFor();
   await gallery.locator('h1.big').waitFor();

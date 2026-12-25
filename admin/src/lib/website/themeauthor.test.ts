@@ -29,6 +29,7 @@ it('starts themes that fit the rules', () => {
   expect(page.blocks).toHaveLength(2);
   expect(page.blocks[1].heading).toBe('Bread of the day');
   expect(page.grids).toHaveLength(2);
+  expect(page.blocks.map((b) => b.nodeId)).toEqual(['sample-hero', 'sample-breadoftheday']);
   expect(showcase(manifest, 'BreadOfTheDay').pages[0].blocks[0].heading).toBe('Bread of the day');
   expect(showcase({ ...manifest, sections: {} }).pages[0].blocks.length).toBeGreaterThan(3);
 });
