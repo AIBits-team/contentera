@@ -731,7 +731,9 @@ export async function themesFlow(page, shot) {
   await authorsFlow(page, shot, service);
   await service.stop();
   await stopWebsite();
-  await click('Save draft');
-  await page.getByText('Draft saved').first().waitFor();
+  // Autosave may have been faster.
+  const save = btn('Save draft').first();
+  if (await save.count()) await save.click({ timeout: 2000 }).catch(() => undefined);
+  await page.getByText(/^(Draft saved|Saved )/).first().waitFor();
   await btn('Back to websites').click();
 }

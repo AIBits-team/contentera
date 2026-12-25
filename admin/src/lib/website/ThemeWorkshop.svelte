@@ -85,6 +85,7 @@
     behind = false;
     try {
       const { draft: found, files } = await openDraft(id);
+      if (life.signal.aborted) return;
       draft = found;
       saved = Object.fromEntries(files.flatMap((f) => (f.text === undefined ? [] : [[f.path, f.text]])));
       text = { ...saved };
@@ -147,11 +148,16 @@
     clearTimeout(timer);
     timer = window.setTimeout(() => void save(), 700);
   }
+  let warned = false;
   async function leave() {
     if (busy) return;
     await save();
     // Somebody who typed a lot and cannot save it should see why before it is gone.
-    if (failed && !behind && Object.keys(unsaved()).length) return void (failed += ' Close again to leave without the last change.', (text = { ...saved }));
+    if (failed && !behind && !warned && Object.keys(unsaved()).length) {
+      warned = true;
+      failed += ' Close again to leave without the last change.';
+      return;
+    }
     close();
   }
   onDestroy(() => {

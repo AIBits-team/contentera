@@ -57,10 +57,12 @@
     pack = undefined;
     failed = '';
     if (!ref) return;
+    let current = true;
     openTheme({ id: ref.id, version: ref.version }).then(
-      (p) => base === ref && (pack = p),
-      (e) => base === ref && (failed = words(e))
+      (p) => current && (pack = p),
+      (e) => current && (failed = words(e))
     );
+    return () => (current = false);
   });
   const next = $derived(look && (!look.base || pack?.manifest.id === look.base) ? useBrand(start, name, look, look.base ? pack : undefined) : undefined);
   const shown = $derived(look ? next : site);
