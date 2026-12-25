@@ -251,7 +251,7 @@ The limit for memory is the size of the WebAssembly memory. QuickJS has a limit 
 
 ## Theme packages
 
-An administrator installs a theme in the Theme tab of Studio, from a `.zip` file of up to 10 MB. Every editor can then use it. A website with a theme uses the Astro engine, and its document (version 24) keeps the ID, version and name of the theme in `package`. Its colors and fonts are copied to the usual website theme, so the owner can change them.
+An administrator installs a theme in the Theme tab of Studio, from a `.zip` file of up to 10 MB. Every editor can then use it. A website with a theme uses the Astro engine, and its document (version 24, or 25 with the settings below) keeps the ID, version and name of the theme in `package`. Its colors and fonts are copied to the usual website theme, so the owner can change them.
 
 - **Install.** `pack.mjs` reads the file: names, sizes, `theme.json`, pictures (decoded and written again), drawings without scripts, and fonts. `themed.mjs` asks the closed builder to compile it and to draw every section once. A mistake is reported with its file and line, and nothing is installed. Themes are files in `themes/` of the release volume, with their sources, so a newer builder compiles them again by itself.
 - **Versions.** A version never changes: another file with the same number is refused. A website stays on its version until somebody chooses another one. A theme that a draft or a live website uses is not removed.
@@ -267,7 +267,7 @@ An administrator installs a theme in the Theme tab of Studio, from a `.zip` file
 `sample-themes/` has two complete examples, `field-notes/` and `signboard/`. The build writes them to `build-render/` as `.zip` files, and the install dialog offers those that are not installed. After a change to a sample, raise its version, because a version never changes.
 
 ```
-theme.json        name, version, changes, colors, shapes, fonts and sections
+theme.json        name, version, changes, colors, shapes, fonts, settings and sections
 LICENSE
 styles.css        shared styles, loaded by itself
 preview.png       a picture for the theme list
@@ -276,7 +276,7 @@ parts/*.astro     components that sections import
 assets/           pictures and fonts of the theme
 ```
 
-In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. `changes` lists what is new in this version, as up to 12 short texts. `shapes` can set `corners` (0 to 40), `spacing` (0 to 64) and `shadow` (0 to 24); without them, the website keeps its own. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
+In `theme.json`, a section either `replaces` a widget, or is a new one with a `label` and `parts` (`heading`, `text`, `image`, `buttons`, `entries`). Its `fields` become controls in the side panel, with the type `text`, `long`, `choice` or `switch`. `start` has the first content of a new section. `changes` lists what is new in this version, as up to 12 short texts. `shapes` can set `corners` (0 to 40), `spacing` (0 to 64) and `shadow` (0 to 24); without them, the website keeps its own. `colors.dark` has `main`, `paper` and `text` for the dark version; without it, Studio makes them from the light ones. `settings` are fields like those of a section, but for the whole website: the owner changes them once in Theme settings, and every section gets them. Fonts are the name of a built-in font, or files of the theme with their weight and letters.
 
 Each section gets these in `Astro.props`:
 
@@ -291,8 +291,24 @@ Each section gets these in `Astro.props`:
 | `entries` | `{ label, detail, url, image }` |
 | `columns`, `highlight` | For comparison tables and pricing |
 | `fields` | The values of the section's own fields |
+| `settings` | The values of the theme's own settings for the whole website |
+| `buttonStyle` | `theme`, `filled` or `outlined`: what the owner chose for all buttons. With `theme`, draw them as you like |
 
-Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text`, `--theme-weight-headings`, `--theme-on-main` (words on the main color), `--theme-corners` and `--theme-shadow`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.
+Use the variables `--theme-main`, `--theme-paper`, `--theme-text`, `--theme-font-headings`, `--theme-font-text`, `--theme-weight-headings`, `--theme-on-main` (words on the main color), `--theme-corners`, `--theme-button-corners` and `--theme-shadow`, because the owner can change them. Sections stand in a container with the name `theme`, so use `@container` and not `@media` for small screens. Write the address of a picture of the theme as `theme:assets/hills.svg`. A section may throw an error with a message for the owner when its content cannot be shown.
+
+Colors that come from these variables have a light and a dark version, so a section that uses only them needs nothing for the dark version. Put `<theme-switch></theme-switch>` in the header where the button for visitors belongs. Without it, the button stands next to the header. `theme-light` and `theme-dark` are classes for something that only one version shows, such as a picture.
+
+## Light and dark
+
+A theme document with `mode`, `dark` or `buttons` is version 25. This works with both engines, with and without a theme package, for websites on the new design. Without `mode` a website is always light, as before.
+
+- **Modes.** `dark` is always dark, `device` follows the visitor's device, and `switch` also puts a button in the header.
+- **Colors.** `versions` in `look.ts` gives the light and the dark theme. Without `theme.dark`, `darkColors` makes the dark one from the light colors and keeps it readable. Every section tone is calculated for both, and a color that differs becomes one value, `light-dark(a, b)`. `color-scheme` on the page decides which one shows, so there is one set of styles and no second page.
+- **Older browsers** without `light-dark()` get the light version. The button is hidden there and without scripts.
+- **The visitor's choice** is kept in the browser under `contentera-look` and never sent. A small script in the head (`look.mjs`, its own file) sets it before the page shows, so the page does not flash. The device decides until somebody uses the button.
+- **Code boxes** get the version by a message, because they cannot see the page.
+- **What does not change:** pictures, a background or words with a color of their own, and the owner's own styles. `darkParts` in `darkcheck.ts` finds these, and the Theme tab lists them under "Check the dark version". A Logo can have a second picture for the dark version.
+- **Buttons.** `buttons.style` and `buttons.shape` apply to all buttons of the website. Sections of a theme get them as `buttonStyle` and `--theme-button-corners`.
 
 ## Content pages
 

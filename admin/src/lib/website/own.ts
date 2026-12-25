@@ -59,7 +59,13 @@ export function own(text?: string | Record<string, Value>, values?: Record<strin
 }
 /** The values behind classes. Another process that calls `own` with each of them gets the same classes. */
 export const valuesOf = (names: Iterable<string>) => [...names].flatMap((name) => rules.get(name) ?? []);
+const pair = /light-dark\(([^(),]+),[^()]*\)/g;
+/** One rule. Browsers without `light-dark()` get the light version. */
+export function rule(selector: string, css: string) {
+  const light = css.replace(pair, '$1');
+  return selector + '{' + light + '}' + (light === css ? '' : '@supports (color:light-dark(red,red)){' + selector + '{' + css + '}}');
+}
 /** The rules of the classes that a rendered page uses. */
 export function ownRules(names: Iterable<string>) {
-  return [...names].flatMap((name) => (rules.has(name) ? ['.' + name + '{' + rules.get(name) + '}'] : [])).join('');
+  return [...names].flatMap((name) => (rules.has(name) ? [rule('.' + name, rules.get(name)!)] : [])).join('');
 }

@@ -1,10 +1,11 @@
 {
   "id": "signboard",
   "name": "Signboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Contentera",
   "license": "Apache-2.0",
   "description": "Loud and simple, for shops and events.",
+  "changes": ["A button for the dark version", "Buttons follow the theme settings"],
   "colors": { "main": "#c22f1c", "paper": "#ffffff", "text": "#14110f" },
   "shapes": { "corners": 0, "shadow": 0 },
   "fonts": {

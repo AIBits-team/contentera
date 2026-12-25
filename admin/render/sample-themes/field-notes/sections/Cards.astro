@@ -1,11 +1,11 @@
 ---
 import Title from '../parts/Title.astro';
-const { level, heading, text, entries, fields } = Astro.props;
+const { level, heading, text, entries, fields, settings } = Astro.props;
 ---
 <div class="part cards">
   <Title level={level}>{heading}</Title>
   {text && <p class="quiet">{text}</p>}
-  <ol class:list={['lines', { plain: !fields.numbers }]}>
+  <ol class:list={['lines', settings.lines.toLowerCase(), { plain: !fields.numbers }]}>
     {entries.map(({ label, detail, url, image }, i) => (
       <li>
         {fields.numbers && <span aria-hidden="true">{i + 1}</span>}

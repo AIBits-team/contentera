@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
-import { ownSection, starter, unzipSync, upgrade, useTheme, zipSync } from '../build-render/compiler.js';
+import { ownSection, parseSite, signature, starter, unzipSync, upgrade, useTheme, zipSync } from '../build-render/compiler.js';
 
 const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const cover = await sharp({ create: { width: 1400, height: 900, channels: 3, background: '#775533' } }).png().toBuffer();
@@ -72,9 +72,9 @@ async function send(action, body) {
 async function publish(document) {
   item.document = document;
   const review = await send('review');
-  await send('deploy', { active: review.active, digest: review.digest });
+  await send('deploy', { active: review.active, digest: review.digest, options: { outside: signature(parseSite(document)) } });
 }
-const ref = { id: 'field-notes', version: '1.1.0' };
+const ref = { id: 'field-notes', version: '1.2.0' };
 function website(edit = () => {}) {
   const site = useTheme(upgrade(starter(), 'Kyoto Walks'), opened.manifest, opened.fonts);
   const [home, guides] = site.pages;
@@ -103,7 +103,7 @@ test('only administrators install a theme, and everybody can choose it', async (
   await send('theme-install', { options: { token } });
   admin = false;
   const { themes, samples } = await send('themes');
-  assert.deepEqual([themes[0].name, samples.map((s) => s.name), theme.version, versions, used], ['Field Notes', ['Signboard'], '1.1.0', [], []]);
+  assert.deepEqual([themes[0].name, samples.map((s) => s.name), theme.version, versions, used], ['Field Notes', ['Signboard'], '1.2.0', [], []]);
   opened = await send('theme-open', { options: ref });
   assert.equal(opened.made, undefined);
   const { html } = await send('theme-draw', {
@@ -161,6 +161,92 @@ test('visitors get the theme, its font and pictures under the rules of the live 
     assert.deepEqual(wrong, []);
   }
 });
+/** The colors that a visitor sees, and what a check for contrast says about them. */
+async function seen(page) {
+  await page.evaluate(axe);
+  return page.evaluate(async () => {
+    const color = (el, key = 'backgroundColor') => getComputedStyle(el)[key];
+    const visible = [...document.querySelectorAll('#site img')].filter((img) => img.checkVisibility()).length;
+    return {
+      page: color(document.documentElement),
+      words: color(document.querySelector('h1'), 'color'),
+      pressed: document.querySelector('[data-look-switch]')?.getAttribute('aria-pressed'),
+      visible,
+      wrong: (await window.axe.run()).violations.map((v) => v.id + ' ' + v.nodes[0].html.slice(0, 300) + v.nodes[0].any[0]?.message)
+    };
+  });
+}
+const light = 'rgb(251, 252, 253)';
+const dark = 'rgb(15, 23, 29)';
+for (const engine of ['the theme', 'the standard design with Svelte'])
+  test('visitors get light or dark by their device, and their own choice stays, with ' + engine, async (t) => {
+    // The tests after this one need the theme on the live website.
+    t.after(() => publish(website()));
+    const doc = website((s) => {
+      s.theme.mode = 'switch';
+      s.theme.buttons = { style: 'outlined', shape: 'pill' };
+      s.package.settings = { lines: 'Strong' };
+      const [home] = s.pages;
+      const row = JSON.parse(JSON.stringify(home.grids[0]));
+      home.blocks.splice(2, 0, { kind: 'Logo', heading: 'Kyoto', text: '', color: '#ffffff', image: 'logo', settings: { darkImage: 'night' } });
+      home.grids.splice(2, 0, { ...row, counts: [1] });
+      const at = home.blocks.length - 1;
+      for (const tone of ['surface', 'accent', 'ink', 'custom']) {
+        home.blocks.splice(at, 0, { kind: 'Text', heading: 'On ' + tone, text: 'Words', color: '#ffffff', image: '' });
+        home.grids.splice(at, 0, { ...row, counts: [1], band: { tone, color: '#ffdf4a' } });
+      }
+      home.blocks.splice(at, 0, { kind: 'Code', heading: 'Box', nodeId: 'box-1', text: '', color: '#ffffff', image: '', code: { html: '<p>Inside</p>', needs: 'necessary' } });
+      home.grids.splice(at, 0, { ...row, counts: [1] });
+      if (engine !== 'the theme') {
+        delete s.package;
+        delete s.engine;
+        Object.assign(s.theme, { fonts: undefined, font: 'Inter' });
+        for (const p of s.pages)
+          for (let i = p.blocks.length - 1; i >= 0; i--)
+            if (p.blocks[i].kind === 'Theme section') {
+              p.blocks.splice(i, 1);
+              p.grids.splice(i, 1);
+            }
+      }
+    });
+    await publish(doc);
+    for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 }]) {
+      const context = await browser.newContext({ viewport, colorScheme: 'dark' });
+      t.after(() => context.close());
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      const wrong = [];
+      page.on('console', (m) => m.type() === 'error' && wrong.push(m.text()));
+      page.on('pageerror', (e) => wrong.push(String(e)));
+      await page.goto(url);
+      let now = await seen(page);
+      assert.deepEqual([now.page, now.pressed, now.wrong], [dark, 'true', []]);
+      const { visible } = now;
+      if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + (engine === 'the theme' ? 'theme' : 'svelte') + viewport.width + '-dark.png', fullPage: true });
+      assert.equal(await page.locator('[data-look-switch]:visible').count(), 1);
+      const box = page.frameLocator('iframe[data-box]');
+      await page.locator('iframe[data-box]').scrollIntoViewIfNeeded();
+      const inside = () => box.locator('body').evaluate((b) => getComputedStyle(b).color);
+      const night = await inside();
+      // The device changes, and the page follows.
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.waitForTimeout(100);
+      now = await seen(page);
+      assert.deepEqual([now.page, now.pressed, now.visible, now.wrong], [light, 'false', visible, []]);
+      assert.notEqual(await inside(), night);
+      if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + (engine === 'the theme' ? 'theme' : 'svelte') + viewport.width + '-light.png', fullPage: true });
+      // The visitor chooses, and the choice wins on the next page as well.
+      await page.locator('[data-look-switch]').click();
+      now = await seen(page);
+      assert.deepEqual([now.page, now.pressed, now.visible], [dark, 'true', visible]);
+      await page.waitForTimeout(100);
+      assert.equal(await inside(), night);
+      await page.goto(url + '/guides');
+      now = await seen(page);
+      assert.deepEqual([now.page, now.pressed, now.wrong], [dark, 'true', []]);
+      assert.deepEqual(wrong, []);
+    }
+  });
 test('publishing stops at a section that the theme cannot draw, and the live website stays', async () => {
   const before = await (await fetch(url + '/guides')).text();
   let node;
@@ -179,10 +265,10 @@ test('publishing stops at a section that the theme cannot draw, and the live web
 test('an older version that a website uses is named when another one is checked', async () => {
   const files = unzipSync(await readFile(new URL('../build-render/field-notes.zip', import.meta.url)));
   const json = JSON.parse(new TextDecoder().decode(files['theme.json']));
-  files['theme.json'] = new TextEncoder().encode(JSON.stringify({ ...json, version: '1.2.0' }));
+  files['theme.json'] = new TextEncoder().encode(JSON.stringify({ ...json, version: '1.3.0' }));
   const zip = Buffer.from(zipSync(files)).toString('base64');
   const { theme, versions, used } = await send('theme-check', { options: { zip } });
-  assert.deepEqual([theme.version, versions, used], ['1.2.0', ['1.1.0'], [{ id: 'kyoto', name: 'Kyoto Walks', live: true, version: '1.1.0' }]]);
+  assert.deepEqual([theme.version, versions, used], ['1.3.0', ['1.2.0'], [{ id: 'kyoto', name: 'Kyoto Walks', live: true, version: '1.2.0' }]]);
 });
 test('a theme that a website uses is not removed', async () => {
   // The draft is without the theme already, but visitors still see it.
@@ -195,5 +281,5 @@ test('a theme that a website uses is not removed', async () => {
   item.document = website();
   const { status, error } = await ask('check', { document: item.document });
   assert.equal(status, 422);
-  assert.match(error, /Field Notes 1\.1\.0 is not installed/);
+  assert.match(error, /Field Notes 1\.2\.0 is not installed/);
 });

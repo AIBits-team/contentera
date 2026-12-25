@@ -2,7 +2,7 @@
   import type { Theme } from './catalog';
   import type { Grid } from './grid';
   import type { Block } from './site';
-  import { band, palette, spaces, tones, type Band, type Tone } from './look';
+  import { background, band, palette, spaces, tones, type Band, type Tone } from './look';
   let {
     grid,
     blocks,
@@ -44,7 +44,7 @@
   {#each tones as tone (tone)}
     {@const look = palette(theme, { tone, color: grid.band?.color ?? theme.accent })}
     <button class="grid justify-items-center gap-1 rounded-md px-0.5 py-1.25 text-xs aria-pressed:outline-2 aria-pressed:outline-accent" aria-pressed={!style.image && style.tone === tone} onclick={() => paint(tone)}>
-      <span class="grid h-8 w-full place-items-center rounded-sm border border-line font-semibold" aria-hidden="true" style:background={look.bg} style:color={look.text}>Aa</span>{names[tone]}
+      <span class="grid h-8 w-full place-items-center rounded-sm border border-line font-semibold" aria-hidden="true" style:background={background(look.grounds)} style:color={look.text}>Aa</span>{names[tone]}
     </button>
   {/each}
 </div>

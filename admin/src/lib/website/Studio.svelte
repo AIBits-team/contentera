@@ -383,7 +383,7 @@
     );
   }
   // Others are entries of the selected widget.
-  const targets = { cover: -1, section: -2, pageShare: -3, siteShare: -4, icon: -5, appIcon: -6 };
+  const targets = { cover: -1, section: -2, pageShare: -3, siteShare: -4, icon: -5, appIcon: -6, darkLogo: -7 };
   let mediaEntry = targets.cover;
   function starter(types: Kind[]) {
     let first = 0;
@@ -1004,6 +1004,7 @@
         if (s.app) delete s.app.letter;
       });
     else if (mediaEntry === targets.cover) update(part, { ...current, image });
+    else if (mediaEntry === targets.darkLogo) update(part, { ...current, settings: { ...current.settings, darkImage: image } });
     else
       update(part, {
         ...current,
@@ -1189,7 +1190,13 @@
       </button>
       {#if current.image}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => update(part, { ...current, image: '' })}>
           Default cover
-        </button>{/if}{/snippet}
+        </button>{/if}
+      {#if current.kind === 'Logo' && current.image && site.theme?.mode}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => media(targets.darkLogo)}>
+          {current.settings?.darkImage ? 'Change dark logo' : 'Add a dark logo'}
+        </button>
+        {#if current.settings?.darkImage}<button class="[.shared_&]:p-1.5 [.shared_&]:text-xs [.shared_&]:whitespace-normal" onclick={() => update(part, { ...current, settings: { ...current.settings, darkImage: undefined } })}>
+            Remove dark logo
+          </button>{/if}{/if}{/snippet}
     {#if fills && ['Hero', 'Image'].includes(current.kind)}<PartSource
         name="Picture"
         picture
@@ -2058,21 +2065,24 @@
                     test={tryCode}
                   />{/key}
               {:else}<small class="block text-xs text-muted">Select an element on the canvas or in Layers to add code to it.</small>{/if}
-            {:else if tab === 'Theme'}<ThemeChoice {site} {name} {opened} {apply} />{@render refresh()}<FontPanel {site} {change} />
+            {:else if tab === 'Theme'}<ThemeChoice
+                {site}
+                {name}
+                {opened}
+                {apply}
+                visit={(at, i, logo) => {
+                  edit(at);
+                  focusPart(i);
+                  if (logo) media(targets.darkLogo);
+                }}
+              />{@render refresh()}<FontPanel {site} {change} />
               <hr class={hrClass2} />
               <ThemePanel
                 typefaces={false}
                 palettes={false}
                 value={site.theme}
                 save={(v) => change((s) => (s.theme = v))}
-                own={opened.pack && {
-                  name: opened.pack.manifest.name,
-                  reset: () =>
-                    change((s) => {
-                      const { main: accent, paper, text: ink } = opened.pack!.manifest.colors;
-                      Object.assign(s.theme!, { accent, paper, ink });
-                    })
-                }}
+                tints={!redesigned}
               />
               <hr class={hrClass2} />
               <button class={buttonClass4} onclick={() => (dialog = 'seo')}>Search and sharing</button>{:else if tab === 'Layout'}

@@ -44,6 +44,24 @@ describe('theme.json', () => {
     expect(read).toMatchObject({ changes: ['Larger pictures'], shapes: { corners: 0, shadow: 12 } });
     expect(manifest).toMatchObject({ changes: [], shapes: {} });
   });
+  it('may bring dark colors and settings for the whole website', () => {
+    const dark = { main: '#7fb4d8', paper: '#0f171d', text: '#edf2f5' };
+    const settings = { lines: { type: 'choice', label: 'Lines', options: ['Thin', 'None'] } };
+    const rich = parseManifest({ ...json, colors: { ...json.colors, dark }, settings });
+    const used = useTheme({ ...site(), theme: { ...site().theme!, mode: 'switch' } }, rich, fonts);
+    expect(used.theme).toMatchObject({ mode: 'switch', dark: { accent: '#7fb4d8', paper: '#0f171d', ink: '#edf2f5' } });
+    expect(useStandard(used).theme).toMatchObject({ mode: 'switch' });
+    expect(useStandard(used).theme!.dark).toBeUndefined();
+    used.package!.settings = { lines: 'None' };
+    used.theme!.buttons = { style: 'outlined' };
+    const doc = parseSite(used);
+    expect(doc.version).toBe(25);
+    expect(drawnBy(rich, doc.pages[0], { ...links, site: doc })[0].props).toMatchObject({ settings: { lines: 'None' }, buttonStyle: 'outlined' });
+    expect(lostIn(doc, rich, manifest)).toEqual([{ setting: 'Lines', pages: [] }]);
+    expect(useTheme(doc, { ...rich, version: '1.3.0' }, fonts).package!.settings).toEqual({ lines: 'None' });
+    expect(() => parseManifest({ ...json, colors: { ...json.colors, dark: { ...dark, text: 'white' } } })).toThrow(/color text in the dark colors/);
+    expect(() => parseManifest({ ...json, settings: { Lines: settings.lines } })).toThrow(/small letter/);
+  });
   it('names what is wrong for the author', () => {
     const wrong = (change: object, message: RegExp) => expect(() => parseManifest({ ...json, ...change })).toThrow(message);
     wrong({ id: 'Field Notes' }, /small letters/);
@@ -140,7 +158,7 @@ describe('a website with a theme', () => {
     const page = useTheme(site(), manifest, fonts).pages[0];
     const hero = page.blocks.findIndex((b) => b.kind === 'Hero');
     page.blocks[hero] = { ...page.blocks[hero], image: 'pic', themed: { 'field-notes': { kicker: 'No. 12', picture: 'Up' }, other: { a: 'b' } } };
-    const [{ i, name, props }] = drawnBy(manifest, page, links);
+    const [{ i, name, props }] = drawnBy(manifest, page, { ...links, site: {} });
     expect([i, name]).toEqual([hero, 'Hero']);
     // A choice that the theme no longer has goes back to its first option.
     expect(props).toMatchObject({ level: 1, heading: 'Kyoto, slowly.', image: { src: '/media/pic' }, fields: { kicker: 'No. 12', picture: 'Right' } });

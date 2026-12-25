@@ -42,7 +42,7 @@ export async function astroPages(tree, data, job) {
   return made;
 }
 /** What the engine needs to know besides the pages. */
-export const around = ({ site, styles, boxes, paths, connected, seo, visits, test, feeds, app }) => ({
+export const around = ({ site, styles, boxes, paths, connected, seo, visits, test, feeds, app, look }) => ({
   site,
   styles,
   boxes,
@@ -50,6 +50,7 @@ export const around = ({ site, styles, boxes, paths, connected, seo, visits, tes
   connected,
   seo,
   visits,
+  look,
   test,
   app: app && { name: app.name, color: app.color, offer: app.offer, script: app.script },
   feeds: feeds.map(({ path, title }) => ({ path, title })),

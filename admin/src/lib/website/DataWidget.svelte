@@ -6,7 +6,7 @@
     kind = $derived(block.kind),
     limit = $derived(o.limit ?? 6);
   const field = 'site:w-full site:min-w-0 site:p-2.5 site:border site:border-current site:rounded-theme site:bg-transparent site:text-inherit';
-  const press = 'site:px-4 site:py-2.5 site:border-0 site:rounded-theme site:bg-brand site:text-on-brand site:justify-self-start';
+  const press = 'site:px-4 site:py-2.5 site:border-0 site:rounded-press site:bg-brand site:text-on-brand site:outlines:bg-transparent site:outlines:text-inherit site:outlines:shadow-[inset_0_0_0_1.5px_currentColor] site:justify-self-start';
   const words = 'site:whitespace-pre-wrap';
   let offset = $state(0),
     search = $state(''),

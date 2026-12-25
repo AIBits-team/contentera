@@ -13,7 +13,7 @@
   const post = $derived(formPost(block.nodeId ?? ''));
   const button = $derived(o.submit || words[block.kind as 'Contact']);
   const field = 'site:w-full site:min-w-0 site:min-h-11 site:px-3 site:py-2.5 site:border site:border-current/40 site:rounded-theme site:bg-transparent site:text-inherit site:[font:inherit] site:aria-invalid:border-[color-mix(in_srgb,#cc0000_45%,currentColor)]';
-  const press = 'site:inline-flex site:items-center site:min-h-11 site:px-6 site:py-2.5 site:border-0 site:rounded-theme site:bg-brand site:text-on-brand site:[font:inherit] site:no-underline site:justify-self-start site:cursor-pointer';
+  const press = 'site:inline-flex site:items-center site:min-h-11 site:px-6 site:py-2.5 site:border-0 site:rounded-press site:bg-brand site:text-on-brand site:outlines:bg-transparent site:outlines:text-inherit site:outlines:shadow-[inset_0_0_0_1.5px_currentColor] site:[font:inherit] site:no-underline site:justify-self-start site:cursor-pointer';
   const wrong = 'site:m-0 site:text-[color-mix(in_srgb,#cc0000_45%,currentColor)] site:empty:hidden';
   const types = { short: 'text', email: 'email', phone: 'tel', date: 'date' } as const;
   const fills = { email: 'email', phone: 'tel', short: 'on' } as const;

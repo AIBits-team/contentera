@@ -1,5 +1,6 @@
 /** Compares two versions of a theme on the pages of a website, before anybody uses the newer one. */
-import type { WebPage } from './site';
+import { withSwitch } from './lookswitch';
+import type { Site, WebPage } from './site';
 import { drawWith, type Drawn } from './themed.svelte';
 import { drawnBy, type ThemePack } from './themes';
 
@@ -32,11 +33,14 @@ export function reaching(rules: CSSRuleList, root: HTMLElement): string {
 class Side {
   private known = new Map<string, string>();
   private sheet = new CSSStyleSheet();
-  constructor(private pack: ThemePack) {
+  constructor(
+    private pack: ThemePack,
+    private site: Pick<Site, 'package' | 'theme'>
+  ) {
     this.sheet.replaceSync(pack.css);
   }
   async look(page: WebPage) {
-    const jobs = drawnBy(this.pack.manifest, page, links).map((job) => ({ ...job, key: JSON.stringify([job.name, job.props]) }));
+    const jobs = drawnBy(this.pack.manifest, page, { ...links, site: this.site }).map((job) => ({ ...job, key: JSON.stringify([job.name, job.props]) }));
     const open = jobs.filter((j, i) => !this.known.has(j.key) && jobs.findIndex((k) => k.key === j.key) === i);
     const html = await drawWith(this.pack.manifest, open);
     open.forEach(({ key, label }, i) => this.known.set(key, this.print(html[i], label)));
@@ -46,15 +50,17 @@ class Side {
     if (typeof drawn !== 'string') throw Error('The section ' + label + ': ' + drawn.error);
     const root = document.implementation.createHTMLDocument('').createElement('div');
     root.className = 'theme';
-    root.innerHTML = drawn;
-    return plain(drawn + reaching(this.sheet.cssRules, root));
+    // A place for the button of the dark version is no change that anybody sees.
+    const html = withSwitch(drawn, false, false);
+    root.innerHTML = html;
+    return plain(html + reaching(this.sheet.cssRules, root));
   }
 }
 export type Change = 'same' | 'different' | { error: string };
 /** Tells for one page after the other whether the next version changes it. */
-export async function* changes(old: ThemePack, next: ThemePack, pages: WebPage[]): AsyncGenerator<[string, Change]> {
-  const [a, b] = [new Side(old), new Side(next)];
-  for (const page of pages) {
+export async function* changes(old: ThemePack, next: ThemePack, site: Pick<Site, 'package' | 'theme' | 'pages'>): AsyncGenerator<[string, Change]> {
+  const [a, b] = [new Side(old, site), new Side(next, site)];
+  for (const page of site.pages) {
     // The version of today may fail as well. Then the page is worth a look.
     const before = await a.look(page).catch(() => '');
     yield [page.id, await b.look(page).then((after) => (after === before ? 'same' : 'different'), (e) => ({ error: e instanceof Error ? e.message : String(e) }))];

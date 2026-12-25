@@ -9,14 +9,18 @@ const escape = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replace
 const alone = 'if(self===top){stop();location.replace("/")}';
 const height =
   'addEventListener("DOMContentLoaded",function(){new ResizeObserver(function(){parent.postMessage({box:document.documentElement.getBoundingClientRect().height},"*")}).observe(document.documentElement)});';
-export function boxFile({ html = '', js = '', css, name: title, lang, test }) {
+/** The visitor chose the light or the dark version of the website. */
+const follows =
+  'addEventListener("message",function(e){if(e.source===parent&&/^(light|dark)$/.test(e.data.look))document.documentElement.dataset.look=e.data.look});';
+export function boxFile({ html = '', js = '', css, name: title, lang, test, flips }) {
   const sheet = name('site', css, 'css');
   const before =
     '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>' +
     escape(title) +
     '</title><script>' +
     alone +
-    height;
+    height +
+    (flips ? follows : '');
   const after = '</script><link rel="stylesheet" href="/' + sheet + '"></head><body>\n' + html + '\n';
   // Lines count from the start of the file, and people count them in their JavaScript.
   const line = after.split('\n').length;

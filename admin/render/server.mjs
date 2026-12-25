@@ -52,8 +52,12 @@ const testerName = named('site', tester, 'js');
 // Installable websites: the script of their pages, and their service worker.
 const installer = await readFile(new URL('../build-render/app.js', import.meta.url), 'utf8');
 const installerName = named('site', installer, 'js');
+// The light and the dark version.
+const look = await readFile(new URL('../build-render/look.js', import.meta.url), 'utf8');
+const lookName = named('site', look, 'js');
 const workerCode = await readFile(new URL('../build-render/sw.js', import.meta.url), 'utf8');
 const smallFile = {
+  [lookName]: Buffer.from(look).toString('base64'),
   [installerName]: Buffer.from(installer).toString('base64'),
   [smallName]: Buffer.from(small).toString('base64'),
   [consentName]: Buffer.from(consent).toString('base64'),
@@ -128,6 +132,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
       return made ? [[path, made.props.page.path]] : [];
     })
   );
+  tree.look = lookName;
   if (test) tree.test = { key: test, script: testerName };
   // Studio shows and tries the pages in a frame, where nothing can be installed.
   if (!whole) tree.app = null;
@@ -242,6 +247,7 @@ async function build(doc, previewPath, site = '', test, few = previewPath !== un
       asset,
       tree.engine,
       smallName,
+      lookName,
       tree.connected && [consentName, tree.connected],
       tree.styles[p.props.page.of ?? p.props.page.id],
       p.nodes.map((n) => tree.boxes[n.key]),

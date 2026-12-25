@@ -1,9 +1,10 @@
 import { render } from 'svelte/server';
 import Page from '../src/lib/website/Page.svelte';
 import { parseSite, section, starter, unreachable } from '../src/lib/website/site';
-import { contrast, defaults, feeds, forms, groups, staticDocument, webfonts } from '../src/lib/website/catalog';
+import { contrast, feeds, forms, groups, staticDocument, webfonts } from '../src/lib/website/catalog';
 import { usedFonts } from '../src/lib/website/fontset';
-import { modern } from '../src/lib/website/look';
+import { basics, modern, shown, versions } from '../src/lib/website/look';
+import { withDarkPicture, withSwitch } from '../src/lib/website/lookswitch';
 import { upgrade } from '../src/lib/website/upgrade';
 import CookieBanner from '../src/lib/website/CookieBanner.svelte';
 import AppPart from '../src/lib/website/AppPart.svelte';
@@ -29,7 +30,7 @@ import { classesIn, link, stylist } from './sheet.mjs';
 import { withoutHidden } from '../src/lib/website/themes';
 export { within } from './sheet.mjs';
 export { drawnBy, fontTheme, ownKind, ownSection, parseManifest, themeRef, useTheme } from '../src/lib/website/themes';
-import { valuesOf } from '../src/lib/website/own';
+import { rule, valuesOf } from '../src/lib/website/own';
 export { own } from '../src/lib/website/own';
 /** The owner's values in finished HTML, for an engine that did not write it. */
 export const valuesIn = (html) => valuesOf(classesIn(html));
@@ -108,15 +109,16 @@ function cookies(site, paths) {
 }
 /** What an installable website needs. `script` and the pictures are set by the service that builds the files. */
 function installable(site, made) {
-  const { app, seo, theme } = site;
+  const { app, seo } = site;
+  const theme = shown(site.theme);
   const chosen = savable(site.pages).filter((p) => app.pages.includes(p.id)).map((p) => p.path);
-  const color = app.color ?? theme?.accent ?? defaults.accent;
+  const color = app.color ?? theme.accent;
   return {
     name: appName(site),
     title: siteName(site),
     color,
     ink: contrast(color, '#ffffff') >= 4.5 ? '#ffffff' : '#111111',
-    paper: theme?.paper ?? defaults.paper,
+    paper: theme.paper,
     icon: app.letter ? undefined : seo?.icon,
     paths: made.map((p) => p.path).filter((path) => chosen.includes(path)),
     /** Writes what visitors see of it, once the icon has a name. */
@@ -126,6 +128,7 @@ function installable(site, made) {
     }
   };
 }
+const lookScript = ({ look }, theme) => (modern(theme) && theme.mode === 'switch' ? '<script src="/' + look + '"></script>' : '');
 /** The page for addresses that are not saved, when there is no connection. */
 export function offlinePage(tree, data, faces) {
   const { theme, page } = tree.pages[0].props;
@@ -133,7 +136,7 @@ export function offlinePage(tree, data, faces) {
   const html =
     '<!doctype html><html lang="' + (tree.seo.lang ?? 'en') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     meta('robots', 'noindex', 'name') + meta('theme-color', color, 'name') + '<title>' + escape(tree.app.title) + '</title>' +
-    '<link rel="icon" href="' + data.icon + '"><script defer src="/' + script + '"></script>' + link + '</head><body>' + offline + '</body></html>';
+    '<link rel="icon" href="' + data.icon + '"><script defer src="/' + script + '"></script>' + link + lookScript(tree, theme) + '</head><body>' + offline + '</body></html>';
   return dress(html, foundation({ theme, page: { ...page, blocks: [] } }, faces));
 }
 /**
@@ -174,7 +177,7 @@ export function plan(input, stock, theme) {
         (block.kind === 'Video' && !!o.autoplay);
       stories ||= block.kind === 'Articles';
       const listed = block.listing?.items ?? [];
-      for (const id of [block.image, ...[...(block.settings?.entries ?? []), ...listed].map((e) => e.image)])
+      for (const id of [block.image, block.settings?.darkImage, ...[...(block.settings?.entries ?? []), ...listed].map((e) => e.image)])
         if (id) {
           images.add(id);
           media.add(id);
@@ -196,6 +199,7 @@ export function plan(input, stock, theme) {
   }
   return {
     engine: site.engine,
+    package: site.package,
     site: { banner: site.banner, seo: site.seo, pages: [] },
     pages,
     feeds: stock ? feedsOf(site, stock) : [],
@@ -235,14 +239,16 @@ const typefaces = (props, faces) =>
   fontsOf(props)
     .map((name) => faces[name] ?? '')
     .join('');
+/** Which version the browser shows. `light dark` follows the visitor's device. */
+const schemeOf = ({ mode }) => (mode === 'dark' ? 'dark' : 'light dark');
 /** What the CSS file of a page starts with, before the classes. */
 export function foundation(props, faces) {
   return (
     'body{margin:0;font:16px system-ui}*{box-sizing:border-box}' +
     (modern(props.theme)
-      ? 'html{background:' +
-        props.theme.paper +
-        ';scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
+      ? rule('html', 'background:' + basics(props.theme)['--paper'] + (props.theme.mode ? ';color-scheme:' + schemeOf(props.theme) : '') + ';scroll-behavior:smooth') +
+        (props.theme.mode === 'switch' ? chosen : '') +
+        '@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}'
       : '') +
     (props.page.blocks.some((b) => b.motions) ? 'html[data-starting] [data-enter]{opacity:0}' : '') +
     typefaces(props, faces)
@@ -263,6 +269,13 @@ const escape = (s) =>
     .replaceAll('"', '&quot;');
 const meta = (key, value, attribute = 'property') =>
   value ? '<meta ' + attribute + '="' + key + '" content="' + escape(value) + '">' : '';
+/** The color of the browser's own bars. */
+function themeColor(chosen, theme) {
+  if (chosen || !theme) return meta('theme-color', chosen, 'name');
+  const [light, dark] = versions(theme).map((v) => v.theme.accent);
+  const one = meta('theme-color', light, 'name');
+  return dark ? one.replace('>', ' media="(prefers-color-scheme: light)">') + meta('theme-color', dark, 'name').replace('>', ' media="(prefers-color-scheme: dark)">') : one;
+}
 /** The title, description, social preview and icon of one page. */
 function about({ seo, feeds, app }, { page, theme }, data) {
   const { title, description, url } = preview({ seo }, page);
@@ -283,7 +296,7 @@ function about({ seo, feeds, app }, { page, theme }, data) {
     (feeds ?? [])
       .map((f) => '<link rel="alternate" type="application/rss+xml" title="' + escape(f.title) + '" href="' + f.path + '">')
       .join('') +
-    meta('theme-color', app?.color ?? theme?.accent, 'name') +
+    themeColor(app?.color, theme) +
     meta('og:type', 'website') +
     meta('og:title', title) +
     meta('og:description', description) +
@@ -323,7 +336,7 @@ export function initialIcon({ seo, pages }) {
   const { page, theme } = pages[0].props;
   const bar = page.blocks.find((b) => b.kind === 'Header' || b.kind === 'Logo');
   const letter = [...(seo.name ?? bar?.heading ?? page.name).trim()][0]?.toUpperCase() ?? 'W';
-  const fill = theme?.accent ?? '#194b40';
+  const fill = shown(theme).accent;
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="' +
     fill +
@@ -392,22 +405,23 @@ async function kept(key, make) {
   }
   return known.get(key);
 }
+/** What the visitor chose wins over the device. */
+const chosen = 'html[data-look=light]{color-scheme:light}html[data-look=dark]{color-scheme:dark}';
 /** The look of the website for a closed box, which sees nothing of the page around it. */
 const boxTheme = (theme) =>
   theme
-    ? ':root{' +
-      Object.entries({
-        accent: theme.accent,
-        paper: theme.paper,
-        'ink-base': theme.ink,
-        muted: 'color-mix(in srgb,' + theme.ink + ' 72%,' + theme.paper + ')',
-        brand: theme.accent,
-        onbrand: contrast(theme.accent, '#ffffff') >= 4.5 ? 'white' : 'black',
-        round: theme.radius + 'px'
-      })
-        .map(([name, value]) => '--' + name + ':' + value)
-        .join(';') +
-      '}body{color:' + theme.ink + '}'
+    ? rule(
+        ':root',
+        Object.entries({
+          ...basics(theme),
+          '--muted': 'color-mix(in srgb,var(--ink-base) 72%,var(--paper))',
+          '--brand': 'var(--accent)',
+          ...(versions(theme)[0].dark || versions(theme)[1] ? { 'color-scheme': schemeOf(theme) } : {})
+        })
+          .flatMap(([name, value]) => (value === undefined ? [] : [name + ':' + value]))
+          .join(';')
+      ) + 'body{color:var(--ink-base)}' +
+      (modern(theme) && theme.mode === 'switch' ? chosen : '')
     : '';
 /**
  * The own styles and Code widgets of the pages. Both take Tailwind, which answers later, so this runs before
@@ -441,12 +455,18 @@ export async function prepare(tree) {
       if (!isBox(b)) continue;
       const look = boxTheme(theme);
       const { html, js, css } = b.code;
-      const box = boxFile({ html, js, css: tidy(await kept(JSON.stringify([html, js, css, look]), () => boxCss(b.code, look))), name, lang: tree.seo.lang ?? 'en', test: !!tree.test });
+      const box = boxFile({ html, js, css: tidy(await kept(JSON.stringify([html, js, css, look]), () => boxCss(b.code, look))), name, lang: tree.seo.lang ?? 'en', test: !!tree.test, flips: modern(theme) && theme.mode === 'switch' });
       Object.assign(files, box.files);
       tree.boxes[b.nodeId] = box.name;
     }
   }
   return { files, warnings, faults };
+}
+/** A section of a theme with what the website adds: the button for the dark version, and the dark logo. */
+function finished(html, { kind, image, settings }, theme, { images }) {
+  const text = withSwitch(html, theme.mode === 'switch', kind === 'Header');
+  const [light, dark] = [image, settings?.darkImage].map((id) => id && images[id]);
+  return light && dark ? withDarkPicture(text, light.src, dark) : text;
 }
 /** Everything around the content of one page. Both engines write the same page from it. */
 function parts(tree, { props, light, drawn }, data, faces, small, consent, island) {
@@ -463,7 +483,7 @@ function parts(tree, { props, light, drawn }, data, faces, small, consent, islan
   const script = '<script src="/' + small + '"></script>';
   const timely = light ? timed(markup, script) : markup;
   // Last, because nothing above may take the HTML of a theme for its own.
-  const body = drawn ? timely.replace(/<contentera-theme data-n="(\d+)"><\/contentera-theme>/g, (_, n) => drawn[n]) : timely;
+  const body = drawn ? timely.replace(/<contentera-theme data-n="(\d+)"><\/contentera-theme>/g, (_, n) => finished(drawn[n], props.page.blocks[n], props.theme, data)) : timely;
   const code = codeFor(props.page, tree);
   code.end += elementCode(props.page, tree);
   // Elements that run code, and boxes that tell their height.
@@ -489,6 +509,8 @@ function parts(tree, { props, light, drawn }, data, faces, small, consent, islan
           '"></script>'
         : '') +
       link +
+      // Before anything shows, so that nobody sees the wrong version first.
+      lookScript(tree, props.theme) +
       head +
       code.head,
     start: banner + code.start + '<' + tag + ' id="site">',

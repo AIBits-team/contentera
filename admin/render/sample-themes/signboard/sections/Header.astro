@@ -9,6 +9,7 @@ const { heading, links } = Astro.props;
         {links.map(({ label, href }) => <a href={href}>{label}</a>)}
       </nav>
     )}
+    <theme-switch></theme-switch>
   </div>
 </div>
 <style>

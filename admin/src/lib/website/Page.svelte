@@ -2,10 +2,11 @@
   import { faceStyle } from './typography';
   import { own } from './own';
   import Widget from './Widget.svelte';
-  import { legacy, nav, defaults, contrast, grows, type Theme } from './catalog';
+  import { legacy, nav, defaults, grows, type Theme } from './catalog';
   import Freeform from './Freeform.svelte';
   import { rows, balance, regions, type Cell } from './grid';
-  import { modern, band, joined, palette, paint } from './look';
+  import { basics, modern, band, joined, paint, versions } from './look';
+  import LookSwitch from './LookSwitch.svelte';
   import { fontStack, textVariables, usualWeight } from './fontset';
   import Art from './Art.svelte';
   import Buttons from './Buttons.svelte';
@@ -43,7 +44,8 @@
     append,
     freeform,
     island,
-    drawn
+    drawn,
+    dark
   }: {
     theme?: Theme;
     page: WebPage;
@@ -77,7 +79,10 @@
     island?: (b: Block) => boolean;
     /** The sections that the website's theme drew. The compiler puts them in place of their markers. */
     drawn?: number[];
+    /** In Studio, whether to show the dark version of a website that has both. */
+    dark?: boolean;
   } = $props();
+  let flipped = $state(false);
   /** In Studio, the theme of the website. */
   const opened = getContext<OpenTheme | undefined>(packKey);
   function edit(node: HTMLElement, props: { i: number; key: 'heading' | 'text'; value: string }) {
@@ -222,9 +227,9 @@
   /** Hero styles belong to the new design. Earlier websites keep one style. */
   const hero = (b: Block) => (fresh && b.kind === 'Hero' && !byTheme(page.blocks.indexOf(b)) ? (b.settings?.variant ?? 'split') : '');
   function surface(b: Block) {
-    if (hero(b) === 'cover') return paint(palette(t, { image: 'cover' }));
+    if (hero(b) === 'cover') return paint(t, { image: 'cover' });
     if (!fresh) return 'background:' + bg(b) + ';color:' + (theme && bg(b) === t.paper ? t.ink : ink(bg(b)));
-    return b.settings?.override ? paint(palette(t, { tone: 'custom', color: b.color })) : undefined;
+    return b.settings?.override ? paint(t, { tone: 'custom', color: b.color }) : undefined;
   }
   /** What the owner chose for one element: colors, picture position, and sizes for each device */
   function sectionLook(b: Block) {
@@ -288,26 +293,29 @@
     /* Clipped, not scrollable: an element that slides in never widens the page. */
     editing ? 'site:overflow-visible' : fresh || moving ? 'site:overflow-clip' : 'site:overflow-hidden'
   ]);
+  /** Published pages follow the visitor. In Studio the page shows one version at a time. */
+  const both = $derived(versions(t).length > 1);
+  const dusk = $derived(fresh && t.mode === 'dark' ? true : both && !href && (dark ?? flipped));
+  const flips = $derived(both && t.mode === 'switch');
+  const flip = $derived(href ? undefined : () => (flipped = !flipped));
   /** The owner's text styles */
   const styles = $derived(fresh ? textVariables(t) : undefined);
   /** The theme, as variables that website.css reads */
   const look = $derived(
     own(styles, {
-      '--accent': t.accent,
-      '--paper': t.paper,
-      '--ink-base': t.ink,
+      ...basics(t),
       '--body': fontStack(t.body ?? 'system-ui', true, t.fonts),
       '--weight': usualWeight(t.font, t.fonts),
-      '--brand': t.accent,
-      '--onbrand': contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black',
-      '--round': t.radius + 'px',
+      '--brand': 'var(--accent)',
       '--space': t.space + 'px',
       '--display': fontStack(t.font, fresh, t.fonts),
       '--scale': t.scale / 100,
       '--elevation': '0 ' + t.shadow / 2 + 'px ' + t.shadow + 'px #10182820',
       '--width': t.width + 'px',
-      background: t.paper,
-      color: t.ink
+      background: 'var(--paper)',
+      color: 'var(--ink-base)',
+      // A published page says this for the whole document.
+      'color-scheme': fresh && t.mode && !href ? (dusk ? 'dark' : 'light') : undefined
     })
   );
   const face = $derived(theme ? 'site:font-display' : 'site:font-[Georgia]');
@@ -596,6 +604,9 @@
   class={['site', ...root, look]}
   class:themed={!!theme && !fresh}
   class:fresh
+  class:dusk
+  class:follows={both && !!href}
+  class:outlines={fresh && t.buttons?.style === 'outlined'}
   class:own-width={!grows(t)}
   class:typed={!!styles}
   class:sideways
@@ -618,6 +629,7 @@
                 {l.label}
               </button>{/if}{/each}
         </nav>{/if}
+      {#if flips}<LookSwitch {flip} dark={dusk} last={hasNav || !page.links.length} />{/if}
     </div>{/if}
   {#snippet element(cell: Cell, i: number)}
     {@const b = page.blocks[i]}
@@ -652,7 +664,7 @@
         {#if byTheme(i)}
           <div class={drawn && 'theme'} role={href && b.kind === 'Header' ? 'banner' : href && b.kind === 'Footer' ? 'contentinfo' : undefined}>
             {#if drawn}<contentera-theme data-n={i}></contentera-theme>
-            {:else if opened?.pack}<opened.Part theme={opened} {page} {i} visit={!select} {follow} />{/if}
+            {:else if opened?.pack}<opened.Part theme={opened} {page} {i} visit={!select} {follow} look={t} dark={dusk} {flip} />{/if}
           </div>
         {:else if b.kind === 'Theme section'}
           {#if !href}<div class="rounded-lg border border-dashed border-current p-6 text-center text-sm">
@@ -672,7 +684,7 @@
                   : 'Code does not run while you edit. Try it on the test page.'}
             </div>{/if}
         {:else if !legacy.includes(b.kind)}
-          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} top={i === titleIndex} />
+          <Widget block={b} {page} {href} {follow} {editLink} phone={device === 'Phone'} {fresh} top={i === titleIndex} flips={flips && { flip, dark: dusk }} />
           {#if fresh && b.kind === 'Card'}<Buttons block={b} {page} {href} {follow} {editLink} />{/if}
         {:else if b.kind === 'Button' && fresh && (b.buttons?.length || b.action !== undefined)}
           <Buttons block={b} {page} {href} {follow} {editLink} own={hasPart(b, page) ? ownStyle(b) : undefined} part={hasPart(b, page) ? mark(b) : undefined} />
@@ -862,7 +874,7 @@
     {@const n = roots.indexOf(r)}
     {@const style = bands[n]}
     <div
-      class={[bandClass(n), own(paint(palette(t, style)))]}
+      class={[bandClass(n), own(paint(t, style))]}
     >
       {#if style.image}{#await picture(style.image) then img}<img
             class="site:absolute site:inset-0 site:w-full site:h-full site:object-cover"

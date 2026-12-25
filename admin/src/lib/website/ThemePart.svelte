@@ -5,13 +5,18 @@
 <script lang="ts">
   import { propsOf, sectionFor } from './themes';
   import type { OpenTheme } from './themed.svelte';
+  import type { Theme } from './catalog';
+  import { withDarkPicture, withSwitch } from './lookswitch';
   import type { WebPage } from './site';
   let {
     theme,
     page,
     i,
     visit,
-    follow
+    follow,
+    look,
+    dark,
+    flip
   }: {
     theme: OpenTheme;
     page: WebPage;
@@ -19,6 +24,11 @@
     /** Links work, because somebody tries the website. */
     visit: boolean;
     follow?: (id: string) => void;
+    look: Theme;
+    /** Shows the dark version. */
+    dark: boolean;
+    /** Shows the other version. */
+    flip?: () => void;
   } = $props();
   const job = $derived.by(() => {
     const manifest = theme.pack!.manifest;
@@ -27,6 +37,7 @@
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- it is complete before anybody reads it
     const ids = new Map<string, string>();
     const props = propsOf(i, page, manifest, def, {
+      site: { package: theme.site.package, theme: look },
       href: (id) => '#page-' + id,
       picture(id) {
         const at = '/media/p' + ids.size;
@@ -34,7 +45,16 @@
         return { src: at, alt: '' };
       }
     });
-    return { name, props, ids, key: theme.key(name, props) };
+    const { settings = {}, kind } = page.blocks[i];
+    let dress = (html: string) => withSwitch(html, look.mode === 'switch', kind === 'Header', dark);
+    if (settings.darkImage && props.image) {
+      const { src } = props.image;
+      const other = '/media/p' + ids.size;
+      ids.set(other, settings.darkImage);
+      const usual = dress;
+      dress = (html) => withDarkPicture(usual(html), src, { src: other });
+    }
+    return { name, props, ids, dress, key: theme.key(name, props) };
   });
   // Only another question matters, not a new object with the same content.
   const key = $derived(job.key);
@@ -49,11 +69,11 @@
     if (!host || typeof got !== 'string') return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     let current = true;
-    void theme.fill(got, job.ids).then((html) => {
+    void theme.fill(job.dress(got), job.ids).then((html) => {
       if (!current) return;
       // Contentera checked this HTML after the theme wrote it (render/themes/check.mjs).
       const body = document.createElement('div');
-      body.className = 'theme';
+      body.className = dark ? 'theme dusk' : 'theme';
       body.innerHTML = html;
       root.adoptedStyleSheets = [theme.look()];
       root.replaceChildren(body);
@@ -63,6 +83,7 @@
   });
   function press(node: HTMLElement) {
     const click = (e: MouseEvent) => {
+      if (e.composedPath().some((el) => el instanceof HTMLElement && el.hasAttribute('data-look-switch'))) return flip?.();
       const link = e.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement);
       if (!link) return;
       e.preventDefault();

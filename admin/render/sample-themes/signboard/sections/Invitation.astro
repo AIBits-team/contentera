@@ -1,7 +1,7 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, html, buttons } = Astro.props;
+const { level, heading, text, html, buttons, buttonStyle } = Astro.props;
 ---
 <div class="call">
   <div class="part">
@@ -9,7 +9,7 @@ const { level, heading, text, html, buttons } = Astro.props;
       <Title level={level}>{heading}</Title>
       {html ? <div class="words" set:html={html} /> : text && <p class="words">{text}</p>}
     </div>
-    <Actions buttons={buttons} />
+    <Actions buttons={buttons} look={buttonStyle} />
   </div>
 </div>
 <style>

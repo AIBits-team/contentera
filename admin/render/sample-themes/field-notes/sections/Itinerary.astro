@@ -1,7 +1,7 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, entries, buttons } = Astro.props;
+const { level, heading, text, entries, buttons, settings, buttonStyle } = Astro.props;
 // The first line of the details names the stop.
 const stops = entries.map(({ label, detail, url }) => {
   const [name, ...rest] = detail.split('\n');
@@ -12,9 +12,9 @@ const stops = entries.map(({ label, detail, url }) => {
   <div>
     <Title level={level}>{heading}</Title>
     {text && <p class="quiet">{text}</p>}
-    <Actions buttons={buttons} />
+    <Actions buttons={buttons} look={buttonStyle} />
   </div>
-  <ol class="lines">
+  <ol class:list={["lines", settings.lines.toLowerCase()]}>
     {stops.map(({ time, name, rest, url }) => (
       <li>
         <b>{time}</b>

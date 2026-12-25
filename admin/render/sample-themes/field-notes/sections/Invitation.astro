@@ -1,13 +1,13 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, html, buttons } = Astro.props;
+const { level, heading, text, html, buttons, buttonStyle } = Astro.props;
 ---
 <div class="part">
   <div class="panel">
     <Title level={level}>{heading}</Title>
     {html ? <div class="prose" set:html={html} /> : text && <p>{text}</p>}
-    <Actions buttons={buttons} plain />
+    <Actions buttons={buttons} look={buttonStyle} plain />
   </div>
 </div>
 <style>
