@@ -6,6 +6,7 @@
   import { art } from './art';
   import Art from './Art.svelte';
   import Buttons from './Buttons.svelte';
+  import LookSwitch from './LookSwitch.svelte';
   import Player from './Player.svelte';
   import Promo from './Promo.svelte';
   import Slides from './Slides.svelte';
@@ -29,7 +30,8 @@
     editLink,
     phone,
     fresh = false,
-    top = false
+    top = false,
+    flips
   }: {
     block: Block;
     page: WebPage;
@@ -40,6 +42,8 @@
     fresh?: boolean;
     /** Its heading is the main one of the page. */
     top?: boolean;
+    /** The header has the button for the dark version. */
+    flips?: false | { flip?: () => void; dark: boolean };
   } = $props();
   const kind = $derived(block.kind),
     o = $derived(block.settings ?? {}),
@@ -261,6 +265,7 @@
       <track kind="captions" label={items[0]?.label || 'Captions'} src={items[0]?.url || undefined} default />
     </video>{/key}
 {/snippet}
+{#snippet look()}{#if flips && kind === 'Header'}<LookSwitch {...flips} />{/if}{/snippet}
 {#snippet media(id: string, alt: string, i: number)}
   {#if id}{#await picture(id)}<small>Loading…</small>{:then img}{#if gallery && !editLink}<a
           class="site:block site:text-inherit site:cursor-zoom-in"
@@ -336,7 +341,7 @@
       {#if fresh && kind === 'Call to action'}
         <Buttons {block} {page} {href} {follow} {editLink} />
       {:else}<nav class={list} aria-label={fresh && kind === 'Header' ? 'Main' : fresh && kind === 'Footer' ? 'Footer' : block.heading}>
-        {#if fresh && !page.links.length && !editLink}{:else if kind === 'Header' || kind === 'Menu'}
+        {#if fresh && !page.links.length && !editLink}{@render look()}{:else if kind === 'Header' || kind === 'Menu'}
           <div
             class={[
               phone ? 'site:hidden' : 'site:flex site:slim:hidden',
@@ -346,6 +351,7 @@
           >
             {@render links(flat, pick(bare, flat))}
           </div>
+          {@render look()}
           <details class={menu}><summary class={menuButton}>Menu</summary>{@render links(menuLink, pick(press.replace('site:inline-block', 'site:block site:m-2'), menuLink))}</details>
         {:else}{@render links(listed, pick(press, listed))}{/if}
       </nav>{/if}
@@ -363,7 +369,10 @@
     </nav>
   {:else if kind === 'Logo' || kind === 'Author'}
     <div class={row + 'site:gap-3'}>
-      {#if block.image}{@render media(block.image, o.alt ?? '', 0)}{/if}
+      {#if block.image && o.darkImage && fresh}
+        <span class="site:contents site:dusk:hidden">{@render media(block.image, o.alt ?? '', 0)}</span>
+        <span class="site:hidden site:dusk:contents">{@render media(o.darkImage, o.alt ?? '', 0)}</span>
+      {:else if block.image}{@render media(block.image, o.alt ?? '', 0)}{/if}
       <div>
         <strong class={strong}>{block.heading}</strong>
         <div>{block.text}</div>

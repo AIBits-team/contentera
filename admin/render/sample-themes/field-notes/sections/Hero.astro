@@ -1,14 +1,14 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, html, image, buttons, fields } = Astro.props;
+const { level, heading, text, html, image, buttons, fields, buttonStyle } = Astro.props;
 ---
 <div class:list={['part', 'hero', fields.picture.toLowerCase()]}>
   <div class="words">
     {fields.kicker && <p class="kicker">{fields.kicker}</p>}
     <Title level={level} class="big">{heading}</Title>
     {html ? <div class="prose" set:html={html} /> : text && <p class="quiet">{text}</p>}
-    <Actions buttons={buttons} />
+    <Actions buttons={buttons} look={buttonStyle} />
   </div>
   {fields.picture !== 'None' && (
     <figure>

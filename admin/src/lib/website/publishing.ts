@@ -249,6 +249,7 @@ export function needs(site: Site) {
         }
       }
       picture(b.image, place);
+      picture(b.settings?.darkImage, place);
       for (const entry of b.settings?.entries ?? []) picture(entry.image, place);
     });
     for (const { band } of page.grids) picture(band?.image);

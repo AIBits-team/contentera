@@ -4,7 +4,8 @@
 -->
 <script lang="ts">
   import { asks, wording } from './connections';
-  import { contrast, defaults, fontStack } from './catalog';
+  import { defaults, fontStack } from './catalog';
+  import { basics } from './look';
   import { own } from './own';
   import type { Site } from './site';
   let {
@@ -31,12 +32,8 @@
 
 <div
   class={own({
-    '--accent': t.accent,
-    '--paper': t.paper,
-    '--ink-base': t.ink,
-    '--line': 'color-mix(in srgb, ' + t.ink + ' 18%, ' + t.paper + ')',
-    '--onbrand': contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black',
-    '--round': t.radius + 'px',
+    ...basics(t),
+    '--line': 'color-mix(in srgb, var(--ink-base) 18%, var(--paper))',
     'font-family': fontStack(t.body ?? 'system-ui', true, t.fonts)
   })}
 >

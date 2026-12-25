@@ -1,14 +1,14 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, entries, buttons } = Astro.props;
+const { level, heading, text, entries, buttons, buttonStyle } = Astro.props;
 ---
 <div class="hours">
   <div class="part">
     <div class="head">
       <Title level={level}>{heading}</Title>
       {text && <p class="words">{text}</p>}
-      <Actions buttons={buttons} />
+      <Actions buttons={buttons} look={buttonStyle} />
     </div>
     <ul>{entries.map(({ label, detail }) => <li><strong>{label}</strong><span>{detail}</span></li>)}</ul>
   </div>

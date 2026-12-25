@@ -6,7 +6,8 @@
   import Button from '../components/kit/Button.svelte';
   import Dialog from '../components/kit/Dialog.svelte';
   import { appColors, appName, iconSize, longest, savable, siteName, type App } from './app';
-  import { contrast, defaults } from './catalog';
+  import { contrast } from './catalog';
+  import { shown as themeShown } from './look';
   import type { Site } from './site';
 
   let { site, live, address, busy = false, chooseIcon, save }: {
@@ -30,7 +31,7 @@
     button = $state(true),
     pages = $state<string[]>([]);
   const app = $derived(site.app);
-  const accent = $derived(site.theme?.accent ?? defaults.accent);
+  const accent = $derived(themeShown(site.theme).accent);
   const colors = $derived([...new Set([accent, ...appColors, ...(app?.color ? [app.color] : [])])]);
   const names: Record<string, string> = { '#0b4f8a': 'Blue', '#1d1d1f': 'Black' };
   const colorName = (c: string) => (c === accent ? 'Color of the theme' : (names[c] ?? c));

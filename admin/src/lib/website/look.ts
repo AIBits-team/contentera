@@ -1,4 +1,4 @@
-import { contrast, type Theme } from './catalog';
+import { buttonShapes, contrast, defaults, type Theme } from './catalog';
 import type { Grid } from './grid';
 import type { Block } from './site';
 
@@ -69,11 +69,53 @@ export function readable(backgrounds: string[], choices: string[]) {
   const all = [...choices, '#ffffff', '#111111'];
   return all.find((c) => worst(c) >= 4.5) ?? all.sort((a, b) => worst(b) - worst(a))[0];
 }
-export type Palette = Record<'bg' | 'text' | 'muted' | 'card' | 'line' | 'button' | 'label', string>;
-export function palette(theme: Theme, band: Band = {}): Palette {
+/** The usual dark colors for a website with these light ones. A website that is dark already keeps its own. */
+export function darkColors({ accent, paper, ink }: Pick<Theme, 'accent' | 'paper' | 'ink'>) {
+  if (contrast(paper, '#ffffff') > contrast(paper, '#000000')) return { accent, paper, ink };
+  const dark = { accent, paper: mix(ink, '#000000', 0.35), ink: mix('#ffffff', paper, 0.6) };
+  while (contrast(dark.paper, dark.ink) < 12) {
+    dark.paper = mix(dark.paper, '#000000', 0.2);
+    dark.ink = mix(dark.ink, '#ffffff', 0.2);
+  }
+  // Links and buttons have to stand out from the page and from softer sections.
+  while (contrast(dark.accent, dark.paper) < 5.5) dark.accent = mix(dark.accent, '#ffffff', 0.12);
+  return dark;
+}
+type Version = { theme: Theme; dark: boolean };
+/** The one look that every visitor sees, or the light and the dark one. */
+export function versions(theme: Theme): Version[] {
+  const light = { theme, dark: false };
+  // The first design has only one look.
+  if (!theme.mode || !modern(theme)) return [light];
+  const dark = { theme: { ...theme, ...(theme.dark ?? darkColors(theme)) }, dark: true };
+  return theme.mode === 'dark' ? [dark] : [light, dark];
+}
+/** The theme with the colors that visitors see first, for places that have only one look. */
+export const shown = (theme: Theme = defaults) => versions(theme)[0].theme;
+/** A color for the light version and one for the dark one. The browser follows the `color-scheme` of the page. */
+export const either = (light: string, dark = light) => (light === dark ? light : 'light-dark(' + light + ', ' + dark + ')');
+/** The values of the theme that every part of a website reads: its pages, the cookie banner and closed boxes. */
+export function basics(theme: Theme) {
+  const all = versions(theme).map((v) => v.theme);
+  const pick = (value: (t: Theme) => string) => either(value(all[0]), all[1] && value(all[1]));
+  return {
+    '--accent': pick((t) => t.accent),
+    '--paper': pick((t) => t.paper),
+    '--ink-base': pick((t) => t.ink),
+    '--onbrand': pick((t) => (contrast(t.accent, '#ffffff') >= 4.5 ? 'white' : 'black')),
+    '--round': theme.radius + 'px',
+    '--button-corners': theme.buttons?.shape && buttonShapes[theme.buttons.shape]
+  };
+}
+export type Palette = Record<'text' | 'muted' | 'card' | 'line' | 'button' | 'label', string> & {
+  /** The background: one color, or the start and the end of a gradient. */
+  grounds: string[];
+};
+/** `dark` says that `theme` has the colors of the dark version. */
+export function palette(theme: Theme, band: Band = {}, dark = false): Palette {
   const surface = mix(theme.paper, theme.ink, 0.05);
   const base =
-    { paper: theme.paper, surface, accent: theme.accent, ink: theme.ink, custom: band.color }[
+    { paper: theme.paper, surface, accent: theme.accent, ink: dark ? mix(theme.paper, '#000000', 0.45) : theme.ink, custom: band.color }[
       band.tone ?? 'paper'
     ] ?? theme.paper;
   const grounds = band.image ? ['#000000'] : band.to ? [base, band.to] : [base];
@@ -85,7 +127,7 @@ export function palette(theme: Theme, band: Band = {}): Palette {
   // Buttons need to stand out from the section, not only carry a readable label.
   const button = grounds.every((b) => contrast(b, theme.accent) >= 3) ? theme.accent : text;
   return {
-    bg: band.to ? 'linear-gradient(135deg, ' + base + ', ' + band.to + ')' : base,
+    grounds: band.to ? [base, band.to] : [base],
     text,
     muted: keep(mix(text, ground, 0.25), grounds, text),
     card: contrast(card, text) >= 4.5 ? card : ground,
@@ -94,10 +136,15 @@ export function palette(theme: Theme, band: Band = {}): Palette {
     label: readable([button], [theme.paper])
   };
 }
-export function paint(p: Palette) {
+export const background = (grounds: string[]) => (grounds.length > 1 ? 'linear-gradient(135deg, ' + grounds.join(', ') + ')' : grounds[0]);
+/** The colors of a section or an element, as declarations. */
+export function paint(theme: Theme, band?: Band) {
+  const [p, q = p] = versions(theme).map((v) => palette(v.theme, band, v.dark));
+  const pick = (k: Exclude<keyof Palette, 'grounds'>) => either(p[k], q[k]);
+  const text = pick('text');
   return (
-    `background:${p.bg};color:${p.text};--fg:${p.text};--muted:${p.muted};--card:${p.card};` +
-    `--line:${p.line};--brand:${p.button};--onbrand:${p.label}`
+    `background:${background(p.grounds.map((c, i) => either(c, q.grounds[i])))};color:${text};--fg:${text};--muted:${pick('muted')};--card:${pick('card')};` +
+    `--line:${pick('line')};--brand:${pick('button')};--onbrand:${pick('label')}`
   );
 }
 

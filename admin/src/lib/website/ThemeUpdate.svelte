@@ -6,6 +6,7 @@
   import Button from '../components/kit/Button.svelte';
   import { loadSaved } from './fontfiles';
   import type { Site } from './site';
+  import Segments from './Segments.svelte';
   import ThemeStage from './ThemeStage.svelte';
   import { openTheme, type OpenTheme } from './themed.svelte';
   import { listed, lostIn, useTheme, type ThemePack } from './themes';
@@ -37,7 +38,7 @@
       // Without the version of today there is nothing to compare with. The newer one may still help.
       const now = await openTheme(site.package!).catch(() => undefined);
       if (!now) return;
-      for await (const [id, change] of changes(now, pack, site.pages)) {
+      for await (const [id, change] of changes(now, pack, site)) {
         if (left) return;
         found[id] = change;
       }
@@ -60,13 +61,7 @@
 
 <ThemeStage title={'Update ' + site.package!.name} site={shown} {at} busy={error ? '' : 'Loading the theme…'} onclose={close}>
   {#snippet bar()}
-    <div class="flex gap-0.5 rounded-pill bg-page p-1" role="group" aria-label="Version">
-      {#each [true, false] as was (was)}<button
-          type="button"
-          class="min-h-9 rounded-pill border-0 bg-transparent px-3.5 text-sm font-label text-fg-2 aria-pressed:bg-panel aria-pressed:text-link"
-          aria-pressed={old === was}
-          onclick={() => (old = was)}>{was ? from + ', today' : to.version + ', new'}</button>{/each}
-    </div>
+    <div class="w-60"><Segments label="Version" options={[['old', from + ', today'], ['new', to.version + ', new']]} value={old ? 'old' : 'new'} choose={(v) => (old = v === 'old')} /></div>
   {/snippet}
   {#snippet problem()}
     {#if broken}<Alert tone="warn" title={'Version ' + to.version + ' cannot draw this page'} flush>{broken}</Alert>{/if}
@@ -90,10 +85,10 @@
             <span class="min-w-0 wrap-anywhere">{p.name}</span><span class="flex-none text-sm font-normal text-fg-2">{says(found[p.id])}</span>
           </button>{/each}
       </div>
-      {#each lost as l (l.section + l.setting)}<div class="flex gap-3 rounded-md bg-warn-bg px-4 py-3.5 text-sm text-warn-fg">
+      {#each lost as l ((l.section ?? '') + l.setting)}<div class="flex gap-3 rounded-md bg-warn-bg px-4 py-3.5 text-sm text-warn-fg">
           <span class="flex-none [--color-icon-accent:currentColor]"><Icon name="warning" size={20} /></span>
           <p class="m-0 min-w-0 wrap-anywhere">
-            {#if l.setting}<b class="block">{l.section} loses a setting</b>Version {to.version} does not use your choice for “{l.setting}” on {listed(l.pages)}. It is kept, in case you go back.
+            {#if l.setting}<b class="block">{l.section ?? 'Theme settings'} {l.section ? 'loses' : 'lose'} a setting</b>Version {to.version} does not use your choice for “{l.setting}”{l.pages.length ? ' on ' + listed(l.pages) : ''}. It is kept, in case you go back.
             {:else}<b class="block">{l.section} is gone</b>Version {to.version} cannot draw this section on {listed(l.pages)}. It stays in your draft, hidden from visitors.{/if}
           </p>
         </div>{/each}

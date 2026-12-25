@@ -9,10 +9,11 @@ const { heading, links } = Astro.props;
         {links.map(({ label, href }) => <a href={href}>{label}</a>)}
       </nav>
     )}
+    <theme-switch></theme-switch>
   </div>
 </div>
 <style>
-  .bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 28px; padding: 14px 0 10px; border-bottom: 1px solid var(--theme-text); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; padding: 14px 0 10px; border-bottom: 1px solid var(--theme-text); }
   strong { margin-right: auto; font: var(--theme-weight-headings) 1.45rem/1.3 var(--theme-font-headings); letter-spacing: -0.015em; }
   nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
   a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }

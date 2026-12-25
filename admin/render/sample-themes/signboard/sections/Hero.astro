@@ -1,7 +1,7 @@
 ---
 import Actions from '../parts/Actions.astro';
 import Title from '../parts/Title.astro';
-const { level, heading, text, html, image, buttons, fields } = Astro.props;
+const { level, heading, text, html, image, buttons, fields, buttonStyle } = Astro.props;
 const look = { 'Main color': 'main', Bright: 'bright', Paper: 'paper' }[fields.ground];
 ---
 <div class:list={['ground', look]}>
@@ -10,7 +10,7 @@ const look = { 'Main color': 'main', Bright: 'bright', Paper: 'paper' }[fields.g
       <Title level={level} class="big">{heading}</Title>
       <div class="low">
         {html ? <div class="words" set:html={html} /> : text && <p class="words">{text}</p>}
-        <Actions buttons={buttons} />
+        <Actions buttons={buttons} look={buttonStyle} />
       </div>
     </div>
     {image && <img src={image.src} srcset={image.srcset} sizes="(max-width: 800px) 100vw, 40vw" alt={image.alt} />}

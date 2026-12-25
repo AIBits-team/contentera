@@ -23,7 +23,7 @@
   const actions = $derived(actionsFor(block, page));
   const shape =
     'site:inline-flex site:items-center site:justify-center site:min-h-12 site:px-6 site:py-2.5 site:border-[1.5px] site:rounded-button site:font-body site:font-[600] site:text-[1rem]/[1.2] site:text-center site:no-underline site:cursor-pointer site:hover:brightness-108 ';
-  const solid = shape + 'site:bg-brand site:text-on-brand site:border-brand';
+  const solid = shape + 'site:bg-brand site:text-on-brand site:border-brand site:outlines:bg-transparent site:outlines:text-inherit site:outlines:border-current';
   const outlined = shape + 'outlined site:bg-transparent site:text-inherit site:border-current';
   function press(e: MouseEvent & { currentTarget: HTMLElement }, a: (typeof actions)[number]) {
     if (editLink) {

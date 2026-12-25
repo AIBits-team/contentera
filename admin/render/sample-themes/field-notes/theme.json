@@ -1,12 +1,12 @@
 {
   "id": "field-notes",
   "name": "Field Notes",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Contentera",
   "license": "Apache-2.0",
   "description": "A calm, ruled design for journals and guides.",
-  "changes": ["Own design for Call to action", "Larger pictures in the Features list", "Corners follow the website"],
-  "colors": { "main": "#1f5f8b", "paper": "#fbfcfd", "text": "#17232d" },
+  "changes": ["Own colors for the dark version", "Choose the lines between entries", "Buttons follow the theme settings"],
+  "colors": { "main": "#1f5f8b", "paper": "#fbfcfd", "text": "#17232d", "dark": { "main": "#7fb4d8", "paper": "#0f171d", "text": "#edf2f5" } },
   "shapes": { "corners": 0, "shadow": 0 },
   "fonts": {
     "headings": {
@@ -20,6 +20,9 @@
       ]
     },
     "text": "Inter"
+  },
+  "settings": {
+    "lines": { "type": "choice", "label": "Lines between entries", "options": ["Thin", "Strong", "None"] }
   },
   "sections": {
     "Header": { "replaces": "Header" },

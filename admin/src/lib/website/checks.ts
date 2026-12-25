@@ -1,5 +1,6 @@
 import { contrast, legacy } from './catalog';
 import { rows } from './grid';
+import { shown } from './look';
 import { preview } from './seo';
 import { devices, type Device } from './responsive';
 import { unreachable, type Site } from './site';
@@ -58,7 +59,7 @@ export function diagnose(site: Site) {
         add('Accessibility', 'Choose a destination for this button.', i);
       for (const device of devices) {
         const style = b.responsive?.[device];
-        const bg = site.theme && !b.settings?.override && b.color === '#ffffff' ? site.theme.paper : b.color;
+        const bg = site.theme && !b.settings?.override && b.color === '#ffffff' ? shown(site.theme).paper : b.color;
         if (style?.ink && contrast(style.ink, bg) < 4.5)
           add(
             'Accessibility',

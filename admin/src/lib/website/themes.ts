@@ -31,6 +31,7 @@ export type ThemeSection = {
   fields: Record<string, ThemeField>;
   start?: Start;
 };
+type ThemeColors = { main: string; paper: string; text: string };
 type ThemeFont = { name: string; kind: FontKind; files: { file: string; weight: string; letters?: string }[]; licence?: string };
 export type ThemeManifest = {
   id: string;
@@ -39,7 +40,9 @@ export type ThemeManifest = {
   author: string;
   license: string;
   description: string;
-  colors: { main: string; paper: string; text: string };
+  colors: ThemeColors & { dark?: ThemeColors };
+  /** Settings for the whole website, which every section gets. */
+  settings: Record<string, ThemeField>;
   /** Corners, spacing and shadow of the website, for a theme that wants its own. */
   shapes: { corners?: number; spacing?: number; shadow?: number };
   /** What is new in this version, in the words of the author. */
@@ -57,6 +60,8 @@ export type SitePackage = {
   before?: Theme;
   /** The version before the last update, and the day of that update. */
   from?: { version: string; on: string };
+  /** What the owner chose for the settings that the theme has for the whole website. */
+  settings?: Record<string, FieldValue>;
 };
 /** A section that only one theme can draw. */
 export type OwnPart = { theme: string; name: string };
@@ -132,6 +137,23 @@ function parseStart(raw: unknown, what: string): Start {
   }
   return start;
 }
+function parseFields(raw: unknown, what: string) {
+  const fields = Object.entries(record(raw ?? {}, 'The ' + what));
+  if (fields.length > max.fields) throw Error('There can be up to ' + max.fields + ' in the ' + what + '.');
+  return Object.fromEntries(
+    fields.map(([key, field]) => {
+      if (!fieldPattern.test(key)) throw Error('Field names start with a small letter, as in kicker. "' + key.slice(0, 40) + '" does not.');
+      return [key, parseField(field, 'The field ' + key + ' in the ' + what)];
+    })
+  );
+}
+function parseColors(raw: unknown, what: string): ThemeColors {
+  const { main, paper, text } = record(raw, 'The ' + what);
+  const all = { main, paper, text } as ThemeColors;
+  for (const [key, value] of Object.entries(all))
+    if (!/^#[0-9a-f]{6}$/i.test(String(value))) throw Error('The color ' + key + ' in the ' + what + ' must be a value such as #1f5f8b.');
+  return all;
+}
 function parseSection(name: string, raw: unknown): ThemeSection {
   const what = 'The section ' + name;
   if (!sectionPattern.test(name)) throw Error('Section names start with a capital letter, as in FieldLog. "' + name.slice(0, 40) + '" does not.');
@@ -139,20 +161,13 @@ function parseSection(name: string, raw: unknown): ThemeSection {
   only(data, ['label', 'replaces', 'parts', 'fields', 'start'], what);
   if (data.replaces !== undefined && !(replaceable as readonly unknown[]).includes(data.replaces))
     throw Error(what + ' replaces a widget that themes cannot draw. Choose one of these: ' + replaceable.join(', ') + '.');
-  const fields = Object.entries(record(data.fields ?? {}, 'The fields of ' + name));
-  if (fields.length > max.fields) throw Error(what + ' can have up to ' + max.fields + ' fields.');
   const parts = data.parts ?? ['heading', 'text'];
   if (!Array.isArray(parts) || !parts.every((p) => partNames.includes(p))) throw Error('The parts of ' + name + ' can be ' + partNames.join(', ') + '.');
   return {
     label: words(data.label ?? data.replaces ?? name, 'The label of ' + name, 40),
     ...(data.replaces ? { replaces: data.replaces as Kind } : {}),
     parts: partNames.filter((p) => parts.includes(p)),
-    fields: Object.fromEntries(
-      fields.map(([key, field]) => {
-        if (!fieldPattern.test(key)) throw Error('Field names start with a small letter, as in kicker. "' + key.slice(0, 40) + '" does not.');
-        return [key, parseField(field, 'The field ' + key + ' of ' + name)];
-      })
-    ),
+    fields: parseFields(data.fields, 'fields of ' + name),
     ...(data.start ? { start: parseStart(data.start, 'The start of ' + name) } : {})
   };
 }
@@ -178,15 +193,14 @@ function parseFont(raw: unknown, what: string): string | ThemeFont {
 /** Reads a theme.json. The messages are for the author of the theme. */
 export function parseManifest(raw: unknown): ThemeManifest {
   const data = record(raw, 'theme.json');
-  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'changes', 'colors', 'fonts', 'shapes', 'sections'], 'theme.json');
+  only(data, ['id', 'name', 'version', 'author', 'license', 'description', 'changes', 'colors', 'fonts', 'shapes', 'settings', 'sections'], 'theme.json');
   const id = words(data.id, 'The id', 40);
   if (!idPattern.test(id)) throw Error('The id has small letters, numbers and hyphens, as in field-notes.');
   const version = words(data.version, 'The version', 14);
   if (!versionPattern.test(version)) throw Error('The version has three numbers, as in 1.2.0.');
   const colors = record(data.colors, 'The colors');
-  only(colors, ['main', 'paper', 'text'], 'The colors');
-  for (const key of ['main', 'paper', 'text'])
-    if (!/^#[0-9a-f]{6}$/i.test(String(colors[key]))) throw Error('The color ' + key + ' must be a value such as #1f5f8b.');
+  only(colors, ['main', 'paper', 'text', 'dark'], 'The colors');
+  if (colors.dark !== undefined) only(record(colors.dark, 'The dark colors'), ['main', 'paper', 'text'], 'The dark colors');
   const fonts = record(data.fonts ?? {}, 'The fonts');
   only(fonts, ['headings', 'text'], 'The fonts');
   const shapes = record(data.shapes ?? {}, 'The shapes');
@@ -211,7 +225,8 @@ export function parseManifest(raw: unknown): ThemeManifest {
     description: words(data.description, 'The description', 160, false),
     changes: changes.map((c) => words(c, 'A change', 160)),
     shapes,
-    colors: colors as ThemeManifest['colors'],
+    colors: { ...parseColors(colors, 'colors'), ...(colors.dark ? { dark: parseColors(colors.dark, 'dark colors') } : {}) },
+    settings: parseFields(data.settings, 'settings'),
     fonts: {
       ...(fonts.headings ? { headings: parseFont(fonts.headings, 'the font for headings') } : {}),
       ...(fonts.text ? { text: parseFont(fonts.text, 'the font for text') } : {})
@@ -222,7 +237,7 @@ export function parseManifest(raw: unknown): ThemeManifest {
 
 export function parsePackage(raw: unknown, theme: (v: unknown) => Theme): SitePackage | undefined {
   if (raw === undefined) return;
-  const { id, version, name, before, from } = record(raw, 'The website theme');
+  const { id, version, name, before, from, settings } = record(raw, 'The website theme');
   if (!themeRef(id, version)) throw Error('Choose an installed theme.');
   const last = from === undefined ? undefined : record(from, 'The update of the theme');
   if (last && (!themeRef(id, last.version) || !/^\d{4}-\d\d-\d\d$/.test(String(last.on)))) throw Error('Invalid update of the theme.');
@@ -231,18 +246,24 @@ export function parsePackage(raw: unknown, theme: (v: unknown) => Theme): SitePa
     version: version as string,
     name: words(name, 'The name of the theme', 40),
     ...(before ? { before: theme(before) } : {}),
-    ...(last ? { from: { version: last.version as string, on: last.on as string } } : {})
+    ...(last ? { from: { version: last.version as string, on: last.on as string } } : {}),
+    ...(settings && Object.keys(settings).length ? { settings: parseValues(settings) } : {})
   };
+}
+function parseValues(raw: unknown) {
+  const value = record(raw, 'Theme settings');
+  const fields = Object.entries(value);
+  if (fields.length > max.fields) throw Error('Invalid theme settings.');
+  for (const [key, v] of fields)
+    if (!fieldPattern.test(key) || (typeof v !== 'boolean' && (typeof v !== 'string' || v.length > 2000)))
+      throw Error('Use up to 2000 characters.');
+  return value as Record<string, FieldValue>;
 }
 export function parseThemed(raw: unknown): Themed | undefined {
   if (raw === undefined) return;
   const themes = Object.entries(record(raw, 'Theme settings')).map(([id, value]) => {
-    const fields = Object.entries(record(value, 'Theme settings'));
-    if (!idPattern.test(id) || fields.length > max.fields) throw Error('Invalid theme settings.');
-    for (const [key, v] of fields)
-      if (!fieldPattern.test(key) || (typeof v !== 'boolean' && (typeof v !== 'string' || v.length > 2000)))
-        throw Error('Use up to 2000 characters.');
-    return [id, value] as [string, Record<string, FieldValue>];
+    if (!idPattern.test(id)) throw Error('Invalid theme settings.');
+    return [id, parseValues(value)] as const;
   });
   if (themes.length > max.themes) throw Error('An element keeps the settings of up to ' + max.themes + ' themes.');
   const kept = themes.filter(([, fields]) => Object.keys(fields).length);
@@ -265,7 +286,7 @@ export function sectionFor(block: Block, manifest?: ThemeManifest): { name: stri
   return found ? { name: found[0], def: found[1] } : undefined;
 }
 /** What the owner chose for the settings of a section, or how the theme starts. */
-export function valuesFor(def: ThemeSection, saved: Record<string, FieldValue> = {}) {
+export function valuesFor(def: Pick<ThemeSection, 'fields'>, saved: Record<string, FieldValue> = {}) {
   return Object.fromEntries(
     Object.entries(def.fields).map(([key, f]) => {
       const value = saved[key];
@@ -286,7 +307,7 @@ export function propsOf(
   page: WebPage,
   manifest: ThemeManifest,
   def: ThemeSection,
-  { href, picture }: { href: (id: string) => string; picture: (id: string) => Shot | undefined }
+  { href, picture, site }: { href: (id: string) => string; picture: (id: string) => Shot | undefined; site: Pick<Site, 'package' | 'theme'> }
 ) {
   const block = page.blocks[i];
   const o = block.settings ?? {};
@@ -306,7 +327,10 @@ export function propsOf(
     entries: (o.entries ?? []).map((e) => ({ label: e.label, detail: e.detail, url: e.url, image: shot(e.image, e.label) })),
     columns: o.heads ?? [],
     highlight: o.pick === undefined ? null : { entry: o.pick, words: o.tag ?? '' },
-    fields: valuesFor(def, block.themed?.[manifest.id])
+    fields: valuesFor(def, block.themed?.[manifest.id]),
+    settings: valuesFor({ fields: manifest.settings }, site.package?.settings),
+    /** What the owner chose for the buttons of the whole website. */
+    buttonStyle: site.theme?.buttons?.style ?? 'theme'
   };
 }
 /** The elements of a page that the theme draws, with what each section gets. */
@@ -346,8 +370,10 @@ export function newer(a: string, b: string) {
 }
 /** What a website keeps when it gets another look. */
 export type Keep = { colors?: boolean; fonts?: boolean; shapes?: boolean };
-const colorsOf = ({ accent, paper, ink }: Theme) => ({ accent, paper, ink });
-const shapesOf = ({ radius, space, shadow }: Theme) => ({ radius, space, shadow });
+const colorsOf = ({ accent, paper, ink, dark }: Theme) => ({ accent, paper, ink, dark });
+const shapesOf = ({ radius, space, shadow, buttons }: Theme) => ({ radius, space, shadow, buttons });
+/** The colors that a theme starts with. */
+export const colorsFrom = ({ main: accent, paper, text: ink }: ThemeColors) => ({ accent, paper, ink });
 const fontsOf = ({ font, body, text }: Theme) => ({ font, body, text });
 /** The main fonts came with a theme, so they cannot stay without it. */
 export const borrowed = (theme?: Theme) => !!theme?.fonts?.some((f) => fromTheme(f) && (f.name === theme.font || f.name === theme.body));
@@ -368,15 +394,15 @@ export function useTheme(input: Site, manifest: ThemeManifest, fonts: PackFonts,
   const { corners, spacing, shadow } = manifest.shapes;
   site.theme = {
     ...(site.theme ?? now),
-    ...(same || keep.colors ? {} : { accent: manifest.colors.main, paper: manifest.colors.paper, ink: manifest.colors.text }),
+    ...(same || keep.colors ? {} : { ...colorsFrom(manifest.colors), dark: manifest.colors.dark && colorsFrom(manifest.colors.dark) }),
     ...(same || keep.fonts ? {} : { font: fonts.headings ?? now.font, body: fonts.text ?? now.body, text: undefined }),
-    ...(same || keep.shapes ? {} : { radius: corners ?? now.radius, space: spacing ?? now.space, shadow: shadow ?? now.shadow }),
+    ...(same || keep.shapes ? {} : { radius: corners ?? now.radius, space: spacing ?? now.space, shadow: shadow ?? now.shadow, buttons: undefined }),
     fonts: list.length ? list : undefined
   };
   const updated = same && newer(manifest.version, old.version);
   const from = updated ? { version: old.version, on: new Date().toLocaleDateString('sv') } : same && old.version === manifest.version ? old.from : undefined;
   site.engine = 'astro';
-  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}), ...(from ? { from } : {}) };
+  site.package = { id: manifest.id, version: manifest.version, name: manifest.name, ...(before ? { before } : {}), ...(from ? { from } : {}), ...(same && old.settings ? { settings: old.settings } : {}) };
   return JSON.parse(JSON.stringify(site));
 }
 function leaveFonts(site: Site) {
@@ -401,14 +427,20 @@ export function useStandard(input: Site, keep: Keep = {}, look?: Theme): Site {
     if (keep.colors) Object.assign(site.theme, colorsOf(now));
     if (keep.fonts && stay) Object.assign(site.theme, fontsOf(now));
     if (keep.shapes) Object.assign(site.theme, shapesOf(now));
+    // Light and dark is about visitors, not about the look.
+    site.theme.mode = now.mode;
   }
   return JSON.parse(JSON.stringify(site));
 }
 /** Something the owner made that the next version of the theme does not show. */
-export type Loss = { section: string; setting?: string; pages: string[] };
+export type Loss = { /** Without it, the setting is for the whole website. */ section?: string; setting?: string; pages: string[] };
 /** Settings and sections that people used and the next version no longer has. */
 export function lostIn(site: Site, old: ThemeManifest, next: ThemeManifest): Loss[] {
   const found = new Map<string, Loss>();
+  const was = valuesFor({ fields: old.settings }, site.package?.settings);
+  const will = valuesFor({ fields: next.settings }, site.package?.settings);
+  for (const [key, f] of Object.entries(old.settings))
+    if (was[key] !== f.start && will[key] !== was[key]) found.set('website ' + key, { setting: f.label, pages: [] });
   for (const page of site.pages)
     for (const block of page.blocks) {
       const a = sectionFor(block, old);

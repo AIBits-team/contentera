@@ -6,7 +6,7 @@
     save,
     typefaces = true,
     palettes = true,
-    own
+    tints = true
   }: {
     value?: Theme;
     save: (v?: Theme) => void;
@@ -14,8 +14,8 @@
     typefaces?: boolean;
     /** Off where the gallery of themes has them. */
     palettes?: boolean;
-    /** The colors of the theme that the website uses. */
-    own?: { name: string; reset: () => void };
+    /** Off where the theme settings have the colors. */
+    tints?: boolean;
   } = $props();
   const t: Theme = $derived(value ?? defaults);
   const labels = {
@@ -39,7 +39,7 @@
   >
     {name}
   </button>{/each}{/if}
-{#each colors as key (key)}
+{#if tints}{#each colors as key (key)}
   <label class="mx-0 my-4 block">
     {{ accent: 'Accent', paper: 'Background', ink: 'Text' }[key]}<input class="mt-1.5 block h-9 w-full"
       type="color"
@@ -50,7 +50,7 @@
 {/each}
 {#if contrast(t.paper, t.ink) < 4.5}<p class="text-sm" role="alert">
     Low contrast. Choose more distinct text and background colors.
-  </p>{/if}
+  </p>{/if}{/if}
 {#if typefaces}<label class="mx-0 my-4 block">
   Heading font<select class="mt-1.5 block w-full" value={t.font} onchange={(e) => save({ ...t, font: e.currentTarget.value })}>
     {#each fonts as font (font)}<option>{font}</option>{/each}
@@ -84,5 +84,4 @@
     />
   </label>
 {/each}
-{#if own}<button onclick={own.reset}>Use the colors of {own.name}</button>
-{:else}<button onclick={() => save(value?.look || value?.fonts ? { ...repaint(value, defaults), text: undefined } : undefined)}>Reset site theme</button>{/if}
+{#if tints}<button onclick={() => save(value?.look || value?.fonts ? { ...repaint(value, defaults), text: undefined } : undefined)}>Reset site theme</button>{/if}

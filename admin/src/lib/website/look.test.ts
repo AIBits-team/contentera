@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { contrast, defaults } from './catalog';
 import { actionsFor, address, parseActions } from './buttons';
 import { row } from './grid';
-import { band, joined, palette, parseBand, tones } from './look';
+import { band, basics, darkColors, joined, paint, palette, parseBand, tones, versions } from './look';
+import { darkParts, followTheme } from './darkcheck';
+import { withDarkPicture, withSwitch } from './lookswitch';
+import { own, ownRules } from './own';
 import { editableSite, makePage, parseSite, section, starter } from './site';
 import { upgrade } from './upgrade';
 import { themes } from './visual';
@@ -13,8 +16,8 @@ describe('section styles', () => {
       for (const tone of tones) {
         const p = palette(theme, { tone, color: '#ffe08a' });
         const where = theme.accent + ' ' + tone;
-        expect(contrast(p.bg, p.text), where).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(p.bg, p.muted), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(p.grounds[0], p.text), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(p.grounds[0], p.muted), where).toBeGreaterThanOrEqual(4.5);
         expect(contrast(p.card, p.text), where).toBeGreaterThanOrEqual(4.5);
         expect(contrast(p.button, p.label), where).toBeGreaterThanOrEqual(4.5);
       }
@@ -131,5 +134,76 @@ describe('upgrade', () => {
     page.grids.unshift(row([12], 1));
     const next = upgrade({ version: 4, pages: [page] }, 'Kyoto');
     expect(next.pages[0].blocks.map((b) => b.kind)).toEqual(['Menu', 'Hero']);
+  });
+});
+
+describe('light and dark', () => {
+  const look = 2 as const;
+  it('makes dark colors that read well on every section', () => {
+    const odd = { ...defaults, accent: '#ffee00', paper: '#8a8a8a', ink: '#000000' };
+    const dusty = { ...defaults, paper: '#c8c8c8', ink: '#777777' };
+    for (const theme of [defaults, odd, dusty, ...Object.values(themes)]) {
+      const dark = { ...theme, ...darkColors(theme) };
+      for (const tone of tones) {
+        const p = palette(dark, { tone, color: '#ffe08a' }, true);
+        const where = theme.accent + ' ' + tone;
+        expect(contrast(p.grounds[0], p.text), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(p.grounds[0], p.muted), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(p.button, p.label), where).toBeGreaterThanOrEqual(4.5);
+      }
+      // A dark section stays dark.
+      expect(contrast(palette(dark, { tone: 'ink' }, true).grounds[0], '#ffffff')).toBeGreaterThan(12);
+    }
+    // A website that is dark already stays as it is.
+    expect(darkColors(themes.Midnight)).toMatchObject({ paper: themes.Midnight.paper });
+  });
+  it('changes nothing for websites with one look', () => {
+    expect(paint({ ...defaults, look }, {})).not.toContain('light-dark');
+    expect(versions({ ...defaults, mode: 'switch' })).toHaveLength(1);
+    const dark = { accent: '#abcdef', paper: '#010203', ink: '#fefefe' };
+    expect(basics({ ...defaults, look, mode: 'dark', dark })['--paper']).toBe('#010203');
+  });
+  it('gives old browsers the light version', () => {
+    const name = own(paint({ ...defaults, look, mode: 'device' }, { tone: 'custom', color: '#ffe08a', to: '#ff9f7a' }))!;
+    const css = ownRules([name]);
+    const [light, both] = css.split('@supports');
+    expect(light).not.toContain('light-dark');
+    expect(light).toContain('linear-gradient(135deg, #ffe08a, #ff9f7a)');
+    expect(both).toContain('light-dark(');
+  });
+  it('is part of the document, with a version that older editors do not open', () => {
+    const doc = upgrade(starter(), 'Kyoto');
+    expect(parseSite(doc).version).toBeLessThan(25);
+    const theme = { ...doc.theme!, mode: 'switch' as const, buttons: { shape: 'pill' as const } };
+    expect(parseSite({ ...doc, theme })).toMatchObject({ version: 25, theme: { mode: 'switch', buttons: { shape: 'pill' } } });
+    for (const bad of [{ mode: 'dusk' }, { dark: { paper: '#000000' } }, { buttons: { shape: 'star' } }])
+      expect(() => parseSite({ ...doc, theme: { ...doc.theme, ...bad } })).toThrow();
+  });
+  it('finds what does not change with the dark version', () => {
+    const doc = upgrade(starter(), 'Kyoto');
+    const [home] = doc.pages;
+    home.blocks = [
+      { ...section('Logo'), image: 'logo' },
+      { ...section('Heading'), typography: { heading: { color: '#17232d', bold: true } } },
+      { ...section('Text'), color: '#ffdf4a', settings: { override: true }, responsive: { Desktop: { ink: '#17232d' } } }
+    ];
+    home.grids = home.blocks.map(() => row([12], 1));
+    doc.pages = [home];
+    expect(darkParts(doc)).toEqual([]);
+    doc.theme = { ...doc.theme!, mode: 'device' };
+    const found = darkParts(doc);
+    expect(found.map((f) => f.kind)).toEqual(['logo', 'words', 'ground']);
+    const fixed = followTheme(doc, found[1]);
+    expect(fixed.pages[0].blocks[1].typography).toEqual({ heading: { bold: true } });
+    expect(darkParts(fixed).map((f) => f.kind)).toEqual(['logo', 'ground']);
+  });
+  it('adds the button and the dark logo to what a theme drew', () => {
+    const place = '<nav></nav><theme-switch data-x=""></theme-switch>';
+    expect(withSwitch(place, true, true)).toMatch(/^<nav><\/nav><button [^>]*data-look-switch/);
+    expect(withSwitch(place, false, true)).toBe('<nav></nav>');
+    expect(withSwitch('<nav></nav>', true, true)).toContain('theme-row');
+    expect(withSwitch('<p></p>', true, false)).toBe('<p></p>');
+    const two = withDarkPicture('<img class="a" src="/a.png" srcset="/a.png 1w" alt="A"><img src="/b.png">', '/a.png', { src: '/c.png' });
+    expect(two).toBe('<img class="theme-light a" src="/a.png" srcset="/a.png 1w" alt="A"><img class="theme-dark a" src="/c.png" alt="A"><img src="/b.png">');
   });
 });

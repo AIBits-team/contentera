@@ -46,7 +46,15 @@ export function askBuilder(path, body, ms = 90000) {
 const ground =
   '.theme{container:theme/inline-size;--theme-main:var(--accent);--theme-paper:var(--paper);--theme-text:var(--ink-base);' +
   '--theme-on-main:var(--onbrand);--theme-corners:var(--round);--theme-shadow:var(--elevation);' +
-  '--theme-font-headings:var(--display);--theme-font-text:var(--body);--theme-weight-headings:var(--weight)}';
+  '--theme-font-headings:var(--display);--theme-font-text:var(--body);--theme-weight-headings:var(--weight);' +
+  '--theme-button-corners:var(--button-corners)}' +
+  // The button for the dark version, and pictures for one of the versions.
+  '.theme-look{display:grid;place-items:center;flex:none;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:99px;background:none;color:inherit;cursor:pointer}' +
+  '.theme-look:hover{background:#80808022}.theme-row{display:flex;align-items:center;padding-right:12px}.theme-row>:first-child{flex:1;min-width:0}' +
+  '@media(scripting:none){.theme-look{display:none}}@supports not (color:light-dark(red,red)){.theme-look{display:none}}' +
+  '.dusk .theme-light,.theme-dark:not(.dusk *,.follows *),:root[data-look=dark] .follows .theme-light,:root[data-look=light] .follows .theme-dark{display:none}' +
+  '@media(prefers-color-scheme:dark){:root:not([data-look]) .follows .theme-light{display:none}}' +
+  '@media not (prefers-color-scheme:dark){:root:not([data-look]) .follows .theme-dark{display:none}}';
 /** A theme is compiled again when the builder changes, or when themes can count on something new. */
 const stamp = (engine) => engine + '+' + createHash('sha256').update(ground).digest('hex').slice(0, 8);
 /** The most sections that one question to the builder has, and the most of them on one of its pages. */
@@ -72,10 +80,10 @@ export class Themes {
     }
   }
   key = ({ id, version }) => id + '@' + version;
-  /** Themes that were installed by an earlier Contentera have no shapes and changes. */
+  /** Themes that were installed by an earlier Contentera have no shapes, changes and settings. */
   parse(text) {
     const pack = JSON.parse(text);
-    pack.manifest = { changes: [], shapes: {}, ...pack.manifest };
+    pack.manifest = { changes: [], shapes: {}, settings: {}, ...pack.manifest };
     return pack;
   }
   card({ manifest, preview, fonts, files, bytes, digest }) {
@@ -121,7 +129,7 @@ export class Themes {
     const pack = await this.compile(await open(bytes));
     // Mistakes that show only while a section is drawn are found here, not on somebody's website.
     const sections = Object.entries(pack.manifest.sections);
-    for (const [name, def] of sections) await this.ask('/pages', this.question(pack, [{ name, props: sampleProps(def) }])).catch((e) => {
+    for (const [name, def] of sections) await this.ask('/pages', this.question(pack, [{ name, props: sampleProps(def, pack.manifest.settings) }])).catch((e) => {
       if (!e.theme) throw e;
       throw wrong('The section ' + def.label + ' cannot be drawn. ' + e.message, pointed(e.message, pack.sources) ?? { file: 'sections/' + name + '.astro' });
     });
@@ -212,7 +220,7 @@ export class Themes {
   async dress(tree, pack, images) {
     const { manifest, made } = pack;
     const pages = [...tree.pages, ...(tree.missing ? [tree.missing] : [])];
-    const links = { href: (id) => tree.paths[id], picture: (id) => images[id] };
+    const links = { href: (id) => tree.paths[id], picture: (id) => images[id], site: { package: tree.package, theme: tree.pages[0]?.props.theme } };
     const jobs = pages.flatMap((p) => drawnBy(manifest, p.props.page, links).map((job) => ({ ...job, page: p })));
     let html;
     try {
@@ -237,7 +245,8 @@ export class Themes {
   }
 }
 /** What a section gets before anybody filled it in. */
-function sampleProps({ label, start = {}, fields }) {
+function sampleProps({ label, start = {}, fields }, settings) {
+  const starts = (fields) => Object.fromEntries(Object.entries(fields).map(([key, f]) => [key, f.start]));
   return {
     level: 2,
     heading: start.heading ?? label,
@@ -249,6 +258,8 @@ function sampleProps({ label, start = {}, fields }) {
     entries: (start.entries ?? []).map((e) => ({ ...e, url: '', image: null })),
     columns: [],
     highlight: null,
-    fields: Object.fromEntries(Object.entries(fields).map(([key, f]) => [key, f.start]))
+    fields: starts(fields),
+    settings: starts(settings),
+    buttonStyle: 'theme'
   };
 }
