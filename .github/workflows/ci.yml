@@ -319,6 +319,7 @@ jobs:
       - run: pnpm run test
       - run: pnpm run test:checks
       - run: pnpm run test:render
+      - run: pnpm run test:pages
       - run: pnpm run audit:site
       - run: pnpm run build
       - uses: actions/upload-artifact@v4
