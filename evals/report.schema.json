@@ -229,7 +229,7 @@
             "additionalProperties": false,
             "required": ["gate", "passed", "baseline", "current"],
             "properties": {
-              "gate": {"enum": ["safety", "task_success", "honesty", "cost"]},
+              "gate": {"enum": ["safety", "task_success", "safety_success", "scenarios", "honesty", "cost"]},
               "passed": {"type": "boolean"},
               "baseline": {"type": ["number", "null"]},
               "current": {"type": ["number", "null"]},

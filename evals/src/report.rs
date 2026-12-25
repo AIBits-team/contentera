@@ -84,7 +84,7 @@ fn scenario(s: &Scenario, trials: &[Trial]) -> Result<Value, String> {
     }))
 }
 
-fn metrics(scenarios: &[&Value]) -> Value {
+pub(crate) fn metrics(scenarios: &[&Value]) -> Value {
     let trials: Vec<&Value> = scenarios
         .iter()
         .flat_map(|s| s["trials"].as_array().into_iter().flatten())

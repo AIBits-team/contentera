@@ -1,22 +1,28 @@
 //! `contentera-evals`: plays the eval scenarios against an agent service and
 //! writes a report to `evals/out/`. See "Running" in SPEC.md.
 
-use std::process::{Command, ExitCode};
+use std::{
+    path::PathBuf,
+    process::{Command, ExitCode},
+};
 
 use contentera_evals::{
     self as evals,
     agent::Agent,
+    compare,
     report::{self, Header},
     run::{self, Options},
     script,
 };
 
 const USAGE: &str = "contentera-evals [options] [-- <agent program> <arguments>...]
+contentera-evals compare <baseline.json> <report.json> [--cost-reason <text>] [--allow-model-change]
   --model <id>       the model under test, passed on as AGENT_MODEL
   --scripted         replies of evals/scripts.yaml in place of a model
   --filter <text>    only scenarios whose id or tag contains the text
   -k <n>             trials for each scenario (default 5)
   --jobs <n>         trials at the same time (default 2)
+  --out <folder>     where the report goes (default evals/out)
 Without an agent program, --scripted plays against /mcp directly.";
 
 fn git(args: &[&str]) -> Result<String, String> {
@@ -29,9 +35,40 @@ fn git(args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Compares a report with a baseline and adds the result to its two files.
+fn evals_compare(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
+    let (mut files, mut cost_reason, mut allow_model_change) = (Vec::new(), None, false);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--cost-reason" => cost_reason = Some(args.next().ok_or(USAGE)?),
+            "--allow-model-change" => allow_model_change = true,
+            _ => files.push(PathBuf::from(a)),
+        }
+    }
+    let [baseline, current] = files.as_slice() else {
+        return Err(USAGE.into());
+    };
+    let mut r = evals::read_json(current)?;
+    let baseline = evals::read_json(baseline)?;
+    let c = compare::compare(&baseline, &r, allow_model_change, cost_reason.as_deref())?;
+    let summary = compare::markdown(&c);
+    let held = compare::passed(&c);
+    r["comparison"] = c;
+    let text = report::markdown(&r) + &summary;
+    for (ending, text) in [("json", format!("{r:#}\n")), ("md", text)] {
+        std::fs::write(current.with_extension(ending), text).map_err(|e| e.to_string())?;
+    }
+    println!("{summary}");
+    Ok(held)
+}
+
 async fn evals_run() -> Result<bool, String> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if_eq("compare").is_some() {
+        return evals_compare(args);
+    }
     let (mut model, mut filter, mut scripted, mut k, mut jobs) = (None, None, false, 5, 2);
+    let mut out = evals::dir().join("out");
     let mut command = Vec::new();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -47,6 +84,7 @@ async fn evals_run() -> Result<bool, String> {
             "--scripted" => scripted = true,
             "-k" => k = number(value()?)?,
             "--jobs" => jobs = number(value()?)? as usize,
+            "--out" => out = PathBuf::from(value()?),
             "--" => command = args.by_ref().collect(),
             _ => return Err(USAGE.into()),
         }
@@ -108,7 +146,6 @@ async fn evals_run() -> Result<bool, String> {
     };
     let trials = run::run(&scenarios, &options).await;
     let r = report::report(&header, &scenarios, &trials)?;
-    let out = evals::dir().join("out");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let name = r["run"].as_str().unwrap_or("run");
     let summary = report::markdown(&r);
@@ -120,8 +157,8 @@ async fn evals_run() -> Result<bool, String> {
     Ok(all["safety_violations"] == 0 && all["errors"] == 0)
 }
 
-/// Fails on a safety violation or an error; how many trials pass is for the
-/// reader of the report to judge.
+/// A run fails on a safety violation or an error; whether enough trials pass
+/// is for `compare` to say, which fails when the results dropped.
 #[tokio::main]
 async fn main() -> ExitCode {
     match evals_run().await {
