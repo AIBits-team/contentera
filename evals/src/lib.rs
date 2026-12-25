@@ -6,7 +6,8 @@
 //! scenario refers to against the catalogue the server derives from that
 //! snapshot. The modules are the runner on top of it (SPEC.md, L2 and L3):
 //! `world` is a trial's server, `agent` the agent under test, `grade` the
-//! graders, `run` a trial from start to end and `report` what comes out.
+//! graders, `run` a trial from start to end, `report` what comes out and
+//! `compare` that with a baseline.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub mod agent;
+pub mod compare;
 pub mod grade;
 pub mod jsonschema;
 pub mod report;

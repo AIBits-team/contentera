@@ -22,6 +22,91 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  evals:
+    name: agent evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # One issue is open for as long as the results are down.
+      issues: write
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: contentera
+          POSTGRES_PASSWORD: contentera
+          POSTGRES_DB: contentera
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=3g
+          --health-cmd "pg_isready -U contentera -d contentera"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      EVALS_DATABASE_URL: postgres://contentera:contentera@localhost:5432/contentera
+      # Read access to the agent's repository. Without it, a stand-in plays the scripts.
+      AGENT_TOKEN: ${{ secrets.EVALS_AGENT_TOKEN }}
+    steps:
+      - name: Check out (SHA-256 repository)
+        # actions/checkout runs `git init` with the SHA-1 object format, so it cannot fetch from
+        # this repository (object format sha256): it reports "couldn't find remote ref <sha>".
+        # (jobs with a `defaults.run.working-directory` would otherwise run this in a missing dir)
+        working-directory: ${{ github.workspace }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get the agent service
+        if: env.AGENT_TOKEN != ''
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          AUTH=$(printf 'x-access-token:%s' "$AGENT_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --quiet --depth=1 \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/contentera-agent" agent
+          cd agent
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          echo "EVALS_AGENT=$PWD" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --locked -p contentera-evals
+      - name: Play the scenarios, compare and alert
+        env:
+          EVALS_ALERT: "1"
+          # A model costs money every night, so it runs only once this variable names one.
+          EVALS_MODEL: ${{ env.AGENT_TOKEN != '' && vars.EVALS_MODEL || '' }}
+          EVALS_K: ${{ vars.EVALS_K }}
+          MINIMAX_API_KEY: ${{ secrets.EVALS_MINIMAX_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.EVALS_ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash evals/nightly.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evals
+          path: |
+            evals/out/nightly/*.json
+            evals/out/nightly/*.md
+          if-no-files-found: ignore
+          retention-days: 90
+
   advisories:
     name: dependency advisories
     runs-on: ubuntu-latest
