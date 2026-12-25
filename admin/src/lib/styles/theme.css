@@ -79,6 +79,8 @@
   --ease-standard: cubic-bezier(0.28, 0, 0.22, 1);
   --animate-spin: spin 800ms linear infinite;
   --animate-appear: appear 400ms ease-out;
+  --animate-drawer: drawer-in 220ms var(--ease-standard);
+  --animate-drawer-start: drawer-in-start 220ms var(--ease-standard);
   --default-transition-duration: 150ms;
   --default-transition-timing-function: var(--ease-standard);
 
@@ -159,6 +161,22 @@
     from {
       opacity: 0;
       transform: translateY(6px);
+    }
+  }
+  @keyframes drawer-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes drawer-in-start {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: none;
     }
   }
 }
