@@ -130,7 +130,7 @@ export async function delivery<T>(
       cause: e
     });
   }
-  if (r.ok && ['export', 'server-package'].includes(action)) return (await r.blob()) as T;
+  if (r.ok && ['export', 'server-package', 'theme-draft-zip'].includes(action)) return (await r.blob()) as T;
   const data = await r.json().catch(() => ({}));
   if (!r.ok)
     throw Object.assign(Error(data.error || 'The website service is busy. Try again in a moment.'), { status: r.status, details: data.details });

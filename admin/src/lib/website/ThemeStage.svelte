@@ -6,14 +6,17 @@
   import Page from './Page.svelte';
   import Segments from './Segments.svelte';
   import type { Site } from './site';
+  import type { OpenTheme } from './themed.svelte';
   import WithTheme from './WithTheme.svelte';
 
-  let { title, site, at, dark = false, busy = '', problem, content, bar, before, after, onclose }: {
+  let { title, site, at, opened, dark = false, busy = '', problem, content, bar, before, after, onclose }: {
     title: string;
     /** The website to show, with the look to try. */
     site?: Site;
     /** The number of the page. */
     at: number;
+    /** A theme that is not installed, to draw the page with. */
+    opened?: OpenTheme;
     /** Shows the dark version of a website that has both. */
     dark?: boolean;
     /** Shown while there is no website to show yet. */
@@ -76,7 +79,7 @@
         {#if content}{@render content()}
         {:else if site && page}
           <div inert class="mx-auto" style:width={width + 'px'} style:zoom={`min(1, calc(100cqw / ${width}px))`}>
-            {#key page.id}<WithTheme {site}><Page theme={site.theme} {page} index={at} {dark} device={phone ? 'Phone' : ''} /></WithTheme>{/key}
+            {#key page.id}<WithTheme {site} {opened}><Page theme={site.theme} {page} index={at} {dark} device={phone ? 'Phone' : ''} /></WithTheme>{/key}
           </div>
         {:else if busy}<p class="m-0 p-10 text-center text-sm text-muted" role="status">{busy}</p>{/if}
       </div>

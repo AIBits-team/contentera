@@ -23,7 +23,8 @@ const lineAt = (text, at) => text.slice(0, at).split('\n').length;
 const place = (file, text, at) => ({ file, line: lineAt(text, at), code: text.split('\n')[lineAt(text, at) - 1].trim().slice(0, 200) });
 
 /** The files by their paths, without the one folder that many programs put around them. */
-function unzip(bytes) {
+export function unzip(bytes) {
+  if (bytes.length > largest) throw wrong('The theme is larger than 10 MB.');
   let all = 0;
   let count = 0;
   let found;
@@ -109,20 +110,25 @@ function fontsOf({ id, fonts }, files) {
   }
   return made;
 }
-/**
- * The theme in a zip file: its `manifest`, the `sources` for the closed builder, the `files` that websites
- * serve, by their public names, and its `fonts`.
- */
+/** The theme in a zip file. */
 export async function open(bytes) {
-  if (bytes.length > largest) throw wrong('The theme is larger than 10 MB.');
   const all = unzip(bytes);
+  if (!all['theme.json']) throw wrong('This zip file is not a theme. It has no theme.json.');
+  return { ...(await read(all)), bytes: bytes.length };
+}
+/**
+ * The theme in these files, by their paths: its `manifest`, the `sources` for the closed builder, the `files`
+ * that websites serve, by their public names, and its `fonts`.
+ */
+export async function read(all) {
   const json = all['theme.json']?.toString();
-  if (!json) throw wrong('This zip file is not a theme. It has no theme.json.');
+  if (!json) throw wrong('The theme has no theme.json.', { file: 'theme.json' });
   let manifest;
   try {
     manifest = parseManifest(JSON.parse(json));
   } catch (e) {
-    throw wrong(e instanceof SyntaxError ? 'theme.json has a typing mistake.' : e.message, { file: 'theme.json', code: e.message.slice(0, 200) });
+    const at = /\(line (\d+)/.exec(e.message)?.[1];
+    throw wrong(e instanceof SyntaxError ? 'theme.json has a typing mistake.' : e.message, { file: 'theme.json', ...(at ? { line: Number(at) } : {}), code: e.message.slice(0, 200) });
   }
   const assets = {};
   const files = {};
@@ -159,7 +165,7 @@ export async function open(bytes) {
     if (!Object.hasOwn(manifest.sections, name)) throw wrong('theme.json does not mention the section ' + name + '.', { file: 'sections/' + name + '.astro' });
   const fonts = fontsOf(manifest, all);
   const digest = hash(json, ...Object.keys(all).sort().flatMap((p) => [p, all[p]]));
-  return { manifest, sources, files, fonts, preview, digest, bytes: bytes.length };
+  return { manifest, sources, files, fonts, preview, digest, bytes: Object.values(all).reduce((n, f) => n + f.length, 0) };
 }
 /** Where the author finds a mistake that the builder reported. */
 export function pointed(message, sources) {

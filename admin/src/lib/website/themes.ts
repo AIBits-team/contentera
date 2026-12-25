@@ -250,8 +250,9 @@ export function parseManifest(raw: unknown): ThemeManifest {
   }
   const changes = data.changes ?? [];
   if (!Array.isArray(changes) || changes.length > 12) throw Error('The changes must be a list of up to 12 texts.');
-  const sections = Object.entries(record(data.sections, 'The sections')).map(([name, s]) => [name, parseSection(name, s)] as const);
-  if (!sections.length || sections.length > max.sections) throw Error('A theme has 1 to ' + max.sections + ' sections.');
+  const sections = Object.entries(record(data.sections ?? {}, 'The sections')).map(([name, s]) => [name, parseSection(name, s)] as const);
+  // Without sections, a theme is a look for the standard design: colors, fonts and shapes.
+  if (sections.length > max.sections) throw Error('A theme has up to ' + max.sections + ' sections.');
   const drawn = sections.flatMap(([, s]) => s.replaces ?? []);
   const twice = drawn.find((k, i) => drawn.indexOf(k) !== i);
   if (twice) throw Error('Two sections replace the widget ' + twice + '.');

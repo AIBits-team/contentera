@@ -16,15 +16,18 @@ import {
   fontTheme,
   fontsOf,
   formsIn,
+  hardToRead,
   listing,
   offlinePage,
   initialIcon,
   limit,
   parseSite,
+  showcase,
   signature,
   starter,
   upgrade,
   uses,
+  useTheme,
   withoutOutside
 } from '../build-render/compiler.js';
 import { fontAssets, ownFonts } from './fonts.mjs';
@@ -33,9 +36,11 @@ import { icon, named, pick, previewAssets, responsive, social, types } from './i
 import { appIcons, farewell, manifest, worker } from './installable.mjs';
 import { answers } from './answers.mjs';
 import { LocalTarget } from './target.mjs';
-import { boxPolicy, inlineScripts, policyFor, sealedFrame, sealedPolicy } from './policy.mjs';
+import { boxPolicy, inlineScripts, policyFor, sealedFrame, sealedPolicy, stillPolicy } from './policy.mjs';
 import { astroPages } from './astro.mjs';
 import { heaviest, loadEntries } from './entries.mjs';
+import { agentServer } from './agents.mjs';
+import { Drafts, shown } from './drafts.mjs';
 import { drawingOf, Themes } from './themed.mjs';
 import { largest as largestTheme } from './pack.mjs';
 import { arrived, bundle, Hosting, robots } from './hosting.mjs';
@@ -65,6 +70,13 @@ const smallFile = {
 };
 const target = new LocalTarget(process.env.RELEASE_DIR || '/releases');
 const themes = new Themes(target.dir);
+/** Themes that come with Contentera. */
+const sampleThemes = JSON.parse(await readFile(new URL('../build-render/samples.json', import.meta.url), 'utf8'));
+const sampleZip = ({ id }) => readFile(new URL('../build-render/' + id + '.zip', import.meta.url));
+const drafts = new Drafts(target.dir, themes, async (ref) => {
+  const found = sampleThemes.find((s) => s.id === ref?.id && s.version === ref.version);
+  return found ? sampleZip(found) : null;
+});
 const runtime = await readFile(new URL('../build-render/runtime.mjs', import.meta.url), 'utf8');
 const fontDir = new URL('../build-render/fonts/', import.meta.url);
 const faces = JSON.parse(await readFile(new URL('faces.json', fontDir), 'utf8'));
@@ -116,11 +128,12 @@ function letterIcon(tree) {
 const sheetOf = (html) => /<link rel="stylesheet" href="\/(site-[a-f0-9]{16}\.css)">/.exec(html)[1];
 /**
  * `few` builds content pages from a small sample of their entries. `first` says where the first page of each
- * page of the document is, because a content page has no address of its own.
+ * page of the document is, because a content page has no address of its own. `draft` is a theme that is not
+ * installed, and stands for the theme of the document.
  */
-async function build(doc, previewPath, site = '', test, few = previewPath !== undefined) {
+async function build(doc, previewPath, site = '', test, few = previewPath !== undefined, draft) {
   const { pages: designs, package: chosen } = parseSite(doc);
-  const pack = chosen && (await themes.ready(chosen));
+  const pack = draft ?? (chosen && (await themes.ready(chosen)));
   const whole = !few && !test;
   // Before the lists themselves, so that a change in between is found later.
   const lists = whole ? await listStamps(doc, get) : null;
@@ -358,6 +371,7 @@ const sampleAssets = {
 };
 await target.init();
 await themes.init();
+await drafts.init();
 const servers = new Servers(target.dir);
 await servers.init();
 const clouds = new Clouds(target.dir);
@@ -541,7 +555,7 @@ const tests = new Map();
 function serveTest(req, res, path, inside) {
   const [, key, page] = /^\/_test\/([\w-]{36})(\/.*)$/.exec(path) ?? [];
   const test = tests.get(key);
-  if (!test || test.expires < Date.now() || req.headers['sec-fetch-dest'] !== 'iframe') fail(404, 'Page not found');
+  if (!test || test.expires < Date.now() || (!test.alone && req.headers['sec-fetch-dest'] !== 'iframe')) fail(404, 'Page not found');
   const body = Object.hasOwn(test.files, page) ? test.files[page] : test.missing;
   if (!body) fail(404, 'Page not found');
   const { html, policy } = test.sealed && !inside ? sealedFrame(path + '?inside', [...origins]) : { html: body, policy: test.policy };
@@ -550,6 +564,19 @@ function serveTest(req, res, path, inside) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(req.method === 'HEAD' ? undefined : html);
+}
+/** Keeps a test page for a while, and says its key. */
+function keep(test, key = randomUUID()) {
+  for (const [old, t] of tests) if (t.expires < Date.now()) tests.delete(old);
+  if (tests.size >= 12) tests.delete(tests.keys().next().value);
+  tests.set(key, { ...test, expires: Date.now() + 1800000 });
+  return key;
+}
+/** The address of a page with every section of a theme. No script runs there, so it may stand alone. */
+async function previewTheme(pack) {
+  const { files, assets } = await build(useTheme(showcase(pack.manifest), { ...drawingOf(pack), fonts: pack.fonts }), '/', '', undefined, true, pack);
+  const key = keep({ files: { '/': Object.values(files)[0] }, assets, alone: true, policy: stillPolicy });
+  return 'http://localhost:' + (live.address()?.port ?? 8082) + '/_test/' + key + '/';
 }
 export const live = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -632,8 +659,6 @@ function samples({ files, assets, first }) {
   const some = Object.fromEntries(Object.entries(first).map(([path, real]) => [path, files[real]]));
   return { files: some, assets: previewAssets(Object.values(some), assets) };
 }
-/** Themes that come with Contentera. */
-const sampleThemes = JSON.parse(await readFile(new URL('../build-render/samples.json', import.meta.url), 'utf8'));
 const nameOf = (user) => [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email || '';
 /** The websites that use a theme, in the draft or in the version that visitors see. Without a version, any of them. */
 async function usesOf({ id, version }, auth) {
@@ -650,12 +675,54 @@ async function usesOf({ id, version }, auth) {
     if (rows.length < 50) return found;
   }
 }
+/** Everything that Studio needs to draw with a theme. The code of the theme itself stays here. */
+const drawingPack = (pack) => ({ ...drawingOf(pack), css: pack.made.css, files: pack.files, fonts: pack.fonts });
+/** The HTML of sections before anything runs. Studio starts no scripts of a theme. */
+async function drawAll(pack, jobs) {
+  if (!Array.isArray(jobs) || jobs.length > 200) fail(400, 'Ask for up to 200 sections.');
+  const clean = jobs.map(({ name, props }) => ({ name: String(name), props: { ...props } }));
+  const html = await themes.draw(pack, clean).then((all) => all.map((h) => h.html), async (e) => {
+    if (!e.theme) throw e;
+    // The editor marks the section that fails and shows the others.
+    const one = (job) => themes.draw(pack, [job]).then(([h]) => h.html, (e) => (e.theme ? { error: e.message } : Promise.reject(e)));
+    const all = [];
+    for (const job of clean) all.push(await one(job));
+    return all;
+  });
+  return { html };
+}
+/** Themes that people and agents work on. Everybody in Studio can write one, and only an administrator installs it. */
+async function manageDrafts(action, options, user) {
+  const { id, revision } = options;
+  const who = { id: user.id, name: nameOf(user) };
+  const described = ({ files, ...draft }) => ({ draft, files: shown(files) });
+  if (action === '/theme-drafts') return { drafts: drafts.list() };
+  if (action === '/theme-draft-start') return described(await drafts.start(options, who));
+  if (action === '/theme-draft') return described(await drafts.open(id));
+  if (action === '/theme-draft-write') {
+    const draft = { ...(await drafts.write(id, revision, options.files, who)) };
+    delete draft.files;
+    return { draft };
+  }
+  if (action === '/theme-draft-check') {
+    const pack = await drafts.check(id, options.files);
+    return { digest: pack.digest, theme: themes.card(pack), pack: drawingPack(pack) };
+  }
+  if (action === '/theme-draft-draw') return drawAll(await drafts.pack(options.digest), options.jobs);
+  if (action === '/theme-draft-zip') return drafts.zip(id);
+  if (action === '/theme-draft-install') return { theme: await drafts.install(id, revision, who.name) };
+  if (action === '/theme-draft-remove') {
+    await drafts.remove(id);
+    return {};
+  }
+  fail(404, 'Unknown action.');
+}
 /** Themes belong to the whole installation, so these actions need no website. */
 async function manageThemes(action, options = {}, user, auth) {
   if (action === '/themes') return { themes: themes.list(), samples: sampleThemes.filter((s) => !themes.has(s)) };
   if (action === '/theme-check') {
     const chosen = sampleThemes.find((s) => s.id === options.sample);
-    const zip = chosen ? await readFile(new URL('../build-render/' + chosen.id + '.zip', import.meta.url)) : Buffer.from(String(options.zip ?? ''), 'base64');
+    const zip = chosen ? await sampleZip(chosen) : Buffer.from(String(options.zip ?? ''), 'base64');
     const found = await themes.check(zip);
     // Websites stay on their version, so the person who installs another one sees which these are.
     return { ...found, used: found.versions.length ? await usesOf({ id: found.theme.id }, auth) : [] };
@@ -666,28 +733,8 @@ async function manageThemes(action, options = {}, user, auth) {
     if (!used.length) await themes.remove(options);
     return { used };
   }
-  // What the editor needs to draw with a theme. The code of the theme itself stays here.
-  if (action === '/theme-open') {
-    const pack = await themes.ready(options);
-    return { ...drawingOf(pack), css: pack.made.css, files: pack.files, fonts: pack.fonts };
-  }
-  if (action === '/theme-draw') {
-    const { jobs } = options;
-    if (!Array.isArray(jobs) || jobs.length > 200) fail(400, 'Ask for up to 200 sections.');
-    const pack = await themes.ready(options);
-    const clean = jobs.map(({ name, props }) => ({ name: String(name), props: { ...props } }));
-    const still = (all) => all.map(({ html }) => html);
-    // Only what a section shows before anything runs. Studio starts no scripts of a theme.
-    const drawn = await themes.draw(pack, clean).then(still, async (e) => {
-      if (!e.theme) throw e;
-      // The editor marks the section that fails and shows the others.
-      const one = (job) => themes.draw(pack, [job]).then(([h]) => h.html, (e) => (e.theme ? { error: e.message } : Promise.reject(e)));
-      const all = [];
-      for (const job of clean) all.push(await one(job));
-      return all;
-    });
-    return { html: drawn };
-  }
+  if (action === '/theme-open') return drawingPack(await themes.ready(options));
+  if (action === '/theme-draw') return drawAll(await themes.ready(options), options.jobs);
   fail(404, 'Unknown action.');
 }
 async function manage(req) {
@@ -697,8 +744,10 @@ async function manage(req) {
     fail(400, 'Expected JSON.');
   const user = await get('/users/me', auth);
   if (!user?.id || (!user.app_access && !user.admin)) fail(403, 'Studio access required.');
-  const theme = req.url === '/theme-check';
-  if (['/theme-check', '/theme-install', '/theme-remove'].includes(req.url) && !user.admin)
+  // Agents have tools of their own (agents.mjs), which stop before a person has to decide.
+  if (user.agent && req.url.startsWith('/theme')) fail(403, 'Agents write themes through their own tools.');
+  const theme = ['/theme-check', '/theme-draft-start', '/theme-draft-write', '/theme-draft-check'].includes(req.url);
+  if (['/theme-check', '/theme-install', '/theme-remove', '/theme-draft-install'].includes(req.url) && !user.admin)
     fail(403, 'Only administrators can install and remove themes.');
   // A theme comes as base64, which takes a third more.
   const limit = theme ? largestTheme * 1.34 + 1000 : 900000;
@@ -714,6 +763,7 @@ async function manage(req) {
   );
   // A font can be chosen before the website is saved. Nothing is stored here.
   if (req.url === '/font') return libraryFont(options);
+  if (req.url.startsWith('/theme-draft')) return manageDrafts(req.url, options ?? {}, user);
   if (req.url === '/themes' || req.url.startsWith('/theme-')) return manageThemes(req.url, options, user, auth);
   if (!/^[a-zA-Z0-9_-]{1,90}$/.test(id) || typeof id !== 'string') fail(400, 'Save the site first.');
   const endpoint = '/items/studio_sites/' + id;
@@ -741,16 +791,13 @@ async function manage(req) {
     const shown = sealed ? { ...withoutOutside(document), package: document.package } : document;
     const { files, extras, assets, first } = await build(shown, undefined, id, key, true);
     for (const [path, real] of Object.entries(first)) files[path] ??= files[real];
-    for (const [old, t] of tests) if (t.expires < Date.now()) tests.delete(old);
-    if (tests.size >= 12) tests.delete(tests.keys().next().value);
-    tests.set(key, {
+    keep({
       files,
       missing: extras['404.html'],
       sealed,
       assets,
-      policy: sealed ? sealedPolicy([...origins], ownScripts(shown, files)) : policyFor(used(document), [...origins], ownScripts(document, files), boxes(document)),
-      expires: Date.now() + 1800000
-    });
+      policy: sealed ? sealedPolicy([...origins], ownScripts(shown, files)) : policyFor(used(document), [...origins], ownScripts(document, files), boxes(document))
+    }, key);
     return { key };
   }
   if (!user.admin) fail(403, 'Only an administrator can put a website live.');
@@ -956,7 +1003,14 @@ async function manage(req) {
   reviews.delete(key);
   return history();
 }
+const agents = agentServer({ drafts, themes, samples: sampleThemes, get, preview: previewTheme, readability: hardToRead, origins });
 export const control = createServer(async (req, res) => {
+  // Agents are not browsers, so they send no origin. Two of the three places are for them, one stays for people.
+  if (req.url === '/mcp') {
+    if (jobs >= 2) return res.writeHead(429, { 'Retry-After': '2' }).end();
+    jobs++;
+    return agents(req, res).finally(() => jobs--);
+  }
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Content-Type', 'application/json');

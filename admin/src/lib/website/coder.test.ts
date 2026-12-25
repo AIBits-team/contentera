@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { explainScript, writeCode, writeEvent } from './coder';
+import { explainScript, writeCode, writeEvent, writeTheme } from './coder';
 import { starter, section, parseSite } from './site';
 import type { ModelAdapter } from '../agent/runner';
 
@@ -88,4 +88,30 @@ it('explains a script as data and never without words', async () => {
   const sent = JSON.parse(String((asked[0].messages[0] as { text: string }).text));
   expect([sent.name, sent.code.length]).toEqual(['Viewer', 60000]);
   await expect(explainScript({ label: 'a', code: 'b' }, signal, model)).rejects.toThrow('AI did not answer');
+});
+
+const words = (message: unknown) => (message as { text: string }).text;
+it('changes the files of a theme, and tells the model what the check found', async () => {
+  const files = { 'theme.json': '{}', 'sections/Hero.astro': '<h1>Hi</h1>\n', 'sections/Footer.astro': 'x'.repeat(70_000) };
+  const { model, asked } = says(
+    'EXPLANATION: Rounder.\nFILE: sections/Hero.astro\n```astro\n<h1>Hi<h1>\n```',
+    'EXPLANATION: The title is round.\n**FILE:** `sections/Hero.astro`\n```astro\n<h1 class="round">Hi</h1>\n```\nFILE: theme.json\n```json\n{}\n```'
+  );
+  const checked: object[] = [];
+  const check = async (changes: object) => (checked.push(changes) === 1 ? 'The tag h1 is not closed. sections/Hero.astro, line 1' : '');
+  const { says: about, make } = await writeTheme(files, 'sections/Hero.astro', 'Round title', check, signal, model);
+  expect(about).toBe('The title is round.');
+  // A file that comes back as it was is not a change.
+  expect(make).toEqual({ 'sections/Hero.astro': '<h1 class="round">Hi</h1>\n' });
+  expect(checked).toHaveLength(2);
+  const first = JSON.parse(words(asked[0].messages[0]));
+  expect(Object.keys(first.files)).toEqual(['sections/Hero.astro', 'theme.json']);
+  expect(first.otherFiles).toEqual(['sections/Footer.astro']);
+  expect(words(asked[1].messages.at(-1))).toContain('is not closed');
+});
+it('never writes a file that a theme cannot have', async () => {
+  const bad = 'EXPLANATION: x\nFILE: ../../server.sh\n```\nrm\n```';
+  const { model } = says(bad, bad);
+  const check = async () => expect.fail('nothing to check');
+  await expect(writeTheme({ 'theme.json': '{}' }, 'theme.json', 'x', check, signal, model)).rejects.toThrow();
 });
