@@ -22,9 +22,11 @@ export async function developerFlow(page, shot, api) {
     await page.getByTestId('agents-table').waitFor();
     await page.getByTestId('new-agent').click();
     await page.getByLabel('Name', { exact: true }).fill('Budget test');
+    await page.getByTestId('agent-next').click();
     await page.getByLabel('Model tokens per day').fill('100');
     await page.getByTestId('budget-runs').fill('10');
     await page.getByTestId('budget-calls').fill('40');
+    await page.getByTestId('agent-next').click();
     await page.getByTestId('save-agent').click();
     const row = page.getByTestId('agent-row').filter({ hasText: 'Budget test' });
     await row.getByText('0/10 proposals', { exact: false }).waitFor();

@@ -119,6 +119,11 @@ await step('anonymous visit is redirected to the login page, keeping the target'
   await page.waitForURL(/\/login\?next=/);
   expect(decodeURIComponent(search()).includes('/content/articles?page=2'), `next param lost: ${page.url()}`);
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+  await page.getByRole('button', { name: 'Agent token' }).click();
+  await page.getByRole('heading', { name: 'Connect an agent' }).waitFor();
+  await page.getByRole('button', { name: 'Member', exact: true }).click();
+  await page.getByRole('button', { name: 'Forgot password?' }).click();
+  await page.getByRole('button', { name: 'Back to sign in' }).click();
   await page.getByRole('button', { name: 'Show AI Assistant' }).click();
   await page.getByText('A quieter Kyoto').waitFor();
   await page.getByRole('button', { name: 'Show Content Manager' }).click();
@@ -374,6 +379,9 @@ await step('roles: create a role, edit its permission matrix with fields, filter
   const summary = await page.getByTestId('diff-summary').innerText();
   expect(/3 added/.test(summary), `summary: ${summary}`);
   await page.getByLabel('May publish').check();
+  await page.getByLabel('Check collection').selectOption('articles');
+  await page.getByRole('complementary', { name: 'Access preview' }).getByText(/Limited/).first().waitFor();
+  await page.getByTestId('access-review').getByText('Review changes', { exact: false }).waitFor();
   await shot('07-permissions');
   await page.getByTestId('save-permissions').click();
   await page.getByTestId('permissions-saved').waitFor();
@@ -433,7 +441,11 @@ await step('agents: create, pause/resume, issue and revoke a token', async () =>
   await page.getByRole('link', { name: 'Agents' }).click();
   await page.getByTestId('new-agent').click();
   await page.getByLabel('Name').fill('Newsletter bot');
-  await page.getByLabel('Autonomy level').selectOption('edit');
+  await page.getByTestId('agent-next').click();
+  expect(await page.getByRole('radio', { name: 'suggest' }).isChecked(), 'start with suggestions');
+  await page.getByRole('radio', { name: 'edit', exact: true }).check();
+  await shot('agent-access');
+  await page.getByTestId('agent-next').click();
   await page.getByTestId('save-agent').click();
   const row = page.getByTestId('agent-row').filter({ hasText: 'Newsletter bot' });
   await row.locator('.tag', { hasText: 'edit' }).waitFor();

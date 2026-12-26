@@ -223,6 +223,13 @@
   const describe = (p: Permission) => `${ACTION_LABEL[p.action].toLowerCase()} on ${p.collection}`;
   const showValue = (v: string) => (v.length > 90 ? v.slice(0, 89) + '…' : v);
 
+  let inspect = $state('');
+  const inspected = $derived(collectionNames.includes(inspect) ? inspect : collectionNames[0]);
+  const reviewGroups = $derived([
+    { name: 'Added', entries: diff.added },
+    { name: 'Removed', entries: diff.removed },
+    { name: 'Updated', entries: diff.changed }
+  ]);
   const allowClass = 'inline-flex items-center gap-2 text-md text-fg';
 </script>
 
@@ -257,7 +264,8 @@
         without signing in, so grant it carefully.
       </p>
     {:else}
-      <form class="card mb-4 grid max-w-144 gap-3" onsubmit={saveDetail} aria-label="Role details" novalidate>
+      <div class="mb-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,1fr)]">
+      <form class="card grid gap-3" onsubmit={saveDetail} aria-label="Role details" novalidate>
         <div class="grid gap-1">
           <label for="d-name">Name</label>
           <input class="w-full" id="d-name" type="text" bind:value={detail.name} disabled={role.is_system} />
@@ -283,6 +291,39 @@
           <button type="submit" class="primary" disabled={!detailDirty || detailBusy || !detail.name.trim()}>{detailBusy ? 'Saving…' : 'Save details'}</button>
         </div>
       </form>
+      {#if inspected}
+        <aside class="card grid gap-3" aria-label="Access preview">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="m-0 text-lg">Access preview</h2>
+            <span class="tag">{diff.isEmpty?'Saved role':'Unsaved role'}</span>
+          </div>
+          <label class="grid gap-2">Check collection
+            <select value={inspected} onchange={e=>inspect=e.currentTarget.value}>
+              {#each collectionNames as name (name)}
+                <option value={name}>{displayNameOf(name,live.schema?.collections)}</option>
+              {/each}
+            </select>
+          </label>
+          <dl class="m-0" aria-live="polite">
+            {#each actions as action (action)}
+              {@const grant = findPermission(draft, inspected, action)}
+              {@const tags = grant ? cellTags(grant).filter(tag => tag !== 'all fields') : []}
+              <div class="flex flex-wrap justify-between gap-2 border-t border-line-soft py-2">
+                <dt>{ACTION_LABEL[action]}</dt>
+                <dd class="m-0 text-right">
+                  {#if action==='publish'&&!workflowNames.has(inspected)}No workflow
+                  {:else if isAdminRole}Administrator
+                  {:else if !grant}<span class="text-muted">Not granted</span>
+                  {:else if tags.length}Limited · {tags.join(', ')}
+                  {:else}<strong class="text-link">Granted</strong>{/if}
+                </dd>
+              </div>
+            {/each}
+          </dl>
+          <small class="text-muted">Shows this role’s grants. Agent limits and record rules can further restrict access.</small>
+        </aside>
+      {/if}
+      </div>
     {/if}
 
     {#if isAdminRole}
@@ -401,6 +442,26 @@
       {/if}
     {/if}
 
+    {#if !diff.isEmpty}
+      <details class="card my-4" open data-testid="access-review">
+        <summary class="cursor-pointer font-semibold">Review changes to {role.name}</summary>
+        <p>{isPublic?'These changes affect visitors who are not signed in.':'Saving changes access for everyone using this role.'}</p>
+        {#each reviewGroups as group (group.name)}
+          {#each group.entries as item (permKey(item.collection,item.action))}
+            <div class="flex flex-wrap gap-2 border-t border-line-soft py-2">
+              <strong>{group.name}</strong>
+              {publishing.find(g=>g.collection===item.collection&&g.action===item.action)?.label ?? ACTION_LABEL[item.action]}
+              · {item.collection}
+              {#if 'changes' in item}
+                {#each item.changes as change (change.what)}
+                  <span class="w-full text-sm wrap-anywhere">{change.what} · {change.from} → {change.to}</span>
+                {/each}
+              {/if}
+            </div>
+          {/each}
+        {/each}
+      </details>
+    {/if}
     <div class="sticky bottom-0 z-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-panel px-4 py-3 shadow-card" role="region" aria-label="Save permissions">
       <div class="summary" aria-live="polite" data-testid="diff-summary">
         {#if diff.isEmpty}

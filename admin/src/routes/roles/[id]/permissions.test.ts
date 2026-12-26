@@ -21,6 +21,16 @@ it('bulk publish grants and revokes only workflow collections and preserves othe
   const page = mount(RolePage, { target: document.body });
   try {
     await vi.waitFor(() => expect(document.querySelector('[data-testid="permission-matrix"]')).toBeTruthy());
+    const read = document.querySelector<HTMLInputElement>('[aria-label="Allow read on plain"]')!;
+    read.click();
+    flushSync();
+    const preview = document.querySelector('[aria-label="Access preview"]')!;
+    expect(preview.textContent).toContain('Granted');
+    expect(preview.textContent).not.toContain('Limited');
+    expect(document.querySelector('[data-testid="access-review"]')?.textContent).toContain('Added');
+    read.click();
+    flushSync();
+    expect(preview.textContent).not.toContain('Granted');
     const bulk = () => document.querySelector<HTMLInputElement>('[aria-label="Allow publish on all workflow collections"]');
     expect(bulk()).toBeNull();
     live.schema.collections.push({ name: 'post', fields: [], workflow: 'draft_publish' });

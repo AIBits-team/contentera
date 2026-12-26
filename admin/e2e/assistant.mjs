@@ -25,6 +25,8 @@ export async function assistantFlow(page, shot) {
   await main.getByRole('link', { name: 'Agents' }).click();
   await test('new-agent').click();
   await page.getByLabel('Name').fill('Workshop helper');
+  await test('agent-next').click();
+  await test('agent-next').click();
   await test('save-agent').click();
   const row = test('agent-row').filter({ hasText: 'Workshop helper' });
   await row.getByRole('button', { name: 'Tokens of agent Workshop helper' }).click();
