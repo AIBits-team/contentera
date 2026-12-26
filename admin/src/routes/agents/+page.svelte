@@ -329,7 +329,7 @@
   {/if}
   {#if editing !== null}
     <AgentDialog open size="lg" dismissible={!saving} title={editing?'Edit agent':'New agent'} onclose={()=>{if(!saving)editing=null}}>
-    <form class="grid gap-3 pb-3" onsubmit={save} novalidate data-testid="agent-form">
+    <form class="grid gap-3 pb-3" id="agent-setup" onsubmit={save} novalidate data-testid="agent-form">
 
       <ol class="m-0 flex list-none gap-2 p-0" aria-label="Setup progress">
         {#each stages as stage, i (stage)}
@@ -378,7 +378,7 @@
           </select>
         </div>
       <h3 class="mb-0">Daily limits</h3>
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+      <div class="grid gap-3 md:grid-cols-3">
         <div class="grid content-start gap-1">
           <label for="a-tokens">{t('Model tokens per day')}</label>
           <input class="w-full" id="a-tokens" type="number" min="0" step="1" bind:value={form.max_tokens} placeholder={t('no limit')} />
@@ -415,14 +415,14 @@
         </aside>
       {/if}
       {#if formError}<Alert tone="danger">{formError}</Alert>{/if}
-      <div class="actions">
+    </form>
+    {#snippet footer()}
         <button type="button" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
         {#if step > 0}<button type="button" disabled={saving} onclick={()=>go(step-1)}>Back</button>{/if}
-        <button type="submit" class="primary ml-auto" disabled={saving} data-testid={step===2?'save-agent':'agent-next'}>
+        <button type="submit" form="agent-setup" class="primary ml-auto" disabled={saving} data-testid={step===2?'save-agent':'agent-next'}>
           {saving ? 'Saving…' : step===0 ? 'Continue' : step===1 ? 'Review agent' : editing ? 'Save agent' : 'Create agent'}
         </button>
-      </div>
-    </form>
+          {/snippet}
     </AgentDialog>
   {/if}
 
