@@ -3,6 +3,13 @@
   import Icon from '#lib/components/Icon.svelte';
   import Showcase from './Showcase.svelte';
   import { theme } from '#lib/stores/theme.svelte.ts';
+  let mode = $state<'member'|'agent'|'recover'>('member');
+  function switchMode(next: typeof mode) {
+    password = '';
+    reveal = false;
+    error = null;
+    mode = next;
+  }
   let reveal = $state(false);
   let systemDark = $state(false);
   const dark = $derived(theme.choice === 'dark' || (theme.choice === 'system' && systemDark));
@@ -118,9 +125,33 @@
       {#if dark}<Icon name="sun" size={18} />{:else}<Icon name="moon" size={18} />{/if}
     </button>
     <section class="w-[min(100%,394px)] min-w-0">
-      <h1 class="m-0">Welcome back</h1>
-      <p class="mx-0 mt-2.5 mb-8 text-muted">Sign in to your Contentera dashboard.</p>
-
+      <h1 class="m-0">{mode==='recover'?'Recover access':mode==='agent'?'Connect an agent':'Welcome back'}</h1>
+      <p class="mx-0 mt-2.5 mb-5 text-muted">{mode==='agent'?'Agents use their own token to connect through an API or MCP client.':mode==='recover'?'Your workspace administrator can help you get back in.':'Sign in to your Contentera dashboard.'}</p>
+      {#if mode!=='recover'}
+        <div class="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-page p-1" role="group" aria-label="Access method">
+          <button disabled={busy} aria-pressed={mode==='member'} class="border-0 {mode==='member'?'bg-panel shadow-card':'bg-transparent text-muted'}" onclick={()=>switchMode('member')}>Member</button>
+          <button disabled={busy} aria-pressed={mode==='agent'} class="border-0 {mode==='agent'?'bg-panel shadow-card':'bg-transparent text-muted'}" onclick={()=>switchMode('agent')}>Agent token</button>
+        </div>
+      {/if}
+      {#if mode==='agent'}
+        <section class="rounded-lg border border-line p-5">
+          <h2 class="mt-0 text-lg">Set up a client</h2>
+          <ol class="grid gap-3 pl-5">
+            <li>Sign in as an administrator and open Developer → Agents.</li>
+            <li>Choose an agent and open Tokens. Issue one token per client.</li>
+            <li>Store the token in the client’s secret settings. Revoke unused tokens in Agents.</li>
+          </ol>
+          <small class="text-muted">Never enter an agent token as a dashboard password.</small>
+        </section>
+        <button class="primary mt-5 w-full" onclick={()=>switchMode('member')}>Sign in as a member</button>
+      {:else if mode==='recover'}
+        <div class="rounded-lg border border-line p-5">
+          <h2 class="mt-0 text-lg">Ask for a password reset</h2>
+          <p>Contact your administrator through your usual team channel. Give them your workspace and the email address you use to sign in.</p>
+          <p class="mb-0 text-muted">Never share your current password or an agent token.</p>
+        </div>
+        <button class="primary mt-5 w-full" onclick={()=>switchMode('member')}>Back to sign in</button>
+      {:else}
       {#if auth.notice}
         <Alert tone="warn" testid="login-notice">{auth.notice}</Alert>
       {/if}
@@ -181,14 +212,7 @@
           {busy ? 'Signing in…' : locked ? `Wait ${wait} s` : 'Sign in'}{#if !busy && !locked}<Icon name="chevron-right" size={18} />{/if}
         </button>
       </form>
-      <details class="text-center text-control text-muted">
-        <summary class="cursor-pointer list-none font-label text-link [&::-webkit-details-marker]:hidden">Need help signing in?</summary>
-        <div class="mt-3 rounded-md bg-page p-3">
-          Use the email your team invited you with. If you forgot your password, contact your workspace
-          administrator.
-        </div>
-      </details>
-
+      <button class="link w-full" type="button" disabled={busy} onclick={()=>switchMode('recover')}>Forgot password?</button>
       {#if demo}
         <div class="mt-6 text-sm wrap-anywhere" data-testid="mock-credentials">
           <p class="text-muted">Mock mode demo accounts:</p>
@@ -207,6 +231,7 @@
             </li>
           </ul>
         </div>
+      {/if}
       {/if}
     </section>
   </div>

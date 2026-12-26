@@ -6,7 +6,7 @@
   import { t } from '#lib/overview.ts';
   import { budgetState } from '#lib/developer.ts';
   import Alert from '#lib/components/kit/Alert.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     AUTONOMY_LEVELS,
     api,
@@ -41,7 +41,7 @@
   let rowError = $state<Record<string, string>>({});
 
   type FormState = { name: string; description: string; owner_user_id: string; autonomy_level: AutonomyLevel; cap_role_id: string; max_runs: string; max_calls: string; max_tokens: string };
-  const emptyForm = (): FormState => ({ name: '', description: '', owner_user_id: auth.user?.id ?? '', autonomy_level: 'draft', cap_role_id: '', max_runs: '', max_calls: '', max_tokens: '' });
+  const emptyForm = (): FormState => ({ name: '', description: '', owner_user_id: auth.user?.id ?? '', autonomy_level: 'suggest', cap_role_id: '', max_runs: '', max_calls: '', max_tokens: '' });
   /** null = form hidden; '' = creating; otherwise the id of the agent being edited. */
   let editing = $state<string | null>(null);
   let form = $state<FormState>(emptyForm());
@@ -94,13 +94,26 @@
 
   onMount(() => { if (auth.isAdmin) void load(); });
 
+  let step = $state(0);
+  let connected = $state<Agent | null>(null);
+  const stages = ['Identity', 'Access', 'Review'];
+  const cap = $derived(roles.find(r => r.id === form.cap_role_id));
+  const noContent = $derived(uselessWithoutCap(form.owner_user_id, form.cap_role_id || null));
+  function go(next: number) {
+    formError = null;
+    step = next;
+    void tick().then(() => document.getElementById('agent-stage')?.focus());
+  }
   function startCreate() {
+    step = 0;
+    connected = null;
     form = emptyForm();
     editing = '';
     formError = null;
   }
 
   function startEdit(a: Agent) {
+    step = 0;
     form = {
       name: a.name,
       description: a.description,
@@ -117,6 +130,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    if (saving) return;
     formError = null;
     notice = null;
     if (!form.name.trim()) {
@@ -133,6 +147,10 @@
     const modelTokens = budget(form.max_tokens);
     if (modelTokens === undefined || runs === undefined || calls === undefined) {
       formError = 'A daily budget is a whole number, or empty for no limit.';
+      return;
+    }
+    if (step < 2) {
+      go(step + 1);
       return;
     }
     saving = true;
@@ -153,6 +171,7 @@
         notice = `Agent “${updated.name}” was saved.`;
       } else {
         const agent = await api.createAgent(input);
+        connected = agent;
         agents = [...agents, agent].sort((a, b) => a.name.localeCompare(b.name));
         notice = `Agent “${agent.name}” was created. Issue it a token to let it act.`;
       }
@@ -195,6 +214,8 @@
     created = null;
     tokenName = '';
     tokenExpires = '';
+    await tick();
+    document.getElementById('tokens-h')?.focus();
     await loadTokens();
   }
 
@@ -297,14 +318,30 @@
   </PageHeader>
   {#if notice}<Alert tone="ok">{notice}</Alert>{/if}
 
+  {#if connected && !tokensOf && editing===null && agents.some(a=>a.id===connected?.id)}
+    <section class="card mb-4 flex flex-wrap items-center gap-3">
+      <div class="min-w-0 flex-1"><strong>Connect {connected.name}</strong>
+        <p class="m-0 text-muted">Issue a separate token for each client so you can revoke access independently.</p>
+      </div>
+      <button onclick={()=>connected=null}>Later</button>
+      <button class="primary" onclick={()=>{if(connected)void showTokens(connected);connected=null}}>Connect client</button>
+    </section>
+  {/if}
   {#if editing !== null}
-    <AgentDialog open title={editing?'Edit agent':'New agent'} onclose={()=>{if(!saving)editing=null}}>
+    <AgentDialog open size="lg" dismissible={!saving} title={editing?'Edit agent':'New agent'} onclose={()=>{if(!saving)editing=null}}>
     <form class="grid gap-3 pb-3" onsubmit={save} novalidate data-testid="agent-form">
 
-      <p class="mt-0 text-muted">
-        {t("An agent can only use permissions shared by its owner and its cap role. Both must be administrators to grant administrator access. Agent tokens expire after 24 hours by default.")}
-      </p>
-      <div class="grid grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+      <ol class="m-0 flex list-none gap-2 p-0" aria-label="Setup progress">
+        {#each stages as stage, i (stage)}
+          <li class="flex-1 border-t-3 pt-2 text-sm font-semibold {i <= step ? 'border-accent text-link' : 'border-line text-muted'}" aria-current={step===i?'step':undefined}>
+            {i < step ? '✓' : i+1} · {stage}
+          </li>
+        {/each}
+      </ol>
+      <h2 class="mt-3 mb-0 text-lg" id="agent-stage" tabindex="-1">{['Who will this agent help?', 'How much can it do?', 'Review this agent'][step]}</h2>
+      {#if step === 0}
+        <p class="m-0 text-muted">Choose a recognizable name and the person responsible for this agent.</p>
+        <div class="grid gap-4 sm:grid-cols-2">
         <div class="grid content-start gap-1">
           <label for="a-name">Name</label>
           <input class="w-full" id="a-name" type="text" bind:value={form.name} autocomplete="off" placeholder="e.g. Newsletter writer" />
@@ -316,24 +353,32 @@
             {#each users as u (u.id)}<option value={u.id}>{u.email}</option>{/each}
           </select>
         </div>
-        <div class="grid content-start gap-1">
-          <label for="a-autonomy">Autonomy level</label>
-          <select class="w-full" id="a-autonomy" bind:value={form.autonomy_level}>
-            {#each AUTONOMY_LEVELS as level (level)}<option value={level}>{level}: {AUTONOMY_HELP[level]}</option>{/each}
-          </select>
         </div>
-        <div class="grid content-start gap-1">
+      <div class="grid content-start gap-1">
+        <label for="a-desc">Description</label>
+        <textarea class="w-full" id="a-desc" rows="2" bind:value={form.description} placeholder="What it does and who runs it"></textarea>
+      </div>
+      {:else if step === 1}
+        <fieldset class="m-0 min-w-0 border-0 p-0">
+          <legend class="mb-2 font-semibold">Autonomy level</legend>
+          <div class="grid gap-2 sm:grid-cols-2">
+            {#each AUTONOMY_LEVELS as level (level)}
+              <label class="flex cursor-pointer items-center gap-3 rounded-lg border p-3 {level===form.autonomy_level?'border-accent bg-info-bg':'border-line'}">
+                <input type="radio" name="autonomy" value={level} bind:group={form.autonomy_level} aria-label={level}/>
+                <span><strong class="block capitalize">{level}</strong><small class="text-muted">{AUTONOMY_HELP[level]}</small></span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+        <div class="grid gap-1">
           <label for="a-cap">Cap role</label>
           <select class="w-full" id="a-cap" bind:value={form.cap_role_id}>
             <option value="">None (owner's role only)</option>
             {#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
           </select>
-          {#if uselessWithoutCap(form.owner_user_id, form.cap_role_id || null)}
-            <p class="text-muted" data-testid="cap-warning">The owner is an administrator: without a cap role this agent can do nothing with content. Pick a cap role.</p>
-          {/if}
         </div>
-      </div>
-      <div class="grid grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+      <h3 class="mb-0">Daily limits</h3>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
         <div class="grid content-start gap-1">
           <label for="a-tokens">{t('Model tokens per day')}</label>
           <input class="w-full" id="a-tokens" type="number" min="0" step="1" bind:value={form.max_tokens} placeholder={t('no limit')} />
@@ -350,14 +395,32 @@
           <p class="small text-muted">MCP tool calls per UTC day, counted whatever the tool.</p>
         </div>
       </div>
-      <div class="grid content-start gap-1">
-        <label for="a-desc">Description</label>
-        <textarea class="w-full" id="a-desc" rows="2" bind:value={form.description} placeholder="What it does and who runs it"></textarea>
-      </div>
+      {:else}
+        <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 rounded-lg border border-line p-5 [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dt]:text-muted">
+          <dt>Name</dt><dd>{form.name}</dd>
+          <dt>Owner</dt><dd>{emailOf(form.owner_user_id)}</dd>
+          <dt>Role limit</dt><dd>{roleName(form.cap_role_id || null)}</dd>
+          <dt>Daily limits</dt><dd>{form.max_runs === '' || form.max_runs == null ? 'Unlimited' : form.max_runs} proposals · {form.max_calls === '' || form.max_calls == null ? 'Unlimited' : form.max_calls} tool calls · {form.max_tokens === '' || form.max_tokens == null ? 'Unlimited' : form.max_tokens} model tokens</dd>
+          {#if form.description}<dt>Purpose</dt><dd>{form.description}</dd>{/if}
+        </dl>
+        {#if !editing}<small>Creating this agent does not issue a token. Connect a client after creation.</small>{/if}
+      {/if}
+      {#if step > 0}
+        <aside class="rounded-lg bg-page p-4" aria-label="Access preview">
+          <strong>Access preview · {form.autonomy_level}</strong>
+          <p class="my-1">This agent {AUTONOMY_HELP[form.autonomy_level]}. Its permissions cannot exceed the owner’s access or the chosen role.</p>
+          {#if noContent}<strong class="text-danger-fg" data-testid="cap-warning">No content access until you choose a cap role.</strong>
+          {:else if cap?.admin_access && ownerIsAdmin(form.owner_user_id)}<strong class="text-danger-fg">Both roles are administrators. This grants administrator access.</strong>
+          {:else if cap}<a href={'/roles/'+cap.id} target="_blank" rel="noreferrer">Check {cap.name} permissions ↗</a>{/if}
+        </aside>
+      {/if}
       {#if formError}<Alert tone="danger">{formError}</Alert>{/if}
       <div class="actions">
-        <button type="submit" class="primary" disabled={saving} data-testid="save-agent">{saving ? 'Saving…' : editing ? 'Save agent' : 'Create agent'}</button>
-        <button type="button" onclick={() => (editing = null)}>Cancel</button>
+        <button type="button" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
+        {#if step > 0}<button type="button" disabled={saving} onclick={()=>go(step-1)}>Back</button>{/if}
+        <button type="submit" class="primary ml-auto" disabled={saving} data-testid={step===2?'save-agent':'agent-next'}>
+          {saving ? 'Saving…' : step===0 ? 'Continue' : step===1 ? 'Review agent' : editing ? 'Save agent' : 'Create agent'}
+        </button>
       </div>
     </form>
     </AgentDialog>
@@ -429,7 +492,7 @@
   {#if tokensOf}
     <section class="card mt-4 grid gap-3" aria-labelledby="tokens-h" data-testid="agent-tokens">
       <div class="page-title">
-        <h2 class="m-0" id="tokens-h">Tokens of “{tokensOf.name}”</h2>
+        <h2 class="m-0" id="tokens-h" tabindex="-1">Tokens of “{tokensOf.name}”</h2>
         <button type="button" class="small" onclick={() => (tokensOf = null)}>Close</button>
       </div>
 
