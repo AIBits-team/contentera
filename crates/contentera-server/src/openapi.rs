@@ -1728,6 +1728,14 @@ fn ai_paths(paths: &mut Map<String, Value>) {
     answered["200"] = json!({ "description": "the reply in the format of Claude's Messages stream, with a contentera_usage event before message_stop",
         "content": { "text/event-stream": { "schema": { "type": "string" } } } });
     paths.insert(
+        "/agent/studio/live".into(),
+        json!({"post":{"operationId":"studioLive","tags":tags,"summary":"Exchange short-lived proposals for a paired Studio tab",
+          "requestBody":send(json!({"type":"object","required":["room","action"],"properties":{
+            "room":{"type":"string","format":"uuid"},"action":{"type":"string","enum":["open","inspect","propose","poll","close"]},"payload":{}
+          }})),
+          "responses":{"200":object("Pairing, events or status"),"403":error_response("Requires a signed-in workspace member")}}}),
+    );
+    paths.insert(
         "/agent/model".into(),
         json!({
             "get": { "operationId": "getAssistantModel", "summary": "The name of the model that answers in the admin assistant", "tags": tags,
