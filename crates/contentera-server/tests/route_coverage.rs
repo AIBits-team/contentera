@@ -88,6 +88,10 @@ const EXCLUDED: &[(&str, &str)] = &[
         "a server-sent event stream that refreshes the review screens, not an action",
     ),
     (
+        "POST /agent/studio/live",
+        "temporary paired editor proposals only, no content mutation",
+    ),
+    (
         "GET /agent/model",
         "the model that answers in the admin assistant, not an action on content",
     ),

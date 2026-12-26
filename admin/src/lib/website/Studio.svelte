@@ -368,6 +368,17 @@
   import Workspace from '../agent/Workspace.svelte';
   import { guard, type Focus } from '../agent/workspace';
   import { propose as suggestWidget } from './assistant';
+  import {auth} from '../stores/auth.svelte';
+  import {project,summary as widgetSummary,type Change} from './living';
+  let previewsOnCanvas=$state.raw<Change[]>([]);
+  const liveCanvas=$derived.by(()=>{
+    if(!previewsOnCanvas.length)return shown;
+    const clone=structuredClone($state.snapshot(shown));
+    try{
+      for(const patch of previewsOnCanvas)project(clone,patch);
+      return clone;
+    }catch{return shown}
+  });
   let workspace = $state<Workspace>();
   function widgetTargets(): Focus[] {
     return page.blocks.flatMap((block, i) => {
@@ -381,18 +392,19 @@
       function valid() {
         guard(page.id === pageId && !busy && JSON.stringify(page.blocks[indexOfBlock()]) === snapshot);
       }
-      const copy = (b: typeof block) =>
-        JSON.stringify({ heading: b.heading, text: b.text, color: b.color, motions: b.motions }, null, 2);
+      const screen=device;
+      const copy = (b: typeof block)=>widgetSummary(b,screen);
       return [
         {
           key,
           label: i + 1 + ' · ' + (block.heading || block.kind).slice(0, 36),
           element,
           before: copy(block),
-          hints: ['Shorten', 'Make it inviting', 'Add text below', 'Remove widget'],
+          hints: ['Shorten', 'Make it inviting', 'Add text below', ...(i?['Move up']:[]), ...(i+1<page.blocks.length?['Move down']:[]), 'Resize', 'Remove widget'],
           async generate(prompt: string, signal: AbortSignal, stream: (delta: string) => void) {
             valid();
-            if (prompt === 'Remove widget') return 'Remove widget';
+            if (['Remove widget','Move up','Move down'].includes(prompt)) return prompt;
+            if(prompt==='Resize')return JSON.stringify({...JSON.parse(copy(block)),width:block.responsive?.[screen]?.width===75?100:75});
             const adding = prompt === 'Add text below';
             const next = await suggestWidget(
               site,
@@ -411,21 +423,8 @@
             valid();
             const previous = parseSite(site),
               next = parseSite(site),
-              p = next.pages[index],
-              at = indexOfBlock();
-            if (value === 'Remove widget') {
-              if (p.blocks.length === 1) throw Error('Keep at least one widget.');
-              remove(p, at);
-            } else {
-              const adding = value.startsWith('Add text below\n');
-              const data = JSON.parse(value.replace(/^Add text below\n/, ''));
-              const { heading, text, color, motions } = data;
-              if (typeof heading !== 'string' || typeof text !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))
-                throw Error('Check the proposed text and color.');
-              const updated = { ...(adding ? section('Text') : p.blocks[at]), heading, text, color, motions };
-              if (adding) place(p, updated, locate(p, at), at + 1);
-              else p.blocks[at] = updated;
-            }
+              p = next.pages[index];
+            project(p,{key,value});
             apply(editableSite(next));
             if (error) throw Error(error);
             const after = JSON.stringify(site);
@@ -1918,7 +1917,7 @@
               {:else}<span class="py-1.5 pr-2.5 text-muted">{shelf.failed[page.id] || (list ? 'No published entries yet. The page shows its design.' : 'Loading entries…')}</span>{/if}
             </div>
           {/if}
-          <div class="min-w-0" bind:clientWidth={available}>
+          <div class="min-w-0" bind:clientWidth={available} inert={previewsOnCanvas.length>0}>
             <div
               class="m-auto"
               style:zoom={scale}
@@ -1929,11 +1928,11 @@
             >
               <Page
                 theme={site.theme}
-                page={shown}
+                page={liveCanvas}
                 {index}
                 advanced={mode === 'C'}
                 dragging={drag !== null}
-                active={selected ? part : -1}
+                active={selected && !previewsOnCanvas.length ? part : -1}
                 select={choose}
                 {toolbar}
                 {append}
@@ -1994,7 +1993,10 @@
             </div>
           </div>
         </div>
-        {#key page.id}<Workspace bind:this={workspace} canvas advanced={()=>{panel='ai'}} targets={widgetTargets} current={()=>widgetTargets().findIndex(t=>t.key===(current?.nodeId??'legacy-'+part))}/>{/key}
+        {#key page.id}<Workspace bind:this={workspace} canvas
+          preview={(changes)=>previewsOnCanvas=changes}
+          archiveKey={loaded && auth.user ? JSON.stringify([auth.user.id,loaded.id,page.id]) : ''}
+           advanced={()=>{panel='ai'}} targets={widgetTargets} current={()=>widgetTargets().findIndex(t=>t.key===(current?.nodeId??'legacy-'+part))}/>{/key}
         {#if panel === 'ai'}
           <div class="designer absolute right-73.5 bottom-6 z-15 max-h-[80%] w-[min(365px,94vw)] overflow-auto rounded-lg bg-panel p-4 shadow-raised max-[920px]:right-[3vw] [&_.agent]:h-auto [.expanded_&]:right-3.5">
             <button class="absolute top-2.5 right-2.5 px-2.25 py-0.75 text-sm" aria-label="Close assistant" onclick={() => (panel = '')}><Icon name="close" size={16} /></button>

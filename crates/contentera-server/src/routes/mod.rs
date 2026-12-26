@@ -44,6 +44,7 @@ pub(crate) mod review_events;
 pub mod schema;
 pub mod settings;
 pub mod soap;
+mod studio_live;
 
 fn cors_layer(policy: &CorsPolicy) -> Option<CorsLayer> {
     let base = CorsLayer::new()

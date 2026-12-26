@@ -49,6 +49,8 @@ pub fn routes() -> Router<AppState> {
         .route("/ai/local", get(local))
         .route("/agent/model", get(answering).post(ask))
         .route("/agent/model/count", post(count))
+        .route("/agent/studio/live", post(super::studio_live::relay))
+        .layer(axum::Extension(super::studio_live::Rooms::default()))
 }
 
 fn refused(name: &str, why: &Trouble) -> ApiError {
@@ -1002,7 +1004,7 @@ async fn remember(db: &Database, c: &ConnectionRow, trouble: Option<&Trouble>) {
 
 /// People who are signed in and work in the admin. Agents and API tokens do
 /// not spend through a connection.
-fn person(who: &Accountability, headers: &HeaderMap) -> bool {
+pub(super) fn person(who: &Accountability, headers: &HeaderMap) -> bool {
     who.app_access && matches!(author_of(who, headers).kind, AuthorKind::User)
 }
 

@@ -58,3 +58,9 @@ The smoke tests expect three pages. Live model output can vary. Browser traffic 
 ## Check a deployment
 
 Call `studio_deployment_status` with a public path such as `/guides`, a viewport and optional `screenshot: true`. Compare its release ID, headings and screenshot with `studio_inspect` in the generated preview. This separate browser reads server HTML from localhost port 8082 with scripts disabled and no admin credentials. Publish, DNS changes and rollback require an administrator in Studio.
+
+## Pair an open Website Studio tab
+
+In the editor, open Ask AI and choose Pair MCP. Only pair with a trusted client using the same signed-in account. Give the temporary code to the client privately. This shares editable widget IDs and short labels for that page. The code expires after 15 minutes, on disconnect, or after a minute without editor heartbeats. Keep requests on the same server instance.
+
+Call studio_live_inspect with room, then studio_live_propose with room, revision, widget ID, client and operation. Send working before a long task and cancel if abandoned. Inspect again for the latest revision before each proposal. Use edit or insert with heading, text, color or width, or up, down or remove. The editor reviews every suggestion. Queued means delivered to the relay, not accepted. These tools cannot save or publish. Existing isolated fixture runs stay separate.
