@@ -307,7 +307,7 @@
           <dl class="m-0" aria-live="polite">
             {#each actions as action (action)}
               {@const grant = findPermission(draft, inspected, action)}
-              {@const tags = grant ? cellTags(grant) : []}
+              {@const tags = grant ? cellTags(grant).filter(tag => tag !== 'all fields') : []}
               <div class="flex flex-wrap justify-between gap-2 border-t border-line-soft py-2">
                 <dt>{ACTION_LABEL[action]}</dt>
                 <dd class="m-0 text-right">
