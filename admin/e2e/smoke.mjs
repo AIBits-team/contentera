@@ -88,6 +88,9 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ['--no-sandbox'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+// Page-level website fixtures take priority. Outside their lifetime, simulate an
+// offline delivery service so mock sites never reach a developer's running Docker stack.
+await context.route(/^http:\/\/127\.0\.0\.1:8083\//, (route) => route.abort('connectionrefused'));
 const page = await context.newPage();
 
 /** Switch the portal (User | Developer) if it is not the current one. */

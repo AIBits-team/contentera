@@ -634,7 +634,7 @@
   {#snippet element(cell: Cell, i: number)}
     {@const b = page.blocks[i]}
     <section
-      data-node={b.nodeId}
+      data-node={b.nodeId} data-agent-widget={select?(b.nodeId??'legacy-'+i):undefined}
       data-motion={live && b.motions ? JSON.stringify(b.motions) : undefined}
       data-show={live && b.show ? JSON.stringify(b.show) : undefined}
       data-enter={live && waiting(b) ? '' : undefined}
