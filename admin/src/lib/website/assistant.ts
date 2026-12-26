@@ -11,7 +11,8 @@ export async function propose(
   prompt: string,
   scope: { page: string; index: number } | null,
   signal: AbortSignal,
-  model: ModelAdapter = localModel
+  model: ModelAdapter = localModel,
+  onText?: (delta: string) => void
 ) {
   const page = site.pages.find((p) => p.id === scope?.page);
   const selected = scope && page?.blocks[scope.index];
@@ -47,6 +48,7 @@ export async function propose(
     system,
     messages: [{ role: 'user', text: JSON.stringify({ request: prompt, context }) }],
     tools: [],
+    onText,
     signal
   });
   const raw = JSON.parse(

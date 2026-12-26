@@ -149,7 +149,7 @@
     nativeWidth = $state(false),
     available = $state(0),
     wide = $state(false);
-  let site = $state.raw(untrack(() => initialSite)),
+  let site = $state.raw(untrack(() => initial ? initialSite : editableSite(initialSite))),
     loaded = $state.raw(untrack(() => initial)),
     past = $state.raw<Step[]>([]);
   let view = $state<'board' | 'editor' | 'connections' | 'answers' | 'publish' | 'test'>(untrack(() => (answers ? 'answers' : 'board'))),
@@ -365,6 +365,79 @@
     panel = wide || matchMedia('(max-width:920px)').matches ? 'style' : '';
     settings = false;
   }
+  import Workspace from '../agent/Workspace.svelte';
+  import { guard, type Focus } from '../agent/workspace';
+  import { propose as suggestWidget } from './assistant';
+  let workspace = $state<Workspace>();
+  function widgetTargets(): Focus[] {
+    return page.blocks.flatMap((block, i) => {
+      const key = block.nodeId ?? 'legacy-' + i;
+      if (['Code', 'Theme section', 'HTML and CSS', 'Animated drawing'].includes(block.kind)) return [];
+      const element = document.querySelector<HTMLElement>('[data-agent-widget="' + key + '"]');
+      if (!element) return [];
+      const snapshot = JSON.stringify(block),
+        pageId = page.id;
+      const indexOfBlock = () => page.blocks.findIndex((b, j) => (b.nodeId ?? 'legacy-' + j) === key);
+      function valid() {
+        guard(page.id === pageId && !busy && JSON.stringify(page.blocks[indexOfBlock()]) === snapshot);
+      }
+      const copy = (b: typeof block) =>
+        JSON.stringify({ heading: b.heading, text: b.text, color: b.color, motions: b.motions }, null, 2);
+      return [
+        {
+          key,
+          label: i + 1 + ' · ' + (block.heading || block.kind).slice(0, 36),
+          element,
+          before: copy(block),
+          hints: ['Shorten', 'Make it inviting', 'Add text below', 'Remove widget'],
+          async generate(prompt: string, signal: AbortSignal, stream: (delta: string) => void) {
+            valid();
+            if (prompt === 'Remove widget') return 'Remove widget';
+            const adding = prompt === 'Add text below';
+            const next = await suggestWidget(
+              site,
+              adding
+                ? 'Write a complementary short paragraph and heading for a new text block below this one'
+                : prompt,
+              { page: pageId, index: indexOfBlock() },
+              signal,
+              undefined,
+              stream
+            );
+            valid();
+            return (adding ? 'Add text below\n' : '') + copy(next.pages[index].blocks[indexOfBlock()]);
+          },
+          apply(value: string) {
+            valid();
+            const previous = parseSite(site),
+              next = parseSite(site),
+              p = next.pages[index],
+              at = indexOfBlock();
+            if (value === 'Remove widget') {
+              if (p.blocks.length === 1) throw Error('Keep at least one widget.');
+              remove(p, at);
+            } else {
+              const adding = value.startsWith('Add text below\n');
+              const data = JSON.parse(value.replace(/^Add text below\n/, ''));
+              const { heading, text, color, motions } = data;
+              if (typeof heading !== 'string' || typeof text !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))
+                throw Error('Check the proposed text and color.');
+              const updated = { ...(adding ? section('Text') : p.blocks[at]), heading, text, color, motions };
+              if (adding) place(p, updated, locate(p, at), at + 1);
+              else p.blocks[at] = updated;
+            }
+            apply(editableSite(next));
+            if (error) throw Error(error);
+            const after = JSON.stringify(site);
+            return () => {
+              guard(!busy && JSON.stringify(site) === after);
+              apply(previous);
+            };
+          }
+        }
+      ];
+    });
+  }
   function ask() {
     settings = false;
     if (!selected) {
@@ -372,8 +445,8 @@
       choose(first < 0 ? part : first);
       settings = false;
     }
-    panel = 'ai';
-    void tick().then(() => document.querySelector<HTMLInputElement>('.designer input')?.focus());
+    workspace?.open();
+
   }
   function focusPart(i: number) {
     choose(i);
@@ -637,7 +710,7 @@
       const left = Math.max(bounds.left + 8, Math.min(box.left, bounds.right - quick.offsetWidth - 8));
       node.style.top = top + 'px';
       node.style.left = left + 'px';
-      node.style.visibility = box.bottom < bounds.top + 48 || box.top > bounds.bottom ? 'hidden' : 'visible';
+      node.style.visibility = !card && (box.bottom < bounds.top + 48 || box.top > bounds.bottom) ? 'hidden' : 'visible';
       if (!card) return;
       const width = card.offsetWidth;
       const side =
@@ -1742,7 +1815,7 @@
                     </button>{/if}
                   {#each page.blocks.slice(slot.start, slot.start + slot.count) as b, k (k)}
                     {@const i = slot.start + k}
-                    <div class="layer my-1.5 flex items-center gap-2 rounded-sm border border-line p-0.75 [&.chosen]:border-accent [&.chosen]:bg-page max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto [.compare>&]:min-w-0 [.compare>&]:flex-1" class:chosen={selected && part === i}>
+                    <div data-agent-layer={b.nodeId??'legacy-'+i} class="layer my-1.5 flex items-center gap-2 rounded-sm border border-line p-0.75 [&.chosen]:border-accent [&.chosen]:bg-page max-[600px]:[.actions>&]:shrink-0 [.bar>&]:pointer-events-auto [.compare>&]:min-w-0 [.compare>&]:flex-1" class:chosen={selected && part === i}>
                       <button class="border-0 bg-transparent p-1 text-sm first:mr-auto first:min-w-0! first:cursor-grab first:truncate first:text-left first:wrap-anywhere [.actions_&]:px-2.75! [.actions_&]:py-2.25! [.actions_&]:text-sm! max-[600px]:[.actions>&]:shrink-0 [.bar_&]:whitespace-nowrap max-[920px]:[.bar_&]:px-1.5! max-[920px]:[.bar_&]:py-1.75! max-[920px]:[.bar_&]:text-xs! [.bar>&]:pointer-events-auto [.designer_&]:text-sm! [.designer>&]:absolute! [.designer>&]:top-2.5 [.designer>&]:right-2.5 [.designer>&]:px-2.25! [.designer>&]:py-0.75! [.foot_&]:min-h-10 [.foot_&]:rounded-pill! [.guide_&]:text-left [.guide_&]:text-sm [.quick_&]:relative [.quick_&]:inline-flex [.quick_&]:min-h-10 [.quick_&]:min-w-10 [.quick_&]:items-center [.quick_&]:justify-center [.quick_&]:gap-1.5 [.quick_&]:rounded-pill [.quick_&]:font-sans [.quick_&]:leading-[1] [.quick_&]:font-medium [.quick_&]:whitespace-nowrap [.quick_&]:text-fg [.quick_&]:not-italic [.quick_&]:hover:not-disabled:bg-page [.quick_&]:disabled:text-meta [.quick_&]:disabled:opacity-50 min-[920px]:[.rail_&]:size-9! min-[920px]:[.rail_&]:border-0 min-[920px]:[.rail_&]:p-1! min-[920px]:[.rail_&]:text-card! [.shared_&]:p-1.5! [.shared_&]:text-xs! [.shared_&]:whitespace-normal [.studio_.actions_&]:rounded-pill [.tiles_&]:cursor-grab [.tools_&]:p-1.5 [.tools_&]:text-xs max-[920px]:[.tools_&]:px-1.5! max-[920px]:[.tools_&]:py-1.75! max-[920px]:[.tools_&]:text-xs! [.top_&]:grid [.top_&]:min-h-10 [.top_&]:w-10 [.top_&]:place-items-center [.top_&]:rounded-[50%] [.top_&]:text-fg-2 [.top_&]:hover:bg-page [.views_&]:rounded-pill [.work_.guide_&]:hover:bg-page [.work_.tabs_&]:border-0 [.work_.tabs_&]:bg-transparent [.work_.tabs_&]:p-2! [.work_.tabs_&]:text-sm! [.work_.tabs_&]:text-fg [.work_.tools_&]:rounded-[10px]! [.zoomtools_&]:border-0 [.zoomtools_&]:p-1.75! [.zoomtools_&]:text-sm! max-[920px]:[.zoomtools_&]:p-1.25! [aside>&]:mx-0 [aside>&]:my-1.25 [aside>&]:w-full [aside>&]:wrap-anywhere [aside>&]:whitespace-normal"
                         draggable="true"
                         ondragstart={(e) => beginDrag(e, i)}
@@ -1919,9 +1992,9 @@
                 {wide ? '↙' : '⛶'}
               </button>
             </div>
-            <button class="pointer-events-auto static bottom-3 z-8 m-0 inline-flex items-center gap-2 rounded-[24px] border-0 bg-accent px-5.5 py-3 text-on-accent shadow-card hover:bg-accent hover:[filter:brightness(1.08)] max-[920px]:p-2 max-[920px]:text-xs" onclick={ask}><Icon name="spark" size={16} />Ask AI</button>
           </div>
         </div>
+        {#key page.id}<Workspace bind:this={workspace} canvas advanced={()=>{panel='ai'}} targets={widgetTargets} current={()=>widgetTargets().findIndex(t=>t.key===(current?.nodeId??'legacy-'+part))}/>{/key}
         {#if panel === 'ai'}
           <div class="designer absolute right-73.5 bottom-6 z-15 max-h-[80%] w-[min(365px,94vw)] overflow-auto rounded-lg bg-panel p-4 shadow-raised max-[920px]:right-[3vw] [&_.agent]:h-auto [.expanded_&]:right-3.5">
             <button class="absolute top-2.5 right-2.5 px-2.25 py-0.75 text-sm" aria-label="Close assistant" onclick={() => (panel = '')}><Icon name="close" size={16} /></button>

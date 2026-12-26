@@ -33,6 +33,33 @@
   } = $props();
 
   let host: HTMLDivElement;
+  export function passage() {
+    const ed = editor;
+    if (!ed) return;
+    const { doc, selection } = ed.state;
+    const { $from: start, $to: end, empty } = selection;
+    if (!start.sameParent(end) || !start.parent.isTextblock) return;
+    const from = empty ? start.start() : selection.from,
+      to = empty ? end.end() : selection.to;
+    let safe = true;
+    doc.nodesBetween(from, to, (n) => {
+      if (n.isLeaf && !n.isText) safe = false;
+    });
+    if (!safe) return;
+    return {
+      text: doc.textBetween(from, to),
+      label: empty ? 'Paragraph' : 'Selection',
+      apply(value: string) {
+        if (ed.isDestroyed || ed.state.doc !== doc) throw Error('Select the passage again.');
+        ed.view.dispatch(ed.state.tr.insertText(value, from, to));
+        const changed = ed.state.doc;
+        return () => {
+          if (ed.isDestroyed || ed.state.doc !== changed) throw Error('The story has changed.');
+          ed.view.dispatch(ed.state.tr.replaceWith(0, changed.content.size, doc.content));
+        };
+      }
+    };
+  }
   let editor = $state.raw<Editor>();
   export function removeCover() {
     cover = null;

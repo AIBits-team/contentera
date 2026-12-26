@@ -51,6 +51,62 @@
 
   let { collection, locked = false, item = null, expectedVersion, onediting, onconflict, onsaved, ondeleted, oncancel }: Props = $props();
 
+  import Workspace from '../agent/Workspace.svelte';
+  import { guard, writer, type Focus } from '../agent/workspace';
+  function writingTargets(): Focus[] {
+    const result: Focus[] = [];
+    for (const f of fields) {
+      const name = f.name,
+        element = document.getElementById(uid + '-' + name);
+      if (
+        !element ||
+        ![
+          'title',
+          'slug',
+          'summary',
+          'description',
+          'search_description',
+          'meta_description',
+          'body',
+          'story',
+          'content'
+        ].includes(name)
+      )
+        continue;
+      const passage = studioEnabled && body?.name === name ? studio?.passage() : undefined;
+      const native =
+        element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null;
+      if (!passage && (!native || native.disabled || native.readOnly)) continue;
+      const old = String(values[name] ?? ''),
+        start = native?.selectionStart ?? 0,
+        end = native?.selectionEnd ?? 0;
+      const before = passage?.text ?? (end > start ? old.slice(start, end) : old);
+      const label = passage?.label ?? (end > start ? 'Selection' : name.replaceAll('_', ' '));
+      result.push({
+        key: name,
+        label,
+        element,
+        before,
+        hints: name === 'slug' ? ['Create a short slug'] : ['Make it clearer', 'Shorten', 'Warm tone'],
+        generate: writer(label, before, String(values.title ?? '')),
+        apply(next) {
+          guard(!busy && !locked && element.isConnected && String(values[name] ?? '') === old);
+          if (passage) return passage.apply(next);
+          const replacement = end > start ? old.slice(0, start) + next + old.slice(end) : next;
+          if (native && native.maxLength > 0 && replacement.length > native.maxLength)
+            throw Error('Shorten this suggestion to ' + native.maxLength + ' characters.');
+          const issue = validateValues([f], { [name]: replacement })[name];
+          if (issue) throw Error(issue);
+          values[name] = replacement;
+          return () => {
+            guard(!busy && !locked && values[name] === replacement);
+            values[name] = old;
+          };
+        }
+      });
+    }
+    return result;
+  }
   const uid = $props.id();
   const mode = $derived(item ? 'update' : 'create');
   // The key fields of many-to-one relations are edited through their relation, not as a raw uuid.
@@ -276,13 +332,16 @@
     </dl></details>
   {/if}
 
-  <div class="actions">
+  <div class="actions mb-20">
     <button type="button" onclick={()=>{ if(!dirty || window.confirm('Discard your unsaved changes?')) oncancel(); }} disabled={busy}>{dirty ? 'Discard' : 'Back'}</button>
     {#if item && ondeleted}
       <button type="button" class="ml-auto border-line text-danger-fg" onclick={() => (confirmDelete = true)} disabled={busy} data-testid="delete-item">Delete</button>
     {/if}
   </div>
 </form>
+{#if !preview&&!locked&&fields.some(f=>f.name==='title')}
+  <Workspace targets={writingTargets} checks={fields.filter(f=>f.required&&!String(values[f.name]??'').trim()&&['title','slug','summary','body','story','content','description','meta_description','search_description'].includes(f.name)).map(f=>f.name)}/>
+{/if}
 
 <ConfirmDialog
   open={confirmDelete}
